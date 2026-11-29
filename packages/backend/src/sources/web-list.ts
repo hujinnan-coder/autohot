@@ -1,7 +1,7 @@
 // Web list pages: HTML with selectors, Markdown through Jina Reader, and dated changelog sections.
 import * as cheerio from "cheerio";
 import { marked } from "marked";
-import { guardedFetch, languageHeaders, requireOk } from "../lib/http-fetch.ts";
+import { BROWSER_UA, guardedFetch, languageHeaders, requireOk } from "../lib/http-fetch.ts";
 import { contentDocument, UnavailablePageError } from "../lib/page-content.ts";
 import { fetchListing } from "./listing-fetch.ts";
 import { identityKeyForUrl, normalizeUrl } from "../lib/url.ts";
@@ -84,7 +84,9 @@ async function fetchListingText(source: SourceRow): Promise<{ text: string; viaJ
     const page = await jinaRead(target, { purpose: "source_listing", subject: `source:${source.id}`, cacheToleranceSeconds: source.config.cacheToleranceSeconds, format, perRead: true });
     return { text: page.markdown, viaJina: true, base: source.config.baseUrl ?? target };
   }
-  const res = requireOk(await fetchListing(url, { headers: { accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8", ...languageHeaders(source.config.acceptLanguage) }, timeoutMs: 25_000 }));
+  const headers: Record<string, string> = { accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8", ...languageHeaders(source.config.acceptLanguage) };
+  if (source.config.browserUa) headers["user-agent"] = BROWSER_UA;
+  const res = requireOk(await fetchListing(url, { headers, timeoutMs: 25_000 }));
   return { text: res.text(), viaJina: false, base: source.config.baseUrl ?? res.url };
 }
 
@@ -421,7 +423,7 @@ export async function fetchDetail(url: string, source: SourceRow, need: DetailNe
   if ((need.date && !dateInJina) || (need.title && !titleInJina) || need.summary) {
     // The rules read a page's head and byline. A page past the size limit (a long paper with inline
     // figures) is read up to it rather than failing on every run; a body cut there is not kept.
-    const res = requireOk(await guardedFetch(url, { headers: languageHeaders(source.config.acceptLanguage), timeoutMs: 20_000, truncate: true }), "detail");
+    const res = requireOk(await guardedFetch(url, { headers: { ...languageHeaders(source.config.acceptLanguage), ...(source.config.browserUa ? { "user-agent": BROWSER_UA } : {}) }, timeoutMs: 20_000, truncate: true }), "detail");
     // A sign-in form is no detail page: its title, date and text are not the post's.
     if (isSignInRedirect(url, res.url)) throw new UnavailablePageError("redirected to a sign-in form");
     html = res.text();

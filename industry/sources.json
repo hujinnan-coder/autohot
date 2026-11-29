@@ -34917,7 +34917,8 @@
         "feedUrl": "https://eletric-vehicles.com/feed/",
         "_aihot": {
           "initialBackfillLimit": 8
-        }
+        },
+        "browserUa": true
       },
       "tier": "T2",
       "participation_mode": "editorial",
