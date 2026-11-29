@@ -6,6 +6,7 @@ import { POLICY } from "@aihot/site";
 import { sql, type Db } from "../db.ts";
 import { isChineseText } from "../lib/text.ts";
 import type { Cover } from "../content/cover.ts";
+import { extremeAspect } from "../media/probe.ts";
 import type { MediaItem } from "../content/materials.ts";
 import { isEmptyOrLinkOnly, withXArticle } from "../content/posts.ts";
 import { readerWeiboLink } from "./links.ts";
@@ -237,8 +238,12 @@ function feedCover(row: ItemRow, weiboImage: MediaView | undefined): FeedItemSum
     const url = proxiedImage(source, "thumb");
     return url ? { url, srcSet: proxiedImageSet(source, "hero") ?? undefined } : null;
   };
-  // 与热点卡一致：已知宽度至少 480，缺失宽度时按 800 处理。
-  return picture(row.cover?.url) ?? picture(row.media?.find(m => m.kind === "image" && (m.width ?? 800) >= 480)?.url);
+  // 与热点卡一致：已知宽度至少 480，缺失宽度时按 800 处理；已知极端比例的图（竖长截图、超宽拼接图）
+  // 裁进封面框会变形，跳过——优先后面的合格图，全是极端比例时宁可不配图。
+  const eligible = (m?: MediaItem) => !!m && m.kind === "image" && (m.width ?? 800) >= 480
+    && !(m.width && m.height && (m.width / m.height < 0.6 || m.width / m.height > 2.8));
+  return picture(row.cover && !extremeAspect(row.cover) ? row.cover.url : undefined)
+    ?? picture(row.media?.find(eligible)?.url);
 }
 
 /** Project the shared public article into the exact fields a site card renders. */

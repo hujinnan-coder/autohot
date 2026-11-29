@@ -1,6 +1,7 @@
 // WeChat official accounts. Dajiala (极致了, a paid service) supplies each account's latest posts and
 // article bodies; every enabled account is checked once per source interval.
 import { sql } from "../db.ts";
+import { probeImageSize } from "../media/probe.ts";
 import { materialIdentityForUrl, upsertMaterial } from "../content/materials.ts";
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { runOwner } from "../jobs/runs.ts";
@@ -81,6 +82,7 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
       // 正文首图兜底。只作卡片封面，不代表正文可全文展示（公众号仍是 C 档版权口径）。
       const firstBodyImage = html?.match(/https:\/\/mmbiz\.qpic\.cn\/[^"'\s<>]+/)?.[0] ?? null;
       const coverImage = p.cover_url ?? firstBodyImage;
+      const coverSize = coverImage ? await probeImageSize(coverImage) : null;
       const res = await upsertMaterial({
         sourceId,
         url: p.url,
@@ -92,7 +94,7 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
         bodyHtml: html,
         bodyText: text || null,
         bodyStatus: text ? "ok" : "none",
-        media: coverImage ? [{ url: coverImage, kind: "image" as const }] : undefined,
+        media: coverImage ? [{ url: coverImage, kind: "image" as const, ...(coverSize ?? {}) }] : undefined,
         via: "fetch",
         backfill: firstCheck ? "first-import" : null,
         raw: {

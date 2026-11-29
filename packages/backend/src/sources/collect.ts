@@ -1,6 +1,7 @@
 // Collection run for one source: fetch listing → filter → store material → enqueue processing.
 // A failed fetch never advances the success cursor; the source's health reflects consecutive failures.
 import { sql, type Db } from "../db.ts";
+import { probeImageSize } from "../media/probe.ts";
 import { fillScheduledPublications, FUTURE_TOLERANCE_MS, identityKeyFor, materialIdentityForUrl, reuseExternalMaterialIdentities, STALE_ON_DISCOVERY_MS, upsertMaterial } from "../content/materials.ts";
 import { PresentationMismatch } from "../content/presentation.ts";
 import { HttpStatusError } from "../lib/http-fetch.ts";
@@ -167,7 +168,7 @@ function detailNeed(c: CollectionCandidate, stored: StoredDetail | undefined, so
 }
 
 /** A detail page's findings. A body comes from the same Readability path as extraction, using bytes already fetched. */
-function applyDetail(c: CollectionCandidate, got: Awaited<ReturnType<typeof fetchDetail>>, rules: string): void {
+async function applyDetail(c: CollectionCandidate, got: Awaited<ReturnType<typeof fetchDetail>>, rules: string): Promise<void> {
   c.detailRules = rules;
   if (got.title) c.title = got.title;
   if (got.summary) c.excerpt = got.summary;
@@ -178,6 +179,12 @@ function applyDetail(c: CollectionCandidate, got: Awaited<ReturnType<typeof fetc
     c.bodyStatus = "ok";
     if (!c.media?.length) c.media = got.body.images;
     c.cover = got.body.cover ?? null;
+    // 封面候选（前两张）探测真实宽高：展示端按已知比例挑封面，极端比例（竖长截图、超宽拼接图）不入选。
+    for (const image of (c.media ?? []).slice(0, 2)) {
+      if (image.width || image.height) continue;
+      const size = await probeImageSize(image.url);
+      if (size) Object.assign(image, size);
+    }
   }
   // The page's date (its source's rule first, fetchDetail); a date-only listing value gives way to its time on the same day.
   if (got.publishedAt && (!c.publishedAt || Math.abs(got.publishedAt.getTime() - c.publishedAt.getTime()) < DAY_MS)) {
@@ -230,7 +237,7 @@ export async function enrichDetails(candidates: CollectionCandidate[], source: S
       try {
         const got = await fetchDetail(c.url, source, need);
         if (got.publishedAt) c.publishedAt = listed ? new Date(listed) : null;
-        applyDetail(c, got, rules!);
+        await applyDetail(c, got, rules!);
         reads.listed.set(c.identityKey!, [listed, c.publishedAt?.toISOString() ?? null, Date.now()]);
       } catch (error) {
         if (shutdownSignal.signal.aborted) throw error;
