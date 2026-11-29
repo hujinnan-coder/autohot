@@ -15647,36 +15647,6 @@
       "syndicate_fulltext": false
     },
     {
-      "id": "web-hexun-auto",
-      "name": "和讯汽车",
-      "kind": "web_list",
-      "enabled": false,
-      "config": {
-        "url": "https://auto.hexun.com/",
-        "parseMode": "html",
-        "allowUrlPrefixes": [
-          "https://auto.hexun.com/20"
-        ],
-        "detail": {
-          "maxFetches": 10,
-          "publishedAtRegex": "(20\\d{2}-\\d{2}-\\d{2} \\d{2}:\\d{2})",
-          "publishedAtAuthoritative": true
-        },
-        "_aihot": {
-          "initialBackfillLimit": 10
-        }
-      },
-      "tier": "T2",
-      "participation_mode": "editorial",
-      "interval_minutes": 60,
-      "tags": [
-        "媒体",
-        "中国车市"
-      ],
-      "site_fulltext": false,
-      "syndicate_fulltext": false
-    },
-    {
       "id": "web-cctv-auto",
       "name": "央视网汽车",
       "kind": "web_list",
