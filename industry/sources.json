@@ -35620,6 +35620,44 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "mp-yiqiqu-suv",
+      "name": "一起去SUV",
+      "kind": "mp_account",
+      "config": {
+        "ghid": "iyourdaily",
+        "nickname": "一起去SUV"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 480,
+      "tags": [
+        "公众号",
+        "自媒体",
+        "SUV"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "mp-evgongshe",
+      "name": "电动车公社",
+      "kind": "mp_account",
+      "config": {
+        "ghid": "EVgongshe",
+        "nickname": "电动车公社"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 480,
+      "tags": [
+        "公众号",
+        "自媒体",
+        "新能源"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
