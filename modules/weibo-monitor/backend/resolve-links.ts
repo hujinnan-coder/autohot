@@ -32,12 +32,15 @@ interface TimelineResponse {
 
 export function matchMblog<T extends Mblog>(articleNorm: string, mblogs: readonly T[], articleAt?: Date): T | null {
   if (!articleNorm) return null;
+  // 中文正文里空白没有语义：水合 DOM 存的正文话题间带空格（#A# #B#），接口返回的 text 不带（#A##B#），
+  // 匹配前两侧都去掉全部空白，否则同一段话配不上。
+  const needle = articleNorm.replace(/\s+/g, "");
   let best: T | null = null;
   let bestLength = 0;
   let bestDistance = Infinity;
   for (const mblog of mblogs) {
-    const text = stripTags(mblog.text);
-    if (!text.includes(articleNorm)) continue;
+    const text = stripTags(mblog.text).replace(/\s+/g, "");
+    if (!text.includes(needle)) continue;
     const distance = articleAt && mblog.createdAt
       ? Math.abs(articleAt.getTime() - mblog.createdAt.getTime()) : Infinity;
     if (text.length > bestLength || (text.length === bestLength && distance < bestDistance)) {
@@ -98,7 +101,7 @@ async function resolveAuthor(sourceId: string, articles: PendingArticle[], mblog
     let skipped = 0;
     for (const article of articles) {
       if (signal.aborted) break;
-      const norm = truncate(stripTags(article.body_text ?? "") || stripTags(article.title), 60, "");
+      const norm = truncate(stripTags(article.body_text ?? "") || stripTags(article.title), 60, "").replace(/\s+/g, "");
       const post = matchMblog(norm, available, article.published_at ?? article.timeline_at);
       if (post) {
         const url = statusUrl(post.mid);
