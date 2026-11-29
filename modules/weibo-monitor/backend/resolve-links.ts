@@ -139,7 +139,8 @@ export async function resolvePendingWeiboLinks(
 
   let browser: Browser;
   try {
-    browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium" });
+    browser = await // 容器里没有用户命名空间，chromium 的沙箱起不来：隔离靠容器本身。
+    chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", chromiumSandbox: false });
   } catch (error) {
     console.error("微博真链接解析器启动 Chromium 失败", error);
     return { ...result, failed: 1 };
