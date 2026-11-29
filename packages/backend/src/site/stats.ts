@@ -24,8 +24,9 @@ async function querySiteStats(now: Date): Promise<SiteStats> {
     sql<Array<Omit<SiteStats, "sourceKinds" | "day" | "sampleSources" | "latest"> & { collected: number; selectedDay: number }>>`
       -- A monitored weibo account runs on two sources at once (the module's page reader and the free
       -- stream); the headline counts accounts, not source rows, so the same person isn't counted twice.
+      -- Both rows are subtracted (the page reader's kind is external) and the accounts are added back once.
       SELECT (SELECT count(*) FROM sources WHERE enabled)::int
-             - (SELECT count(*) FROM sources WHERE enabled AND id LIKE 'weibo-%')::int
+             - (SELECT count(*) FROM sources WHERE enabled AND (id LIKE 'weibo-%' OR id LIKE 'weibopage-%'))::int
              + (SELECT count(DISTINCT regexp_replace(id, '\\D', '', 'g')) FROM sources WHERE enabled AND (id LIKE 'weibo-%' OR id LIKE 'weibopage-%'))::int AS sources,
              (SELECT count(*) FROM publications p WHERE p.visibility <> 'withdrawn')::int AS items,
              (SELECT count(*) FROM publications p WHERE ${selectedCondition(now)})::int AS selected,
