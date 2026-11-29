@@ -28,7 +28,9 @@ interface Row {
   labeled_at: Date | null;
 }
 
-/** The latest analysis of each scored article in the queue's reach, with its label if it has one. */
+/** The latest analysis of each scored article in the queue's reach, with its label if it has one.
+ *  Scoreless analyses (failed model calls during an outage) are not a queue: a label on them has no
+ *  threshold to compare against, so the eval reads them as noise. */
 function scored() {
   return sql<Row[]>`
     WITH latest AS (
@@ -36,7 +38,7 @@ function scored() {
              (an.output->>'threshold')::int AS threshold
         FROM analyses an
         JOIN articles ar ON ar.id = an.article_id
-       WHERE ar.discovered_at > now() - make_interval(days => ${QUEUE_DAYS})
+       WHERE ar.discovered_at > now() - make_interval(days => ${QUEUE_DAYS}) AND an.score IS NOT NULL
        ORDER BY an.article_id, an.id DESC)
     SELECT l.article_id, l.score, l.threshold, coalesce(m.category, l.category) AS category, l.title_zh, l.summary_zh,
            ar.title, ar.url, ar.excerpt, ar.published_at, s.name AS source_name, s.tier,
