@@ -48,4 +48,16 @@ export const SELECTION = {
    * 搜索仍覆盖全部。低于 40 分的多是转述和资讯账号的刷屏。
    */
   browseFloor: 22,
+  /**
+   * 权威媒体：同一事实多源报道时，精选席位和卡片代表优先给这些源（站长 2026-11-29 定的占位三标准：
+   * 当事人/源发者 > 权威媒体 > 发布早）。名单按站内编辑原创/一手采编的中文头部媒体维护，转述号不进。
+   */
+  authoritySources: [
+    "web-autohome-original", // 汽车之家·之家原创车闻
+    "web-yiche-original", // 易车·原创报道
+    "web-sina-auto-news", // 新浪汽车
+    "web-163-auto-news", // 网易汽车
+    "web-gasgoo-news", // 盖世汽车
+    "web-news18a-dujia", // 网通社·独家
+  ],
 } as const;

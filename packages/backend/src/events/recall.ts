@@ -260,7 +260,7 @@ export async function candidateViews(recalled: Recalled[]): Promise<CandidateVie
   if (recalled.length === 0) return [];
   const ids = recalled.map((r) => r.factId);
   type SelectedRow = RepresentativeRow & RepresentativeIdentity & {
-    fact_id: number; title: string; summary: string | null; source: string; first_party: boolean; at: Date | null; publicationTime: string | null;
+    fact_id: number; title: string; summary: string | null; source: string; source_id: string; first_party: boolean; at: Date | null; publicationTime: string | null;
   };
   const [rows, selectedRows] = await Promise.all([sql<{
     fact_id: number; story_id: number; fact_title: string; subject: string | null; action: string | null; object: string | null; occurred_at: Date | null;
@@ -279,7 +279,7 @@ export async function candidateViews(recalled: Recalled[]): Promise<CandidateVie
     ORDER BY fa.fact_id, (fa.role = 'primary') DESC, p.timeline_at ASC`,
     sql<SelectedRow[]>`
       SELECT p.fact_id, p.article_id, p.title, p.summary, p.body_mode, p.score, p.timeline_at,
-        s.name AS source, (s.tier = 'T1') AS first_party, p.published_at AS at, a.publication_time AS "publicationTime",
+        s.name AS source, s.id AS source_id, (s.tier = 'T1') AS first_party, p.published_at AS at, a.publication_time AS "publicationTime",
         ${REPRESENTATIVE_COLUMNS}
       FROM publications p JOIN articles a ON a.id = p.article_id JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
       WHERE p.fact_id = ANY(${ids}) AND ${selectedCondition(new Date())} AND ${ownFactEvidenceCondition()}`,
