@@ -51,6 +51,7 @@ export function matchMblog<T extends Mblog>(articleNorm: string, mblogs: readonl
 
 async function captureMblogs(browser: Browser, uid: string): Promise<Mblog[]> {
   const page = await browser.newPage({ userAgent: MOBILE_UA, viewport: { width: 390, height: 844 } });
+  await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
   const mblogs = new Map<string, Mblog>();
   let captured = false;
   page.on("response", async response => {
@@ -139,8 +140,13 @@ export async function resolvePendingWeiboLinks(
 
   let browser: Browser;
   try {
-    browser = await // 容器里没有用户命名空间，chromium 的沙箱起不来：隔离靠容器本身。
-    chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", chromiumSandbox: false });
+    // 容器里没有用户命名空间，chromium 的沙箱起不来：隔离靠容器本身。
+    // 微博的指纹脚本检测到 headless 自动化会静默卡死 SPA（时间线 ajax 都不发）：
+    // 关掉 AutomationControlled 特征并隐藏 navigator.webdriver，页面才能正常水合。
+    browser = await chromium.launch({
+      headless: true, executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", chromiumSandbox: false,
+      args: ["--disable-blink-features=AutomationControlled"],
+    });
   } catch (error) {
     console.error("微博真链接解析器启动 Chromium 失败", error);
     return { ...result, failed: 1 };
