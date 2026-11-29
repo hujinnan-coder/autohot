@@ -117,7 +117,8 @@ export async function periodReports(start: Date, end: Date): Promise<ReportRow[]
       LEFT JOIN facts f ON f.id = p.fact_id AND ${ownFactEvidenceCondition()}
       LEFT JOIN stories st ON st.id = f.story_id
       -- Attribute each item by the later of arrival and release, independently of its timeline date.
-      WHERE p.visibility = 'public' AND p.selected AND NOT p.backfill
+      -- A period carries the card readers see: the fact's seat, not every selected report of it.
+      WHERE p.visibility = 'public' AND p.selected AND p.seat AND NOT p.backfill
         AND (
           (p.visible_after <= p.discovered_at AND p.discovered_at >= ${start} AND p.discovered_at < ${end})
           OR (p.visible_after > p.discovered_at AND p.visible_after >= ${start} AND p.visible_after < ${end})

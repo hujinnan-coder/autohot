@@ -117,6 +117,26 @@ test("same-fact reports remain eligible to replace the representative despite no
   assert.equal(row.selected, true);
 });
 
+test("a Weibo retelling cannot take the seat the media already holds; an all-Weibo fact still grants it", async () => {
+  const text = family();
+  const first = await root(text);
+  assert.equal((await sql`SELECT seat FROM publications WHERE article_id=${first.id}`)[0]!.seat, true);
+  const wbSource = `weibo-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${wbSource},'WB retell','json_list','T2','editorial','2100-01-01')`;
+  relation = "SAME_OCCURRENCE";
+  selection = { addsValue: true, reason: "同一新闻的代表报道候选" };
+  const retell = await report(text, "single", true, wbSource);
+  await sql`UPDATE analyses SET score=90 WHERE article_id=${retell}`;
+  assert.equal((await groupArticle(retell)).factId, first.result.factId);
+  const seats = (id: string) => sql<{ seat: boolean; selected: boolean }[]>`SELECT seat, selected FROM publications WHERE article_id=${id}`;
+  assert.deepEqual((await seats(retell))[0], { seat: false, selected: true }, "the retelling folds into the reading group, held seat or not");
+  assert.equal((await seats(first.id))[0]!.seat, true);
+  assert.notEqual((await sql`SELECT in_set FROM selected_state WHERE article_id=${retell}`)[0]?.in_set, true);
+  const solo = await report(family(), "single", true, wbSource);
+  assert.equal((await groupArticle(solo)).verdict, "new-story");
+  assert.equal((await seats(solo))[0]!.seat, true, "a fact only Weibo reports still seats its account post");
+});
+
 for (const sameUrl of [false, true]) test(`a ${sameUrl ? "same-url" : "same-fact"} copy cannot revive a low-increment fact without new value`, async () => {
   const text = family();
   await root(text);

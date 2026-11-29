@@ -173,7 +173,8 @@ async function appendLedger(tx: Tx, articleId: string, op: "upsert" | "remove", 
  * change of representative removes the old one and adds the new one.
  * The website folds the same reports into reading groups instead. An article outside any fact keeps
  * its own seat, as does each selected article from an independent source. On Weibo, only the latest
- * selected report per account also keeps its seat, so launch-day updates from the same account can fold.
+ * selected report per account also keeps its seat, so launch-day updates from the same account can fold —
+ * but once a non-Weibo report of the fact holds the seat, Weibo retellings fold with the rest.
  * Keep each publication's selected position aligned with its own timeline time.
  * Returns the ledger change of `self` when this settling made one. Fact membership is unaffected.
  */
@@ -188,7 +189,10 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
       (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds
     FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id WHERE p.fact_id = ${factId}`;
   const candidates = members.filter((m) => m.holds && !isIndependentSelectedSource(m.source_id)).map((m) => ({ ...m, score: m.score === null ? null : Number(m.score) }));
-  const rep = candidates.length ? pickRepresentative(candidates) : null;
+  // A Weibo retelling of news the media already holds folds like any other report: account posts
+  // keep their per-account seat only when no non-Weibo report of the fact is selected.
+  const mediaHolds = candidates.some((m) => m.channel !== "weibo");
+  const rep = candidates.length ? pickRepresentative(mediaHolds ? candidates.filter((m) => m.channel !== "weibo") : candidates) : null;
   const weibo = latestWeiboBySource(members.filter((m) => m.holds && m.channel === "weibo"));
   let own: "upsert" | "remove" | null = null;
   for (const m of members) {
@@ -197,7 +201,7 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
       await tx`UPDATE publications SET sort_at = ${sortAt}, revision = revision + 1, updated_at = now() WHERE article_id = ${m.article_id}`;
     }
     const seat = !m.holds || m.article_id === rep?.article_id
-      || (m.channel === "weibo" ? weibo.get(m.source_id) === m : isIndependentSelectedSource(m.source_id));
+      || (m.channel === "weibo" ? weibo.get(m.source_id) === m && (!mediaHolds || isIndependentSelectedSource(m.source_id)) : isIndependentSelectedSource(m.source_id));
     if (seat === m.seat) continue;
     await tx`UPDATE publications SET seat = ${seat} WHERE article_id = ${m.article_id}`;
     const change = await syncLedger(tx, m.article_id, now);
