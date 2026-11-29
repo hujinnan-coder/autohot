@@ -8,6 +8,7 @@ import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { loadStoryFollowups } from "@aihot/backend/publication/followups";
 import { loadGroupReports } from "@aihot/backend/publication/groups";
 import { loadItemDetail } from "@aihot/backend/publication/detail";
+import { toFeedItemSummary, type ItemRow } from "@aihot/backend/publication/items";
 import { readerWeiboLink } from "@aihot/backend/publication/links";
 import { loadStoryDetail, v1HotTopics, v1Story } from "@aihot/backend/publication/stories";
 import { candidates } from "@aihot/backend/reports/edition";
@@ -20,6 +21,7 @@ import { stopBoss } from "@aihot/backend/jobs/queue";
 import { latestHotRanking } from "@aihot/backend/publication/hot";
 import { storyTexts } from "@aihot/backend/publication/story-text";
 import { digestInputsHash, digestReportHash, digestReports } from "@aihot/backend/publication/story-evidence";
+import { proxiedImage, proxiedImageSet } from "@aihot/backend/media/imgproxy";
 
 const key = `evidence-${tag()}`;
 const now = new Date();
@@ -74,6 +76,31 @@ test("synthetic weibo links face readers as the author's profile; real links pas
   assert.equal(readerWeiboLink("https://m.weibo.cn/u/1670183810"), "https://m.weibo.cn/u/1670183810");
   assert.equal(readerWeiboLink("https://m.weibo.cn/status/5370354725817575"), "https://m.weibo.cn/status/5370354725817575");
   assert.equal(readerWeiboLink("https://example.org/article"), "https://example.org/article");
+});
+
+const feedRow: ItemRow = {
+  id: "feed-item", title: "条目标题", original_title: null, summary: "摘要", reason: null,
+  category: null, tags: [], score: 75, selected: true, channel: "news", source_id: "feed-source",
+  url: "https://example.org/article", published_at: now, discovered_at: now, timeline_at: now,
+  seat: true, visibility: "public", body_mode: "summary", indexable: true, fact_id: null,
+  source_name: "信源名", source_icon_url: null, source_mode: "editorial", x_post: null, x_article: null,
+  author: null, language: null, story_public_id: null, story_title: null, zh_text: null, quoted_zh: null,
+};
+
+test("Weibo feed cards show the first three proxied post images without requiring full text", () => {
+  const urls = Array.from({ length: 4 }, (_, i) => `https://wx1.sinaimg.cn/large/${i}.jpg`);
+  const row: ItemRow = {
+    ...feedRow, channel: "weibo", author: "账号名",
+    media: urls.map((url, i) => ({ kind: "image", url, ...(i === 1 ? { width: 800, height: 600 } : {}) })),
+  };
+  assert.deepEqual(toFeedItemSummary(row).weibo, {
+    author: "账号名",
+    media: urls.slice(0, 3).map((url, i) => ({
+      kind: "image", url: proxiedImage(url, "card"), fullUrl: proxiedImage(url, "full"), srcSet: proxiedImageSet(url, "card"),
+      alt: null, poster: null, ...(i === 1 ? { width: 800, height: 600 } : {}),
+    })),
+  });
+  assert.deepEqual(toFeedItemSummary({ ...row, suppress_original: true }).weibo, { author: "账号名" });
 });
 
 test("source tier and event ownership are separate; mentions of an entity do not establish authority", () => {

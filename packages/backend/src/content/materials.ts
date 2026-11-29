@@ -264,8 +264,9 @@ export async function upsertMaterial(m: MaterialInput, db: Db = sql): Promise<Ma
 }
 
 async function lockMaterial(db: Db, identityKey: string) {
-  const [existing] = await db<{ id: string; source_id: string; revision: number; content_hash: string | null; backfill: boolean; published_at: Date | null; publication_time: string | null; title: string; body_text: string | null; excerpt: string | null; participation_mode: string }[]>`
-    SELECT a.id, a.source_id, a.revision, a.content_hash, a.backfill, a.published_at, a.publication_time, a.title, a.body_text, a.excerpt, s.participation_mode
+  const [existing] = await db<{ id: string; source_id: string; revision: number; content_hash: string | null; backfill: boolean; published_at: Date | null; publication_time: string | null; title: string; body_text: string | null; excerpt: string | null; media_empty: boolean; participation_mode: string }[]>`
+    SELECT a.id, a.source_id, a.revision, a.content_hash, a.backfill, a.published_at, a.publication_time, a.title, a.body_text, a.excerpt,
+      a.media = '[]'::jsonb AS media_empty, s.participation_mode
     FROM articles a JOIN sources s ON s.id = a.source_id WHERE a.identity_key = ${identityKey} FOR UPDATE OF a`;
   return existing;
 }
@@ -341,12 +342,11 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
   const bodyText = m.bodyText ?? existing!.body_text;
   const excerpt = m.excerpt ?? existing!.excerpt;
   const next = contentHash({ title, bodyText, excerpt });
+  const presentation = { html: m.bodyHtml, media: m.media, xPost: m.xPost ?? undefined };
+  const fillsMedia = existing!.media_empty && !!m.media?.length;
   if (!time && existing!.content_hash === next) {
-    const updated = await updatePresentation(db, existing!.id, { html: m.bodyHtml, media: m.media, xPost: m.xPost ?? undefined });
-    if (updated === "revised") {
-      return { articleId: existing!.id, created: false, revised: true, backfill: existing!.backfill };
-    }
-    return unchanged;
+    const updated = await updatePresentation(db, existing!.id, presentation);
+    return updated === "revised" ? { ...unchanged, revised: true } : unchanged;
   }
   if (!time && existing!.content_hash === null) {
     // Imported history carries no hash of this form (its collectors normalised differently): the
@@ -356,6 +356,7 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
     await db`UPDATE articles SET content_hash = ${next}, excerpt = coalesce(excerpt, ${m.excerpt ?? null}) WHERE id = ${existing!.id}`;
     await db`INSERT INTO article_revisions (article_id, revision, content_hash, title, body_text)
              VALUES (${existing!.id}, ${existing!.revision}, ${next}, ${title}, ${bodyText}) ON CONFLICT DO NOTHING`;
+    if (fillsMedia && await updatePresentation(db, existing!.id, { media: m.media }) === "revised") return { ...unchanged, revised: true };
     return unchanged;
   }
   // A version this article already had is no new material (listings that alternate between two
@@ -363,19 +364,12 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
   // already. Any earlier version counts, however long ago: a rotation with many variants would
   // otherwise start over, and a real edit reverted later is rare and loses nothing.
   const [seen] = await db`SELECT 1 FROM article_revisions WHERE article_id = ${existing!.id} AND content_hash = ${next} LIMIT 1`;
-  if (!time && seen) {
-    if (editorialPolicy().reviewAnalysis && (m.bodyHtml !== undefined || m.media !== undefined || m.xPost !== undefined)) {
-      const updated = await updatePresentation(db, existing!.id, { html: m.bodyHtml, media: m.media, xPost: m.xPost ?? undefined });
-      if (updated === "revised") return { articleId: existing!.id, created: false, revised: true, backfill: existing!.backfill };
-    }
-    return unchanged;
-  }
   // Nor is the stored version with other characters lost in transit, or with them restored, or with other trailing counts.
-  if (!time && sameBarringLoss(existing!.title, title) && sameBarringLoss(existing!.body_text, bodyText)
-      && (sameBarringLoss(existing!.excerpt, excerpt) || sameBarringLoss(maskTrailingCounts(existing!.excerpt), maskTrailingCounts(excerpt)))) {
-    if (editorialPolicy().reviewAnalysis && (m.bodyHtml !== undefined || m.media !== undefined || m.xPost !== undefined)) {
-      const updated = await updatePresentation(db, existing!.id, { html: m.bodyHtml, media: m.media, xPost: m.xPost ?? undefined });
-      if (updated === "revised") return { articleId: existing!.id, created: false, revised: true, backfill: existing!.backfill };
+  if (!time && (seen || (sameBarringLoss(existing!.title, title) && sameBarringLoss(existing!.body_text, bodyText)
+      && (sameBarringLoss(existing!.excerpt, excerpt) || sameBarringLoss(maskTrailingCounts(existing!.excerpt), maskTrailingCounts(excerpt)))))) {
+    if (fillsMedia || (editorialPolicy().reviewAnalysis && (m.bodyHtml !== undefined || m.media !== undefined || m.xPost !== undefined))) {
+      const updated = await updatePresentation(db, existing!.id, presentation);
+      if (updated === "revised") return { ...unchanged, revised: true };
     }
     return unchanged;
   }

@@ -40,3 +40,21 @@ test("an externally reported calendar day stays date-only through storage", asyn
   assert.equal(row!.publication_time, "2026-10-13");
   assert.equal(row!.published_at_claim.toISOString(), "2026-10-13T00:00:00.000Z");
 });
+
+test("ingest fills a stored post's missing images when the scan sees an earlier text version", async () => {
+  const sourceId = `test-media-ingest-${tag()}`;
+  const item = { title: "Initial report", url: `https://m.weibo.cn/status/${sourceId}`, publishedAt: new Date().toISOString() };
+  await ingestItems({ sourceId, items: [item] });
+  const read = async () => (await sql`SELECT title, revision, media FROM articles WHERE source_id = ${sourceId}`)[0]!;
+  await ingestItems({ sourceId, items: [{ ...item, media: [] }] });
+  assert.deepEqual({ ...await read() }, { title: item.title, revision: 1, media: [] });
+
+  const title = "Updated report";
+  await ingestItems({ sourceId, items: [{ ...item, title }] });
+  const images = Array.from({ length: 10 }, (_, i) => ({ kind: "image", url: `https://wx1.sinaimg.cn/large/${i}.jpg` }));
+  const media = [null, { kind: "video", url: images[0]!.url }, { kind: "image", url: "https://wx1.sinaimg.cn.example.org/1.jpg" },
+    { kind: "image", url: "http://[" }, { kind: "image", url: "ftp://wx1.sinaimg.cn/1.jpg" }, ...images];
+  await ingestItems({ sourceId, items: [{ ...item, media }] });
+  await ingestItems({ sourceId, items: [{ ...item, title, media: [] }] });
+  assert.deepEqual({ ...await read() }, { title, revision: 2, media: images.slice(0, 9) });
+});

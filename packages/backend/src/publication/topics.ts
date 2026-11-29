@@ -16,7 +16,7 @@ import { ENTITIES, entityNames } from "../editorial/vocabulary.ts";
 import { cached, type Cached } from "../lib/cache.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { serverModules } from "../modules.ts";
-import { ITEM_COLUMNS, ITEM_FROM, toFeedItemSummary, type ItemRow } from "./items.ts";
+import { FEED_ITEM_COLUMNS, ITEM_FROM, toFeedItemSummary, type ItemRow } from "./items.ts";
 import { evidenceCondition, listedCondition, ownFactEvidenceCondition, seatedCondition, selectedCondition, storyReportCondition } from "./scope.ts";
 
 export interface Topic {
@@ -349,7 +349,7 @@ export async function loadTopicPage(slug: string, page: number, now?: Date): Pro
   for (const part of parts) recheck.push(...part.recheck);
   const [rows, pool, brands, live] = await Promise.all([
     ids.length
-      ? sql<ItemRow[]>`SELECT ${ITEM_COLUMNS} ${ITEM_FROM} WHERE p.article_id = ANY(${ids}::text[]) AND ${seatedCondition(at)} AND ${inTopic(topic)}
+      ? sql<ItemRow[]>`SELECT ${FEED_ITEM_COLUMNS} ${ITEM_FROM} WHERE p.article_id = ANY(${ids}::text[]) AND ${seatedCondition(at)} AND ${inTopic(topic)}
           ORDER BY p.timeline_at DESC, p.article_id DESC`
       : [],
     poolTotal(topic, now),
@@ -390,7 +390,7 @@ export async function loadFollowingItems(
     if (seats.length > limit) hasMore = true;
   }
   const rows = all.size
-    ? await sql<ItemRow[]>`SELECT ${ITEM_COLUMNS} ${ITEM_FROM}
+    ? await sql<ItemRow[]>`SELECT ${FEED_ITEM_COLUMNS} ${ITEM_FROM}
         WHERE p.article_id = ANY(${[...all]}::text[]) AND ${seatedCondition(at)}
         ORDER BY p.timeline_at DESC, p.article_id DESC`
     : [];

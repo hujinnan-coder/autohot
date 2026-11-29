@@ -5,6 +5,7 @@ import { STORY_INDEX_MIN_REPORTS, type FeedItemSummary, type ItemSummary, type M
 import { POLICY } from "@aihot/site";
 import { sql, type Db } from "../db.ts";
 import { isChineseText } from "../lib/text.ts";
+import type { MediaItem } from "../content/materials.ts";
 import { isEmptyOrLinkOnly, withXArticle } from "../content/posts.ts";
 import { readerWeiboLink } from "./links.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
@@ -52,6 +53,7 @@ export interface ItemRow {
   zh_text: string | null;
   /** Chinese translation of the post an X post quotes. */
   quoted_zh: string | null;
+  media?: MediaItem[] | null;
 }
 
 /** Columns every item listing selects. Internal judgement details never leave this layer. */
@@ -67,6 +69,9 @@ export const ITEM_COLUMNS = sql`
   st.public_id::text AS story_public_id, st.title AS story_title,
   CASE WHEN p.channel = 'x' AND NOT p.suppress_original THEN tr.body_text END AS zh_text,
   CASE WHEN NOT p.suppress_original THEN qt.text_zh END AS quoted_zh`;
+
+export const FEED_ITEM_COLUMNS = sql`${ITEM_COLUMNS},
+  CASE WHEN p.channel = 'weibo' AND NOT p.suppress_original THEN a.media END AS media`;
 
 /** Public API listings never render article bodies, X media or story metadata. */
 export type ApiItemRow = Pick<ItemRow, "id" | "title" | "original_title" | "summary" | "source_name" | "url" | "published_at" | "discovered_at" | "category" | "score" | "selected" | "reason">;
@@ -226,6 +231,17 @@ export function toItemSummary(row: ItemRow): ItemSummary {
 export function toFeedItemSummary(row: ItemRow): FeedItemSummary {
   const item = toItemSummary(row);
   const x = showsPost(row) ? xView(row, true) : null;
+  const weiboMedia: MediaView[] = [];
+  if (item.channel === "weibo" && !row.suppress_original) {
+    for (const m of row.media ?? []) {
+      if (m.kind !== "image") continue;
+      const view = mediaView(m, "card", true);
+      if (!view) continue;
+      const { width, height, ...image } = view;
+      weiboMedia.push({ ...image, ...(width != null ? { width } : {}), ...(height != null ? { height } : {}) });
+      if (weiboMedia.length === 3) break;
+    }
+  }
   return {
     id: item.id, title: item.title, summary: item.summary ?? (x?.text || null), reason: item.reason,
     source: item.source, publishedAt: item.publishedAt, timelineAt: item.timelineAt,
@@ -236,7 +252,10 @@ export function toFeedItemSummary(row: ItemRow): FeedItemSummary {
       quoted: x.quoted ? { authorName: x.quoted.authorName, handle: x.quoted.handle, text: x.quoted.text, translation: x.quoted.translation } : null,
     } : null,
     // Weibo posts render as social cards: the account name (not the feed's source label) next to the avatar.
-    weibo: item.channel === "weibo" ? { author: row.author ?? item.source.name } : null,
+    weibo: item.channel === "weibo" ? {
+      author: row.author ?? item.source.name,
+      ...(weiboMedia.length ? { media: weiboMedia } : {}),
+    } : null,
   };
 }
 

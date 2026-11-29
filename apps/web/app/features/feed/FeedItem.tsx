@@ -33,6 +33,7 @@ export interface FeedItemProps {
 
 export const FeedItem = memo(function FeedItem({ item, group, filters, read = false, onOpen, showTags = false, at, atDay }: FeedItemProps) {
   const isX = item.channel === "x" && !!item.x;
+  const media = isX ? item.x!.media : item.weibo?.media;
   const open = () => {
     rememberPreview(item);
     onOpen?.(item.id);
@@ -84,7 +85,7 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
         </>
       )}
 
-      {isX && item.x!.media.length > 0 && <MediaThumbs media={item.x!.media} className="mt-2.5" />}
+      {media?.length ? <MediaThumbs media={media} className="mt-2.5" /> : null}
       {isX && item.x!.quoted?.text && <QuotedLine quoted={item.x!.quoted} />}
 
       {(tags.length > 0 || (showTags && item.category)) && (

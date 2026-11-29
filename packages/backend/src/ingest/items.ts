@@ -2,7 +2,7 @@
 // rule as every other entrance: old or future-dated items and explicit backfill never count as
 // today's news and are never pushed. Unknown sources are created isolated, awaiting an operator.
 import { sql, type Tx } from "../db.ts";
-import { upsertMaterial } from "../content/materials.ts";
+import { upsertMaterial, type MediaItem } from "../content/materials.ts";
 import { queueProcessing } from "../jobs/content.ts";
 import { readPublicationDate } from "../sources/dates.ts";
 import { normalizeUrl } from "../lib/url.ts";
@@ -23,6 +23,7 @@ interface ItemIn {
   publishedAt?: unknown;
   author?: unknown;
   bodyText?: unknown;
+  media?: unknown;
   raw?: { _aihot?: { backfill?: boolean; baseline?: boolean } } & Record<string, unknown>;
 }
 
@@ -58,6 +59,16 @@ export async function ingestItems(
     seen.add(url);
     const publication = readPublicationDate(typeof it.publishedAt === "string" ? it.publishedAt : null, "+00:00");
     const flags = it.raw?._aihot ?? {};
+    const media: MediaItem[] = [];
+    if (Array.isArray(it.media)) {
+      for (const entry of it.media) {
+        if (entry?.kind !== "image" || typeof entry.url !== "string") continue;
+        const image = URL.parse(entry.url);
+        if (!image || !/^https?:$/.test(image.protocol) || !image.hostname.endsWith(".sinaimg.cn")) continue;
+        media.push({ url: image.href, kind: "image" });
+        if (media.length === 9) break;
+      }
+    }
     const res = await upsertMaterial({
       sourceId: source.id,
       // Normalize only for deduplication. Ownership needs the reported origin (including www and
@@ -66,6 +77,7 @@ export async function ingestItems(
       title,
       author: typeof it.author === "string" ? it.author.slice(0, 200) : null,
       bodyText: collectorTx && typeof it.bodyText === "string" ? it.bodyText : undefined,
+      media: media.length ? media : undefined,
       ...publication,
       raw: it.raw ?? null,
       via: "ingest",

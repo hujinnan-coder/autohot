@@ -57,6 +57,18 @@ function postAvatar(article: Element | undefined): string | null {
   return null;
 }
 
+function postMedia(article: Element): Array<{ url: string; kind: "image" }> {
+  const urls = new Set<string>();
+  for (const img of article.querySelectorAll(".weibo-media img[src]")) {
+    const url = URL.parse(img.getAttribute("src") ?? "");
+    if (!url || !/^https?:$/.test(url.protocol) || !url.hostname.endsWith(".sinaimg.cn")) continue;
+    url.pathname = url.pathname.replace(/\/(?:orj360|thumb180|thumb300)(?=\/)/, "/large");
+    urls.add(url.href);
+    if (urls.size === 9) break;
+  }
+  return Array.from(urls, url => ({ url, kind: "image" }));
+}
+
 function postText(article: Element): string {
   for (const chrome of article.querySelectorAll("header, span.time, .tips-box, .weibo-media")) chrome.remove();
   for (const control of article.querySelectorAll("a, button")) {
@@ -83,6 +95,7 @@ export function parseTimeline(html: string, { now = new Date(), uid }: { now?: D
       .find(href => href && /^\/status\/\d+$/.test(href));
     const time = postHeader(article)?.querySelector("span.time") ?? article.querySelector("span.time:not(.weibo-media span)");
     const publishedAt = parseWeiboDisplayDate(time?.textContent ?? "", now)?.toISOString() ?? null;
+    const media = postMedia(article);
     const bodyText = postText(article);
     if (!bodyText) return [];
     if (!status && !profileUid) throw new Error("Weibo profile has no account UID");
@@ -93,6 +106,7 @@ export function parseTimeline(html: string, { now = new Date(), uid }: { now?: D
       bodyText,
       publishedAt,
       author,
+      ...(media.length ? { media } : {}),
       // 先收录转发正文，等拿到真实转发样本再拆分 retweeted_status。
       raw: verifiedReason ? { verified_reason: verifiedReason } : {},
     }];

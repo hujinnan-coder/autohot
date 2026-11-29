@@ -41,9 +41,32 @@ test("reads the posts, page author and signed avatar from a hydrated profile", (
   }
   assert.ok(items.some(item => item.bodyText.includes("关注和支持")));
   assert.equal(items.find(item => item.url.endsWith("/5369510837357649"))?.publishedAt, "2026-11-25T14:30:00.000Z");
+  assert.deepEqual(items.find(item => item.url.endsWith("/5370190923040007"))?.media, [
+    { kind: "image", url: "https://wx1.sinaimg.cn/large/001Un9Srly1ijgi54mc5tj60u013z42p02.jpg" },
+    { kind: "image", url: "https://wx2.sinaimg.cn/large/001Un9Srly1ijgi545xddj60u013z44902.jpg" },
+    { kind: "image", url: "https://wx2.sinaimg.cn/large/001Un9Srly1ijgi54f70lj60u013z0xt02.jpg" },
+  ]);
   assert.ok(avatar);
   assert.ok(new URL(avatar).searchParams.get("ssig"));
   assert.equal(parseTimeline(profile.replaceAll("ssig=", "unsigned="), { now: renderedAt }).avatar, null);
+});
+
+test("keeps up to nine distinct Weibo CDN images per post, upgrading only thumbnail path segments", () => {
+  const cdn = "https://wx1.sinaimg.cn";
+  const urls = [
+    `${cdn}/thumb180/a.jpg?name=thumb300`, `${cdn}/large/a.jpg?name=thumb300`,
+    `${cdn}/album/thumb300/b.jpg`, `${cdn}/mw690/c.jpg`, `${cdn}/mw2000/d.jpg`, `${cdn}/other/e.jpg`,
+    "https://sinaimg.cn/large/root.jpg", "https://wx1.sinaimg.cn.example.org/large/other.jpg", "ftp://wx1.sinaimg.cn/large/a.jpg",
+    ...Array.from({ length: 5 }, (_, i) => `http://wx2.sinaimg.cn/large/${i}.jpg`),
+  ];
+  const html = `<article class="weibo-main"><p>微博正文</p><img src="${cdn}/large/outside.jpg">
+    <div class="weibo-media">图片控件${urls.map(url => `<img src="${url}">`).join("")}</div></article>`;
+  const [item] = parseTimeline(html, { uid: "123" }).items;
+  assert.equal(item?.bodyText, "微博正文");
+  assert.deepEqual(item?.media, [
+    `${cdn}/large/a.jpg?name=thumb300`, `${cdn}/album/large/b.jpg`, `${cdn}/mw690/c.jpg`, `${cdn}/mw2000/d.jpg`, `${cdn}/other/e.jpg`,
+    ...Array.from({ length: 4 }, (_, i) => `http://wx2.sinaimg.cn/large/${i}.jpg`),
+  ].map(url => ({ kind: "image", url })));
 });
 
 test("reads relative dates from post headers and keeps a short post URL when its age changes", () => {
