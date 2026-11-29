@@ -77,6 +77,10 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
       // Mode 1 bodies are light HTML (paragraphs and image tags).
       const html = body?.content ? sanitizeBody(body.content, p.url) : null;
       const text = body?.content ? stripTags(body.content) : null;
+      // 引用性配图口径（同 og:image 先例，2026-11-29 站长批准）：列表层给的文章封面优先，
+      // 正文首图兜底。只作卡片封面，不代表正文可全文展示（公众号仍是 C 档版权口径）。
+      const firstBodyImage = html?.match(/https:\/\/mmbiz\.qpic\.cn\/[^"'\s<>]+/)?.[0] ?? null;
+      const coverImage = p.cover_url ?? firstBodyImage;
       const res = await upsertMaterial({
         sourceId,
         url: p.url,
@@ -88,6 +92,7 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
         bodyHtml: html,
         bodyText: text || null,
         bodyStatus: text ? "ok" : "none",
+        media: coverImage ? [{ url: coverImage, kind: "image" as const }] : undefined,
         via: "fetch",
         backfill: firstCheck ? "first-import" : null,
         raw: {
