@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { identityKeyForUrl } from "@aihot/backend/lib/url";
 import { accounts, initialDueAccounts, nextDueAt, tickTime } from "../backend/accounts.ts";
+import { matchMblog } from "../backend/resolve-links.ts";
 import { parseTimeline, parseWeiboDate, parseWeiboDisplayDate, selectFirstScanItems, weiboUrlForIngest } from "../backend/timeline.ts";
 
 const profile = readFileSync(new URL("../fixtures/sample-profile.html", import.meta.url), "utf8");
@@ -64,6 +65,47 @@ test("short posts remain distinct after the ingest URL is normalized", () => {
   const identities = items.map(item => identityKeyForUrl(weiboUrlForIngest(item.url)));
   assert.equal(new Set(identities).size, items.length);
   assert.ok(identities.every(Boolean));
+});
+
+test("matches a Weibo post by its exact text", () => {
+  const post = { mid: "5370288431696843", text: "这个雪季，你最期待的是什么？" };
+  assert.equal(matchMblog(post.text, [post]), post);
+});
+
+test("matches a Weibo post with HTML, topic decorations and extra whitespace", () => {
+  const post = {
+    mid: "5370288431696843",
+    text: '<a href="/search">#冬日出行#</a><br><span>新车今天发布</span>&nbsp;\n  欢迎试驾',
+  };
+  assert.equal(matchMblog("新车今天发布 欢迎试驾", [post]), post);
+});
+
+test("matches a 60-character article prefix against a truncated Weibo post", () => {
+  const articleText = "新车今天发布，欢迎到店了解配置和试驾安排。".repeat(5);
+  const post = { mid: "5370288431696843", text: `${articleText.slice(0, 72)}…<a href="/status/5370288431696843">全文</a>` };
+  assert.equal(matchMblog(articleText.slice(0, 60), [post]), post);
+});
+
+test("prefers the longer match and greedily assigns an available Weibo post only once", () => {
+  const older = { mid: "5370288431696843", text: "新车试驾开放，首批门店已上线。" };
+  const newer = { mid: "5370288431696844", text: "新车试驾开放，第二批门店名单明天公布。" };
+  const available = [older, newer];
+  const first = matchMblog("新车试驾开放", available);
+  const second = matchMblog("新车试驾开放", available.filter(post => post.mid !== first?.mid));
+  assert.deepEqual([first, second], [newer, older]);
+});
+
+test("uses the closest Weibo post date to break ties between equally long matches", () => {
+  const text = "新车试驾开放，欢迎预约。";
+  const older = { mid: "5370288431696843", text, createdAt: new Date("2026-11-26T10:00:00Z") };
+  const newer = { mid: "5370288431696844", text, createdAt: new Date("2026-11-28T10:00:00Z") };
+  assert.equal(matchMblog(text, [older, newer], new Date("2026-11-28T10:01:00Z")), newer);
+});
+
+test("returns null for a Weibo post with no match or an empty article prefix", () => {
+  const post = { mid: "5370288431696843", text: "这个雪季，你最期待的是什么？" };
+  assert.equal(matchMblog("新车试驾开放", [post]), null);
+  assert.equal(matchMblog("", [post]), null);
 });
 
 test("Weibo calendar dates use Beijing time and roll back a year only beyond one day", () => {

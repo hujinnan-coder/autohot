@@ -6,6 +6,7 @@
     "./server": "./server.ts"
   },
   "dependencies": {
-    "@aihot/backend": "*"
+    "@aihot/backend": "*",
+    "playwright-core": "^1.61.1"
   }
 }
