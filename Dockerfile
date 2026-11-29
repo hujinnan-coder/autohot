@@ -3,7 +3,9 @@
 FROM node:24.22-trixie-slim AS base
 WORKDIR /app
 # pg_dump for the optional database backups (Debian's client matches the PostgreSQL 17 server in compose).
-RUN apt-get update \
+# deb.debian.org 从国内拉很慢，换阿里云镜像（构建机上实测 50+ 分钟 → 分钟级）。
+RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends postgresql-client ca-certificates chromium \
  && rm -rf /var/lib/apt/lists/*
 
