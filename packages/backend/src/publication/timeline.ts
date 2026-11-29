@@ -2,6 +2,7 @@
 // keep their own cards. Each ordinary fact is dated by its representative's timeline time.
 import type { GroupInfo, TimelineCard, TimelineFilters, TimelineResponse } from "@aihot/contracts/site";
 import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
+import { DEPLOYMENT } from "@aihot/site";
 import { sql } from "../db.ts";
 import { cachedByKey } from "../lib/cache.ts";
 import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
@@ -66,7 +67,25 @@ async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
     const position = gk.startsWith("f") ? pickRepresentative(rows).sort_at : rows[0]!.sort_at;
     return { gk, anchor: position.getTime() };
   }).sort((a, b) => b.anchor - a.anchor || (a.gk < b.gk ? 1 : a.gk > b.gk ? -1 : 0));
-  return rows;
+  return capDailyCards(rows);
+}
+
+/**
+ * 每个北京日最多 DEPLOYMENT.timelineDailyCap 张卡（rows 已按 anchor 降序，保留每天最靠前的）：
+ * 门槛之下的报道大量过线时，同一天的卡远超读者读完的量，其余报道仍公开，折在各自事件页里。
+ * 精选页的天数计数与游标分页都读裁剪后的序列。
+ */
+function capDailyCards(rows: { gk: string; anchor: number }[]): { gk: string; anchor: number }[] {
+  const cap = DEPLOYMENT.timelineDailyCap;
+  if (!cap || rows.length <= cap) return rows;
+  const seen = new Map<string, number>();
+  return rows.filter((r) => {
+    const day = beijingDate(new Date(r.anchor));
+    const n = seen.get(day) ?? 0;
+    if (n >= cap) return false;
+    seen.set(day, n + 1);
+    return true;
+  });
 }
 
 /** Counts requested Beijing days over anchors already sorted newest first. */

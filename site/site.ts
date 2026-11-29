@@ -302,6 +302,12 @@ export const DEPLOYMENT = {
    * null 就用 .data/gold.jsonl 的全部样本（最多 200 条），在 40–90 之间扫描。
    */
   selectionGold: null as null | { file: string; sample: number; split: string; sweep: [number, number] },
+  /**
+   * 精选页每个北京日最多展示的事件卡数（阅读组算一张卡；RSS 与公开 API 的精选模式不受限）。
+   * 精选门槛之下的报道大量过线时，同一天的卡会远超读者读完的量：只出当天最靠前的这些，
+   * 其余报道仍公开，折在各自事件页里。null 不限。站长 2026-11-29 定：精选页每天 24–40 条。
+   */
+  timelineDailyCap: 40 as number | null,
 };
 
 /** RSS 订阅源的说明里随站点而变的说法。 */

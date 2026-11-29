@@ -58,3 +58,16 @@ test('WeChat post identity uses the publisher and mid/idx across signatures and 
   for(const url of ['https://mp.weixin.qq.com/s/short','https://example.com/s?__biz=publisher%3D%3D&mid=224700001&idx=1'])
     assert.equal(identityKeyForUrl(url),'url:'+normalizeUrl(url));
 });
+
+// Auto Bild's CMS rewrites the slug hash of the same article (the trailing id stays): identity keeps the id only.
+test('Auto Bild article identity follows the trailing article id across slug rewrites',()=>{
+  const rewritten=['https://www.autobild.de/artikel/das-goldene-lenkrad-2026-f58bdd9-28883317.html',
+    'https://www.autobild.de/artikel/das-goldene-lenkrad-2026-ac59391-28883317.html',
+    'https://autobild.de/artikel/eadl-test-b2ffd89-28883317.html'];
+  for(const url of rewritten) assert.equal(identityKeyForUrl(url),'url:https://autobild.de/artikel/28883317.html',url);
+  assert.equal(identityKeyForUrl('https://autobild.de/artikel/anderer-beitrag-123456-28883318.html'),
+    'url:https://autobild.de/artikel/28883318.html');
+  // Other hosts with the same URL shape keep their full identity.
+  assert.equal(identityKeyForUrl('https://newsroom.porsche.com/en/2026/story-a1b2c3-12345.html'),
+    'url:'+normalizeUrl('https://newsroom.porsche.com/en/2026/story-a1b2c3-12345.html'));
+});

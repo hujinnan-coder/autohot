@@ -1,6 +1,7 @@
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { DEPLOYMENT } from "@aihot/site";
 import { closeDb, sql } from "@aihot/backend/db";
 import { beijingDate, beijingMidnight, monthDay } from "@aihot/contracts/time";
 import { countTimelineDays, loadTimeline } from "@aihot/backend/publication/timeline";
@@ -65,6 +66,17 @@ test("deterministic varied timelines match the full-scan reference", () => {
 });
 
 test("real grouped timeline pagination keeps whole-day counts across midnight", async () => {
+  // The pagination semantics are tested without the daily card cap (restored below).
+  const cap = DEPLOYMENT.timelineDailyCap;
+  DEPLOYMENT.timelineDailyCap = null;
+  try {
+    await paginationAcrossMidnight();
+  } finally {
+    DEPLOYMENT.timelineDailyCap = cap;
+  }
+});
+
+async function paginationAcrossMidnight() {
   const T = tag();
   const source = `day-counts-${T}`;
   const facts: number[] = [];
@@ -114,4 +126,40 @@ test("real grouped timeline pagination keeps whole-day counts across midnight", 
   assert.deepEqual(seen, groups.map(group => group.key));
   const empty = await loadTimeline({ channel: "all", category: null, tag: `${T}-empty`, now });
   assert.deepEqual([empty.cards, empty.dayCounts, empty.nextCursor], [[], {}, null]);
+}
+
+test("the daily card cap keeps only the day's leading cards and leaves other days whole", async () => {
+  const cap = DEPLOYMENT.timelineDailyCap;
+  DEPLOYMENT.timelineDailyCap = 3;
+  try {
+    const T = tag();
+    const source = `daily-cap-${T}`;
+    const now = new Date("2024-03-02T00:00:00Z");
+    await sql`INSERT INTO sources(id,name,kind,tier) VALUES(${source},'Daily cap','rss','T1')`;
+    const add = async (index: string, at: number) => {
+      const id = `${T}-cap-${index}`;
+      const date = new Date(at);
+      await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
+        VALUES(${id},${source},${id},'https://example.test/cap',${id},${date},${date})`;
+      await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,sort_at,eligible,selected,visible_after,visibility,tags)
+        VALUES(${id},${id},${source},'news','https://example.test/cap',${date},${date},${date},true,true,${date},'public',${[T]})`;
+    };
+    const busy = beijingMidnight("2024-02-29").getTime();
+    // Six leading cards on the busy day, two more much later that day; three cards the day after.
+    const anchors = [0, 1, 2, 3, 4, 5, 100, 101].map(offset => busy + offset * 1000)
+      .concat([busy + 86_400_000 + 1_000, busy + 86_400_000 + 2_000, busy + 86_400_000 + 3_000]);
+    for (let i = 0; i < anchors.length; i++) await add(String(i), anchors[i]!);
+
+    const data = await loadTimeline({ channel: "all", category: null, tag: T, now, limit: 20 });
+    const byDay = Object.groupBy(data.cards, card => beijingDate(card.anchorAt));
+    assert.deepEqual(Object.entries(byDay).map(([day, cards]) => [day, cards!.length]).sort(),
+      [["2024-02-29", 3], ["2024-03-01", 3]]);
+    // The day count names the kept cards, not the discarded ones.
+    assert.deepEqual(data.dayCounts, { "2024-02-29": 3, "2024-03-01": 3 });
+    // The busy day's newest three are the ones kept, the older five are not on the page.
+    assert.deepEqual(byDay["2024-02-29"]!.map(card => new Date(card.anchorAt).getTime()),
+      [busy + 101_000, busy + 100_000, busy + 5_000]);
+  } finally {
+    DEPLOYMENT.timelineDailyCap = cap;
+  }
 });

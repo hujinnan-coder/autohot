@@ -67,11 +67,17 @@ export function wechatPostUrl(url: string): string | null {
  * Identity of material at an address. `keepFragment` is for sources whose entries are sections of one
  * page (release notes: overview#september-24-2026): without it every section is the same article.
  */
+/** Auto Bild 的 CMS 给同一篇文章换 slug hash（尾号文章 ID 不变），完整 URL 会重复入库（2026-11-29：同一篇最多 6 行）。 */
+const AUTOBILD_ARTICLE_ID = /^https?:\/\/autobild\.de\/artikel\/.*?(\d{5,})\.html?$/i;
+
 export function identityKeyForUrl(url: string, opts: { keepFragment?: boolean } = {}): string | null {
   const tweet = tweetIdFromUrl(url);
   if (tweet) return `x:${tweet}`;
   const normalized = normalizeUrl(url);
   if (!normalized) return null;
+  // Identity only: the stored article URL keeps the real address readers open.
+  const autobild = AUTOBILD_ARTICLE_ID.exec(normalized);
+  if (autobild) return `url:https://autobild.de/artikel/${autobild[1]}.html`;
   const fragment = opts.keepFragment ? new URL(url.trim()).hash : "";
   return `url:${wechatPostUrl(normalized) ?? normalized}${fragment.length > 1 ? fragment : ""}`;
 }
