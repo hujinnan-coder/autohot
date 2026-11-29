@@ -103,6 +103,28 @@ test("Weibo feed cards show the first three proxied post images without requirin
   assert.deepEqual(toFeedItemSummary({ ...row, suppress_original: true }).weibo, { author: "账号名" });
 });
 
+test("selected feed cards prefer declared covers, then media wide enough for a hot card", () => {
+  const declared = "https://example.org/cover.jpg";
+  const fallback = "https://example.org/wide.jpg";
+  const row: ItemRow = {
+    ...feedRow, cover: { url: declared, width: null, height: null, alt: null }, media: [
+      { kind: "video", url: "https://example.org/video.mp4", width: 800 },
+      { kind: "image", url: "https://example.org/narrow.jpg", width: 479 },
+      { kind: "image", url: fallback, width: 480 },
+      { kind: "image", url: "https://example.org/later.jpg", width: 1200 },
+    ],
+  };
+  const cover = (url: string) => ({ url: proxiedImage(url, "thumb"), srcSet: proxiedImageSet(url, "hero") });
+  assert.deepEqual(toFeedItemSummary(row).cover, cover(declared));
+  assert.deepEqual(toFeedItemSummary({ ...row, cover: null }).cover, cover(fallback));
+  assert.deepEqual(toFeedItemSummary({ ...row, cover: null, media: [{ kind: "image", url: fallback }] }).cover, cover(fallback));
+  assert.equal(toFeedItemSummary({ ...row, selected: false }).cover, undefined);
+  assert.equal(toFeedItemSummary({ ...row, suppress_original: true }).cover, undefined);
+  const weiboImage = "https://wx1.sinaimg.cn/large/post.jpg";
+  const weibo = toFeedItemSummary({ ...row, channel: "weibo", media: [{ kind: "image", url: weiboImage }] });
+  assert.deepEqual(weibo.cover, { url: proxiedImage(weiboImage, "card"), srcSet: proxiedImageSet(weiboImage, "card") });
+});
+
 test("source tier and event ownership are separate; mentions of an entity do not establish authority", () => {
   const row = { body_mode: "full" as const, score: 70, timeline_at: now, source_tier: "T2", publisher_role: null, owner_entity_id: null, fact_subject: "Tesla" };
   const org = { ...row, source_tier: "T1_5", publisher_role: "organization", owner_entity_id: "tesla", score: 60 };

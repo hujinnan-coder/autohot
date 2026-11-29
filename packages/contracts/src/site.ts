@@ -89,6 +89,7 @@ export interface FeedItemSummary extends Pick<ItemSummary, "id" | "title" | "sum
   }) | null;
   /** A Weibo post renders as a social card: its author's name next to the source avatar (parts.tsx). */
   weibo: { author: string; media?: MediaView[] } | null;
+  cover?: { url: string; srcSet?: string } | null;
   /**
    * A selected report whose fact is represented by another report (全部动态 and search): that report,
    * so the card can say "同一件事，精选收录的是《…》" instead of claiming a seat of its own.

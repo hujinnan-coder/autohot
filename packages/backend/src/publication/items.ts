@@ -5,6 +5,7 @@ import { STORY_INDEX_MIN_REPORTS, type FeedItemSummary, type ItemSummary, type M
 import { POLICY } from "@aihot/site";
 import { sql, type Db } from "../db.ts";
 import { isChineseText } from "../lib/text.ts";
+import type { Cover } from "../content/cover.ts";
 import type { MediaItem } from "../content/materials.ts";
 import { isEmptyOrLinkOnly, withXArticle } from "../content/posts.ts";
 import { readerWeiboLink } from "./links.ts";
@@ -54,6 +55,7 @@ export interface ItemRow {
   /** Chinese translation of the post an X post quotes. */
   quoted_zh: string | null;
   media?: MediaItem[] | null;
+  cover?: Cover | null;
 }
 
 /** Columns every item listing selects. Internal judgement details never leave this layer. */
@@ -71,7 +73,8 @@ export const ITEM_COLUMNS = sql`
   CASE WHEN NOT p.suppress_original THEN qt.text_zh END AS quoted_zh`;
 
 export const FEED_ITEM_COLUMNS = sql`${ITEM_COLUMNS},
-  CASE WHEN p.channel = 'weibo' AND NOT p.suppress_original THEN a.media END AS media`;
+  CASE WHEN NOT p.suppress_original AND (p.channel = 'weibo' OR p.selected) THEN a.media END AS media,
+  CASE WHEN NOT p.suppress_original AND p.selected THEN a.cover END AS cover`;
 
 /** Public API listings never render article bodies, X media or story metadata. */
 export type ApiItemRow = Pick<ItemRow, "id" | "title" | "original_title" | "summary" | "source_name" | "url" | "published_at" | "discovered_at" | "category" | "score" | "selected" | "reason">;
@@ -227,6 +230,17 @@ export function toItemSummary(row: ItemRow): ItemSummary {
   };
 }
 
+function feedCover(row: ItemRow, weiboImage: MediaView | undefined): FeedItemSummary["cover"] {
+  if (!row.selected || row.suppress_original) return null;
+  if (weiboImage) return { url: weiboImage.url, srcSet: weiboImage.srcSet };
+  const picture = (source: string | undefined) => {
+    const url = proxiedImage(source, "thumb");
+    return url ? { url, srcSet: proxiedImageSet(source, "hero") ?? undefined } : null;
+  };
+  // 与热点卡一致：已知宽度至少 480，缺失宽度时按 800 处理。
+  return picture(row.cover?.url) ?? picture(row.media?.find(m => m.kind === "image" && (m.width ?? 800) >= 480)?.url);
+}
+
 /** Project the shared public article into the exact fields a site card renders. */
 export function toFeedItemSummary(row: ItemRow): FeedItemSummary {
   const item = toItemSummary(row);
@@ -242,6 +256,7 @@ export function toFeedItemSummary(row: ItemRow): FeedItemSummary {
       if (weiboMedia.length === 3) break;
     }
   }
+  const cover = feedCover(row, weiboMedia[0]);
   return {
     id: item.id, title: item.title, summary: item.summary ?? (x?.text || null), reason: item.reason,
     source: item.source, publishedAt: item.publishedAt, timelineAt: item.timelineAt,
@@ -256,6 +271,7 @@ export function toFeedItemSummary(row: ItemRow): FeedItemSummary {
       author: row.author ?? item.source.name,
       ...(weiboMedia.length ? { media: weiboMedia } : {}),
     } : null,
+    ...(cover ? { cover } : {}),
   };
 }
 

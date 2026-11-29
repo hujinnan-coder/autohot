@@ -6,6 +6,7 @@ import { memo } from "react";
 import { shortAddresses } from "@aihot/contracts/addresses";
 import { Link } from "react-router";
 import { IntentLink } from "../../components/ui/IntentLink";
+import { Picture } from "../../components/ui/Picture";
 import type { GroupInfo, FeedItemSummary, TimelineFilters } from "@aihot/contracts/site";
 import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import { ITEM_COPY } from "@aihot/site";
@@ -76,6 +77,9 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
         </p> : <IntentLink viewTransition to={`/items/${item.id}`} onClick={open} aria-label={`查看 ${item.x!.authorName} 的帖子`} className="absolute inset-0" />
       ) : (
         <>
+          {item.channel === "news" && item.cover && (
+            <Picture src={item.cover.url} srcSet={item.cover.srcSet} sizes="(min-width: 700px) min(1200px, calc(100vw - 170px)), (min-width: 640px) 608px, calc(100vw - 32px)" alt="" loading="lazy" decoding="async" className="mt-2 block h-40 w-full rounded-control border border-line-soft bg-bg-sunk object-cover" />
+          )}
           <h3 className={`mt-1.5 line-clamp-2 text-[17px] font-[650] leading-[1.5] lg:mt-2 lg:line-clamp-none lg:leading-[1.55] ${readTone(read, "text-ink")}`}>
             <IntentLink viewTransition to={`/items/${item.id}`} onClick={open} className="after:absolute after:inset-0 after:content-['']">
               {item.title}
