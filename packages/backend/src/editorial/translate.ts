@@ -207,7 +207,11 @@ export async function translateArticle(articleId: string, expectedRevision?: num
     for (const id of new Set(receiptIds)) await rejectReceivedResponse(id, `unusable translation: ${reason}`);
     return result({ status: "failed", reason });
   };
-  if (!row.selected || row.visibility !== "public" || row.body_mode !== "full" || row.suppress_original) {
+  // X posts read with their own text on the page (showsPost, xPostIsFullText=false), whatever the
+  // body mode: foreign posts get a translation next to the original. Article bodies still need a
+  // real full text; summary-mode articles have no body to translate.
+  if (!row.selected || row.visibility !== "public" || row.suppress_original
+      || (row.channel !== "x" && row.body_mode !== "full")) {
     return result({ status: "skipped", reason: "not a selected full-text item" });
   }
   const reviewer = editorialPolicy().reviewTranslation;
@@ -493,7 +497,8 @@ export async function translatePending(opts: { limit?: number; budgetMs?: number
       CASE WHEN p.channel='x' THEN coalesce(nullif(a.x_article->>'text',''),a.x_post->>'text',a.body_text) ELSE a.body_text END AS text
     FROM publications p JOIN articles a ON a.id = p.article_id
     LEFT JOIN translations tr ON tr.article_id = p.article_id AND tr.lang = 'zh'
-    WHERE p.selected AND p.visibility = 'public' AND p.body_mode = 'full' AND NOT p.suppress_original
+    WHERE p.selected AND p.visibility = 'public' AND NOT p.suppress_original
+      AND (p.body_mode = 'full' OR p.channel = 'x')
       AND (p.channel='x' OR a.body_html IS NOT NULL)
       AND (p.discovered_at > now() - interval '3 days'
            OR EXISTS (SELECT 1 FROM article_revisions r WHERE r.article_id = a.id AND r.revision = a.revision AND r.revision > 1
