@@ -16,7 +16,7 @@ import { publicCategoryCondition, exportTranslation, xView, type ItemRow } from 
 import { publicSourceName } from "./rules.ts";
 import { SELECTION } from "@aihot/industry/selection";
 import { browsedCondition, seatedCondition } from "./scope.ts";
-import { dailyUrl, itemUrl, periodUrl, siteUrl } from "./links.ts";
+import { dailyUrl, itemUrl, periodUrl, readerWeiboLink, siteUrl } from "./links.ts";
 
 interface FeedMeta {
   id: string;
@@ -123,7 +123,9 @@ function fullContent(r: FeedRow, aihot: string): string | null {
 function itemXml(r: FeedRow, includeContent: boolean): string {
   const aihot = itemUrl(r.id);
   const summary = r.summary ?? "";
-  const description = `<p>${escapeXml(summary)}</p>\n<p>🔗 <a href="${escapeXml(r.url)}">阅读原文</a></p>\n<p>via ${escapeXml(SITE.name)} · <a href="${aihot}">${aihot}</a></p>`;
+  // 微博短帖的合成地址对读者只会落在博主主页：订阅里同样改写成干净的博主地址。
+  const original = readerWeiboLink(r.url);
+  const description = `<p>${escapeXml(summary)}</p>\n<p>🔗 <a href="${escapeXml(original)}">阅读原文</a></p>\n<p>via ${escapeXml(SITE.name)} · <a href="${aihot}">${aihot}</a></p>`;
   const publicCategory = toPublicApiCategory(r.category);
   const category = publicCategory ? `\n      <category>${escapeXml(feedCategoryLabel(publicCategory))}</category>` : "";
   let content = "";
