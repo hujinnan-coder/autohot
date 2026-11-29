@@ -48,6 +48,14 @@ export function latestWeiboBySource<T extends { source_id: string; article_id: s
   return latest;
 }
 
+/** One happening, one card: once the non-Weibo press holds a fact, Weibo retellings of it fold like
+ * any other duplicate — an account post keeps neither the per-account seat nor the representative
+ * slot. Facts only Weibo reports, and independent sources, are untouched. */
+export function seatCandidates<T extends { channel: string; source_id: string }>(rows: T[]): T[] {
+  const press = rows.some((row) => row.channel !== "weibo");
+  return press ? rows.filter((row) => row.channel !== "weibo" || isIndependentSelectedSource(row.source_id)) : rows;
+}
+
 /** Public pool (/all): editorial sources, AI relevant, with usable copy or an original post. */
 export function isPoolEligible(input: {
   participationMode: string;

@@ -6,6 +6,7 @@ import { DEPLOYMENT } from "@aihot/site";
 import { sql } from "../db.ts";
 import { cachedByKey } from "../lib/cache.ts";
 import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
+import { seatCandidates } from "./rules.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
 import {
   ITEM_COLUMNS, ITEM_FROM, categoryCondition, channelCondition, tagCondition, toFeedItemSummary,
@@ -53,9 +54,9 @@ async function groupPool(q: TimelineQuery, now: Date, factIds: number[]) {
 const groupedAnchors = cachedByKey(binding, (q: TimelineQuery) => queryGroupedAnchors(q, new Date()), { freshMs: 5000, maxStaleMs: 5000, maxKeys: 50 });
 
 async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
-  type GroupMember = RepresentativeRow & { gk: string; sort_at: Date };
+  type GroupMember = RepresentativeRow & { gk: string; sort_at: Date; channel: string; source_id: string };
   const members = await sql<GroupMember[]>`
-    SELECT p.article_id AS id, p.sort_at, p.timeline_at, p.body_mode, p.score,
+    SELECT p.article_id AS id, p.sort_at, p.timeline_at, p.body_mode, p.score, p.channel, p.source_id,
       CASE WHEN p.fact_id IS NOT NULL AND ${ownFactEvidenceCondition()} AND ${foldableSelectionCondition()}
         THEN 'f' || p.fact_id::text ELSE 'a' || p.article_id END AS gk,
       ${REPRESENTATIVE_COLUMNS}
@@ -64,7 +65,7 @@ async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
   const groups = new Map<string, GroupMember[]>();
   for (const member of members) groups.set(member.gk, [...(groups.get(member.gk) ?? []), member]);
   const rows = [...groups].map(([gk, rows]) => {
-    const position = gk.startsWith("f") ? pickRepresentative(rows).sort_at : rows[0]!.sort_at;
+    const position = gk.startsWith("f") ? pickRepresentative(seatCandidates(rows)).sort_at : rows[0]!.sort_at;
     return { gk, anchor: position.getTime() };
   }).sort((a, b) => b.anchor - a.anchor || (a.gk < b.gk ? 1 : a.gk > b.gk ? -1 : 0));
   return capDailyCards(rows);
@@ -130,11 +131,11 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const factIds = page.filter((g) => g.gk.startsWith("f")).map((g) => Number(g.gk.slice(1)));
 
   // Read only ranking fields for the whole group; bodies, media and translations are hydrated for this page's representatives.
-  type Member = RepresentativeRow & Pick<ItemRow, "id"> & { fact_id: number };
+  type Member = RepresentativeRow & Pick<ItemRow, "id"> & { fact_id: number; channel: string; source_id: string };
   const [members, pool] = await Promise.all([
     factIds.length
       ? sql<Member[]>`
-        SELECT p.fact_id, p.article_id AS id, p.body_mode, p.score, p.timeline_at, ${REPRESENTATIVE_COLUMNS}
+        SELECT p.fact_id, p.article_id AS id, p.body_mode, p.score, p.timeline_at, p.channel, p.source_id, ${REPRESENTATIVE_COLUMNS}
         FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
         WHERE p.fact_id IN ${sql(factIds)}
           AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()} AND ${foldableSelectionCondition()} ${filterSql(q)}`
@@ -154,7 +155,7 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
     const factId = Number(g.gk.slice(1));
     const candidates = members.filter((m) => m.fact_id === factId);
     if (!candidates.length) continue;
-    const rep = pickRepresentative(candidates);
+    const rep = pickRepresentative(seatCandidates(candidates));
     const reports = pool.filter((r) => r.fact_id === factId);
     const repSource = reports.find((r) => r.article_id === rep.id)?.source_id;
     const group: GroupInfo = {

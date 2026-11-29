@@ -13,7 +13,7 @@ import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { editorialPolicy, emit } from "../modules.ts";
 import {
-  bodyModeOf, channelOf, displayTags, isIndexable, isPoolEligible, isSelectable, isIndependentSelectedSource, latestWeiboBySource, mayRedistribute, publicSourceName, type SourceFacts,
+  bodyModeOf, channelOf, displayTags, isIndexable, isPoolEligible, isSelectable, isIndependentSelectedSource, latestWeiboBySource, mayRedistribute, publicSourceName, seatCandidates, type SourceFacts,
 } from "./rules.ts";
 import { latestCompositeCondition, ownFactEvidenceCondition } from "./scope.ts";
 
@@ -189,10 +189,7 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
       (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds
     FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id WHERE p.fact_id = ${factId}`;
   const candidates = members.filter((m) => m.holds && !isIndependentSelectedSource(m.source_id)).map((m) => ({ ...m, score: m.score === null ? null : Number(m.score) }));
-  // A Weibo retelling of news the media already holds folds like any other report: account posts
-  // keep their per-account seat only when no non-Weibo report of the fact is selected.
-  const mediaHolds = candidates.some((m) => m.channel !== "weibo");
-  const rep = candidates.length ? pickRepresentative(mediaHolds ? candidates.filter((m) => m.channel !== "weibo") : candidates) : null;
+  const rep = candidates.length ? pickRepresentative(seatCandidates(candidates)) : null;
   const weibo = latestWeiboBySource(members.filter((m) => m.holds && m.channel === "weibo"));
   let own: "upsert" | "remove" | null = null;
   for (const m of members) {
@@ -200,8 +197,9 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
     if (sortAt.getTime() !== m.sort_at.getTime()) {
       await tx`UPDATE publications SET sort_at = ${sortAt}, revision = revision + 1, updated_at = now() WHERE article_id = ${m.article_id}`;
     }
+    const pressHolds = candidates.some((m) => m.channel !== "weibo");
     const seat = !m.holds || m.article_id === rep?.article_id
-      || (m.channel === "weibo" ? weibo.get(m.source_id) === m && (!mediaHolds || isIndependentSelectedSource(m.source_id)) : isIndependentSelectedSource(m.source_id));
+      || (m.channel === "weibo" ? weibo.get(m.source_id) === m && (!pressHolds || isIndependentSelectedSource(m.source_id)) : isIndependentSelectedSource(m.source_id));
     if (seat === m.seat) continue;
     await tx`UPDATE publications SET seat = ${seat} WHERE article_id = ${m.article_id}`;
     const change = await syncLedger(tx, m.article_id, now);

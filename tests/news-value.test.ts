@@ -132,6 +132,8 @@ test("a Weibo retelling cannot take the seat the media already holds; an all-Wei
   assert.deepEqual((await seats(retell))[0], { seat: false, selected: true }, "the retelling folds into the reading group, held seat or not");
   assert.equal((await seats(first.id))[0]!.seat, true);
   assert.notEqual((await sql`SELECT in_set FROM selected_state WHERE article_id=${retell}`)[0]?.in_set, true);
+  const { cards } = await loadTimeline({ channel: "all", category: null, tag: null, limit: 40, now: new Date(Date.now() + 1000) } as never);
+  assert.equal(cards.find((c) => c.group?.memberIds?.includes(retell))?.item.id, first.id, "the home card stands for the press report, not the higher-scoring retelling");
   const solo = await report(family(), "single", true, wbSource);
   assert.equal((await groupArticle(solo)).verdict, "new-story");
   assert.equal((await seats(solo))[0]!.seat, true, "a fact only Weibo reports still seats its account post");
