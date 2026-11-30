@@ -78,14 +78,22 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
       ) : (
         <>
           {item.channel === "news" && item.cover && (
-            <Picture src={item.cover.url} srcSet={item.cover.srcSet} sizes="(min-width: 700px) min(1200px, calc(100vw - 170px)), (min-width: 640px) 608px, calc(100vw - 32px)" alt="" loading="lazy" decoding="async" className="mt-2 block h-40 w-full rounded-control border border-line-soft bg-bg-sunk object-cover" />
+            <Picture src={item.cover.url} srcSet={item.cover.srcSet} sizes="(min-width: 640px) 608px, calc(100vw - 32px)" alt="" loading="lazy" decoding="async" className="mt-2 block h-36 w-full rounded-control border border-line-soft bg-bg-sunk object-cover lg:hidden" />
           )}
-          <h3 className={`mt-1.5 line-clamp-2 text-[17px] font-[650] leading-[1.5] lg:mt-2 lg:line-clamp-none lg:leading-[1.55] ${readTone(read, "text-ink")}`}>
-            <IntentLink viewTransition to={`/items/${item.id}`} onClick={open} className="after:absolute after:inset-0 after:content-['']">
-              {item.title}
-            </IntentLink>
-          </h3>
-          {item.summary && <p className="mt-1 line-clamp-2 text-[14.5px] leading-[1.7] text-ink-3 lg:mt-2 lg:line-clamp-3 lg:text-[15px] lg:leading-[1.75]">{shortAddresses(item.summary)}</p>}
+          <div className="lg:flex lg:items-start lg:gap-4">
+            <div className="min-w-0 flex-1">
+              <h3 className={`mt-1.5 line-clamp-2 text-[17px] font-[650] leading-[1.5] lg:mt-2 lg:line-clamp-none lg:leading-[1.55] ${readTone(read, "text-ink")}`}>
+                <IntentLink viewTransition to={`/items/${item.id}`} onClick={open} className="after:absolute after:inset-0 after:content-['']">
+                  {item.title}
+                </IntentLink>
+              </h3>
+              {item.summary && <p className="mt-1 line-clamp-2 text-[14.5px] leading-[1.7] text-ink-3 lg:mt-2 lg:line-clamp-3 lg:text-[15px] lg:leading-[1.75]">{shortAddresses(item.summary)}</p>}
+            </div>
+            {item.channel === "news" && item.cover && (
+              // 桌面上满宽封面会把卡片撑成巨幅横幅：标题右侧一张固定小缩略图（与下方多图行同高）。
+              <Picture src={item.cover.url} srcSet={item.cover.srcSet} sizes="168px" alt="" loading="lazy" decoding="async" className="mt-2 hidden h-[112px] w-[168px] shrink-0 rounded-control border border-line-soft bg-bg-sunk object-cover lg:mt-0 lg:block" />
+            )}
+          </div>
         </>
       )}
 
