@@ -30,6 +30,15 @@
 
 批量加源一天不超过 10 个，或把 `initialBackfillLimit`（新源首次回填条数）降到 5：一次性几十个源 × 10 条存量会撑爆当天的评分、精选和日报，当日运营数据全部失真。
 
+## 撤信源与改已入库源
+
+seed 只增不改（`ON CONFLICT DO NOTHING`）：部署时跑的 seed 只补新源，撤源、改 config、停用都不会从 `industry/sources.json` 同步到库——清单是账，库才是生效的地方。
+
+- 撤源不删清单条目：改成 `enabled: false` 带理由留在清单，同时停用本地库和生产库的 `sources` 行（停用即时生效，不用重启 worker）。只删清单条目，库里那行还开着会一直采下去（2026-11-30 和讯汽车：清单删了两天没人发现，175 条转载进了精选）。
+- 连历史内容一起清：`\copy` 备份该源 articles → 删 articles（级联清 analyses、publications、story_signals、fact_articles 等 12 张表）→ 删无支撑的 fact/story（story_aliases 无级联要先删，merged_into 指向待删的先置 NULL）→ 清悬空 embeddings（`kind='article' AND ref_id NOT IN (SELECT id FROM articles)`）。已发布上页面的先走编辑覆盖 withdrawn 下架。
+- 改已入库源的 config：seed 不覆盖，手动 UPDATE（postgres.js 的 `sql.json()`；`JSON.stringify` 直拼会双重编码）。
+- 撤完双向核对：库里 enabled 的源（weibo 系除外，它们只存在于库）必须都在清单里且 enabled，清单里 enabled 的也必须在库里。每日 09:30 巡检会报四类漂移（库开清单无、清单开库无、清单开库停、清单退役库仍开），出现即按上面补操作。
+
 ## 多会话共用这个检出时的规矩
 
 - 改 `industry/sources.json` 前先读一遍当前文件（别的会话可能刚加过条目，id 和末尾都在变），追加而不是重写；加完核对 id 无重复。
