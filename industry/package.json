@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./*": "./*.ts"
+    "./*": "./*.ts",
+    "./sources.json": "./sources.json"
   }
 }
