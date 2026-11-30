@@ -186,6 +186,10 @@ export interface SiteItemDetail extends ItemSummary {
   googleNoindex: boolean;
   markdownAvailable: boolean;
   group: GroupInfo | null;
+  /** Other listed reports of the same event (across its facts), best first; the event page holds all of them. */
+  storyReports: { id: string; title: string; sourceName: string; selected: boolean; timelineAt: string | null }[];
+  /** How many other reports the event carries beyond those listed. */
+  storyReportCount: number;
   hasTranslation: boolean;
   bodyLanguage: "zh" | "original";
   /** The pages its summary names (mentions.ts). */

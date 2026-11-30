@@ -597,6 +597,25 @@ function ItemView({ item, followups }: Loaded) {
             </p>
           )}
 
+          {item.story && item.storyReports.length > 0 && (
+            <section className="mt-6 border-t border-line pt-4">
+              <div className="mb-2 flex items-baseline justify-between gap-3">
+                <span className="text-[12px] font-semibold text-ink-3">同事件报道 · {item.storyReports.length}{item.storyReportCount > item.storyReports.length ? `（共 ${item.storyReportCount + 1} 家）` : ""}</span>
+                <Link viewTransition to={`/story/${item.story.publicId}`} className="text-[12px] text-ink-4 transition-colors hover:text-accent">事件全部 ›</Link>
+              </div>
+              <ul className="flex flex-col gap-1.5">
+                {item.storyReports.map((r) => (
+                  <li key={r.id} className="text-[14px] leading-[1.6]">
+                    <Link viewTransition to={`/items/${r.id}`} className="text-ink-2 transition-colors hover:text-accent">
+                      {r.title}
+                    </Link>
+                    <span className="ml-2 whitespace-nowrap text-[12px] text-ink-4">{r.sourceName}{r.selected ? " · 精选" : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {item.group && item.group.reportCount > 1 && (
             <div className="mt-5">
               <div className="hidden lg:block"><GroupSources group={item.group} parentId={item.id} /></div>
