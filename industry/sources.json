@@ -2274,7 +2274,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T1",
+      "tier": "EXCLUDE_MP",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
