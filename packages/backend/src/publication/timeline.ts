@@ -12,7 +12,7 @@ import {
   FEED_ITEM_COLUMNS, ITEM_FROM, categoryCondition, channelCondition, tagCondition, toFeedItemSummary,
   type ItemRow,
 } from "./items.ts";
-import { evidenceCondition, foldableSelectionCondition, listedCondition, ownFactEvidenceCondition, selectedCondition } from "./scope.ts";
+import { compositeCondition, evidenceCondition, foldableSelectionCondition, listedCondition, ownFactEvidenceCondition, selectedCondition } from "./scope.ts";
 
 export interface TimelineQuery extends TimelineFilters {
   cursor?: string | null;
@@ -61,7 +61,10 @@ async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
         THEN 'f' || p.fact_id::text ELSE 'a' || p.article_id END AS gk,
       ${REPRESENTATIVE_COLUMNS}
     FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
-    WHERE ${selectedCondition(now)} ${filterSql(q)}`;
+    -- A composite (multi-topic) analysis has no fact of its own; its lead topic's own card is
+    -- on the same screen, so the retelling card would sit right next to it. It still shows on
+    -- fact pages (mention), the browse stream and feeds; only its own home-timeline card folds.
+    WHERE ${selectedCondition(now)} AND NOT ${compositeCondition()} ${filterSql(q)}`;
   const groups = new Map<string, GroupMember[]>();
   for (const member of members) groups.set(member.gk, [...(groups.get(member.gk) ?? []), member]);
   const rows = [...groups].map(([gk, rows]) => {
