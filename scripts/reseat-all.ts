@@ -9,6 +9,7 @@ import { seatCandidates } from "../packages/backend/src/publication/rules.ts";
 import { isIndependentSelectedSource } from "../packages/backend/src/publication/rules.ts";
 import { ownFactEvidenceCondition } from "../packages/backend/src/publication/scope.ts";
 import { installModules } from "../packages/backend/src/modules.ts";
+import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
 
 type Row = RepresentativeRow & {
   fact_id: number; article_id: string; source_id: string; channel: string;
@@ -16,7 +17,7 @@ type Row = RepresentativeRow & {
 };
 
 const apply = process.argv.includes("--apply");
-installModules([]);
+installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
 
 const members = await sql<Row[]>`
   SELECT p.fact_id, p.article_id, p.source_id, p.channel, p.selected, p.visibility, p.seat,
