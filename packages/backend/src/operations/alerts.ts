@@ -14,10 +14,12 @@
 // The shared hub owns serial execution and retry; accepted events are never dispatched again here.
 // Delivery goes through sendAlert (alert webhook or ops chat, internal-chat fallback; off unless FEISHU_INTERNAL_ENABLED).
 import { randomUUID } from "node:crypto";
+import { statfs } from "node:fs/promises";
 import type { AdminCosts } from "@aihot/contracts/admin";
 import { addDays, beijingAt, beijingDate, beijingDay, beijingMidnight, beijingStamp, isValidDate, isoWeekLabel, isoWeekRange, monthRange } from "@aihot/contracts/time";
 import { ALERTS, EDITION_TIMES } from "@aihot/site";
 import { audit } from "../audit.ts";
+import { config, isProduction } from "../config.ts";
 import { sql } from "../db.ts";
 import { agentConfigured, agentTransportFindings, flushAgentEvents, handoffs, wakeAgent, wakeDigest } from "../notify/agent.ts";
 import { duration, formatAlert, formatRecovery, formatReturn, sendAlert, type Finding, type Level } from "../notify/feishu.ts";
@@ -69,6 +71,8 @@ const CHECKS: Check[] = [
   jinaMonthlyCost,
   refusedDeliveries,
   backupAge,
+  interruptedRuns,
+  diskSpace,
   upstreamFindings,
   moduleAlerts,
   // Follow-ups
@@ -267,6 +271,94 @@ async function backupAge(now: number): Promise<Finding[]> {
     return [{ key: "backup.stale", level: "later", title: "数据库备份超过一天没成功", detail: b ? `最近一次 ${beijingStamp(b.value.at)}${state ? `（${state}）` : ""}；看 ops.backup` : "还没有成功的备份记录" }];
   }
   return [];
+}
+
+/**
+ * A process that stopped mid-run (the kernel's memory limit, a stop that did not wait for the drain)
+ * leaves its runs to the next start, which only closes them: a paid answer in flight is lost, and a
+ * backup is not made again. Production, 2026-11-28 to 12-02: 14 such exits left 38 runs, 8 of them
+ * backups, and the runs' own records said "skipped", which no alert reads.
+ */
+async function interruptedRuns(now: number): Promise<Finding[]> {
+  const [r] = await sql<{ runs: number; exits: number; first: Date | null; jobs: string[] | null; fetches: number }[]>`
+    SELECT count(*) AS runs, count(DISTINCT before->'detail'->'owner'->>'birth') AS exits, min(created_at) AS first,
+      array_agg(DISTINCT before->>'job') FILTER (WHERE subject LIKE 'job_runs:%') AS jobs,
+      count(*) FILTER (WHERE subject LIKE 'fetch_runs:%') AS fetches
+    FROM audit_log WHERE action = 'run.interrupted'
+      AND created_at > ${new Date(now - DAY_MS)} AND created_at <= ${new Date(now)}`;
+  if (!r?.runs) return [];
+  const work = [...(r.jobs ?? []), ...(r.fetches ? [`${r.fetches} 次信源抓取`] : [])].join("、");
+  return [{
+    key: "ops.interrupted",
+    level: "today",
+    title: `后台进程意外退出，${r.runs} 个任务被中断`,
+    impact: "被打断的付费请求结果未知；备份等定时任务可能未能完成",
+    heals: "进程已自动重启；部分队列任务可能重试，需核对最近备份和任务记录",
+    action: "转给 AI 处理",
+    detail: `过去 24 小时退出 ${r.exits} 次；中断的任务：${work}。多为内存不足：看容器的内存上限和退出码`,
+    since: r.first ?? undefined,
+  }];
+}
+
+const DISK_USED_ALERT = 0.85;
+
+/** How much of the disk holding `dir` is in use, in bytes; null where it cannot be read, or reads nonsense. */
+export async function diskUse(dir: string, read: (dir: string) => Promise<{ blocks: number; bsize: number; bavail: number }> = statfs): Promise<{ used: number; total: number } | null> {
+  try {
+    const s = await read(dir);
+    const block = Number(s.bsize), blocks = Number(s.blocks), avail = Number(s.bavail);
+    if (!(Number.isFinite(block) && Number.isFinite(blocks) && Number.isFinite(avail) && block > 0 && blocks > 0 && avail >= 0 && avail <= blocks)) return null;
+    // Space reserved for root is nobody's to write with: what is left for the site is bavail.
+    return { used: (blocks - avail) * block, total: blocks * block };
+  } catch {
+    return null;
+  }
+}
+
+const gigabytes = (bytes: number) => `${Math.round(bytes / 1024 ** 3)} GB`;
+
+/** A reading that can be judged: finite, positive, and not claiming more used than there is. */
+const readable = (use: { used: number; total: number }) =>
+  Number.isFinite(use.used) && Number.isFinite(use.total) && use.total > 0 && use.used >= 0 && use.used <= use.total;
+
+/** A disk nearly full, as the owner's to clear today; `use` as diskUse reports it. */
+export function diskFinding(use: { used: number; total: number }, dir: string = config.dataDir): Finding[] {
+  if (!readable(use) || use.used / use.total < DISK_USED_ALERT) return [];
+  return [{
+    key: "disk.usage",
+    level: "today",
+    title: `服务器磁盘快满了（已用 ${Math.round(use.used / use.total * 100)}%）`,
+    impact: "磁盘写满后数据库停止写入：网站不再更新，备份失败",
+    heals: "不会",
+    action: "转给 AI 处理",
+    detail: `数据目录 ${dir} 所在磁盘已用 ${gigabytes(use.used)} / ${gigabytes(use.total)}；先看 Docker 构建缓存和系统日志`,
+  }];
+}
+
+/** An incident already told, when its disk can no longer be read: the same problem, without a number. */
+function diskUnreadable(dir: string = config.dataDir): Finding {
+  return {
+    key: "disk.usage",
+    level: "today",
+    title: "服务器磁盘快满了（用量读不到）",
+    impact: "磁盘写满后数据库停止写入：网站不再更新，备份失败",
+    heals: "不会",
+    action: "转给 AI 处理",
+    detail: `数据目录 ${dir} 所在磁盘的用量这次读不到，上次的告警不算解除；登录服务器用 df -h 查看`,
+  };
+}
+
+/** A reading that went missing is not a disk that recovered: an incident already told stays open until
+ * a reading is below the line, and none starts without a reading. A reading that makes no sense counts
+ * as none. */
+export function diskCheck(use: { used: number; total: number } | null, open: AlertState, dir: string = config.dataDir): Finding[] {
+  if (use && readable(use)) return diskFinding(use, dir);
+  return open["disk.usage"] ? [diskUnreadable(dir)] : [];
+}
+
+/** The disk the data directory is on. Production alone: a development machine's own disk is not the site's. */
+export async function diskSpace(_now: number, open: AlertState): Promise<Finding[]> {
+  return isProduction ? diskCheck(await diskUse(config.dataDir), open) : [];
 }
 
 /**

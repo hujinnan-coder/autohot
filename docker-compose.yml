@@ -86,7 +86,9 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1g
+          # pg_dump of the backup runs inside this budget next to the worker's own heap. At 1g the
+          # kernel killed the worker (exit 137) a minute into every backup and at daytime peaks.
+          memory: 2g
 
   web:
     <<: *app

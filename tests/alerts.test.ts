@@ -4,9 +4,11 @@ import { stub, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, before, test, type TestContext } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
+import { audit } from "@aihot/backend/audit";
+import { isProduction } from "@aihot/backend/config";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
-import { checkAlerts, collectFindings, providerStops, sendDigest } from "@aihot/backend/operations/alerts";
+import { checkAlerts, collectFindings, diskCheck, diskFinding, diskUse, providerStops, sendDigest } from "@aihot/backend/operations/alerts";
 import { CAPABILITIES, invalidateModelCache, modelFor, modelRoute, stepsOnService } from "@aihot/backend/editorial/models";
 import { installModules, serverModules } from "@aihot/backend/modules";
 import { MODELS } from "@aihot/backend/providers/llm";
@@ -677,4 +679,56 @@ test("a refusal first seen after switching models survives the first-hour window
     invalidateModelCache();
     await sql`DELETE FROM receipts WHERE id=${r!.id}`;
   }
+});
+
+test("a process that stopped mid-run is told that day, by the runs it left", async () => {
+  // The runs' own records say "skipped" (jobs/runs.ts closes them without repeating the work); only the
+  // audit trail says a process was cut off. Dated far in the past, so no other test's window sees the rows.
+  const now = Date.parse("2020-01-02T06:00:00Z");
+  const reason = `test interrupted ${T}`;
+  assert.equal((await collectFindings(now)).some(f => f.key === "ops.interrupted"), false);
+  const left = (job: string, exit: string) =>
+    audit("ops.recover", "run.interrupted", `job_runs:${job}:${exit}`, reason, { job, detail: { owner: { birth: exit } } }, { status: "skipped" });
+  await left("ops.backup", "boot:p1");
+  await left("ops.backup", "boot:p2");
+  await left("weibo-monitor.scan", "boot:p2");
+  await audit("ops.recover", "run.interrupted", "fetch_runs:7", reason, { source_id: "s", detail: { owner: { birth: "boot:p2" } } }, { status: "skipped" });
+  await sql`UPDATE audit_log SET created_at = ${new Date(now - 3600_000)} WHERE action = 'run.interrupted' AND reason = ${reason}`;
+  try {
+    const found = (await collectFindings(now)).filter(f => f.key === "ops.interrupted");
+    assert.equal(found.length, 1);
+    assert.deepEqual([found[0]!.level, found[0]!.title], ["today", "后台进程意外退出，4 个任务被中断"]);
+    assert.equal(found[0]!.since?.toISOString(), new Date(now - 3600_000).toISOString());
+    for (const part of ["退出 2 次", "ops.backup", "weibo-monitor.scan", "1 次信源抓取"]) assert.ok(found[0]!.detail!.includes(part), part);
+    assert.equal((await collectFindings(now - 2 * 3600_000)).some(f => f.key === "ops.interrupted"), false, "future rows are outside the window");
+    assert.equal((await collectFindings(now + 25 * 3600_000)).some(f => f.key === "ops.interrupted"), false, "a day without an exit closes it");
+  } finally {
+    await sql`DELETE FROM audit_log WHERE action = 'run.interrupted' AND reason = ${reason}`;
+  }
+});
+
+test("a disk nearly full is the owner's to clear that day; a development machine's disk is not reported", async () => {
+  assert.deepEqual(diskFinding({ used: 33.9 * 1024 ** 3, total: 40 * 1024 ** 3 }), []);
+  assert.deepEqual(diskFinding({ used: NaN, total: 40 * 1024 ** 3 }), [], "a reading that is not a number is no finding");
+  assert.deepEqual(diskFinding({ used: 1, total: 0 }), []);
+  const [full] = diskFinding({ used: 34 * 1024 ** 3, total: 40 * 1024 ** 3 }, "/data");
+  assert.deepEqual([full?.key, full?.level, full?.title], ["disk.usage", "today", "服务器磁盘快满了（已用 85%）"]);
+  assert.match(full!.detail!, /\/data 所在磁盘已用 34 GB \/ 40 GB/);
+  const empty = { type: 0, bfree: 100, bavail: 100, files: 0, ffree: 0 };
+  assert.deepEqual(await diskUse("/data", async () => ({ ...empty, bsize: 4096, blocks: 1000 })), { used: 900 * 4096, total: 1000 * 4096 });
+  assert.equal(await diskUse("/data", async () => { throw new Error("EACCES"); }), null);
+  assert.equal(await diskUse("/data", async () => ({ ...empty, bsize: 0, blocks: 0 })), null);
+  assert.equal(await diskUse("/data", async () => ({ ...empty, bsize: 4096, blocks: 100, bavail: 101 })), null, "more free than there is reads as nothing");
+  // The check itself reads the disk of the data directory, in production only.
+  if (!isProduction) assert.equal((await collectFindings(Date.now())).some(f => f.key === "disk.usage"), false);
+  // A reading that went missing does not close an incident already told, nor start one.
+  const told = { "disk.usage": { title: "服务器磁盘快满了（已用 85%）", since: new Date().toISOString() } };
+  assert.deepEqual(diskCheck(null, {}), [], "nothing is told without a reading");
+  for (const nonsense of [null, { used: NaN, total: 100 }, { used: -1, total: 100 }]) {
+    const [kept] = diskCheck(nonsense, told, "/data");
+    assert.deepEqual([kept?.key, kept?.level, kept?.title], ["disk.usage", "today", "服务器磁盘快满了（用量读不到）"], `reading ${JSON.stringify(nonsense)}`);
+    assert.match(kept!.detail!, /\/data 所在磁盘的用量这次读不到/);
+    assert.doesNotMatch(kept!.detail!, /\d%/);
+  }
+  assert.equal(diskCheck({ used: 33.9 * 1024 ** 3, total: 40 * 1024 ** 3 }, told).length, 0, "a reading below the line closes it");
 });
