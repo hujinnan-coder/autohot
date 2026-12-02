@@ -343,3 +343,7 @@ Automotive News（403）、BYDOTA（超时）。站长 2026-11-20 确认：连�
 更替规则：高轨道出现即替换低轨道，被替换的撤出精选、在事件页「此前报道」链里留底；**转述他人信源的（restates_others，无论来源多权威）与后到的无新信源报道永远不换卡**，折叠进事实的「另外 N 家报道」。同一事件的后续进展（新事实）可以有自己的卡。
 
 实现单一出处：`holdSeatRepresentative`（packages/backend/src/publication/representative.ts）——席位裁决、首页组卡、事件页进展、日报条目、热点卡面全部复用它。改规则只改这一个函数与归组提示词的两个是非题（fullerSource / restatesOthers），改完跑 `scripts/reseat-all.ts --apply` 重结算存量，并重跑三轨道相关测试（news-value / independent-selected / seats / content-publication）。
+
+## 18. 精选健康日检（2026-12-03 起）
+
+每日 09:10「每日精选观察与查漏审计」automation 追加执行 `scripts/selection-health.sql`（scp 到生产 docker cp 进 aihot-db-1 后 psql 执行），四段输出追加到「门槛观察」小节：昨日归组延迟四档分布（same-fact 发布→判定）、无持卡行事实数（应恒 0，非 0 跑 `scripts/reseat-all.ts --apply`）、restates_others/fuller_source 新判定数（观察模型判定倾向）、当天进入精选事实数（对照 40 卡配额）与分日被裁数（`cut_by_cap` 段，配额调参依据）。
