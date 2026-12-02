@@ -26,3 +26,20 @@ SELECT count(*) FILTER (WHERE restates_others) AS restates, count(*) FILTER (WHE
 SELECT count(DISTINCT fact_id) AS facts_today FROM publications
 WHERE selected AND visibility = 'public' AND fact_id IS NOT NULL
   AND sort_at >= current_date AND sort_at < current_date + 1;
+
+\echo == 当天被 40 卡配额裁掉的精选事实数（进入精选但排不进当天前 40 卡）==
+WITH ranked AS (
+  SELECT gk, anchor, row_number() OVER (PARTITION BY beijing_day ORDER BY anchor DESC) AS rn
+  FROM (
+    SELECT 'f' || p.fact_id AS gk, sort_at AS anchor,
+      to_char(sort_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD') AS beijing_day
+    FROM publications p WHERE p.selected AND p.visibility = 'public' AND p.fact_id IS NOT NULL
+      AND sort_at >= current_date - interval '2 days'
+    ORDER BY gk, anchor
+  ) t
+)
+SELECT beijing_day, count(*) AS facts_of_day, count(*) FILTER (WHERE rn > 40) AS cut_by_cap
+FROM (SELECT gk, anchor, rn, to_char(anchor AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD') AS beijing_day FROM ranked) x
+GROUP BY beijing_day ORDER BY beijing_day DESC LIMIT 3;
+
+\echo == 当事人帖折叠抽查用容器内 audit 脚本（/tmp/audit-3days.mjs，按三轨道 partyFolded 字段）==
