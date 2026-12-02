@@ -56,7 +56,13 @@ export interface CandidateView {
   selectedReport?: ReportView | null;
 }
 
-export interface SelectionValue { addsValue: boolean; reason: string }
+export interface SelectionValue {
+  addsValue: boolean;
+  reason: string;
+  fullerSource?: boolean;
+  /** The report's sources are someone else's ("据 XX 报道", a post it restates) with nothing confirmed on its own. */
+  restatesOthers?: boolean;
+}
 
 export interface Verdict {
   relation: Relation;
@@ -78,7 +84,16 @@ export const BatchSchema = z.object({
   query: z.string().max(400).catch(""),
   decisions: z
     .array(z.object({ id: z.string().regex(/^C[1-9]\d*$/), relation: RelationSchema, confidence: z.number().min(0).max(1), note: z.string().max(400).catch("") })),
-  selection: z.object({ addsValue: z.boolean(), reason: z.string().trim().min(1).max(400) }),
+  selection: z.object({
+    addsValue: z.boolean(),
+    reason: z.string().trim().min(1).max(400),
+    // The report carries sources the selected coverage lacks (more parties confirmed, documents
+    // obtained): a fuller account of the same news, not a repeat of it. Absent or false folds as before.
+    fullerSource: z.boolean().optional().catch(false),
+    // The report only passes on another party's sources and confirmed nothing itself: a trusted outlet
+    // doing so speaks with the original source's authority, not its own. Absent or false is the default.
+    restatesOthers: z.boolean().optional().catch(false),
+  }),
 });
 
 export const PairSchema = z.object({

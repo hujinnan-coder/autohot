@@ -139,6 +139,34 @@ test("a Weibo retelling cannot take the seat the media already holds; an all-Wei
   assert.equal((await seats(solo))[0]!.seat, true, "a fact only Weibo reports still seats its account post");
 });
 
+test("a report with surer sources takes the card of the news it confirms; a mere retelling folds", async () => {
+  const text = family();
+  const seatOf = async (id: string) => (await sql`SELECT seat FROM publications WHERE article_id=${id}`)[0]!.seat;
+  // Ordinary media throughout: no party involved, so the fuller account is what tells the reports apart.
+  const press = `${sourceId}-press-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${press},'Press','rss','T2','editorial','2100-01-01')`;
+  // The scoop is on screen first; a same-occurrence retelling of it folds under the scoop's card.
+  const first = await report(text, "single", true, press);
+  assert.equal((await groupArticle(first)).verdict, "new-story");
+  await releasedMinuteAgo(first);
+  const scoop = { id: first, result: { factId: (await state(first)).fact_id } };
+  relation = "SAME_OCCURRENCE";
+  selection = { addsValue: false, reason: "重复同一爆料" };
+  const retell = await report(text + "转述", "single", true, press);
+  assert.equal((await groupArticle(retell)).factId, scoop.result.factId);
+  assert.deepEqual([await seatOf(retell), await seatOf(scoop.id)], [false, true]);
+
+  // The same news, confirmed with parties the scoop did not have: a fuller account takes the card.
+  selection = { addsValue: true, reason: "向当事方与两家合作方求证得到确认", fullerSource: true };
+  const fuller = await report(text + "多方求证", "single", true, press);
+  const result = await groupArticle(fuller);
+  assert.equal(result.factId, scoop.result.factId, "the fuller account joins the same fact");
+  assert.deepEqual(result.retired, [scoop.id], "the scoop gives way, once the fuller report is shown");
+  assert.deepEqual([await seatOf(fuller), (await state(scoop.id)).selected], [true, false], "the fuller report holds the card; the scoop leaves 精选");
+  assert.equal((await state(scoop.id)).fact_id, scoop.result.factId, "the scoop stays in the event as the first report");
+  assert.equal(await cards([fuller, scoop.id]), 1, "one card for the news, the fuller one");
+});
+
 for (const sameUrl of [false, true]) test(`a ${sameUrl ? "same-url" : "same-fact"} copy cannot revive a low-increment fact without new value`, async () => {
   const text = family();
   await root(text);

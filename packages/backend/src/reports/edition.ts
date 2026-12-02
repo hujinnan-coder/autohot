@@ -13,7 +13,7 @@ import { SELECTION } from "@aihot/industry/selection";
 import { CATEGORIES } from "@aihot/industry/taxonomy";
 import { sql } from "../db.ts";
 import { currentSignals } from "../events/hot.ts";
-import { pickRepresentative, representativePriority, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "../publication/representative.ts";
+import { pickRepresentative, representativePriority, REPRESENTATIVE_COLUMNS, speaksWithAuthority, type RepresentativeIdentity } from "../publication/representative.ts";
 import { factSources } from "../publication/coverage.ts";
 import { dedupByProduct, productKeysOf, type ProductKeyed } from "../publication/product.ts";
 import { evidenceCondition, listedCondition, ownFactEvidenceCondition } from "../publication/scope.ts";
@@ -138,7 +138,7 @@ function reportEntry(r: ReportRow): ReportEntry {
   return {
     itemId: r.id, factId: r.fact_public_id, storyPublicId: r.story_public_id, title: r.title, summary: r.summary ?? "",
     sourceName: r.source_name, sourceUrl: r.url, sourceId: r.source_id, firstParty: r.first_party,
-    role: roleOf(r.source_kind, representativePriority(r) < 1), score: r.score, publishedAt: r.timeline_at.toISOString(),
+    role: roleOf(r.source_kind, representativePriority(r) === 0), score: r.score, publishedAt: r.timeline_at.toISOString(),
   };
 }
 
@@ -322,7 +322,7 @@ async function missedFacts(start: Date, end: Date): Promise<Array<{ key: string;
     WHERE fa.fact_id = ANY(${found.map((f) => f.fact_id)}::bigint[]) AND ${evidenceCondition()} AND ${listedCondition(end)}
       AND s.participation_mode = 'editorial' AND s.tier <> 'EXCLUDE_MP' AND NOT p.backfill AND p.discovered_at < ${end}`;
   return [...groupBy(rows, factKeyOf)]
-    .filter(([, members]) => members.some((r) => representativePriority(r) < 3))
+    .filter(([, members]) => members.some((r) => speaksWithAuthority(r)))
     .map(([key, members]) => ({ key, rows: members }));
 }
 
@@ -412,7 +412,7 @@ export async function dailyEdition(date: string, start: Date, end: Date): Promis
       importance: importance({
         score,
         participants: storyId === null ? sourceIds.size : participants.get(storyId) ?? sourceIds.size,
-        official: fs.some((f) => f.rows.some((r) => representativePriority(r) < 3)),
+        official: fs.some((f) => f.rows.some(speaksWithAuthority)),
         followUp: !!previous,
       }),
     };

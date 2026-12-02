@@ -31,7 +31,7 @@ import { editorialPolicy } from "../modules.ts";
 import { publishArticle, publishArticleTx, republishTx } from "../publication/publish.ts";
 import { isIndependentSelectedSource } from "../publication/rules.ts";
 import { groupingEvidenceCondition, latestCompositeCondition } from "../publication/scope.ts";
-import { alreadyOnCard, echoesOnCard, factHasCard, foldsUnder, ownArticleOnCard, readerOf, retireCardTx, seenOnCard } from "./cards.ts";
+import { alreadyOnCard, echoesOnCard, factCard, foldsUnder, ownArticleOnCard, readerOf, retireCardTx, seenOnCard } from "./cards.ts";
 import { consolidate, liveStory, type Consolidation } from "./consolidate.ts";
 import { HEAT_WINDOW_HOURS } from "./hot.ts";
 import { mergeFactInto, mergeStoryInto } from "./merge.ts";
@@ -93,7 +93,12 @@ async function judgeBatch(articleId: string, query: ReportView, cands: Candidate
     ...await modelRoute("group"), purpose: "group_article", subject: `article:${articleId}`, promptVersion: BATCH_PROMPT_VERSION,
     system: BATCH_SYSTEM, user: batchUser(query, cands, "新报道", reading), schema: BatchSchema.refine(value => completeDecisions(value.decisions, cands.length), "Every candidate requires exactly one decision"), temperature: 0, maxTokens: 400 + 120 * cands.length,
   });
-  return { verdicts: verdictsByFact(res.data.decisions, cands), selection: cands.some(c => c.selected) || reading.length ? res.data.selection : NO_SELECTED_COVERAGE, receiptId: res.receiptId };
+  const compared = cands.some(c => c.selected) || reading.length;
+  return {
+    verdicts: verdictsByFact(res.data.decisions, cands),
+    selection: compared ? res.data.selection : NO_SELECTED_COVERAGE,
+    receiptId: res.receiptId,
+  };
 }
 
 /** The review model reads both reports on their own; a merge stands only when it agrees. */
@@ -484,9 +489,22 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     }
     const article = await ownArticleOnCard(reader, ownFact);
     if (article) return { selection: { addsValue: false, reason: alreadyOnCard(article.title) } };
-    if (ownFact && await factHasCard(ownFact)) return { selection };
+    const seated = ownFact ? await factCard(ownFact) : null;
+    if (seated) {
+      // The same news on surer sources (parties confirmed, documents obtained) is a fuller account of
+      // it, not another report folded under the card: the seated one gives way once this is shown.
+      if (selection.fullerSource) replaces = { ids: [seated.article_id], title: reader.view.title };
+      return { selection };
+    }
     const card = await seenOnCard(reader, ownFact);
-    return card ? { selection: { addsValue: false, reason: alreadyOnCard(card.title) }, into: card } : { selection };
+    if (!card) return { selection };
+    if (selection.fullerSource) {
+      replaces = { ids: [card.article_id], title: reader.view.title };
+      // No `into`: the report joins the fact on its own relation below, and the card it out-sources
+      // retires once this one is shown. Folding here would mark it a plain candidate of that card.
+      return { selection };
+    }
+    return { selection: { addsValue: false, reason: alreadyOnCard(card.title) }, into: card };
   };
 
   // History founds no event and adds no heat (isHistorical); a regroup takes it out of any it joined.
@@ -643,7 +661,8 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
   // Only a fact already shown in selected has a representative slot to replace. A duplicate of
   // an unselected fact must retain the value judgement, including a prior low-increment rejection.
   if ((verdict === "same-fact" || verdict === "same-url") && (selectedSameUrl || cands.some(c => c.factId === factId && c.selected))) {
-    selection = { addsValue: true, reason: "同一新闻的代表报道候选" };
+    // The judge's fuller-source finding survives: it decides below whether the new report takes the card.
+    selection = { addsValue: true, reason: "同一新闻的代表报道候选", ...(selection.fullerSource ? { fullerSource: true } : {}) };
   }
 
   // About to open a card: the news may already be on one, whatever the candidates above were called.
@@ -687,7 +706,14 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     const evidence = suppressEvidence
       ? null
       : [frame?.evidence, ...(Array.isArray(frame?.conditions) ? frame.conditions.map((c: { quote?: string }) => c.quote) : [])].filter((x): x is string => typeof x === "string" && !!x).join("\n") || null;
-    await tx`INSERT INTO fact_articles (fact_id, article_id, role, evidence, created_at) VALUES (${fact}, ${articleId}, ${role}, ${evidence}, ${observedAt}) ON CONFLICT (fact_id, article_id) DO NOTHING`;
+    // The fuller-source finding outlives the decision: the fact's representative is read again whenever
+    // the fact changes (a card retired, a later report), and this report must keep its claim.
+    const joined = verdict === "same-fact" || verdict === "same-url" || verdict === "same-card";
+    const fuller = joined && selection.fullerSource === true, restates = joined && selection.restatesOthers === true;
+    await tx`INSERT INTO fact_articles (fact_id, article_id, role, evidence, fuller_source, restates_others, created_at)
+      VALUES (${fact}, ${articleId}, ${role}, ${evidence}, ${fuller}, ${restates}, ${observedAt})
+      ON CONFLICT (fact_id, article_id) DO UPDATE SET fuller_source = fact_articles.fuller_source OR EXCLUDED.fuller_source,
+        restates_others = fact_articles.restates_others OR EXCLUDED.restates_others`;
     await recordSignal(tx, story, articleId, source, "editorial", observedAt);
     await recordDecision(tx, articleId, fact, story, verdict, decisionCandidates, receipts[0] ?? null);
     await markGrouped(articleId, a.revision, selection, tx);

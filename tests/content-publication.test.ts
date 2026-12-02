@@ -132,31 +132,38 @@ test("source tier and event ownership are separate; mentions of an entity do not
   assert.equal(pickRepresentative([person, org]), person, "both parties involved, so the better report stands");
   const first = { ...row, source_tier: "T1", score: 40, first_party: false };
   assert.equal(pickRepresentative([org, first]), org, "the party involved outranks a first-hand source carrying a weaker report");
+  // 占位标准（站长 2026-11-29、12-02 定）：当事人 > 最全 > 权威媒体 > 发布早，同级再比全文、分数。
+  const rank = representativePriority;
   for (const subject of [null, "Databricks", "Tesla合作伙伴", "Sam Altman (@sama)"]) {
-    assert.equal(representativePriority({ ...org, fact_subject: subject }), 2, String(subject));
+    assert.equal(rank({ ...org, fact_subject: subject }), 3, String(subject));
   }
-  assert.equal(representativePriority({ ...org, fact_subject: "FSD" }), 0, "exact configured product alias");
-  assert.equal(representativePriority({ ...org, fact_subject: "Tesla / NIO" }), 0, "explicit co-subject list");
-  assert.equal(representativePriority({ ...org, owner_entity_id: "xpeng", fact_subject: "小鹏汽车公司" }), 0, "the company under another of its own names");
-  assert.equal(representativePriority({ ...org, owner_entity_id: "catl", fact_subject: "Bosch + CATL" }), 0);
-  assert.equal(representativePriority({ ...org, owner_entity_id: "huawei", fact_subject: "引望" }), 0, "the company under a newer name");
-  assert.equal(representativePriority({ ...org, owner_entity_id: "huawei", fact_subject: "HIMA" }), 0, "the company's alliance name");
-  assert.equal(representativePriority({ ...org, owner_entity_id: "nio", fact_subject: "ONVO" }), 0, "the company's sub-brand");
-  assert.equal(representativePriority({ ...org, fact_subject: "Tesla + " }), 2, "incomplete subject list is not evidence");
-  assert.equal(representativePriority({ ...org, owner_entity_id: null }), 2);
-  assert.equal(representativePriority({ ...org, owner_entity_id: "unregistered-org", fact_subject: "unregistered-org" }), 2, "equal unknown strings are not verified identity");
-  assert.equal(representativePriority({ ...org, fact_subject: "Tesla + unregistered-org" }), 2, "an unrecognized co-subject is not silently accepted");
-  assert.equal(representativePriority({ ...row, first_party: true } as typeof row), 2, "the first_party flag never elevates a source");
-  // 占位三标准（站长 2026-11-29）：当事人 > 权威媒体 > 发布早，同级再比全文、分数。
+  assert.equal(rank({ ...org, fact_subject: "FSD" }), 0, "exact configured product alias");
+  assert.equal(rank({ ...org, fact_subject: "Tesla / NIO" }), 0, "explicit co-subject list");
+  assert.equal(rank({ ...org, owner_entity_id: "xpeng", fact_subject: "小鹏汽车公司" }), 0, "the company under another of its own names");
+  assert.equal(rank({ ...org, owner_entity_id: "catl", fact_subject: "Bosch + CATL" }), 0);
+  assert.equal(rank({ ...org, owner_entity_id: "huawei", fact_subject: "引望" }), 0, "the company under a newer name");
+  assert.equal(rank({ ...org, owner_entity_id: "huawei", fact_subject: "HIMA" }), 0, "the company's alliance name");
+  assert.equal(rank({ ...org, owner_entity_id: "nio", fact_subject: "ONVO" }), 0, "the company's sub-brand");
+  assert.equal(rank({ ...org, fact_subject: "Tesla + " }), 3, "incomplete subject list is not evidence");
+  assert.equal(rank({ ...org, owner_entity_id: null }), 3);
+  assert.equal(rank({ ...org, owner_entity_id: "unregistered-org", fact_subject: "unregistered-org" }), 3, "equal unknown strings are not verified identity");
+  assert.equal(rank({ ...org, fact_subject: "Tesla + unregistered-org" }), 3, "an unrecognized co-subject is not silently accepted");
+  assert.equal(rank({ ...row, first_party: true } as typeof row), 3, "the first_party flag never elevates a source");
+
   const outlet = { ...row, source_id: "web-autohome-original" };
-  assert.equal(representativePriority(outlet), 1, "a listed authority outlet holds the middle rank");
-  assert.equal(representativePriority({ ...outlet, source_id: "mp-some-retelling" }), 2, "a source off the list stays ordinary");
-  assert.equal(pickRepresentative([outlet, first]), first, "the party involved still outranks a listed outlet");
-  const outletLate = { ...outlet, timeline_at: new Date(now.getTime() + 3_600_000), score: 90 };
-  const early = { ...row, timeline_at: now, score: 45 };
-  assert.equal(pickRepresentative([outletLate, early]), outletLate, "the authority outlet outranks an earlier ordinary report");
-  const late = { ...early, timeline_at: new Date(now.getTime() + 3_600_000), score: 90, body_mode: "full" as const };
-  assert.equal(pickRepresentative([early, late]), early, "among ordinary reports the earlier one holds the seat");
+  const scoop = { ...row, source_id: "mp-some-blogger", timeline_at: new Date(now.getTime() - 7_200_000) };
+  const confirmed = { ...row, source_id: "web-some-outlet", fuller_source: true };
+  assert.equal(rank(outlet), 2, "a listed authority outlet sits below the fuller account");
+  assert.equal(rank(scoop), 3, "a scoop from an unlisted source is an ordinary report");
+  assert.equal(rank(confirmed), 1, "the fuller account sits above the authority list");
+  assert.equal(pickRepresentative([outlet, scoop]), outlet, "with nothing else known, the trusted outlet outranks the earlier scoop");
+  const restating = { ...outlet, restates_others: true };
+  assert.equal(rank(restating), 3, "a trusted outlet passing on someone else's sources is an ordinary report");
+  assert.equal(pickRepresentative([scoop, restating]), scoop, "so it does not take the scoop's card");
+  assert.equal(pickRepresentative([outlet, confirmed]), confirmed, "surer sources outrank the authority list");
+  assert.equal(pickRepresentative([org, confirmed]), org, "the party involved outranks the fuller account");
+  const later = { ...confirmed, timeline_at: new Date(now.getTime() + 3_600_000) };
+  assert.equal(pickRepresentative([scoop, later]), later, "a fuller account takes the card from an earlier scoop");
 });
 
 test("mentions cannot choose a timeline origin, anchor, representative, or a latest-progress link", async () => {

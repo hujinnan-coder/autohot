@@ -81,10 +81,11 @@ async function firstSame(reader: Reader, cards: CardRow[]): Promise<CardRow | nu
   return null;
 }
 
-/** Whether a fact already has a card its other reports fold under. */
-export async function factHasCard(factId: number): Promise<boolean> {
-  const [row] = await sql`SELECT 1 FROM publications p WHERE p.fact_id = ${factId} AND ${seatedCondition(new Date())} AND ${foldableSelectionCondition()} LIMIT 1`;
-  return !!row;
+/** The card of a fact its other reports fold under, or null when it has none. */
+export async function factCard(factId: number): Promise<{ article_id: string } | null> {
+  const [row] = await sql<{ article_id: string }[]>`
+    SELECT p.article_id FROM publications p WHERE p.fact_id = ${factId} AND ${seatedCondition(new Date())} AND ${foldableSelectionCondition()} LIMIT 1`;
+  return row ?? null;
 }
 
 /**
