@@ -6,7 +6,6 @@ import { DEPLOYMENT } from "@aihot/site";
 import { sql } from "../db.ts";
 import { cachedByKey } from "../lib/cache.ts";
 import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
-import { seatCandidates } from "./rules.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
 import {
   FEED_ITEM_COLUMNS, ITEM_FROM, categoryCondition, channelCondition, tagCondition, toFeedItemSummary,
@@ -72,9 +71,7 @@ async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
   for (const member of members) groups.set(member.gk, [...(groups.get(member.gk) ?? []), member]);
   const rows = [...groups].flatMap(([gk, groupRows]) => {
     if (!gk.startsWith("f")) return [{ gk, anchor: groupRows[0]!.sort_at.getTime() }];
-    // Fold first (rules.ts seatCandidates: Weibo yields to the press), then the three-track holder.
-    const eligible = seatCandidates(groupRows.map((r) => ({ ...r, storyPress: Boolean(r.story_press) })));
-    const holder = eligible.length ? holdSeatRepresentative(eligible) : null;
+    const holder = holdSeatRepresentative(groupRows);
     if (!holder) return [];
     return [{ gk, anchor: holder.sort_at.getTime() }];
   }).sort((a, b) => b.anchor - a.anchor || (a.gk < b.gk ? 1 : a.gk > b.gk ? -1 : 0));
@@ -168,8 +165,7 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
     const factId = Number(g.gk.slice(1));
     const candidates = members.filter((m) => m.fact_id === factId);
     if (!candidates.length) continue;
-    const eligible = seatCandidates(candidates.map((m) => ({ ...m, storyPress: Boolean(m.story_press) })));
-    const rep = eligible.length ? holdSeatRepresentative(eligible) : null;
+    const rep = holdSeatRepresentative(candidates);
     if (!rep) continue;
     const reports = pool.filter((r) => r.fact_id === factId);
     const repSource = reports.find((r) => r.article_id === rep.id)?.source_id;

@@ -23,7 +23,7 @@ const app = await buildApp();
 after(async () => { await app.close(); installModules([]); await stopBoss(); await closeDb(); });
 const get = async (url: string) => { const r = await app.inject({ method: 'GET', url }); assert.equal(r.statusCode, 200, url); return r; };
 
-test('independent selected sources retain identity and their own cards across publication outlets', async () => {
+test('the party post holds the fact card; press and retellings fold into the event', async () => {
   await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES
     (${own},'Shared author','mp_account','T1_5','editorial','2100-01-01'),
     (${officialSource},'Official','rss','T1','editorial','2100-01-01'),
@@ -42,6 +42,7 @@ test('independent selected sources retain identity and their own cards across pu
     await publishArticle(id,{now});
     return id;
   };
+  // 三轨道（站长 2026-12-02）：当事人（高管/官方号）帖持「最权威」轨卡；机构稿与转述折进事件。
   const firstOwn = await add(own, 3_600_000);
   const official = await add(officialSource, 1_800_000);
   const other = await add(xSource, 900_000);
@@ -57,34 +58,32 @@ test('independent selected sources retain identity and their own cards across pu
   await republishSource(own);
   await publishArticle(official,{now});
   await publishArticle(other,{now});
+  // The party post is the card; the outlet and the retelling stay readable in the event, out of 精选.
   const selected = (await get(`/api/v1/items?mode=selected&window=24h&q=${T}&limit=100`)).json().items;
-  assert.deepEqual(new Set(selected.map((x: {id:string})=>x.id)),new Set([firstOwn,laterOwn,official]));
+  assert.deepEqual(new Set(selected.map((x: {id:string})=>x.id)),new Set([firstOwn]));
   assert.equal((await sql`SELECT count(*) AS n FROM analyses`)[0]!.n,analysisCount,'republication reuses the judgement');
   assert.deepEqual(await sql`SELECT article_id,fact_id,role,manual FROM fact_articles WHERE fact_id=${fact!.id} ORDER BY article_id`,before);
   const filters = {channel:'all' as const,category:null,tag:T,now:new Date()};
   const timeline = await loadTimeline(filters);
-  assert.deepEqual(timeline.cards.map(c=>c.item.id),[laterOwn,official,firstOwn]);
-  assert.equal(timeline.cards[1]!.anchorAt,new Date(+now-1_800_000).toISOString(),'independent arrival does not date the ordinary reading group');
-  for (const id of [firstOwn,laterOwn]) assert.equal(timeline.cards.find(c=>c.item.id===id)!.group,null);
+  assert.deepEqual(timeline.cards.map(c=>c.item.id),[firstOwn]);
   const paged = []; let cursor: string|null = null;
   do { const page = await loadTimeline({...filters,limit:1,cursor}); paged.push(...page.cards.map(c=>c.item.id)); cursor=page.nextCursor; } while(cursor);
   assert.deepEqual(paged,timeline.cards.map(c=>c.item.id));
   const channel = await loadTimeline({...filters,channel:'x'});
   assert.deepEqual(channel.cards.map(c=>c.item.id),[other],'other channel follows ordinary grouping');
-  for (const id of [firstOwn,laterOwn]) {
-    const detail = (await get(`/api/site/items/${id}`)).json();
-    assert.equal(detail.sameEvent ?? null,null); assert.equal(detail.selected,true); assert.ok(detail.reason);
-  }
-  assert.equal((await get(`/api/site/items/${other}`)).json().sameEvent.id,official);
+  const detail = (await get(`/api/site/items/${firstOwn}`)).json();
+  assert.equal(detail.selected,true); assert.ok(detail.reason);
+  assert.equal((await get(`/api/site/items/${official}`)).json().selected,true,'the outlet stays selected, folded into the event');
+  assert.equal((await get(`/api/site/items/${other}`)).json().sameEvent.id,firstOwn);
   for (const id of [rejected,pending,lowValue]) assert.equal((await get(`/api/site/items/${id}`)).json().selected,false);
   for (const url of ['/feed.xml','/api/v1/agent/latest?limit=30','/api/v1/selected/snapshot?limit=1000','/api/site/topics/tesla']) {
     const body=(await get(url)).body;
-    for (const id of [firstOwn,laterOwn,official]) assert.ok(body.includes(id),`${url}: ${id}`);
+    // 机器出口只带持卡者：当事人帖（party）持卡，机构稿与转述折进事件。
+    for (const id of [firstOwn]) assert.ok(body.includes(id),`${url}: ${id}`);
   }
   const changes=(await get(`/api/v1/selected/changes?cursor=${encodeURIComponent(snapshot.cursor)}`)).json().changes;
-  for (const id of [firstOwn,laterOwn]) assert.ok(changes.some((c: {op:string;item?:{id:string}})=>c.op==='upsert'&&c.item?.id===id));
+  for (const id of [firstOwn]) assert.ok(changes.some((c: {op:string;item?:{id:string}})=>c.op==='upsert'&&c.item?.id===id));
   await setVisibility(laterOwn,{visibility:'withdrawn',reason:'test withdrawal',version:0},'test');
   const remaining=(await get(`/api/v1/items?mode=selected&q=${T}&limit=100`)).json().items;
-  assert.deepEqual(new Set(remaining.map((x:{id:string})=>x.id)),new Set([firstOwn,official]));
-  assert.equal((await get(`/api/site/items/${other}`)).json().sameEvent.id,official);
+  assert.deepEqual(new Set(remaining.map((x:{id:string})=>x.id)),new Set([firstOwn]));
 });

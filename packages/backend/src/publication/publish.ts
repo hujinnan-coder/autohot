@@ -10,7 +10,6 @@ import type { XPostData } from "../content/materials.ts";
 import { originalPostCopy } from "../content/posts.ts";
 import { itemUrl, readerWeiboLink } from "./links.ts";
 import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
-import { seatCandidates } from "./rules.ts";
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { editorialPolicy, emit } from "../modules.ts";
 import {
@@ -192,10 +191,10 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
               WHERE p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo' AND p2.timeline_at < p.timeline_at
                 AND (p2.fact_id = p.fact_id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id))) AS story_press
     FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id WHERE p.fact_id = ${factId}`;
-  const candidates = members.filter((m) => m.holds && !isIndependentSelectedSource(m.source_id)).map((m) => ({ ...m, score: m.score === null ? null : Number(m.score), storyPress: m.story_press }));
-  // Fold first (rules.ts seatCandidates: Weibo yields to the press), then the three-track holder.
-  const eligible = seatCandidates(candidates);
-  const rep = eligible.length ? holdSeatRepresentative(eligible) : null;
+  // 独立源（当事方高管/官方号）参与持卡竞争：当事人帖就是卡面（三轨道最权威轨），
+  // 不再「beside 组卡并排」。落选的当事人帖与普通转述一样折进事实。
+  const candidates = members.filter((m) => m.holds).map((m) => ({ ...m, score: m.score === null ? null : Number(m.score), storyPress: m.story_press }));
+  const rep = holdSeatRepresentative(candidates);
   const weibo = latestWeiboBySource(members.filter((m) => m.holds && m.channel === "weibo"));
   let own: "upsert" | "remove" | null = null;
   const sameFactPress = candidates.some((m) => m.channel !== "weibo");
@@ -205,7 +204,7 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
       await tx`UPDATE publications SET sort_at = ${sortAt}, revision = revision + 1, updated_at = now() WHERE article_id = ${m.article_id}`;
     }
     const seat = !m.holds || m.article_id === rep?.article_id
-      || (m.channel === "weibo" ? weibo.get(m.source_id) === m && ((!sameFactPress && !m.story_press) || isIndependentSelectedSource(m.source_id)) : isIndependentSelectedSource(m.source_id));
+      || (m.channel === "weibo" ? weibo.get(m.source_id) === m && (!sameFactPress && !m.story_press && !isIndependentSelectedSource(m.source_id)) : false);
     if (seat === m.seat) continue;
     await tx`UPDATE publications SET seat = ${seat} WHERE article_id = ${m.article_id}`;
     const change = await syncLedger(tx, m.article_id, now);

@@ -3,6 +3,7 @@
 import { sql } from "../db.ts";
 import { entityIdentity } from "../editorial/vocabulary.ts";
 import { SELECTION } from "@aihot/industry/selection";
+import { isIndependentSelectedSource } from "./rules.ts";
 
 export interface RepresentativeIdentity {
   source_tier: string;
@@ -54,7 +55,8 @@ export const speaksWithAuthority = (row: Partial<RepresentativeIdentity> & { sou
 export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): T | null {
   if (rows.length === 0) return null;
   const byTime = (a: T, b: T) => a.timeline_at.getTime() - b.timeline_at.getTime();
-  const party = rows.filter((r) => representativePriority(r) === 0).sort(byTime)[0];
+  // 当事人 = 官方一手源、owner 匹配的发言者，以及高管/官方号微博（独立源清单，站长 12-01 起的 102 个）。
+  const party = rows.filter((r) => representativePriority(r) === 0 || isIndependentSelectedSource(r.source_id!)).sort(byTime)[0];
   if (party) return party;
   const fuller = rows.filter((r) => r.fuller_source).sort((a, b) => b.timeline_at.getTime() - a.timeline_at.getTime())[0];
   if (fuller) return fuller;
