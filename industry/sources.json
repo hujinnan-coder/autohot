@@ -5817,7 +5817,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6081,7 +6081,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6169,7 +6169,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6213,7 +6213,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6257,7 +6257,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6301,7 +6301,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6345,7 +6345,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6433,7 +6433,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6477,7 +6477,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6521,7 +6521,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6565,7 +6565,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6609,7 +6609,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6653,7 +6653,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6697,7 +6697,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6741,7 +6741,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6785,7 +6785,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6829,7 +6829,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6873,7 +6873,7 @@
           "initialBackfillLimit": 10
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6917,7 +6917,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -6961,7 +6961,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -7005,7 +7005,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -7225,7 +7225,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -7489,7 +7489,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -7533,7 +7533,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -7577,7 +7577,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -7665,7 +7665,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -7973,7 +7973,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -8017,7 +8017,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -8061,7 +8061,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -8281,7 +8281,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -8457,7 +8457,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -8589,7 +8589,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -8721,7 +8721,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -9205,7 +9205,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -9249,7 +9249,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -9601,7 +9601,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -9733,7 +9733,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -10085,7 +10085,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -11009,7 +11009,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -11141,7 +11141,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -11185,7 +11185,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -11229,7 +11229,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -11273,7 +11273,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -11361,7 +11361,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -11889,7 +11889,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -11977,7 +11977,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -12065,7 +12065,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -12109,7 +12109,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -12153,7 +12153,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -12197,7 +12197,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -12285,7 +12285,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -15074,7 +15074,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -15206,7 +15206,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -15382,7 +15382,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -15822,7 +15822,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -15866,7 +15866,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -15910,7 +15910,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -15954,7 +15954,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -15998,7 +15998,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -16306,7 +16306,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -16394,7 +16394,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -16658,7 +16658,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -16702,7 +16702,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -16746,7 +16746,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -17538,7 +17538,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -17582,7 +17582,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -18462,7 +18462,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -18814,7 +18814,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -19254,7 +19254,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -19430,7 +19430,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -19782,7 +19782,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -19826,7 +19826,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -19914,7 +19914,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -20046,7 +20046,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -20178,7 +20178,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -20222,7 +20222,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -20266,7 +20266,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -20310,7 +20310,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -21102,7 +21102,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -22026,7 +22026,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -22290,7 +22290,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -23390,7 +23390,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -25062,7 +25062,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -25194,7 +25194,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -25678,7 +25678,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -25942,7 +25942,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -25986,7 +25986,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -26998,7 +26998,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -30078,7 +30078,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -30254,7 +30254,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -30870,7 +30870,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -31046,7 +31046,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -31178,7 +31178,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -32278,7 +32278,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -32718,7 +32718,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
@@ -32806,7 +32806,7 @@
           "initialBackfillLimit": 5
         }
       },
-      "tier": "T2",
+      "tier": "T1_5",
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [

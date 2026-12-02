@@ -4,8 +4,8 @@
 // 用法：node --env-file=.env scripts/reseat-all.ts [--apply]   （缺省只打印变更清单）
 import { sql, closeDb } from "../packages/backend/src/db.ts";
 import { publishArticleTx } from "../packages/backend/src/publication/publish.ts";
-import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "../packages/backend/src/publication/representative.ts";
-import { seatCandidates, latestWeiboBySource, isIndependentSelectedSource } from "../packages/backend/src/publication/rules.ts";
+import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "../packages/backend/src/publication/representative.ts";
+import { latestWeiboBySource, isIndependentSelectedSource } from "../packages/backend/src/publication/rules.ts";
 import { ownFactEvidenceCondition } from "../packages/backend/src/publication/scope.ts";
 import { installModules } from "../packages/backend/src/modules.ts";
 import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
@@ -38,9 +38,8 @@ const changed: number[] = [];
 for (const [factId, rows] of byFact) {
   const candidates = candidateRows(rows);
   if (!candidates.length) continue;
-  const eligible = seatCandidates(candidates.map((r) => ({ ...r, storyPress: r.story_press })));
-  const rep = eligible.length ? pickRepresentative(eligible) : null;
-  const weiboSeats = rows.some((r) => r.seat && r.holds && r.channel === "weibo" && !isIndependentSelectedSource(r.source_id) && !eligible.includes(r));
+  const rep = holdSeatRepresentative(candidates.map((r) => ({ ...r, storyPress: r.story_press })));
+  const weiboSeats = rows.some((r) => r.seat && r.holds && r.channel === "weibo" && !isIndependentSelectedSource(r.source_id) && !(rep && rep.article_id === r.article_id));
   // Scoops folded by the coarse story-wide rule come back: the account's latest post with no press
   // before it holds its seat again, so a restore case is a drift just like a removal.
   const latest = latestWeiboBySource(candidates.filter((r) => r.channel === "weibo"));
@@ -55,8 +54,7 @@ if (!apply) {
   for (const factId of changed.slice(0, 30)) {
     const rows = byFact.get(factId)!;
     const old = rows.find((r) => r.seat && r.holds && !isIndependentSelectedSource(r.source_id));
-    const eligible = seatCandidates(candidateRows(rows).map((r) => ({ ...r, storyPress: r.story_press })));
-    const rep = eligible.length ? pickRepresentative(eligible) : null;
+    const rep = holdSeatRepresentative(candidateRows(rows).map((r) => ({ ...r, storyPress: r.story_press })));
     console.log(`  fact ${factId}: ${old?.article_id ?? "(none)"} -> ${rep?.article_id ?? "(no seat)"} (${rep?.source_id ?? "story press folds Weibo"})`);
   }
   await closeDb();
