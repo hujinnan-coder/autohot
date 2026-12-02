@@ -34929,6 +34929,38 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "web-yicai-news",
+      "name": "第一财经",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.yicai.com/news/",
+        "itemSelector": "#newslist a[href^='/news/']",
+        "titleSelector": "h2",
+        "listSummarySelector": ".common p",
+        "publishedAtUtcOffset": "+08:00",
+        "allowUrlPrefixes": [
+          "https://www.yicai.com/news/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        },
+        "detail": {
+          "maxFetches": 10,
+          "publishedAtRegex": "actime',\\s*'(20\\d{2}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2})",
+          "publishedAtAuthoritative": true
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "财经"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
