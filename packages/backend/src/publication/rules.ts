@@ -49,13 +49,13 @@ export function latestWeiboBySource<T extends { source_id: string; article_id: s
 }
 
 /** One happening, one card, and the press owns the story: Weibo is the first-to-report channel and
- * traditional media the deep, complete one (站长 2026-12-01). Once the non-Weibo press reports any
- * fact of the story, Weibo retellings fold across the whole story — an account post keeps neither
- * the per-account seat nor the representative slot. Stories the press never covered keep every
- * Weibo seat, so a genuine scoop stays selected; independent sources are untouched. */
+ * traditional media the deep, complete one (站长 2026-12-01). Same-fact press folds Weibo at any time;
+ * across the story, a Weibo post folds only when the press reported EARLIER than the post (storyPress
+ * is per row) — a post that scooped the press keeps its seat, and a later media development takes its
+ * own fact's card. Independent sources are untouched. */
 export function seatCandidates<T extends { channel: string; source_id: string; storyPress?: boolean }>(rows: T[]): T[] {
-  const press = rows.some((row) => row.channel !== "weibo") || rows.some((row) => row.storyPress);
-  return press ? rows.filter((row) => row.channel !== "weibo" || isIndependentSelectedSource(row.source_id)) : rows;
+  const sameFactPress = rows.some((row) => row.channel !== "weibo");
+  return rows.filter((row) => row.channel !== "weibo" || isIndependentSelectedSource(row.source_id) || (!sameFactPress && !row.storyPress));
 }
 
 /** Public pool (/all): editorial sources, AI relevant, with usable copy or an original post. */

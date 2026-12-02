@@ -232,27 +232,42 @@ test("a broken or empty snapshot page asks for a new snapshot", async () => {
   }
 });
 
-test("the press owns the story: a Weibo seat yields once media report any fact of it", async () => {
-  // Story of two facts: the press reports the launch, Weibo only a follow-up. The old rule kept the
-  // Weibo seat on the follow-up fact (no press on that fact); the story-wide rule folds it too.
+test("the press owns the story: a retelling after the press folds, a scoop before it keeps its seat", async () => {
   const pressTag = `press-story-${T}`;
   const [story] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, ${`Press-story-${T}`}) RETURNING id`;
   const [launch] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`press-launch-${T}`}, ${story!.id}, 'Launch') RETURNING id`;
   const [followUp] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`press-follow-${T}`}, ${story!.id}, 'Follow-up') RETURNING id`;
   const weiboScoop = await report(WEIBO, followUp!.id, { score: 95, tag: pressTag });
 
-  // Before the press arrives the Weibo report holds its seat and appears on the home timeline.
+  // The Weibo post arrives first and holds its seat.
   let seats = await sql<{ article_id: string; seat: boolean }[]>`SELECT article_id, seat FROM publications WHERE fact_id = ${followUp!.id}`;
   assert.equal(seats.find((r) => r.article_id === weiboScoop)?.seat, true, "a story the press has not covered keeps its Weibo seat");
   let timeline = await loadTimeline({ channel: "all", category: null, tag: pressTag, now: new Date() });
   assert.deepEqual(timeline.cards.map((c) => c.item.id), [weiboScoop]);
 
-  // The press reporting the launch folds Weibo's follow-up seat and timeline card too, across the story.
+  // The press reports a LATER development on another fact: the scoop keeps its seat, each fact has its card.
   const mediaDepth = await report(MEDIA, launch!.id, { score: 60, tag: pressTag });
   seats = await sql<{ article_id: string; seat: boolean }[]>`SELECT article_id, seat FROM publications WHERE fact_id = ${followUp!.id}`;
-  assert.equal(seats.find((r) => r.article_id === weiboScoop)?.seat, false, "the press owning any fact of the story folds Weibo retellings in every fact");
+  assert.equal(seats.find((r) => r.article_id === weiboScoop)?.seat, true, "media reporting later never folds the earlier scoop");
   timeline = await loadTimeline({ channel: "all", category: null, tag: pressTag, now: new Date() });
-  assert.deepEqual(timeline.cards.map((c) => c.item.id), [mediaDepth]);
+  assert.deepEqual(timeline.cards.map((c) => c.item.id), [mediaDepth, weiboScoop]);
+
+  // A Weibo retelling posted after the press folds across the story; the account's first post stays the card.
+  const weiboRetell = await report(WEIBO, followUp!.id, { score: 88, tag: pressTag });
+  seats = await sql<{ article_id: string; seat: boolean }[]>`SELECT article_id, seat FROM publications WHERE fact_id = ${followUp!.id}`;
+  assert.equal(seats.find((r) => r.article_id === weiboRetell)?.seat, false, "a Weibo post after the press folds");
+  assert.equal(seats.find((r) => r.article_id === weiboScoop)?.seat, true, "the account's scooping post still holds the fact");
+  timeline = await loadTimeline({ channel: "all", category: null, tag: pressTag, now: new Date() });
+  assert.deepEqual(timeline.cards.map((c) => c.item.id), [mediaDepth, weiboScoop]);
+
+  // Same-fact press folds the account's posts at any time: the official confirmation takes the fact.
+  const official = await report(OFFICIAL, followUp!.id, { score: 70, tag: pressTag });
+  seats = await sql<{ article_id: string; seat: boolean }[]>`SELECT article_id, seat FROM publications WHERE fact_id = ${followUp!.id}`;
+  assert.equal(seats.find((r) => r.article_id === official)?.seat, true);
+  assert.equal(seats.find((r) => r.article_id === weiboRetell)?.seat, false);
+  assert.equal(seats.find((r) => r.article_id === weiboScoop)?.seat, false, "on the same fact the press wins whenever it reported");
+  timeline = await loadTimeline({ channel: "all", category: null, tag: pressTag, now: new Date() });
+  assert.deepEqual(timeline.cards.map((c) => c.item.id), [official, mediaDepth]);
 
   // Even a non-selected public press report on the story folds a later Weibo retelling (e.g. promo rehash).
   const rehashTag = `press-rehash-${T}`;
@@ -261,7 +276,7 @@ test("the press owns the story: a Weibo seat yields once media report any fact o
   await report(MEDIA, rehashFact!.id, { score: 38, selected: false, tag: rehashTag });
   const weiboRehash = await report(WEIBO, rehashFact!.id, { score: 60, selected: true, tag: rehashTag });
   seats = await sql<{ article_id: string; seat: boolean }[]>`SELECT article_id, seat FROM publications WHERE fact_id = ${rehashFact!.id}`;
-  assert.equal(seats.find((r) => r.article_id === weiboRehash)?.seat, false, "a public press report below threshold still folds a Weibo retelling");
+  assert.equal(seats.find((r) => r.article_id === weiboRehash)?.seat, false, "a same-fact public press report below threshold still folds a Weibo retelling");
   timeline = await loadTimeline({ channel: "all", category: null, tag: rehashTag, now: new Date() });
   assert.deepEqual(timeline.cards.map((c) => c.item.id), []);
 

@@ -5,7 +5,7 @@ import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { DEPLOYMENT } from "@aihot/site";
 import { sql } from "../db.ts";
 import { cachedByKey } from "../lib/cache.ts";
-import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
+import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
 import { seatCandidates } from "./rules.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
 import {
@@ -61,7 +61,7 @@ async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
         THEN 'f' || p.fact_id::text ELSE 'a' || p.article_id END AS gk,
       ${REPRESENTATIVE_COLUMNS},
       CASE WHEN p.fact_id IS NOT NULL THEN EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 ON f2.id = p2.fact_id
-        WHERE p2.channel <> 'weibo' AND p2.visibility = 'public' AND p2.eligible
+        WHERE p2.channel <> 'weibo' AND p2.visibility = 'public' AND p2.eligible AND p2.timeline_at < p.timeline_at
           AND (p2.fact_id = p.fact_id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id))) ELSE false END AS story_press
     FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
     -- A composite (multi-topic) analysis has no fact of its own; its lead topic's own card is
@@ -72,9 +72,11 @@ async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
   for (const member of members) groups.set(member.gk, [...(groups.get(member.gk) ?? []), member]);
   const rows = [...groups].flatMap(([gk, groupRows]) => {
     if (!gk.startsWith("f")) return [{ gk, anchor: groupRows[0]!.sort_at.getTime() }];
+    // Fold first (rules.ts seatCandidates: Weibo yields to the press), then the three-track holder.
     const eligible = seatCandidates(groupRows.map((r) => ({ ...r, storyPress: Boolean(r.story_press) })));
-    if (!eligible.length) return [];
-    return [{ gk, anchor: pickRepresentative(eligible).sort_at.getTime() }];
+    const holder = eligible.length ? holdSeatRepresentative(eligible) : null;
+    if (!holder) return [];
+    return [{ gk, anchor: holder.sort_at.getTime() }];
   }).sort((a, b) => b.anchor - a.anchor || (a.gk < b.gk ? 1 : a.gk > b.gk ? -1 : 0));
   return capDailyCards(rows);
 }
@@ -145,7 +147,7 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
       ? sql<Member[]>`
         SELECT p.fact_id, p.article_id AS id, p.body_mode, p.score, p.timeline_at, p.channel, p.source_id, ${REPRESENTATIVE_COLUMNS},
           EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 ON f2.id = p2.fact_id
-            WHERE p2.channel <> 'weibo' AND p2.visibility = 'public' AND p2.eligible
+            WHERE p2.channel <> 'weibo' AND p2.visibility = 'public' AND p2.eligible AND p2.timeline_at < p.timeline_at
               AND (p2.fact_id = p.fact_id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id))) AS story_press
         FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
         WHERE p.fact_id IN ${sql(factIds)}
@@ -165,9 +167,10 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
     }
     const factId = Number(g.gk.slice(1));
     const candidates = members.filter((m) => m.fact_id === factId);
+    if (!candidates.length) continue;
     const eligible = seatCandidates(candidates.map((m) => ({ ...m, storyPress: Boolean(m.story_press) })));
-    if (!eligible.length) continue;
-    const rep = pickRepresentative(eligible);
+    const rep = eligible.length ? holdSeatRepresentative(eligible) : null;
+    if (!rep) continue;
     const reports = pool.filter((r) => r.fact_id === factId);
     const repSource = reports.find((r) => r.article_id === rep.id)?.source_id;
     const group: GroupInfo = {

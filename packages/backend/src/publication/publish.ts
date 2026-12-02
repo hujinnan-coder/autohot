@@ -9,11 +9,12 @@ import { collapseWhitespace, isChineseText } from "../lib/text.ts";
 import type { XPostData } from "../content/materials.ts";
 import { originalPostCopy } from "../content/posts.ts";
 import { itemUrl, readerWeiboLink } from "./links.ts";
-import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
+import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
+import { seatCandidates } from "./rules.ts";
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { editorialPolicy, emit } from "../modules.ts";
 import {
-  bodyModeOf, channelOf, displayTags, isIndexable, isPoolEligible, isSelectable, isIndependentSelectedSource, latestWeiboBySource, mayRedistribute, publicSourceName, seatCandidates, type SourceFacts,
+  bodyModeOf, channelOf, displayTags, isIndexable, isPoolEligible, isSelectable, isIndependentSelectedSource, latestWeiboBySource, mayRedistribute, publicSourceName, type SourceFacts,
 } from "./rules.ts";
 import { latestCompositeCondition, ownFactEvidenceCondition } from "./scope.ts";
 
@@ -188,22 +189,23 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
     SELECT p.article_id, p.source_id, p.channel, p.body_mode, p.score, p.timeline_at, p.sort_at, p.selected, p.seat, ${REPRESENTATIVE_COLUMNS},
       (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds,
       EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 ON f2.id = p2.fact_id
-              WHERE p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo'
+              WHERE p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo' AND p2.timeline_at < p.timeline_at
                 AND (p2.fact_id = p.fact_id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id))) AS story_press
     FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id WHERE p.fact_id = ${factId}`;
   const candidates = members.filter((m) => m.holds && !isIndependentSelectedSource(m.source_id)).map((m) => ({ ...m, score: m.score === null ? null : Number(m.score), storyPress: m.story_press }));
+  // Fold first (rules.ts seatCandidates: Weibo yields to the press), then the three-track holder.
   const eligible = seatCandidates(candidates);
-  const rep = eligible.length ? pickRepresentative(eligible) : null;
+  const rep = eligible.length ? holdSeatRepresentative(eligible) : null;
   const weibo = latestWeiboBySource(members.filter((m) => m.holds && m.channel === "weibo"));
   let own: "upsert" | "remove" | null = null;
-  const pressHolds = candidates.some((m) => m.channel !== "weibo") || members.some((m) => m.story_press);
+  const sameFactPress = candidates.some((m) => m.channel !== "weibo");
   for (const m of members) {
     const sortAt = m.timeline_at;
     if (sortAt.getTime() !== m.sort_at.getTime()) {
       await tx`UPDATE publications SET sort_at = ${sortAt}, revision = revision + 1, updated_at = now() WHERE article_id = ${m.article_id}`;
     }
     const seat = !m.holds || m.article_id === rep?.article_id
-      || (m.channel === "weibo" ? weibo.get(m.source_id) === m && (!pressHolds || isIndependentSelectedSource(m.source_id)) : isIndependentSelectedSource(m.source_id));
+      || (m.channel === "weibo" ? weibo.get(m.source_id) === m && ((!sameFactPress && !m.story_press) || isIndependentSelectedSource(m.source_id)) : isIndependentSelectedSource(m.source_id));
     if (seat === m.seat) continue;
     await tx`UPDATE publications SET seat = ${seat} WHERE article_id = ${m.article_id}`;
     const change = await syncLedger(tx, m.article_id, now);

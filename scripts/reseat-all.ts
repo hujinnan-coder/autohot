@@ -5,8 +5,7 @@
 import { sql, closeDb } from "../packages/backend/src/db.ts";
 import { publishArticleTx } from "../packages/backend/src/publication/publish.ts";
 import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "../packages/backend/src/publication/representative.ts";
-import { seatCandidates } from "../packages/backend/src/publication/rules.ts";
-import { isIndependentSelectedSource } from "../packages/backend/src/publication/rules.ts";
+import { seatCandidates, latestWeiboBySource, isIndependentSelectedSource } from "../packages/backend/src/publication/rules.ts";
 import { ownFactEvidenceCondition } from "../packages/backend/src/publication/scope.ts";
 import { installModules } from "../packages/backend/src/modules.ts";
 import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
@@ -25,7 +24,7 @@ const members = await sql<Row[]>`
     (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds,
     ${REPRESENTATIVE_COLUMNS},
     EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 ON f2.id = p2.fact_id
-      WHERE p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo'
+      WHERE p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo' AND p2.timeline_at < p.timeline_at
         AND (p2.fact_id = p.fact_id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id))) AS story_press
   FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
   WHERE p.fact_id IS NOT NULL`;
@@ -41,10 +40,14 @@ for (const [factId, rows] of byFact) {
   if (!candidates.length) continue;
   const eligible = seatCandidates(candidates.map((r) => ({ ...r, storyPress: r.story_press })));
   const rep = eligible.length ? pickRepresentative(eligible) : null;
-  // Under the story-wide rule a Weibo-only fact with press elsewhere in its story loses its seats.
   const weiboSeats = rows.some((r) => r.seat && r.holds && r.channel === "weibo" && !isIndependentSelectedSource(r.source_id) && !eligible.includes(r));
+  // Scoops folded by the coarse story-wide rule come back: the account's latest post with no press
+  // before it holds its seat again, so a restore case is a drift just like a removal.
+  const latest = latestWeiboBySource(candidates.filter((r) => r.channel === "weibo"));
+  const sameFactPress = candidates.some((r) => r.channel !== "weibo");
+  const weiboRestore = candidates.some((r) => r.channel === "weibo" && !r.seat && latest.get(r.source_id) === r && !sameFactPress && !r.story_press);
   const holder = rows.find((r) => r.seat && r.holds && r.channel !== "weibo" && !isIndependentSelectedSource(r.source_id));
-  if (weiboSeats || (rep && (!holder || holder.article_id !== rep.article_id))) changed.push(factId);
+  if (weiboSeats || weiboRestore || (rep && (!holder || holder.article_id !== rep.article_id))) changed.push(factId);
 }
 
 console.log(`facts with a seat drift: ${changed.length} / ${byFact.size}`);

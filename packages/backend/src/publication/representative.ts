@@ -45,6 +45,22 @@ export function representativePriority(row: Partial<RepresentativeIdentity> & { 
 /** Whether the report stands for the party involved or for a trusted account of the news (not an ordinary report). */
 export const speaksWithAuthority = (row: Partial<RepresentativeIdentity> & { source_id?: string | null }): boolean => representativePriority(row) < 3;
 
+/**
+ * The report that holds a fact's card — the three tracks (站长 2026-12-02): the party itself speaking
+ * takes the card outright; else the latest account carrying sources nobody had before; else whoever
+ * reported the news first holds it as the newest track. A later report that merely restates the same
+ * public occasion (a call, a filing everyone quotes) never takes it, however trusted its outlet.
+ */
+export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): T | null {
+  if (rows.length === 0) return null;
+  const byTime = (a: T, b: T) => a.timeline_at.getTime() - b.timeline_at.getTime();
+  const party = rows.filter((r) => representativePriority(r) === 0).sort(byTime)[0];
+  if (party) return party;
+  const fuller = rows.filter((r) => r.fuller_source).sort((a, b) => b.timeline_at.getTime() - a.timeline_at.getTime())[0];
+  if (fuller) return fuller;
+  return [...rows].sort(byTime)[0]!;
+}
+
 export type RepresentativeRow = Partial<RepresentativeIdentity> & {
   id?: string;
   article_id?: string;

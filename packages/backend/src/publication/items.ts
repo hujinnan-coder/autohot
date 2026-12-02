@@ -12,7 +12,7 @@ import { isEmptyOrLinkOnly, withXArticle } from "../content/posts.ts";
 import { readerWeiboLink } from "./links.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { sourceOwnsPost } from "../sources/account.ts";
-import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
+import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
 import { displayTags, latestWeiboBySource, publicSourceName } from "./rules.ts";
 import { foldableSelectionCondition, ownFactEvidenceCondition, seatedCondition, storyReportCondition } from "./scope.ts";
 
@@ -311,8 +311,9 @@ export async function seatHolders(rows: ItemRow[], now: Date, db: Db = sql): Pro
     FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
     WHERE p.fact_id IN ${db(factIds)}
       AND p.visibility = 'public' AND p.selected AND p.seat AND (${foldableSelectionCondition()} OR p.channel = 'weibo')`;
-  // The press owns the story (rules.ts seatCandidates): a Weibo retelling folds to a press report
-  // even when that report holds another fact of the story, not a seat of the retelling's own fact.
+  // The press owns the story (rules.ts seatCandidates): a Weibo retelling folds to the press report
+  // that preceded it, even when that report holds another fact of the story; a post that scooped the
+  // press has no earlier press report to fold to (its seat was kept at publish time).
   const weiboYielding = yielding.some((r) => r.channel === "weibo");
   const storyFacts = weiboYielding
     ? await db<{ fact_id: number; story_id: number }[]>`SELECT id AS fact_id, story_id FROM facts WHERE id IN ${db(factIds)} AND story_id IS NOT NULL`
@@ -324,13 +325,13 @@ export async function seatHolders(rows: ItemRow[], now: Date, db: Db = sql): Pro
       FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
       WHERE f.story_id IN ${db(storyIds)} AND p.channel <> 'weibo' AND ${seatedCondition(now)}`
     : [];
-  const storyRep = new Map([...Map.groupBy(press, (p) => p.story_id)].map(([storyId, group]) => [storyId, pickRepresentative(group)]));
+  const pressByStory = Map.groupBy(press, (p) => p.story_id);
   const factStory = new Map(storyFacts.map((f) => [f.fact_id, f.story_id]));
   const byFact = Map.groupBy(holders, (h) => Number(h.fact_id));
   const targets = new Map([...byFact].map(([factId, members]) => {
     const ordinary = members.filter((m) => m.foldable);
     // The fact may now have several holders. Ordinary reports still point to its representative.
-    const representative = ordinary.length ? pickRepresentative(ordinary) : null;
+    const representative = ordinary.length ? holdSeatRepresentative(ordinary) : null;
     const weibo = latestWeiboBySource(members.filter((m) => m.channel === "weibo" && m.evidence));
     return [factId, { representative, weibo }] as const;
   }));
@@ -338,7 +339,9 @@ export async function seatHolders(rows: ItemRow[], now: Date, db: Db = sql): Pro
     const fact = targets.get(Number(row.fact_id));
     if (row.channel === "weibo") {
       const own = fact?.weibo.get(row.source_id);
-      const holder = own ?? storyRep.get(factStory.get(Number(row.fact_id)) ?? -1) ?? null;
+      const storyId = factStory.get(Number(row.fact_id));
+      const earlier = (storyId !== undefined ? pressByStory.get(storyId) ?? [] : []).filter((pr) => pr.timeline_at < row.timeline_at);
+      const holder = own ?? fact?.representative ?? (earlier.length ? holdSeatRepresentative(earlier) : null);
       return holder?.seated ? [[row.id, { id: holder.article_id, title: holder.title }] as const] : [];
     }
     const holder = fact?.representative;
