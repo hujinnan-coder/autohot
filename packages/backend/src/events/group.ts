@@ -30,7 +30,7 @@ import { groupingPriority } from "../jobs/content.ts";
 import { editorialPolicy } from "../modules.ts";
 import { publishArticle, publishArticleTx, republishTx } from "../publication/publish.ts";
 import { isIndependentSelectedSource } from "../publication/rules.ts";
-import { representativePriority, REPRESENTATIVE_COLUMNS } from "../publication/representative.ts";
+import { holdSeatRepresentative } from "../publication/representative.ts";
 import { groupingEvidenceCondition, latestCompositeCondition } from "../publication/scope.ts";
 import { alreadyOnCard, echoesOnCard, factCard, foldsUnder, ownArticleOnCard, readerOf, retireCardTx, seenOnCard } from "./cards.ts";
 import { consolidate, liveStory, type Consolidation } from "./consolidate.ts";
@@ -481,7 +481,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
    * failed call leaves it waiting, not a duplicate out. An article finds the posts it replaces; a post
    * gives way to its author's article; any other report stays out, or folds when it can (`into`).
    */
-  const faceCards = async (selection: SelectionValue, ownFact: number | null = null): Promise<{ selection: SelectionValue; into?: CardRow }> => {
+  const faceCards = async (selection: SelectionValue, ownFact: number | null = null, verdict?: GroupResult["verdict"]): Promise<{ selection: SelectionValue; into?: CardRow }> => {
     if (!reader || !selection.addsValue) return { selection };
     if (independent) {
       const echoes = await echoesOnCard(reader, ownFact);
@@ -495,25 +495,31 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     if (article) return { selection: { addsValue: false, reason: alreadyOnCard(article.title) } };
     const seated = ownFact ? await factCard(ownFact) : null;
     if (seated) {
-      // The news already has its card, and the first report holds it — that is the newest track. Only
-      // a fuller account (surer sources than what readers have seen) or the party itself speaking takes
-      // the card; a later report that merely restates the same public event (a call, a filing, a post)
-      // folds into the fact, whatever its outlet.
-      // A fuller account takes the card; the party itself displaces anyone else's — and the seat itself
-      // is settled by holdSeatRepresentative, so a later retelling joins the fact without taking either.
-      if (selection.fullerSource) {
-        replaces = { ids: [seated.article_id], title: reader.view.title };
-        return { selection };
-      }
+      // One ruling for who holds the card: the new report and the seated one go through the same
+      // holdSeatRepresentative the seat itself is settled with. The report takes the card only when
+      // it wins there (fuller sources, or the party itself); otherwise it folds into the fact —
+      // 更替语义（站长 12-02）：被替换的卡撤出精选，晚到的转述也只留在事实的「另外 N 家报道」里。
+      // The report being judged has no fact yet (membership is written after this ruling), so its
+      // identity is read off the publications/sources rows alone and the fact's subject comes from
+      // the fact it is about to join — an INNER JOIN on its own fact_id would always drop it here.
       const [mine] = await sql<{ source_tier: string; publisher_role: string | null; owner_entity_id: string | null; fact_subject: string | null }[]>`
-        SELECT ${REPRESENTATIVE_COLUMNS} FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
-        WHERE p.article_id = ${reader.articleId}`;
-      if (mine && representativePriority(mine) === 0 && representativePriority(seated) !== 0) {
-        replaces = { ids: [seated.article_id], title: reader.view.title };
-        return { selection };
+        SELECT s.tier AS source_tier, s.config->>'publisherRole' AS publisher_role, s.owner_entity_id,
+          (SELECT subject FROM facts WHERE id = ${ownFact}) AS fact_subject
+        FROM publications p JOIN sources s ON s.id = p.source_id WHERE p.article_id = ${reader.articleId}`;
+      if (mine) {
+        const mineRow = { ...mine, article_id: reader.articleId, source_id: reader.sourceId, timeline_at: reader.at,
+          body_mode: "full" as const, score: null, fuller_source: selection.fullerSource === true, restates_others: false };
+        // 同一篇的修订版（same-url）直接替换旧版——版本更新，不是轨道竞争。
+        if (verdict === "same-url") {
+          replaces = { ids: [seated.article_id], title: reader.view.title };
+          return { selection };
+        }
+        const winner = holdSeatRepresentative([seated, mineRow]);
+        if (winner && winner.article_id === reader.articleId) {
+          replaces = { ids: [seated.article_id], title: reader.view.title };
+          return { selection };
+        }
       }
-      // 更替语义（站长 12-02）：卡面上的报道被更全的或当事方的话替换后就撤出精选；同样，晚到的
-      // 转述（无新信源、非当事方）也不进精选——它在事实的「另外 N 家报道」里可读，不占卡。
       return { selection: { addsValue: false, reason: `同一新闻已有卡，本篇无新信源、非当事方，折叠进事实（卡：${seated.article_id}）` } };
     }
     const card = await seenOnCard(reader, ownFact);
@@ -691,7 +697,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
   // The fact it joined then holds that same news: one happening that grew two facts. Merged before
   // this report's own decision, so a failed merge leaves the report waiting and its retry finds it.
   let absorbed: GroupResult["absorbed"];
-  const faced = await faceCards(selection, factId);
+  const faced = await faceCards(selection, factId, verdict);
   if (faced.into && foldsUnder(faced.into)) {
     const card = faced.into;
     if (factId) {

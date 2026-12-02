@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
-import { pickRepresentative, representativePriority } from "@aihot/backend/publication/representative";
+import { holdSeatRepresentative, representativePriority } from "@aihot/backend/publication/representative";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { loadStoryFollowups } from "@aihot/backend/publication/followups";
 import { loadGroupReports } from "@aihot/backend/publication/groups";
@@ -129,9 +129,9 @@ test("source tier and event ownership are separate; mentions of an entity do not
   const row = { body_mode: "full" as const, score: 70, timeline_at: now, source_tier: "T2", publisher_role: null, owner_entity_id: null, fact_subject: "Tesla" };
   const org = { ...row, source_tier: "T1_5", publisher_role: "organization", owner_entity_id: "tesla", score: 60 };
   const person = { ...org, publisher_role: "person", score: 90 };
-  assert.equal(pickRepresentative([person, org]), person, "both parties involved, so the better report stands");
+  assert.equal(holdSeatRepresentative([person, org]), person, "both parties involved, so the better report stands");
   const first = { ...row, source_tier: "T1", score: 40, first_party: false };
-  assert.equal(pickRepresentative([org, first]), org, "the party involved outranks a first-hand source carrying a weaker report");
+  assert.equal(holdSeatRepresentative([org, first]), org, "the party involved outranks a first-hand source carrying a weaker report");
   // 占位标准（站长 2026-11-29、12-02 定）：当事人 > 最全 > 权威媒体 > 发布早，同级再比全文、分数。
   const rank = representativePriority;
   for (const subject of [null, "Databricks", "Tesla合作伙伴", "Sam Altman (@sama)"]) {
@@ -156,14 +156,14 @@ test("source tier and event ownership are separate; mentions of an entity do not
   assert.equal(rank(outlet), 2, "a listed authority outlet sits below the fuller account");
   assert.equal(rank(scoop), 3, "a scoop from an unlisted source is an ordinary report");
   assert.equal(rank(confirmed), 1, "the fuller account sits above the authority list");
-  assert.equal(pickRepresentative([outlet, scoop]), outlet, "with nothing else known, the trusted outlet outranks the earlier scoop");
+  assert.equal(holdSeatRepresentative([outlet, scoop]), outlet, "with nothing else known, the trusted outlet outranks the earlier scoop");
   const restating = { ...outlet, restates_others: true };
   assert.equal(rank(restating), 3, "a trusted outlet passing on someone else's sources is an ordinary report");
-  assert.equal(pickRepresentative([scoop, restating]), scoop, "so it does not take the scoop's card");
-  assert.equal(pickRepresentative([outlet, confirmed]), confirmed, "surer sources outrank the authority list");
-  assert.equal(pickRepresentative([org, confirmed]), org, "the party involved outranks the fuller account");
+  assert.equal(holdSeatRepresentative([scoop, restating]), scoop, "so it does not take the scoop's card");
+  assert.equal(holdSeatRepresentative([outlet, confirmed]), confirmed, "surer sources outrank the authority list");
+  assert.equal(holdSeatRepresentative([org, confirmed]), org, "the party involved outranks the fuller account");
   const later = { ...confirmed, timeline_at: new Date(now.getTime() + 3_600_000) };
-  assert.equal(pickRepresentative([scoop, later]), later, "a fuller account takes the card from an earlier scoop");
+  assert.equal(holdSeatRepresentative([scoop, later]), later, "a fuller account takes the card from an earlier scoop");
 });
 
 test("mentions cannot choose a timeline origin, anchor, representative, or a latest-progress link", async () => {

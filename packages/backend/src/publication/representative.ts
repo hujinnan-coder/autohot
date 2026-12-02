@@ -60,6 +60,9 @@ export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): 
   if (party) return party;
   const fuller = rows.filter((r) => r.fuller_source).sort((a, b) => b.timeline_at.getTime() - a.timeline_at.getTime())[0];
   if (fuller) return fuller;
+  // 权威媒体的原创稿（非转述）压过普通来源的首报（站长 11-29：当事人 > 权威媒体 > 发布早）。
+  const authority = rows.filter((r) => representativePriority(r) === 2).sort(byTime)[0];
+  if (authority) return authority;
   return [...rows].sort(byTime)[0]!;
 }
 
@@ -72,11 +75,3 @@ export type RepresentativeRow = Partial<RepresentativeIdentity> & {
   timeline_at: Date;
 };
 
-/** 占位标准（站长 2026-11-29、12-02 定）：当事人 > 最全 > 权威媒体 > 发布早；同级再比全文、分数。 */
-export function pickRepresentative<T extends RepresentativeRow>(rows: T[]): T {
-  return [...rows].sort((a, b) => representativePriority(a) - representativePriority(b)
-    || a.timeline_at.getTime() - b.timeline_at.getTime()
-    || Number(b.body_mode === "full") - Number(a.body_mode === "full")
-    || Number(b.score ?? 0) - Number(a.score ?? 0)
-    || (a.article_id ?? a.id ?? "").localeCompare(b.article_id ?? b.id ?? ""))[0]!;
-}
