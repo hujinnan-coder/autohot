@@ -486,7 +486,10 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     if (independent) {
       const echoes = await echoesOnCard(reader, ownFact);
       if (echoes.length) replaces = { ids: echoes.map((echo) => echo.article_id), title: reader.view.title };
-      return { selection };
+      // The party's own post is the source itself, not a retelling of one: earlier press coverage does
+      // not out-vote it. It enters 精选 and holds the fact's card (the most-authority track) even when
+      // the press got there first — the value judgement cannot fold it as a repeat.
+      return { selection: { addsValue: true, reason: "当事方发布或确认，这是信源本身" } };
     }
     const article = await ownArticleOnCard(reader, ownFact);
     if (article) return { selection: { addsValue: false, reason: alreadyOnCard(article.title) } };
