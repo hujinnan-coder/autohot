@@ -8,7 +8,7 @@ import { shared } from "../lib/cache.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { behindSources, currentSignals, heatSeries, sourceClocks, type HotRanking } from "../events/hot.ts";
 import { relatedEvidence, RELATED_MIN_REPORTS } from "../events/related.ts";
-import { pickRepresentative, representativePriority, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
+import { holdSeatRepresentative, representativePriority, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
 import { compositeCondition, evidenceCondition, listedCondition, storyReportCondition } from "./scope.ts";
 import { publicSourceName } from "./rules.ts";
 import { latestHotRanking, rankingExtras } from "./hot.ts";
@@ -113,7 +113,7 @@ async function storyContent(storyId: number, now: Date) {
     .map((f) => {
       const members = byFact.get(f.id)!;
       const selected = members.filter((r) => r.selected);
-      const rep = pickRepresentative(selected.length ? selected : members);
+      const rep = holdSeatRepresentative(selected.length ? selected : members) ?? members[0]!;
       const first = members.reduce((m, r) => (r.at < m ? r.at : m), members[0]!.at);
       // How the account grew to the current report: the earlier reports of the news that added something
       // readers did not have before — the first report, and each one with sources of its own — oldest first.

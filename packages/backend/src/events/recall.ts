@@ -13,7 +13,7 @@ import { sha256 } from "../lib/ids.ts";
 import { embeddingsAvailable, ensureEmbeddings } from "../providers/embeddings.ts";
 import { GROUP_BODY_CHARS, lexicalSimilarity, reportText, signalText, type CandidateView, type ReportView, type ReadingContext } from "./relate.ts";
 import { groupingEvidenceCondition, ownFactEvidenceCondition, seatedCondition, selectedCondition } from "../publication/scope.ts";
-import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity, type RepresentativeRow } from "../publication/representative.ts";
+import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity, type RepresentativeRow } from "../publication/representative.ts";
 
 /** Reports discovered this recently are candidates (keyed on discovery, so an old page found today still meets its peers). */
 export const RECALL_DAYS = 14;
@@ -291,7 +291,7 @@ export async function candidateViews(recalled: Recalled[]): Promise<CandidateVie
     // Identity uses the eligible reports above. For reading value show exactly the representative
     // already visible in 精选; a merely scored or still-pending report is not prior reader coverage.
     const selectedMembers = selectedRows.filter((p) => Number(p.fact_id) === r.factId);
-    const selected = selectedMembers.length ? pickRepresentative(selectedMembers) : null;
+    const selected = selectedMembers.length ? holdSeatRepresentative(selectedMembers) : null;
     return [{
       factId: r.factId,
       storyId: Number(row.story_id),

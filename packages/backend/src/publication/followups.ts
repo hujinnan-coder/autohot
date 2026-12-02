@@ -1,7 +1,7 @@
 // "事件后续" on an article page: the news facts of its event that made 精选, newest first.
 import type { StoryFollowupsResponse } from "@aihot/contracts/site";
 import { sql } from "../db.ts";
-import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
+import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
 import { publicSourceName } from "./rules.ts";
 import { ownFactEvidenceCondition, selectedCondition } from "./scope.ts";
 
@@ -30,7 +30,7 @@ export async function loadStoryFollowups(storyPublicId: string, now = new Date()
     .map((reports) => ({
       factId: reports[0]!.fact_public_id,
       firstSelectedAt: Math.min(...reports.map((r) => r.sort_at.getTime())),
-      representative: pickRepresentative(reports),
+      representative: holdSeatRepresentative(reports) ?? reports[0]!,
     }))
     .sort((a, b) => b.firstSelectedAt - a.firstSelectedAt || a.factId.localeCompare(b.factId));
   return {

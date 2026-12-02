@@ -27,7 +27,7 @@ import { candidateViews } from "@aihot/backend/events/recall";
 import { BatchSchema } from "@aihot/backend/events/relate";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
-import { loadStoryDetail, resolveStory } from "@aihot/backend/publication/stories";
+import { loadStoryDetail } from "@aihot/backend/publication/stories";
 import { setVisibility } from "@aihot/backend/admin/content";
 import { installModules } from "@aihot/backend/modules";
 import { stopBoss } from "@aihot/backend/jobs/queue";
@@ -106,7 +106,7 @@ test("value output is required and boolean, never a silent approval", () => {
   assert.equal(BatchSchema.safeParse({ ...base, selection: { addsValue: true, reason: "不同发生" } }).success, true);
 });
 
-test("same-fact reports remain eligible to replace the representative despite no new information", async () => {
+test("same-fact reports stay in the selection without taking the card from the first report", async () => {
   const text = family();
   const first = await root(text);
   relation = "SAME_OCCURRENCE";
@@ -114,8 +114,11 @@ test("same-fact reports remain eligible to replace the representative despite no
   const id = await report(text);
   assert.equal((await groupArticle(id)).factId, first.result.factId);
   const row = await state(id);
+  // 三轨道（站长 2026-12-02）：首报持「最新」轨；后到的转述留在精选集里折叠，卡不换。
   assert.equal(row.selection_adds_value, true);
   assert.equal(row.selected, true);
+  assert.equal((await sql`SELECT seat FROM publications WHERE article_id=${id}`)[0]!.seat, false, "no card");
+  assert.equal((await state(first.id)).selected, true, "the first report keeps the card");
 });
 
 test("a Weibo retelling cannot take the seat the media already holds; an all-Weibo fact still grants it", async () => {
@@ -156,7 +159,8 @@ test("a report with surer sources takes the card of the news it confirms; a mere
   selection = { addsValue: false, reason: "重复同一爆料" };
   const retell = await report(text + "转述", "single", true, press);
   assert.equal((await groupArticle(retell)).factId, scoop.result.factId);
-  assert.deepEqual([await seatOf(retell), await seatOf(scoop.id)], [false, true]);
+  // 无新信源的转述换不了卡：爆料人持卡（最新轨），转述在组内「另外 N 家」可读。
+  assert.equal(await seatOf(scoop.id), true, "the scoop holds the card");
 
   // The same news, confirmed with parties the scoop did not have: a fuller account takes the card.
   selection = { addsValue: true, reason: "向当事方与两家合作方求证得到确认", fullerSource: true };
@@ -169,8 +173,7 @@ test("a report with surer sources takes the card of the news it confirms; a mere
   assert.equal(await cards([fuller, scoop.id]), 1, "one card for the news, the fuller one");
 
   // The event page tells how the account grew: the first report, then the one with sources of its own.
-  const [row] = await sql<{ public_id: string }[]>`SELECT public_id::text FROM stories WHERE id = ${scoop.result.storyId}`;
-  const detail = (await loadStoryDetail((await resolveStory(row!.public_id) as { storyId: number }).storyId))!;
+  const detail = (await loadStoryDetail(scoop.result.storyId!))!;
   assert.equal(detail.developments.length, 1, "one happening, however many reports");
   const [only] = detail.developments;
   assert.deepEqual([only!.track, only!.representative.id], ["fullest", fuller]);

@@ -30,6 +30,7 @@ import { groupingPriority } from "../jobs/content.ts";
 import { editorialPolicy } from "../modules.ts";
 import { publishArticle, publishArticleTx, republishTx } from "../publication/publish.ts";
 import { isIndependentSelectedSource } from "../publication/rules.ts";
+import { representativePriority, REPRESENTATIVE_COLUMNS } from "../publication/representative.ts";
 import { groupingEvidenceCondition, latestCompositeCondition } from "../publication/scope.ts";
 import { alreadyOnCard, echoesOnCard, factCard, foldsUnder, ownArticleOnCard, readerOf, retireCardTx, seenOnCard } from "./cards.ts";
 import { consolidate, liveStory, type Consolidation } from "./consolidate.ts";
@@ -491,9 +492,23 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     if (article) return { selection: { addsValue: false, reason: alreadyOnCard(article.title) } };
     const seated = ownFact ? await factCard(ownFact) : null;
     if (seated) {
-      // The same news on surer sources (parties confirmed, documents obtained) is a fuller account of
-      // it, not another report folded under the card: the seated one gives way once this is shown.
-      if (selection.fullerSource) replaces = { ids: [seated.article_id], title: reader.view.title };
+      // The news already has its card, and the first report holds it — that is the newest track. Only
+      // a fuller account (surer sources than what readers have seen) or the party itself speaking takes
+      // the card; a later report that merely restates the same public event (a call, a filing, a post)
+      // folds into the fact, whatever its outlet.
+      // A fuller account takes the card; the party itself displaces anyone else's — and the seat itself
+      // is settled by holdSeatRepresentative, so a later retelling joins the fact without taking either.
+      if (selection.fullerSource) {
+        replaces = { ids: [seated.article_id], title: reader.view.title };
+        return { selection };
+      }
+      const [mine] = await sql<{ source_tier: string; publisher_role: string | null; owner_entity_id: string | null; fact_subject: string | null }[]>`
+        SELECT ${REPRESENTATIVE_COLUMNS} FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
+        WHERE p.article_id = ${reader.articleId}`;
+      if (mine && representativePriority(mine) === 0 && representativePriority(seated) !== 0) {
+        replaces = { ids: [seated.article_id], title: reader.view.title };
+        return { selection };
+      }
       return { selection };
     }
     const card = await seenOnCard(reader, ownFact);

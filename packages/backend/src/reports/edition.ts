@@ -13,7 +13,7 @@ import { SELECTION } from "@aihot/industry/selection";
 import { CATEGORIES } from "@aihot/industry/taxonomy";
 import { sql } from "../db.ts";
 import { currentSignals } from "../events/hot.ts";
-import { pickRepresentative, representativePriority, REPRESENTATIVE_COLUMNS, speaksWithAuthority, type RepresentativeIdentity } from "../publication/representative.ts";
+import { holdSeatRepresentative, representativePriority, REPRESENTATIVE_COLUMNS, speaksWithAuthority, type RepresentativeIdentity } from "../publication/representative.ts";
 import { factSources } from "../publication/coverage.ts";
 import { dedupByProduct, productKeysOf, type ProductKeyed } from "../publication/product.ts";
 import { evidenceCondition, listedCondition, ownFactEvidenceCondition } from "../publication/scope.ts";
@@ -159,7 +159,7 @@ export async function candidates(start: Date, end: Date): Promise<Candidate[]> {
   const rows = await periodReports(start, end);
   return [...groupBy(rows, factKeyOf)]
     .map(([factKey, members]): Candidate => {
-      const r = pickRepresentative(members);
+      const r = holdSeatRepresentative(members) ?? members[0]!;
       return { ...reportEntry(r), category: r.category, factKey, productKey: r.product_key, majorNode: r.major_node };
     })
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
@@ -391,7 +391,7 @@ export async function dailyEdition(date: string, start: Date, end: Date): Promis
 
   const entries = events.map((fs): EditionEntry => {
     const ordered = [...fs].sort((a, b) => b.sources.length - a.sources.length || a.at - b.at || a.key.localeCompare(b.key));
-    const reps = ordered.map((f) => pickRepresentative(f.rows));
+    const reps = ordered.map((f) => holdSeatRepresentative(f.rows) ?? f.rows[0]!);
     const rep = reps[0]!;
     const sourceIds = new Set(fs.flatMap((f) => f.sources));
     const storyId = rep.story_id;
