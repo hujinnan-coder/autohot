@@ -179,41 +179,49 @@ test("Weibo source IDs take precedence over X data in the publication channel", 
   assert.equal(channelOf(MEDIA, "rss", false), "news");
 });
 
-test("selected Weibo posts yield to the latest post from the same source on the same fact", async () => {
+test("selected Weibo posts yield to the latest post from the same source on the same fact when no press covers the story", async () => {
   const [story] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, ${`Weibo-${T}`}) RETURNING id`;
   const [fact] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`weibo-seat-${T}`}, ${story!.id}, 'Launch') RETURNING id`;
-  const official = await report(OFFICIAL, fact!.id);
   const old = await report(WEIBO, fact!.id, { score: 98 });
   const otherAccount = await report(WEIBO_PAGE, fact!.id);
-  const news = await report(MEDIA, fact!.id);
-  const x = await report(X, fact!.id);
   const latestAt = new Date(start + (n + 1) * 1000);
   const latest = await report(WEIBO, fact!.id, { at: latestAt, score: 90 });
   const lowerScore = await report(WEIBO, fact!.id, { at: latestAt, score: 80 });
   const unselected = await report(WEIBO, fact!.id, { score: 99, selected: false });
 
+  // Without press coverage the earliest report is the fact's representative and each account's
+  // latest post holds its own seat; a superseded post of an account folds to that account's latest.
   const seats = await sql<{ article_id: string; channel: string; selected: boolean; seat: boolean }[]>`
     SELECT article_id, channel, selected, seat FROM publications WHERE fact_id = ${fact!.id}`;
-  assert.deepEqual(new Set(seats.filter((r) => r.seat).map((r) => r.article_id)), new Set([official, latest, otherAccount, unselected]));
-  assert.deepEqual(seats.find((r) => r.article_id === old), { article_id: old, channel: "weibo", selected: true, seat: false });
+  assert.deepEqual(new Set(seats.filter((r) => r.seat).map((r) => r.article_id)), new Set([old, latest, otherAccount, unselected]));
+  assert.deepEqual(seats.find((r) => r.article_id === lowerScore), { article_id: lowerScore, channel: "weibo", selected: true, seat: false });
   assert.deepEqual(seats.find((r) => r.article_id === unselected), { article_id: unselected, channel: "weibo", selected: false, seat: true });
 
   const pool = (await get(`/api/site/pool?q=${T}`)).json.items as Array<{ id: string; channel: string; x: unknown; sameEvent?: { id: string } | null }>;
   const cards = new Map(pool.map((item) => [item.id, item]));
-  for (const id of [old, lowerScore]) assert.equal(cards.get(id)?.sameEvent?.id, latest);
-  for (const id of [news, x]) assert.equal(cards.get(id)?.sameEvent?.id, official);
-  for (const id of [latest, otherAccount, unselected]) {
+  assert.equal(cards.get(lowerScore)?.sameEvent?.id, latest);
+  for (const id of [old, latest, otherAccount, unselected]) {
     assert.equal(cards.get(id)?.channel, "weibo");
     assert.equal(cards.get(id)?.x, null);
     assert.equal(cards.get(id)?.sameEvent ?? null, null);
   }
-  assert.equal((await get(`/api/site/items/${old}`)).json.sameEvent?.id, latest);
 
   const [followUp] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`weibo-follow-up-${T}`}, ${story!.id}, 'Follow-up') RETURNING id`;
   const representative = await report(WEIBO, followUp!.id, { score: 95 });
   const update = await report(WEIBO, followUp!.id, { score: 85 });
   const followUpSeats = await sql<{ article_id: string }[]>`SELECT article_id FROM publications WHERE fact_id = ${followUp!.id} AND seat`;
   assert.deepEqual(new Set(followUpSeats.map((r) => r.article_id)), new Set([representative, update]));
+
+  // Once the press joins the story, ordinary Weibo seats yield across its facts while media take the slot.
+  const official = await report(OFFICIAL, fact!.id);
+  const news = await report(MEDIA, fact!.id);
+  const x = await report(X, fact!.id);
+  const afterPress = await sql<{ article_id: string; seat: boolean }[]>`
+    SELECT article_id, seat FROM publications WHERE fact_id = ${fact!.id}`;
+  assert.deepEqual(new Set(afterPress.filter((r) => r.seat).map((r) => r.article_id)), new Set([official, unselected]));
+  const afterPool = (await get(`/api/site/pool?q=${T}`)).json.items as Array<{ id: string; sameEvent?: { id: string } | null }>;
+  const afterCards = new Map(afterPool.map((item) => [item.id, item]));
+  for (const id of [news, x, old, latest]) assert.equal(afterCards.get(id)?.sameEvent?.id, official);
 });
 
 test("a broken or empty snapshot page asks for a new snapshot", async () => {
@@ -222,6 +230,50 @@ test("a broken or empty snapshot page asks for a new snapshot", async () => {
     assert.equal(res.status, 409, `page=${page}`);
     assert.equal(res.json.code, "snapshot_required");
   }
+});
+
+test("the press owns the story: a Weibo seat yields once media report any fact of it", async () => {
+  // Story of two facts: the press reports the launch, Weibo only a follow-up. The old rule kept the
+  // Weibo seat on the follow-up fact (no press on that fact); the story-wide rule folds it too.
+  const pressTag = `press-story-${T}`;
+  const [story] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, ${`Press-story-${T}`}) RETURNING id`;
+  const [launch] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`press-launch-${T}`}, ${story!.id}, 'Launch') RETURNING id`;
+  const [followUp] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`press-follow-${T}`}, ${story!.id}, 'Follow-up') RETURNING id`;
+  const weiboScoop = await report(WEIBO, followUp!.id, { score: 95, tag: pressTag });
+
+  // Before the press arrives the Weibo report holds its seat and appears on the home timeline.
+  let seats = await sql<{ article_id: string; seat: boolean }[]>`SELECT article_id, seat FROM publications WHERE fact_id = ${followUp!.id}`;
+  assert.equal(seats.find((r) => r.article_id === weiboScoop)?.seat, true, "a story the press has not covered keeps its Weibo seat");
+  let timeline = await loadTimeline({ channel: "all", category: null, tag: pressTag, now: new Date() });
+  assert.deepEqual(timeline.cards.map((c) => c.item.id), [weiboScoop]);
+
+  // The press reporting the launch folds Weibo's follow-up seat and timeline card too, across the story.
+  const mediaDepth = await report(MEDIA, launch!.id, { score: 60, tag: pressTag });
+  seats = await sql<{ article_id: string; seat: boolean }[]>`SELECT article_id, seat FROM publications WHERE fact_id = ${followUp!.id}`;
+  assert.equal(seats.find((r) => r.article_id === weiboScoop)?.seat, false, "the press owning any fact of the story folds Weibo retellings in every fact");
+  timeline = await loadTimeline({ channel: "all", category: null, tag: pressTag, now: new Date() });
+  assert.deepEqual(timeline.cards.map((c) => c.item.id), [mediaDepth]);
+
+  // Even a non-selected public press report on the story folds a later Weibo retelling (e.g. promo rehash).
+  const rehashTag = `press-rehash-${T}`;
+  const [rehashStory] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, ${`Rehash-${T}`}) RETURNING id`;
+  const [rehashFact] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`rehash-fact-${T}`}, ${rehashStory!.id}, 'Show') RETURNING id`;
+  await report(MEDIA, rehashFact!.id, { score: 38, selected: false, tag: rehashTag });
+  const weiboRehash = await report(WEIBO, rehashFact!.id, { score: 60, selected: true, tag: rehashTag });
+  seats = await sql<{ article_id: string; seat: boolean }[]>`SELECT article_id, seat FROM publications WHERE fact_id = ${rehashFact!.id}`;
+  assert.equal(seats.find((r) => r.article_id === weiboRehash)?.seat, false, "a public press report below threshold still folds a Weibo retelling");
+  timeline = await loadTimeline({ channel: "all", category: null, tag: rehashTag, now: new Date() });
+  assert.deepEqual(timeline.cards.map((c) => c.item.id), []);
+
+  // A story the press never touches keeps Weibo seats per source (the scoop case).
+  const soloTag = `solo-scoop-${T}`;
+  const [solo] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, ${`Solo-${T}`}) RETURNING id`;
+  const [soloFact] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`solo-fact-${T}`}, ${solo!.id}, 'Scoop') RETURNING id`;
+  const scoop = await report(WEIBO, soloFact!.id, { score: 75, tag: soloTag });
+  seats = await sql<{ article_id: string; seat: boolean }[]>`SELECT article_id, seat FROM publications WHERE fact_id = ${soloFact!.id}`;
+  assert.equal(seats.find((r) => r.article_id === scoop)?.seat, true, "a Weibo scoop the press never covered stays selected");
+  timeline = await loadTimeline({ channel: "all", category: null, tag: soloTag, now: new Date() });
+  assert.deepEqual(timeline.cards.map((c) => c.item.id), [scoop]);
 });
 
 // Failure cases: JSON-decodable but incomplete/invalid cursors (including a watermark beyond the

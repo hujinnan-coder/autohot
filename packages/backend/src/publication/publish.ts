@@ -184,20 +184,24 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
     return null;
   }
   const members = await tx<Array<Pick<PublicationRow, "article_id" | "score" | "source_id" | "channel" | "timeline_at" | "sort_at" | "selected"> & RepresentativeIdentity
-    & { body_mode: "full" | "summary"; seat: boolean; holds: boolean }>>`
+    & { body_mode: "full" | "summary"; seat: boolean; holds: boolean; story_press: boolean }>>`
     SELECT p.article_id, p.source_id, p.channel, p.body_mode, p.score, p.timeline_at, p.sort_at, p.selected, p.seat, ${REPRESENTATIVE_COLUMNS},
-      (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds
+      (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds,
+      EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 ON f2.id = p2.fact_id
+              WHERE p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo'
+                AND (p2.fact_id = p.fact_id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id))) AS story_press
     FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id WHERE p.fact_id = ${factId}`;
-  const candidates = members.filter((m) => m.holds && !isIndependentSelectedSource(m.source_id)).map((m) => ({ ...m, score: m.score === null ? null : Number(m.score) }));
-  const rep = candidates.length ? pickRepresentative(seatCandidates(candidates)) : null;
+  const candidates = members.filter((m) => m.holds && !isIndependentSelectedSource(m.source_id)).map((m) => ({ ...m, score: m.score === null ? null : Number(m.score), storyPress: m.story_press }));
+  const eligible = seatCandidates(candidates);
+  const rep = eligible.length ? pickRepresentative(eligible) : null;
   const weibo = latestWeiboBySource(members.filter((m) => m.holds && m.channel === "weibo"));
   let own: "upsert" | "remove" | null = null;
+  const pressHolds = candidates.some((m) => m.channel !== "weibo") || members.some((m) => m.story_press);
   for (const m of members) {
     const sortAt = m.timeline_at;
     if (sortAt.getTime() !== m.sort_at.getTime()) {
       await tx`UPDATE publications SET sort_at = ${sortAt}, revision = revision + 1, updated_at = now() WHERE article_id = ${m.article_id}`;
     }
-    const pressHolds = candidates.some((m) => m.channel !== "weibo");
     const seat = !m.holds || m.article_id === rep?.article_id
       || (m.channel === "weibo" ? weibo.get(m.source_id) === m && (!pressHolds || isIndependentSelectedSource(m.source_id)) : isIndependentSelectedSource(m.source_id));
     if (seat === m.seat) continue;
@@ -279,9 +283,20 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
     WHERE fa.article_id = ${articleId} AND NOT ${latestCompositeCondition(sql`${articleId}`)} AND fa.role IN ('primary', 'report') AND (s.id IS NULL OR s.merged_into IS NULL)
     ORDER BY (fa.role = 'primary') DESC, fa.created_at LIMIT 1`;
   const [previous] = await tx<PublicationRow[]>`SELECT * FROM publications WHERE article_id = ${articleId}`;
-  // The seats of this article's facts (before and after) are settled in this transaction: take the
-  // facts' locks first, in a fixed order, so two reports of one fact never settle it at once.
-  const seatFacts = [...new Set([previous?.fact_id, membership?.fact_id].filter((x): x is number => typeof x === "number"))].sort((a, b) => a - b);
+  const hasXPost = !!article.x_post;
+  const channel = channelOf(source.id, source.kind, hasXPost);
+  // The seats of this article's facts (before and after) — plus sibling facts with selected Weibo posts
+  // in affected stories when a non-Weibo report enters or leaves — are settled in this transaction: take
+  // the facts' locks first, in a fixed order, so two reports never settle the same fact at once.
+  const storyIds = [...new Set([previous?.story_id, membership?.story_id].filter((x): x is number => typeof x === "number"))];
+  const siblingWeiboFacts = (channel !== "weibo" || (previous && previous.channel !== "weibo")) && storyIds.length
+    ? (await tx<{ fact_id: number }[]>`
+        SELECT DISTINCT p.fact_id
+        FROM publications p JOIN facts f ON f.id = p.fact_id
+        WHERE f.story_id IN ${tx(storyIds)} AND p.fact_id IS NOT NULL AND p.selected AND p.channel = 'weibo'`)
+        .map((r) => r.fact_id)
+    : [];
+  const seatFacts = [...new Set([previous?.fact_id, membership?.fact_id, ...siblingWeiboFacts].filter((x): x is number => typeof x === "number"))].sort((a, b) => a - b);
   for (const fact of seatFacts) await tx`SELECT pg_advisory_xact_lock(hashtext(${`seat:${fact}`}))`;
   // Reports wait for in-flight publication transactions before taking their candidate snapshot.
   // Stamp releases after all lock waits, which can cross an edition's cutoff.
@@ -329,8 +344,6 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
   const selected = selectionCandidate && article.grouping_status === "complete"
     && (f.selected === true || article.selection_adds_value !== false);
   const reason = selected ? pickString(f.reason, original ? null : analysis?.reason_zh ?? null) : null;
-  const hasXPost = !!article.x_post;
-  const channel = channelOf(source.id, source.kind, hasXPost);
   const hasBody = !!article.body_text || !!article.x_post?.text || !!article.x_post?.media?.length || !!article.x_post?.quoted?.text;
   const bodyMode = suppressOriginal ? "summary" : bodyModeOf(source, article.body_status, hasBody);
   const syndicate = suppressOriginal ? false : mayRedistribute(source, bodyMode);
@@ -434,9 +447,12 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
     if (!suppressOriginal) await enqueue(QUEUES.prepareMedia, { articleId }, { singletonKey: `media:${articleId}` }, tx);
   }
 
-  // Seats of the fact this article reports (and of the one it left), then its place in the sync ledger.
+  // Seats of the fact this article reports (plus any fact it left and sibling Weibo facts in the
+  // affected stories when press coverage changed), then its place in the sync ledger.
   let ledger = await settleSeats(tx, membership?.fact_id ?? null, articleId, now);
-  if (previous?.fact_id && previous.fact_id !== membership?.fact_id) await settleSeats(tx, previous.fact_id, null, now);
+  for (const fact of seatFacts) {
+    if (fact !== membership?.fact_id) await settleSeats(tx, fact, null, now);
+  }
   ledger = (await syncLedger(tx, articleId, now)) ?? ledger;
 
   const wasPublic = !!previous && previous.visibility !== "withdrawn" && previous.eligible;

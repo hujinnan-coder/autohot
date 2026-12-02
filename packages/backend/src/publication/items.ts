@@ -293,8 +293,9 @@ export function exportTranslation(a: { language?: string | null; body_text?: str
 }
 
 /**
- * For listed rows that are selected but yield a seat: their account's latest Weibo post or their fact's representative.
- * (The home timeline folds these into reading groups; flat lists say which report stands for them.)
+ * For listed rows that are selected but yield a seat: their account's latest Weibo post, the press
+ * report that owns their story, or their fact's representative. (The home timeline folds these into
+ * reading groups; flat lists say which report stands for them.)
  */
 export async function seatHolders(rows: ItemRow[], now: Date, db: Db = sql): Promise<Map<string, { id: string; title: string }>> {
   const yielding = rows.filter((r) => r.selected && !r.seat && r.fact_id !== null);
@@ -302,13 +303,29 @@ export async function seatHolders(rows: ItemRow[], now: Date, db: Db = sql): Pro
   type Holder = RepresentativeRow & Pick<ItemRow, "channel" | "source_id" | "title"> & {
     fact_id: number; article_id: string; foldable: boolean; seated: boolean; evidence: boolean;
   };
+  const factIds = [...new Set(yielding.map((r) => Number(r.fact_id)))];
   const holders = await db<Holder[]>`
     SELECT p.fact_id, p.article_id, p.source_id, p.channel, p.title, p.body_mode, p.score, p.timeline_at,
       ${REPRESENTATIVE_COLUMNS}, ${foldableSelectionCondition()} AS foldable,
       (${seatedCondition(now)}) AS seated, ${ownFactEvidenceCondition()} AS evidence
     FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
-    WHERE p.fact_id IN ${db([...new Set(yielding.map((r) => r.fact_id!))])}
+    WHERE p.fact_id IN ${db(factIds)}
       AND p.visibility = 'public' AND p.selected AND p.seat AND (${foldableSelectionCondition()} OR p.channel = 'weibo')`;
+  // The press owns the story (rules.ts seatCandidates): a Weibo retelling folds to a press report
+  // even when that report holds another fact of the story, not a seat of the retelling's own fact.
+  const weiboYielding = yielding.some((r) => r.channel === "weibo");
+  const storyFacts = weiboYielding
+    ? await db<{ fact_id: number; story_id: number }[]>`SELECT id AS fact_id, story_id FROM facts WHERE id IN ${db(factIds)} AND story_id IS NOT NULL`
+    : [];
+  const storyIds = [...new Set(storyFacts.map((f) => f.story_id))];
+  const press = storyIds.length
+    ? await db<(RepresentativeRow & { article_id: string; title: string; story_id: number; seated: boolean })[]>`
+      SELECT p.article_id, p.title, p.body_mode, p.score, p.timeline_at, f.story_id, true AS seated, ${REPRESENTATIVE_COLUMNS}
+      FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
+      WHERE f.story_id IN ${db(storyIds)} AND p.channel <> 'weibo' AND ${seatedCondition(now)}`
+    : [];
+  const storyRep = new Map([...Map.groupBy(press, (p) => p.story_id)].map(([storyId, group]) => [storyId, pickRepresentative(group)]));
+  const factStory = new Map(storyFacts.map((f) => [f.fact_id, f.story_id]));
   const byFact = Map.groupBy(holders, (h) => Number(h.fact_id));
   const targets = new Map([...byFact].map(([factId, members]) => {
     const ordinary = members.filter((m) => m.foldable);
@@ -319,7 +336,12 @@ export async function seatHolders(rows: ItemRow[], now: Date, db: Db = sql): Pro
   }));
   return new Map(yielding.flatMap((row) => {
     const fact = targets.get(Number(row.fact_id));
-    const holder = row.channel === "weibo" ? fact?.weibo.get(row.source_id) : fact?.representative;
+    if (row.channel === "weibo") {
+      const own = fact?.weibo.get(row.source_id);
+      const holder = own ?? storyRep.get(factStory.get(Number(row.fact_id)) ?? -1) ?? null;
+      return holder?.seated ? [[row.id, { id: holder.article_id, title: holder.title }] as const] : [];
+    }
+    const holder = fact?.representative;
     return holder?.seated ? [[row.id, { id: holder.article_id, title: holder.title }] as const] : [];
   }));
 }

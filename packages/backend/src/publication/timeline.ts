@@ -54,12 +54,15 @@ async function groupPool(q: TimelineQuery, now: Date, factIds: number[]) {
 const groupedAnchors = cachedByKey(binding, (q: TimelineQuery) => queryGroupedAnchors(q, new Date()), { freshMs: 5000, maxStaleMs: 5000, maxKeys: 50 });
 
 async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
-  type GroupMember = RepresentativeRow & { gk: string; sort_at: Date; channel: string; source_id: string };
+  type GroupMember = RepresentativeRow & { gk: string; sort_at: Date; channel: string; source_id: string; story_press?: boolean };
   const members = await sql<GroupMember[]>`
     SELECT p.article_id AS id, p.sort_at, p.timeline_at, p.body_mode, p.score, p.channel, p.source_id,
       CASE WHEN p.fact_id IS NOT NULL AND ${ownFactEvidenceCondition()} AND ${foldableSelectionCondition()}
         THEN 'f' || p.fact_id::text ELSE 'a' || p.article_id END AS gk,
-      ${REPRESENTATIVE_COLUMNS}
+      ${REPRESENTATIVE_COLUMNS},
+      CASE WHEN p.fact_id IS NOT NULL THEN EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 ON f2.id = p2.fact_id
+        WHERE p2.channel <> 'weibo' AND p2.visibility = 'public' AND p2.eligible
+          AND (p2.fact_id = p.fact_id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id))) ELSE false END AS story_press
     FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
     -- A composite (multi-topic) analysis has no fact of its own; its lead topic's own card is
     -- on the same screen, so the retelling card would sit right next to it. It still shows on
@@ -67,9 +70,11 @@ async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
     WHERE ${selectedCondition(now)} AND NOT ${compositeCondition()} ${filterSql(q)}`;
   const groups = new Map<string, GroupMember[]>();
   for (const member of members) groups.set(member.gk, [...(groups.get(member.gk) ?? []), member]);
-  const rows = [...groups].map(([gk, rows]) => {
-    const position = gk.startsWith("f") ? pickRepresentative(seatCandidates(rows)).sort_at : rows[0]!.sort_at;
-    return { gk, anchor: position.getTime() };
+  const rows = [...groups].flatMap(([gk, groupRows]) => {
+    if (!gk.startsWith("f")) return [{ gk, anchor: groupRows[0]!.sort_at.getTime() }];
+    const eligible = seatCandidates(groupRows.map((r) => ({ ...r, storyPress: Boolean(r.story_press) })));
+    if (!eligible.length) return [];
+    return [{ gk, anchor: pickRepresentative(eligible).sort_at.getTime() }];
   }).sort((a, b) => b.anchor - a.anchor || (a.gk < b.gk ? 1 : a.gk > b.gk ? -1 : 0));
   return capDailyCards(rows);
 }
@@ -134,11 +139,14 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const factIds = page.filter((g) => g.gk.startsWith("f")).map((g) => Number(g.gk.slice(1)));
 
   // Read only ranking fields for the whole group; bodies, media and translations are hydrated for this page's representatives.
-  type Member = RepresentativeRow & Pick<ItemRow, "id"> & { fact_id: number; channel: string; source_id: string };
+  type Member = RepresentativeRow & Pick<ItemRow, "id"> & { fact_id: number; channel: string; source_id: string; story_press?: boolean };
   const [members, pool] = await Promise.all([
     factIds.length
       ? sql<Member[]>`
-        SELECT p.fact_id, p.article_id AS id, p.body_mode, p.score, p.timeline_at, p.channel, p.source_id, ${REPRESENTATIVE_COLUMNS}
+        SELECT p.fact_id, p.article_id AS id, p.body_mode, p.score, p.timeline_at, p.channel, p.source_id, ${REPRESENTATIVE_COLUMNS},
+          EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 ON f2.id = p2.fact_id
+            WHERE p2.channel <> 'weibo' AND p2.visibility = 'public' AND p2.eligible
+              AND (p2.fact_id = p.fact_id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id))) AS story_press
         FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
         WHERE p.fact_id IN ${sql(factIds)}
           AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()} AND ${foldableSelectionCondition()} ${filterSql(q)}`
@@ -157,8 +165,9 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
     }
     const factId = Number(g.gk.slice(1));
     const candidates = members.filter((m) => m.fact_id === factId);
-    if (!candidates.length) continue;
-    const rep = pickRepresentative(seatCandidates(candidates));
+    const eligible = seatCandidates(candidates.map((m) => ({ ...m, storyPress: Boolean(m.story_press) })));
+    if (!eligible.length) continue;
+    const rep = pickRepresentative(eligible);
     const reports = pool.filter((r) => r.fact_id === factId);
     const repSource = reports.find((r) => r.article_id === rep.id)?.source_id;
     const group: GroupInfo = {
