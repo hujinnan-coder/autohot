@@ -1,13 +1,15 @@
 -- 精选健康日检（站长 2026-12-03）：昨日归组延迟分布 / 无持卡事实 / restates 判定 / 当天卡数。
 -- 用法：docker exec aihot-db-1 psql -U $POSTGRES_USER -d $POSTGRES_DB -f /tmp/selection-health.sql
 \echo == 归组延迟（昨日判定的 same-fact，发布→判定）==
-SELECT count(*) FILTER (WHERE d.created_at - coalesce(a.published_at, p.discovered_at) < interval '30 min') AS within_30m,
-       count(*) FILTER (WHERE d.created_at - coalesce(a.published_at, p.discovered_at) BETWEEN interval '30 min' AND interval '2 hours') AS m30_2h,
-       count(*) FILTER (WHERE d.created_at - coalesce(a.published_at, p.discovered_at) BETWEEN interval '2 hours' AND interval '6 hours') AS h2_6,
-       count(*) FILTER (WHERE d.created_at - coalesce(a.published_at, p.discovered_at) > interval '6 hours') AS over_6h,
-       max(d.created_at - coalesce(a.published_at, p.discovered_at)) AS worst
-FROM grouping_decisions d JOIN articles a ON a.id = d.article_id
-WHERE d.created_at >= current_date - 1 AND d.verdict IN ('same-fact','same-url','same-card');
+SELECT count(*) FILTER (WHERE j.created_at - coalesce(j.published_at, j.discovered_at) < interval '30 min') AS within_30m,
+       count(*) FILTER (WHERE j.created_at - coalesce(j.published_at, j.discovered_at) BETWEEN interval '30 min' AND interval '2 hours') AS m30_2h,
+       count(*) FILTER (WHERE j.created_at - coalesce(j.published_at, j.discovered_at) BETWEEN interval '2 hours' AND interval '6 hours') AS h2_6,
+       count(*) FILTER (WHERE j.created_at - coalesce(j.published_at, j.discovered_at) > interval '6 hours') AS over_6h,
+       max(j.created_at - coalesce(j.published_at, j.discovered_at)) AS worst
+FROM (SELECT d.created_at, a.published_at, a.discovered_at
+      FROM grouping_decisions d JOIN articles a ON a.id = d.article_id
+      WHERE d.created_at >= current_date - 1 AND d.verdict IN ('same-fact','same-url','same-card')) j
+WHERE j.created_at >= current_date - 1;
 
 \echo == 无持卡行的精选事实（应恒 0；非 0 跑 scripts/reseat-all.ts --apply）==
 SELECT count(*) AS facts_without_holder FROM (
