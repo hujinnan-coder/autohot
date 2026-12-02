@@ -13,7 +13,7 @@ import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/ser
 
 type Row = RepresentativeRow & {
   fact_id: number; article_id: string; source_id: string; channel: string;
-  selected: boolean; visibility: string; seat: boolean; holds: boolean;
+  selected: boolean; visibility: string; seat: boolean; holds: boolean; story_press: boolean;
 };
 
 const apply = process.argv.includes("--apply");
@@ -23,30 +23,38 @@ const members = await sql<Row[]>`
   SELECT p.fact_id, p.article_id, p.source_id, p.channel, p.selected, p.visibility, p.seat,
     p.body_mode, p.score, p.timeline_at, p.sort_at,
     (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds,
-    ${REPRESENTATIVE_COLUMNS}
+    ${REPRESENTATIVE_COLUMNS},
+    EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 ON f2.id = p2.fact_id
+      WHERE p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo'
+        AND (p2.fact_id = p.fact_id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id))) AS story_press
   FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
   WHERE p.fact_id IS NOT NULL`;
 
 const byFact = new Map<number, Row[]>();
 for (const m of members) byFact.set(m.fact_id, [...(byFact.get(m.fact_id) ?? []), m]);
 
+const candidateRows = (rows: Row[]) => rows.filter((r) => r.holds && !isIndependentSelectedSource(r.source_id));
+
 const changed: number[] = [];
 for (const [factId, rows] of byFact) {
-  const candidates = rows.filter((r) => r.holds && !isIndependentSelectedSource(r.source_id));
+  const candidates = candidateRows(rows);
   if (!candidates.length) continue;
-  const rep = pickRepresentative(seatCandidates(candidates));
-  const ordinary = rows.filter((r) => r.seat && r.holds && !isIndependentSelectedSource(r.source_id) && r.channel !== "weibo");
-  const holder = ordinary[0];
-  if (rep && (!holder || holder.article_id !== rep.article_id)) changed.push(factId);
+  const eligible = seatCandidates(candidates.map((r) => ({ ...r, storyPress: r.story_press })));
+  const rep = eligible.length ? pickRepresentative(eligible) : null;
+  // Under the story-wide rule a Weibo-only fact with press elsewhere in its story loses its seats.
+  const weiboSeats = rows.some((r) => r.seat && r.holds && r.channel === "weibo" && !isIndependentSelectedSource(r.source_id) && !eligible.includes(r));
+  const holder = rows.find((r) => r.seat && r.holds && r.channel !== "weibo" && !isIndependentSelectedSource(r.source_id));
+  if (weiboSeats || (rep && (!holder || holder.article_id !== rep.article_id))) changed.push(factId);
 }
 
 console.log(`facts with a seat drift: ${changed.length} / ${byFact.size}`);
 if (!apply) {
   for (const factId of changed.slice(0, 30)) {
     const rows = byFact.get(factId)!;
-    const old = rows.find((r) => r.seat && r.holds && !isIndependentSelectedSource(r.source_id) && r.channel !== "weibo");
-    const rep = pickRepresentative(seatCandidates(rows.filter((r) => r.holds && !isIndependentSelectedSource(r.source_id))));
-    console.log(`  fact ${factId}: ${old?.article_id ?? "(none)"} -> ${rep.article_id} (${rep.source_id})`);
+    const old = rows.find((r) => r.seat && r.holds && !isIndependentSelectedSource(r.source_id));
+    const eligible = seatCandidates(candidateRows(rows).map((r) => ({ ...r, storyPress: r.story_press })));
+    const rep = eligible.length ? pickRepresentative(eligible) : null;
+    console.log(`  fact ${factId}: ${old?.article_id ?? "(none)"} -> ${rep?.article_id ?? "(no seat)"} (${rep?.source_id ?? "story press folds Weibo"})`);
   }
   await closeDb();
   process.exit(0);
@@ -55,7 +63,7 @@ if (!apply) {
 let done = 0;
 for (const factId of changed) {
   const rows = byFact.get(factId)!;
-  const trigger = pickRepresentative(seatCandidates(rows.filter((r) => r.holds && !isIndependentSelectedSource(r.source_id))));
+  const trigger = rows.find((r) => r.holds) ?? rows[0]!;
   await sql.begin((tx) => publishArticleTx(tx, trigger.article_id));
   done += 1;
   if (done % 100 === 0) console.log(`  re-seated ${done}/${changed.length}`);
