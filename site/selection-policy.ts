@@ -11,11 +11,15 @@
 // SELECTION.authoritySources 展开回下面的清单即可。
 import sourcesJson from "@aihot/industry/sources.json" with { type: "json" };
 
-// 高管/官方号有 weibo-（新浪流）与 weibopage-（主页扫描）两条采集通道，同一当事人两个 id 都要豁免——
-// 只认 weibo- 时，主页通道的原帖（往往更及时）会被增量判定当转述拒在精选外（彭磊案 2026-12-02）。
+// 高管/官方号有 weibo-（新浪流）与 weibopage-（主页扫描）两条采集通道：清单里的 weibo- 源按 uid
+// 展开出 weibopage- 兄弟 id（主页扫描源只存在于库，不在 sources.json——彭磊案 2026-12-02：
+// 主页通道的原帖被增量判定当转述拒在精选外）。两通道原帖都按当事人原帖豁免。
 const partyWeibo = (sourcesJson.sources as Array<{ id: string; tags?: readonly string[] }>)
   .filter((s) => (s.id.startsWith("weibo-") || s.id.startsWith("weibopage-")) && (s.tags?.includes("高管") || s.tags?.includes("官方号")))
-  .map((s) => s.id);
+  .flatMap((s) => {
+    const uid = s.id.replace(/^weibo(page)?-/, "");
+    return [`weibo-${uid}`, `weibopage-${uid}`];
+  });
 
 export const INDEPENDENT_SELECTED_SOURCES: readonly string[] = [
   ...partyWeibo,
