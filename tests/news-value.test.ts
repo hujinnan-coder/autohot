@@ -116,10 +116,9 @@ test("same-fact reports stay in the selection without taking the card from the f
   const id = await report(text);
   assert.equal((await groupArticle(id)).factId, first.result.factId);
   const row = await state(id);
-  // 三轨道（站长 2026-12-02）：首报持「最新」轨；后到的转述留在精选集里折叠，卡不换。
-  assert.equal(row.selection_adds_value, true);
-  assert.equal(row.selected, true);
-  assert.equal((await sql`SELECT seat FROM publications WHERE article_id=${id}`)[0]!.seat, false, "no card");
+  // 更替语义（站长 12-02）：后到的转述不进精选（事实的「另外 N 家」可读），卡留给首报。
+  assert.equal(row.selection_adds_value, false);
+  assert.equal(row.selected, false);
   assert.equal((await state(first.id)).selected, true, "the first report keeps the card");
 });
 
@@ -135,11 +134,14 @@ test("a Weibo retelling cannot take the seat the media already holds; an all-Wei
   await sql`UPDATE analyses SET score=90 WHERE article_id=${retell}`;
   assert.equal((await groupArticle(retell)).factId, first.result.factId);
   const seats = (id: string) => sql<{ seat: boolean; selected: boolean }[]>`SELECT seat, selected FROM publications WHERE article_id=${id}`;
-  assert.deepEqual((await seats(retell))[0], { seat: false, selected: true }, "the retelling folds into the reading group, held seat or not");
-  assert.equal((await seats(first.id))[0]!.seat, true);
-  assert.notEqual((await sql`SELECT in_set FROM selected_state WHERE article_id=${retell}`)[0]?.in_set, true);
+  // 更替语义（站长 12-02）：转述不进精选（组内「另外 N 家」可读）；卡留在首发的媒体稿上。
+  assert.deepEqual((await seats(retell))[0], { seat: true, selected: false }, "the retelling folds out of 精选 (non-selected rows keep a visibility seat)");
+  assert.deepEqual((await seats(first.id))[0], { seat: true, selected: true }, "the first press report holds the card");
+  assert.notEqual((await sql`SELECT in_set FROM selected_state WHERE article_id=${retell}`)[0]?.in_set, true, "the retelling never enters the machine-selected set");
   const { cards } = await loadTimeline({ channel: "all", category: null, tag: null, limit: 40, now: new Date(Date.now() + 1000) } as never);
-  assert.equal(cards.find((c) => c.group?.memberIds?.includes(retell))?.item.id, first.id, "the home card stands for the press report, not the higher-scoring retelling");
+  // 折叠出精选的转述不进首页成员池：本事实一张卡，卡面=首发的媒体稿（非 90 分转述帖）。
+  const own = cards.filter(c => [first.id, retell].includes(c.item.id));
+  assert.deepEqual(own.map(c => c.item.id), [first.id], "one card for this fact, the first press report");
   const solo = await report(family(), "single", true, wbSource);
   assert.equal((await groupArticle(solo)).verdict, "new-story");
   assert.equal((await seats(solo))[0]!.seat, true, "a fact only Weibo reports still seats its account post");
@@ -208,7 +210,8 @@ for (const alreadySelected of [false, true]) test(`a same-url report can ${alrea
   const first = await root(text, alreadySelected);
   const id = await report(text);
   await sql`UPDATE articles SET url=(SELECT url FROM articles WHERE id=${first.id}) WHERE id=${id}`;
-  selection = { addsValue: true, reason: "此前未精选这条新闻，当前报道有阅读价值" };
+  // 同一篇的修订版携带新内容：走 fuller 通道替换旧卡。
+  selection = { addsValue: true, reason: "修订版补充了新数据", fullerSource: true };
   relation = "SAME_OCCURRENCE";
   const calls = provider.hits();
   const result = await groupArticle(id);
@@ -664,7 +667,9 @@ test("the owner's post gives way even when ordinary reports already hold the fac
   pairCalls = 0;
   await groupArticle(post);
   assert.equal(pairCalls, 0, "sharing the article's fact settles it, although the fact has a card");
-  assert.deepEqual([(await state(post)).selected, (await state(ordinary)).selected, (await state(article.id)).selected], [false, true, true]);
+  // 当事人帖是信源本身：进精选（最权威轨），普通报道折出精选，机构文章持卡被当事人帖替换。
+  // ownPosts 是作者的 echo 源（非当事人清单）：帖给文章让位且不进精选；普通报道后到同折（组内可读）。
+  assert.deepEqual([(await state(post)).selected, (await state(ordinary)).selected, (await state(article.id)).selected], [false, false, true]);
 });
 
 test("a failed comparison holds the owner's article back: the post stays alone, and the retry replaces it", async () => {

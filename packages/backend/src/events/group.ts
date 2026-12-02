@@ -512,7 +512,9 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
         replaces = { ids: [seated.article_id], title: reader.view.title };
         return { selection };
       }
-      return { selection };
+      // 更替语义（站长 12-02）：卡面上的报道被更全的或当事方的话替换后就撤出精选；同样，晚到的
+      // 转述（无新信源、非当事方）也不进精选——它在事实的「另外 N 家报道」里可读，不占卡。
+      return { selection: { addsValue: false, reason: `同一新闻已有卡，本篇无新信源、非当事方，折叠进事实（卡：${seated.article_id}）` } };
     }
     const card = await seenOnCard(reader, ownFact);
     if (!card) return { selection };
@@ -680,7 +682,9 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
   // an unselected fact must retain the value judgement, including a prior low-increment rejection.
   if ((verdict === "same-fact" || verdict === "same-url") && (selectedSameUrl || cands.some(c => c.factId === factId && c.selected))) {
     // The judge's fuller-source finding survives: it decides below whether the new report takes the card.
-    selection = { addsValue: true, reason: "同一新闻的代表报道候选", ...(selection.fullerSource ? { fullerSource: true } : {}) };
+    // A same-url report is the same story's own revision — it always may take the card from the stale copy.
+    selection = { addsValue: true, reason: "同一新闻的代表报道候选",
+      ...(selection.fullerSource || verdict === "same-url" ? { fullerSource: true } : {}) };
   }
 
   // About to open a card: the news may already be on one, whatever the candidates above were called.
