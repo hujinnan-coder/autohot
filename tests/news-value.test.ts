@@ -70,6 +70,8 @@ before(async () => {
     (${sourceId},'News value','rss','T1','editorial','2100-01-01'),
     (${ownArticles},'Owner articles','mp_account','T1_5','editorial','2100-01-01'),
     (${ownPosts},'Owner posts','x_search','T1_5','editorial','2100-01-01')`;
+  // Every grouping recalls through the embeddings stub, a paid request each: more in a minute than the default budget.
+  await sql`UPDATE budgets SET per_minute = 10000, per_hour = 100000, per_day = 1000000 WHERE service = 'dashscope'`;
   installModules([{ name: "test-owner", independentSelectedSources: [ownArticles], independentSelectedEchoes: { [ownPosts]: ownArticles } }]);
 });
 after(async () => { installModules([]); await provider.close(); await embeddings.close(); await stopBoss(); await closeDb(); });

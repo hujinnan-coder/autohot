@@ -8,6 +8,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # The site runs on this repository's default branch (autohot), which nobody pushes to main: checked
+  # once a night instead of on every push, because a private repository's runner minutes are counted.
+  schedule:
+    - cron: "30 19 * * *" # 03:30 in Beijing
 
 permissions:
   contents: read

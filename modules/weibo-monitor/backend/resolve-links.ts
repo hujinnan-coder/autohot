@@ -3,6 +3,7 @@
 import { sql } from "@aihot/backend/db";
 import { shutdownSignal } from "@aihot/backend/lib/shutdown";
 import { stripTags, truncate } from "@aihot/backend/lib/text";
+import { setPublicationUrl } from "@aihot/backend/publication/publish";
 import { chromium, type Browser } from "playwright-core";
 import { parseWeiboDate } from "./timeline.ts";
 
@@ -109,7 +110,7 @@ async function resolveAuthor(sourceId: string, articles: PendingArticle[], mblog
         const updated = await tx`UPDATE articles SET url = ${url} WHERE id = ${article.article_id}
           AND source_id = ${sourceId} AND url LIKE ${PENDING_URL}`;
         if (updated.count) {
-          await tx`UPDATE publications SET url = ${url} WHERE article_id = ${article.article_id}`;
+          await setPublicationUrl(tx, article.article_id, url);
           available.splice(available.indexOf(post), 1);
           resolved += 1;
           continue;

@@ -2,6 +2,7 @@
 /// <reference lib="dom.iterable" />
 
 import { createHash } from "node:crypto";
+import { beijingDate } from "@aihot/contracts/time";
 import { contentDocument } from "@aihot/backend/lib/page-content";
 import { collapseWhitespace, stripTags, truncate } from "@aihot/backend/lib/text";
 import { parseLooseDate, readRelativeDate } from "@aihot/backend/sources/dates";
@@ -31,7 +32,7 @@ export function parseWeiboDisplayDate(value: string, now = new Date()): Date | n
   if (relative) return relative;
 
   // 微博的时分和月日均以北京时间显示。
-  const today = new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+  const today = beijingDate(now);
   if (/^\d{1,2}:\d{2}$/.test(text)) return parseLooseDate(today + " " + text, WEIBO_UTC_OFFSET);
   if (!/^\d{2}-\d{2}(?: \d{1,2}:\d{2})?$/.test(text)) return null;
   const year = Number(today.slice(0, 4));

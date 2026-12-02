@@ -1,4 +1,4 @@
-// Failure cases: a composite or mention folding into a fact; stale fact membership still folding;
+// Failure cases: a composite taking a card of its own or folding into a fact; a mention folding into a fact; stale fact membership still folding;
 // a future/withdrawn/unselected report affecting the representative time; filters choosing a representative outside their
 // own set; a later report moving a fact; equal-time standalone cards changing cursor order.
 import { tag } from "./setup.ts";
@@ -32,8 +32,9 @@ test("timeline grouping preserves evidence scope and filter-local anchors", asyn
   };
   await add("old-report", 0);
   await add("x-report", 10, { channel: "x" });
+  // A composite has no card: its lead topic's own card is on the same screen.
+  await add("composite", 20, { scope: "composite" });
   const standalone = [
-    await add("composite", 20, { scope: "composite" }),
     await add("mention", 30, { role: "mention" }),
     await add("removed", 40, { missing: true }),
     await add("standalone-a", 50, { standalone: true }),
@@ -45,6 +46,7 @@ test("timeline grouping preserves evidence scope and filter-local anchors", asyn
   const filters = { channel: "all" as const, category: null, tag: prefix, now };
   const full = await loadTimeline(filters);
   assert.deepEqual(full.cards.map(card => card.key), [...standalone.reverse().map(id => `a${id}`), `f${fact!.id}`]);
+  assert.equal(full.cards.some(card => card.key === `a${prefix}-composite`), false, "a composite is no card of its own, nor a member of the fact");
   assert.equal(full.cards.at(-1)!.anchorAt, at.toISOString());
   assert.deepEqual(new Set(full.cards.at(-1)!.group!.memberIds), new Set([`${prefix}-old-report`, `${prefix}-x-report`]));
   const filtered = await loadTimeline({ ...filters, channel: "x" });

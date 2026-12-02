@@ -478,6 +478,14 @@ export async function setSeoDecision(tx: Tx, articleId: string, indexed: boolean
 }
 
 /**
+ * A reader link found only after publication (a Weibo post's address, read later from the author's
+ * page): the projection's link follows the article's. Nothing else about the publication changes.
+ */
+export async function setPublicationUrl(tx: Tx, articleId: string, url: string): Promise<void> {
+  await tx`UPDATE publications SET url = ${url} WHERE article_id = ${articleId}`;
+}
+
+/**
  * Re-derives every published article of one source (after its participation, licences, tier or name
  * changed) without calling models. Runs in the worker; progress goes to the callback.
  */
