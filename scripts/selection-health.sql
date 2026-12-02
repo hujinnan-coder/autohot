@@ -1,0 +1,26 @@
+-- 精选健康日检（站长 2026-12-03）：昨日归组延迟分布 / 无持卡事实 / restates 判定 / 当天卡数。
+-- 用法：docker exec aihot-db-1 psql -U $POSTGRES_USER -d $POSTGRES_DB -f /tmp/selection-health.sql
+\echo == 归组延迟（昨日判定的 same-fact，发布→判定）==
+SELECT count(*) FILTER (WHERE d.created_at - coalesce(a.published_at, p.discovered_at) < interval '30 min') AS within_30m,
+       count(*) FILTER (WHERE d.created_at - coalesce(a.published_at, p.discovered_at) BETWEEN interval '30 min' AND interval '2 hours') AS m30_2h,
+       count(*) FILTER (WHERE d.created_at - coalesce(a.published_at, p.discovered_at) BETWEEN interval '2 hours' AND interval '6 hours') AS h2_6,
+       count(*) FILTER (WHERE d.created_at - coalesce(a.published_at, p.discovered_at) > interval '6 hours') AS over_6h,
+       max(d.created_at - coalesce(a.published_at, p.discovered_at)) AS worst
+FROM grouping_decisions d JOIN articles a ON a.id = d.article_id
+WHERE d.created_at >= current_date - 1 AND d.verdict IN ('same-fact','same-url','same-card');
+
+\echo == 无持卡行的精选事实（应恒 0；非 0 跑 scripts/reseat-all.ts --apply）==
+SELECT count(*) AS facts_without_holder FROM (
+  SELECT p.fact_id FROM publications p
+  WHERE p.selected AND p.visibility = 'public' AND p.fact_id IS NOT NULL
+  GROUP BY p.fact_id HAVING count(*) FILTER (WHERE p.seat AND p.selected) = 0
+) t;
+
+\echo == restatesOthers / fullerSource 新判定（近 24h）==
+SELECT count(*) FILTER (WHERE restates_others) AS restates, count(*) FILTER (WHERE fuller_source) AS fuller,
+  count(*) AS joined FROM fact_articles WHERE created_at >= current_date - 1 AND created_at >= '2026-12-03';
+
+\echo == 当天进入精选的事实数（对照 40 卡配额）==
+SELECT count(DISTINCT fact_id) AS facts_today FROM publications
+WHERE selected AND visibility = 'public' AND fact_id IS NOT NULL
+  AND sort_at >= current_date AND sort_at < current_date + 1;
