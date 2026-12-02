@@ -27,6 +27,7 @@ import { candidateViews } from "@aihot/backend/events/recall";
 import { BatchSchema } from "@aihot/backend/events/relate";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
+import { loadStoryDetail, resolveStory } from "@aihot/backend/publication/stories";
 import { setVisibility } from "@aihot/backend/admin/content";
 import { installModules } from "@aihot/backend/modules";
 import { stopBoss } from "@aihot/backend/jobs/queue";
@@ -147,9 +148,10 @@ test("a report with surer sources takes the card of the news it confirms; a mere
   await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${press},'Press','rss','T2','editorial','2100-01-01')`;
   // The scoop is on screen first; a same-occurrence retelling of it folds under the scoop's card.
   const first = await report(text, "single", true, press);
-  assert.equal((await groupArticle(first)).verdict, "new-story");
+  const opened = await groupArticle(first);
+  assert.equal(opened.verdict, "new-story");
   await releasedMinuteAgo(first);
-  const scoop = { id: first, result: { factId: (await state(first)).fact_id } };
+  const scoop = { id: first, result: opened };
   relation = "SAME_OCCURRENCE";
   selection = { addsValue: false, reason: "重复同一爆料" };
   const retell = await report(text + "转述", "single", true, press);
@@ -165,6 +167,14 @@ test("a report with surer sources takes the card of the news it confirms; a mere
   assert.deepEqual([await seatOf(fuller), (await state(scoop.id)).selected], [true, false], "the fuller report holds the card; the scoop leaves 精选");
   assert.equal((await state(scoop.id)).fact_id, scoop.result.factId, "the scoop stays in the event as the first report");
   assert.equal(await cards([fuller, scoop.id]), 1, "one card for the news, the fuller one");
+
+  // The event page tells how the account grew: the first report, then the one with sources of its own.
+  const [row] = await sql<{ public_id: string }[]>`SELECT public_id::text FROM stories WHERE id = ${scoop.result.storyId}`;
+  const detail = (await loadStoryDetail((await resolveStory(row!.public_id) as { storyId: number }).storyId))!;
+  assert.equal(detail.developments.length, 1, "one happening, however many reports");
+  const [only] = detail.developments;
+  assert.deepEqual([only!.track, only!.representative.id], ["fullest", fuller]);
+  assert.deepEqual(only!.chain.map((r) => [r.id, r.source.name]), [[scoop.id, "Press"]], "the route: the first report; the retelling added nothing and is left out");
 });
 
 for (const sameUrl of [false, true]) test(`a ${sameUrl ? "same-url" : "same-fact"} copy cannot revive a low-increment fact without new value`, async () => {

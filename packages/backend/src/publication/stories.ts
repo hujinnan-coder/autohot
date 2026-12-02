@@ -1,6 +1,6 @@
 // Stories (events) and the hot ranking through the public read layer. The website sees heat values;
 // v1 and MCP only see ranks and counts.
-import type { HeatPoint, HotResponse, StoryDetail, StoryReportView } from "@aihot/contracts/site";
+import type { HeatPoint, HotResponse, StoryDetail, StoryFactView, StoryReportView } from "@aihot/contracts/site";
 import type { ReaderPreview } from "@aihot/contracts/reader";
 import { SITE } from "@aihot/site";
 import { sql } from "../db.ts";
@@ -8,7 +8,7 @@ import { shared } from "../lib/cache.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { behindSources, currentSignals, heatSeries, sourceClocks, type HotRanking } from "../events/hot.ts";
 import { relatedEvidence, RELATED_MIN_REPORTS } from "../events/related.ts";
-import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
+import { pickRepresentative, representativePriority, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
 import { compositeCondition, evidenceCondition, listedCondition, storyReportCondition } from "./scope.ts";
 import { publicSourceName } from "./rules.ts";
 import { latestHotRanking, rankingExtras } from "./hot.ts";
@@ -115,7 +115,15 @@ async function storyContent(storyId: number, now: Date) {
       const selected = members.filter((r) => r.selected);
       const rep = pickRepresentative(selected.length ? selected : members);
       const first = members.reduce((m, r) => (r.at < m ? r.at : m), members[0]!.at);
-      return { factId: f.public_id, title: f.title, firstReportAt: first.toISOString(), reportCount: members.length, representative: rep };
+      // How the account grew to the current report: the earlier reports of the news that added something
+      // readers did not have before — the first report, and each one with sources of its own — oldest first.
+      // A report that only passed on the earlier ones is a step nowhere and is left to the full list.
+      const ordered = [...members].sort((a, b) => a.at.getTime() - b.at.getTime());
+      const trackOf = (r: ReportRow): StoryFactView["track"] =>
+        representativePriority(r) === 0 ? "party" : representativePriority(r) === 1 ? "fullest" : representativePriority(r) === 2 ? "authority" : "first";
+      const chain = ordered.filter((r, i) => r.id !== rep.id && (i === 0 || (r.fuller_source && !r.restates_others)));
+      return { factId: f.public_id, title: f.title, firstReportAt: first.toISOString(), reportCount: members.length, representative: rep,
+        track: trackOf(rep), chain };
     })
     .sort((a, b) => Date.parse(b.firstReportAt) - Date.parse(a.firstReportAt));
 
@@ -199,7 +207,8 @@ export async function loadStoryDetail(storyId: number, now = new Date()): Promis
       observationComplete: !partial?.n,
       rank: entry?.rank ?? null,
     },
-    developments: developments.map((d) => ({ ...d, representative: reportView(d.representative) })),
+    developments: developments.map((d) => ({ factId: d.factId, title: d.title, firstReportAt: d.firstReportAt, reportCount: d.reportCount,
+      track: d.track, representative: reportView(d.representative), chain: d.chain.map(reportView) })),
     officialReports: reports.filter((r) => r.role !== "mention" && r.first_party).slice(0, 12).map(reportView),
     timeline: reports.slice(0, 100).map(reportView),
     heat: heat.map((h): HeatPoint => ({ hour: h.hour.toISOString(), heat: Number(h.heat), participants: h.participants })),

@@ -65,6 +65,15 @@ const STATUS = {
   settled: { label: "历史事件", tone: "neutral" },
 } as const;
 
+// What the report a development is shown by stands for; how the news reached the reader so far.
+const TRACK_LABEL = { party: "当事方确认", fullest: "信源更全", authority: "权威报道", first: "首发" } as const;
+const TRACK_TITLE = {
+  party: "当事方发布或确认",
+  fullest: "掌握了此前报道没有的信源",
+  authority: "来自权威媒体",
+  first: "最早报出这件事",
+} as const;
+
 // Section anchors keep the old page's ids so shared links still land in the right place.
 const SECTIONS = { overview: "event-overview", reports: "event-reports", heat: "event-heat" } as const;
 
@@ -285,7 +294,7 @@ function StoryView({ story }: { story: StoryDetail }) {
             )}
           </Panel>
 
-          {story.developments.length > 1 && (
+          {(story.developments.length > 1 || story.developments.some((d) => d.chain.length > 0)) && (
             <Panel title="事件进展" sub={`${story.developments.length} 个进展`} className="order-3" right={
               <Select value={order} onChange={(e) => setOrder(e.target.value as "desc" | "asc")} aria-label="事件进展排序">
                 <option value="desc">最新在前</option>
@@ -296,8 +305,9 @@ function StoryView({ story }: { story: StoryDetail }) {
                 {developments.map((d) => (
                   <li key={d.factId} className="relative">
                     <span className={`absolute -left-5 top-[7px] size-[7px] rounded-full ring-4 ring-surface ${d.factId === story.developments[0]?.factId ? "bg-accent" : "bg-line-strong"}`} aria-hidden="true" />
-                    <div className="num text-[12px] text-ink-4">
-                      {monthDayTime(d.firstReportAt)} · {d.reportCount} 篇报道
+                    <div className="num flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-4">
+                      <span>{monthDayTime(d.firstReportAt)} · {d.reportCount} 篇报道</span>
+                      <Badge tone={d.track === "party" ? "selected" : d.track === "fullest" ? "accent" : "neutral"} title={TRACK_TITLE[d.track]}>{TRACK_LABEL[d.track]}</Badge>
                     </div>
                     <Link viewTransition to={`/items/${d.representative.id}`} className="mt-0.5 block text-[15px] font-semibold leading-snug text-ink transition-colors hover:text-accent">
                       {d.title}
@@ -305,6 +315,18 @@ function StoryView({ story }: { story: StoryDetail }) {
                     <div className="mt-0.5 truncate text-[12.5px] text-ink-4">
                       {d.representative.source.name}：{d.representative.title}
                     </div>
+                    {d.chain.length > 0 && (
+                      <ol className="mt-1.5 space-y-1 border-l border-line-soft pl-2.5" aria-label="此前的报道">
+                        {d.chain.map((earlier) => (
+                          <li key={earlier.id} className="flex items-baseline gap-1.5 text-[12px] text-ink-4">
+                            <span className="shrink-0">{monthDayTime(earlier.publishedAt)}</span>
+                            <Link viewTransition to={`/items/${earlier.id}`} className="truncate transition-colors hover:text-accent">
+                              {earlier.source.name}：{earlier.title}
+                            </Link>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
                   </li>
                 ))}
               </ol>

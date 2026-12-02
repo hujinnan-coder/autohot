@@ -266,12 +266,21 @@ export interface StoryReportView {
   selected: boolean;
 }
 
+/**
+ * What the fact's current report stands for (站长 2026-12-02): the party involved confirmed it, an
+ * account with surer sources than the earlier reports, a trusted outlet, or the first report of the news.
+ */
+export type StoryTrack = "party" | "fullest" | "authority" | "first";
+
 export interface StoryFactView {
   factId: string;
   title: string;
   firstReportAt: string;
   reportCount: number;
   representative: StoryReportView;
+  track: StoryTrack;
+  /** The earlier reports of the news that added something, oldest first (the first report, then each with sources of its own). */
+  chain: StoryReportView[];
 }
 
 /**
