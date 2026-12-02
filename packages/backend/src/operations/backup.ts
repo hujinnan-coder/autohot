@@ -71,8 +71,12 @@ async function fileSha256(file: string): Promise<string> {
 }
 
 const EMPTY_SHA = hex("");
-/** One part per request: 64 MB keeps a slow link from holding one open long enough to be cut. */
-const PART_SIZE = 64 * 1024 * 1024;
+/**
+ * One part per request, sized for a slow link: a part must cross within the part's ten-minute limit even on a
+ * 1 Mbit/s egress (about 7 MB a minute), or the store cuts it and the part is sent again from the start.
+ * 64 MB took nine minutes there, on the edge of the limit, and every backup over 100 MB failed for days.
+ */
+const PART_SIZE = 16 * 1024 * 1024;
 /** Below this a single PUT is cheaper than three requests and just as reliable. */
 const MULTIPART_FROM = 100 * 1024 * 1024;
 const ATTEMPTS = 3;
