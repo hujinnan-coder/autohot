@@ -13,11 +13,13 @@ import { registerPublicationJobs } from "@aihot/backend/jobs/publication";
 import { registerSchedules } from "./schedules.ts";
 import { ensureContentTargets } from "@aihot/backend/notify/deliver";
 import { startHeartbeat } from "@aihot/backend/operations/heartbeat";
+import { acquireWorkerInstance } from "@aihot/backend/operations/instance";
 import { closeInterruptedRuns } from "@aihot/backend/jobs/runs";
 
 installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
 assertProductionSecrets([["auth", "IMG_PROXY_SIGN_SECRET"]]);
 
+const instance = await acquireWorkerInstance();
 await ensureContentTargets();
 await closeInterruptedRuns();
 const boss = await getBoss({ supervise: true });
@@ -39,6 +41,7 @@ const shutdown = async () => {
   console.log(JSON.stringify({ level: "info", msg: "worker stopping" }));
   clearInterval(heartbeat);
   await stopBoss();
+  await instance.release();
   const closing = performance.now();
   await closeDb();
   console.log(JSON.stringify({ level: "info", msg: "worker stopped", elapsedMs: Math.round(performance.now() - started),

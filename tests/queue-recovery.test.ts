@@ -9,9 +9,22 @@ import { getBoss, enqueue, QUEUES, recordRun, stopBoss } from "@aihot/backend/jo
 
 import { closeDb, sql } from "@aihot/backend/db";
 import { closeInterruptedRuns, runOwner } from "@aihot/backend/jobs/runs";
+import { acquireWorkerInstance } from "@aihot/backend/operations/instance";
 import { BudgetExceededError } from "@aihot/backend/providers/receipts";
 
 after(async () => { await stopBoss(); await closeDb(); });
+
+test("a worker lock excludes a second database session until released", async () => {
+  const options = { key: `worker-${tag()}`, waitMs: 0 };
+  const first = await acquireWorkerInstance(options);
+  try {
+    await assert.rejects(acquireWorkerInstance(options), /another worker is running.*0 seconds/i);
+  } finally {
+    await first.release();
+  }
+  const third = await acquireWorkerInstance(options);
+  await third.release();
+});
 
 test("an array-valued schedule result keeps its owner without adding a false result row", async () => {
   const job = `balances-${tag()}`;
