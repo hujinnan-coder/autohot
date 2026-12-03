@@ -44,9 +44,13 @@ type CreateTransport = (options: {
 };
 
 const require = createRequire(import.meta.url);
-// Load the CommonJS dependency only when the default transport is used.
+// The mail library as this file loads it: its CommonJS entry, read only when the default transport is
+// used. Exported so a test can prove an upgrade still loads this way and assembles a message without a socket.
+export function loadNodemailer(): { createTransport: (options: never) => unknown } {
+  return require("nodemailer") as { createTransport: (options: never) => unknown };
+}
 const createNodemailerTransport: CreateTransport = options => {
-  const nodemailer = require("nodemailer") as { createTransport: CreateTransport };
+  const nodemailer = loadNodemailer() as { createTransport: CreateTransport };
   return nodemailer.createTransport(options);
 };
 

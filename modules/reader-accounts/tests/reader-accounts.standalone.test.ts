@@ -7,7 +7,7 @@ import { migrationPlan } from "../../../scripts/migration-safety.ts";
 import { DAY, HOUR, LIMITS, MINUTE, readerConfig } from "../backend/config.ts";
 import { publicWallPath } from "../backend/gate-policy.ts";
 import { adminLookupsInput, eventsInput } from "../backend/inputs.ts";
-import { createSmtpMailer, NotConfigured, plainMail, SmtpSendError, unconfiguredMailer } from "../backend/mailer.ts";
+import { createSmtpMailer, loadNodemailer, NotConfigured, plainMail, SmtpSendError, unconfiguredMailer } from "../backend/mailer.ts";
 import { displayInvite, EVENT_KINDS, generateInvite, normalizeInvite, otpRetryAfter, sameOrigin, secretHash, sessionTiming } from "../backend/rules.ts";
 
 test("invitation codes use the unambiguous alphabet, accept formatting and hash with the deployment key", () => {
@@ -117,7 +117,8 @@ test("reader configuration requires both secrets and a 32-character token for an
   await assert.rejects(unconfiguredMailer.send({ to: "test@example.test", subject: "", text: "", html: "" }), NotConfigured);
 });
 
-// SMTP cases use an explicit environment and a per-test transport factory. They never load Nodemailer or open a socket.
+// SMTP cases use an explicit environment and a per-test transport factory. They never open a socket; only the
+// test after them loads the real library.
 const smtpEnv = {
   MAIL_SMTP_HOST: "smtp.example.test",
   MAIL_SMTP_PORT: "465",
@@ -188,6 +189,25 @@ test("SMTP classifies connection, authentication and recipient failures without 
       return true;
     });
   }
+});
+
+test("the mail library still loads the way the mailer loads it and assembles a message without a socket", async () => {
+  // The cases above inject a transport, so a library that no longer loads through createRequire, or no longer
+  // exports createTransport, would first fail on a reader's real message. The stream transport writes the MIME
+  // to memory instead of connecting.
+  const nodemailer = loadNodemailer() as unknown as {
+    createTransport(options: { streamTransport: true; buffer: true; newline: "unix" }): {
+      sendMail(message: { from: string; to: string; subject: string; text: string }): Promise<{ message: Buffer }>;
+    };
+  };
+  const transport = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" });
+  const { message } = await transport.sendMail({ from: smtpEnv.MAIL_SMTP_USER, to: smtpMail.to, subject: smtpMail.subject, text: smtpMail.text });
+  const mime = message.toString("utf8");
+  assert.match(mime, /^From: sender@example\.test$/m);
+  assert.match(mime, /^To: reader@example\.test$/m);
+  assert.match(mime, /^Subject: =\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=$/m);
+  assert.match(mime, /^Date: /m);
+  assert.match(mime, /^Message-ID: /m);
 });
 
 test("each reader migration is a single online-safe statement", () => {
