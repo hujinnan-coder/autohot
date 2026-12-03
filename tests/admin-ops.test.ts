@@ -7,9 +7,10 @@ import { createHmac } from "node:crypto";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { config } from "@aihot/backend/config";
+import { runsOverview } from "@aihot/backend/admin/runs";
 import { releaseReceipt } from "@aihot/backend/operations/recover";
 import { upsertMaterial } from "@aihot/backend/content/materials";
-import { stopBoss } from "@aihot/backend/jobs/queue";
+import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
 import { pushSelected } from "@aihot/backend/notify/selected";
 import { publishArticle } from "@aihot/backend/publication/publish";
 
@@ -54,6 +55,22 @@ test("releasing an unknown receipt of an analysis step puts the article back", a
   assert.equal(out?.requeued, true);
   const [a] = await sql<{ processing_state: string }[]>`SELECT processing_state FROM articles WHERE id = ${id}`;
   assert.notEqual(a!.processing_state, "failed");
+});
+
+test("the runs overview flags received receipts by the age of the answer", async () => {
+  await getBoss();
+  const stale = `received-stale-${T}`;
+  const fresh = `received-fresh-${T}`;
+  await sql`INSERT INTO receipts (logical_key, service, purpose, subject, status, created_at, received_at)
+    VALUES (${stale}, 'glm', 'score_article', ${stale}, 'received', now() - interval '1 hour', now() - interval '31 minutes'),
+           (${fresh}, 'glm', 'score_article', ${fresh}, 'received', now() - interval '1 hour', now() - interval '29 minutes')`;
+  try {
+    const { receipts } = await runsOverview();
+    assert.deepEqual(receipts.issues.filter(issue => issue.subject === stale || issue.subject === fresh)
+      .map(issue => [issue.subject, issue.status]), [[stale, "received"]]);
+  } finally {
+    await sql`DELETE FROM receipts WHERE logical_key IN (${stale}, ${fresh})`;
+  }
 });
 
 test("a report grouped into a fact already sent to a group is not sent there again", async () => {
