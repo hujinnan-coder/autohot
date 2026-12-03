@@ -60,7 +60,7 @@ test("packages never import the apps, and nothing below the admin imports it", (
 // the image proxy. Admin and ingest routes may call any backend use case.
 const PRIVATE_ROUTES = new Set(["admin.ts", "admin-auth.ts", "ingest.ts"]);
 const PUBLIC_READS = [
-  /^publication\//, /^site\//, /^lib\//, /^config\.ts$/, /^operations\/feedback\.ts$/, /^media\//, /^jobs\/queue\.ts$/, /^modules\.ts$/,
+  /^publication\//, /^site\/(meta|stats|contact)\.ts$/, /^lib\//, /^config\.ts$/, /^operations\/feedback\.ts$/, /^media\//, /^jobs\/queue\.ts$/, /^modules\.ts$/,
 ];
 
 test("public routes read content only through the public read layer", () => {
@@ -113,9 +113,10 @@ test("the tables that carry a rule are written only by the code that owns it", (
 
 // The composite rule compares a scope with the 'composite' literal: =, <>, != or IS [NOT] DISTINCT FROM.
 test("the public scope and the composite rule are spelled once, in publication/scope.ts", () => {
+  // 11 existing visibility = 'public' checks are known debt; add 'public' to this rule once they are removed.
   const found = [...sources("packages/backend/src"), ...modules()]
     .filter(({ file }) => !file.endsWith("publication/scope.ts"))
-    .filter(({ text }) => /(?:=|<>|DISTINCT FROM)\s*'composite'|visible_after <= \$\{/i.test(text))
+    .filter(({ text }) => /(?:=|<>|DISTINCT FROM)\s*'composite'|visible_after <= \$\{|\bvisibility\s*(?:<>|!=|=)\s*'withdrawn'/i.test(text))
     .map(({ file }) => file);
   assert.deepEqual(found, [], "use the predicates of publication/scope.ts");
 });

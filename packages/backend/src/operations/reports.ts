@@ -4,6 +4,7 @@ import { beijingDay } from "@aihot/contracts/time";
 import { sql } from "../db.ts";
 import { sendAlert } from "../notify/feishu.ts";
 import { serverModules } from "../modules.ts";
+import { selectedCondition } from "../publication/scope.ts";
 import { useLabels } from "../sources/uses.ts";
 
 /** Sources that serve modules only (out of the news, with uses): counted and named apart from the news sources. */
@@ -68,7 +69,7 @@ export async function sourceHealthWeekly(now = Date.now()) {
     sql<{ week: number; prev: number; selected: number }[]>`
       SELECT count(*) FILTER (WHERE discovered_at >= ${since})::int AS week,
              count(*) FILTER (WHERE discovered_at >= ${before} AND discovered_at < ${since})::int AS prev,
-             (SELECT count(*)::int FROM publications p WHERE p.selected AND p.visibility <> 'withdrawn' AND p.discovered_at >= ${since}) AS selected
+             (SELECT count(*)::int FROM publications p WHERE ${selectedCondition(new Date(now))} AND p.discovered_at >= ${since}) AS selected
       FROM articles WHERE discovered_at >= ${before} AND source_id NOT IN (SELECT id FROM sources WHERE ${moduleOnly})`,
     sql<{ uses: string[]; failing: boolean }[]>`SELECT uses, health = 'failing' AS failing FROM sources WHERE enabled AND ${moduleOnly}`,
   ]);
