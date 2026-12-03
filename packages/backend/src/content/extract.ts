@@ -328,6 +328,24 @@ export function readable(html: string, url: string, rules: PageRules = {}): Extr
 }
 
 const collapsed = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+
+const NAVIGATION_LABELS = ["车型", "图片", "视频", "直播", "文章", "评测", "导购", "报价", "经销商", "网站地图", "全部频道"];
+
+/**
+ * Browser upgrade banners and short blocks of channel labels can be scored as the start of the article.
+ * Check inner blocks first so their words stop counting toward a shared wrapper, and protect article
+ * contents and the boxes that contain them.
+ */
+function dropNavigationAndBrowserWarnings(document: Doc) {
+  for (const block of [...document.querySelectorAll("div, section, ul, nav")].reverse()) {
+    if (block.closest("article")) continue;
+    const text = collapsed(block.textContent);
+    const browserWarning = /^(?:你的)?浏览器版本过低/.test(text) && text.includes("请使用这些浏览器");
+    const navigation = text.length < 500 && NAVIGATION_LABELS.filter((label) => text.includes(label)).length >= 4;
+    if ((browserWarning || navigation) && !block.querySelector("article, main")) block.remove();
+  }
+}
+
 /** Only letters and digits: "Value: what is it?" and "Value What is it" are the same words. */
 const words = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
 
@@ -760,6 +778,7 @@ export function readableDocument(document: Doc, url: string, rules: PageRules = 
     // no head
   }
   settleStreamedContent(document);
+  dropNavigationAndBrowserWarnings(document);
   settleInlineVisibility(document);
   preserveWidgets(document, rules.preserve ?? []);
   describeFigureDrawings(document);

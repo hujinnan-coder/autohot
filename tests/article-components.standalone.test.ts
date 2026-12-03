@@ -255,3 +255,31 @@ test("document theme classes do not remove the article's plain text paragraphs",
   assert.ok(body.text.includes(introduction.trim()));
   assert.doesNotMatch(body.text, /HIDDEN_CONTENT|SIDEBAR_CONTENT/);
 });
+
+test("navigation and browser upgrade banners stay out of the extracted body", () => {
+  const introduction = "记者沿相同路线完成了三轮测试，记录了车辆在连续弯道和碎石路面的表现。".repeat(8);
+  const article = `<article><h1>试驾实录</h1><p>${introduction}</p><p>新款车型的报价也在当天公开。</p></article>`;
+  const read = (chrome = "") => readable(
+    `<html><head><title>试驾实录</title></head><body><div>${chrome}${article}</div></body></html>`,
+    "https://publisher.example/article",
+  );
+  const clean = read();
+  assert.ok(clean);
+  assert.match(clean.text, /新款车型的报价也在当天公开/);
+  const labels = ["车型", "图片", "视频", "直播"].map((label) => `<span>${label}</span>`).join("");
+  const menu = `<section><p>请在下列入口中选择您希望浏览的栏目，查看本站提供的最新内容。${labels}</p></section>`;
+  assert.deepEqual(read(menu), clean);
+  for (const start of ["你的浏览器版本过低", "浏览器版本过低"]) {
+    const banner = `<div><p>${start}，可能导致网站不能正常访问！为了您能正常使用网站功能，请使用这些浏览器。</p><span>Chrome Firefox</span></div>`;
+    assert.deepEqual(read(banner), clean, start);
+    assert.deepEqual(read(banner + menu), clean, start);
+  }
+});
+
+test("extracting an article keeps prose that discusses navigation and browser warnings", () => {
+  const discussion = "记者检查了车型、图片、视频和直播的入口，并记录了访问这些页面时遇到的问题。";
+  const quote = "浏览器版本过低时，网站会显示“请使用这些浏览器”，报告分析了这条提示。";
+  const body = extract(`<section><p>${discussion}</p></section><div><p>${quote}</p></div>`);
+  assert.ok(body.text.includes(discussion));
+  assert.ok(body.text.includes(quote));
+});
