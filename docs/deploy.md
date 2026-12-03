@@ -109,6 +109,10 @@ docker compose run --rm setup && docker compose up -d
 
 下面按时间从新到旧列出每次更新要注意的事。
 
+#### 精选日检脚本（2026 年 12 月 4 日）
+
+**精选日检**改成了脚本：`docker compose exec worker node scripts/selection-health.ts`，加 `--json` 输出机器可读的结果，加 `--now=<ISO 时间>` 复现某个时刻。原来的 `scripts/selection-health.sql` 删除。昨天和今天按北京时间算，四个卡数指标和首页用同一套读取逻辑，定义见需求文档 `docs/autohot-requirements.md` 第 18 节。
+
 #### 全站升级改造（2026 年 12 月 3 日）
 
 没有迁移，没有必填的新环境变量（`.env.example` 补了 `JINA_BASE_URL`、`DAJIALA_BASE_URL`、`SOCIALDATA_BASE_URL` 和本机直跑用的四个监听地址，都是选填）。依赖升到了当前版本，`nodemailer` 跨了大版本，测试里加了一条真实加载邮件库的冒烟；不用 Docker 的部署先 `npm ci`。升级后要注意的变化：
