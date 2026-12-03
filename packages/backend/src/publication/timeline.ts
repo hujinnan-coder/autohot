@@ -180,9 +180,13 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const rows = new Map(planned.length ? (await sql<ItemRow[]>`
     SELECT ${FEED_ITEM_COLUMNS} ${ITEM_FROM} WHERE p.article_id IN ${sql(planned.map((p) => p.id))}
       AND ${selectedCondition(now)} ${filterSql(q)}`).map((row) => [row.id, row]) : []);
+  // A list up to a minute old can hold a report's standalone key next to the fact it has joined since,
+  // where it may now be the representative: it still makes one card.
+  const shown = new Set<string>();
   const cards: TimelineCard[] = planned.flatMap(({ id, key, anchorAt, group }) => {
     const row = rows.get(id);
-    if (!row) return [];
+    if (!row || shown.has(id)) return [];
+    shown.add(id);
     return [{ key, anchorAt, item: toFeedItemSummary(row), group }];
   });
 
