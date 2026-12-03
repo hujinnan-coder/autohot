@@ -43,7 +43,9 @@ export function meta({ loaderData }: Route.MetaArgs) {
 export default function ReportLatestPage() {
   const { kind, report, index, today } = useLoaderData<typeof loader>();
   return (
-    <ReportLayout kind={kind} index={index} current={report?.key ?? null} today={today} outline={report ? reportOutline(report) : []}>
+    // Another kind is another paper: a fresh layout, so the outline sheet a reader opened on the daily
+    // does not stay open on the weekly.
+    <ReportLayout key={kind} kind={kind} index={index} current={report?.key ?? null} today={today} outline={report ? reportOutline(report) : []}>
       {report ? <ReportPaper report={report} index={index} /> : <EmptyState title={subjectAfter("还没有发布", REPORT_NAMES[kind])}>第一期发布后会出现在这里。</EmptyState>}
     </ReportLayout>
   );
