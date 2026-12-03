@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { identityKeyForUrl } from "@aihot/backend/lib/url";
 import { accounts, initialDueAccounts, nextDueAt, tickTime } from "../backend/accounts.ts";
 import { classifyPostStatus } from "../backend/link-check.ts";
 import { matchMblog } from "../backend/resolve-links.ts";
-import { parseTimeline, parseWeiboDate, selectFirstScanItems } from "../backend/timeline.ts";
+import { parseTimeline, parseWeiboDate, parseWeiboDisplayDate, selectFirstScanItems, weiboUrlForIngest } from "../backend/timeline.ts";
+
+const profile = readFileSync(new URL("../fixtures/sample-profile.html", import.meta.url), "utf8");
+const renderedAt = new Date("2026-11-28T11:00:00+08:00");
 
 test("Weibo timestamps use the supplied offset, including across a year boundary", () => {
   assert.equal(parseWeiboDate("Thu Nov 05 07:35:12 +0800 2026")?.toISOString(), "2026-11-04T23:35:12.000Z");
@@ -13,76 +19,76 @@ test("Weibo timestamps use the supplied offset, including across a year boundary
   assert.equal(parseWeiboDate("Thu Nov 05 07:35:12 2026"), null);
 });
 
-test("reads real status URLs, post metadata and large images from a Jina timeline", () => {
-  const response = String.raw`Title: 微博
-URL Source: https://m.weibo.cn/api/container/getIndex?type=uid&value=1749127163&containerid=1076031749127163
-
-Markdown Content:
-{"ok":1,"data":{"cards":[
-  {"card_type":1},
-  {"card_type":9,"mblog":{
-    "id":"5370190923040007",
-    "bid":"Rueq3AIC7",
-    "created_at":"Thu Dec 03 14:50:39 +0800 2026",
-    "text":"新车&nbsp; 发布<br>欢迎 <a href=\"/search\">预约试驾</a><img src=\"face.png\" alt=\"[doge]\">",
-    "pics":[{"pid":"photo","url":"https://wx1.sinaimg.cn/thumb180/photo.jpg",
-      "large":{"url":"https://wx1.sinaimg.cn/large/photo.jpg"}}],
-    "user":{"id":1749127163,"screen_name":"雷军","verified_reason":"小米创办人",
-      "profile_image_url":"https://tvax1.sinaimg.cn/avatar.jpg"}
-  }},
-  {"card_type":9,"mblog":{
-    "id":"5370190923040008",
-    "created_at":"未知",
-    "text":"第二条微博",
-    "user":{"screen_name":"雷军","profile_image_url":"https://tvax1.sinaimg.cn/other.jpg"}
-  }},
-  {"card_type":9,"mblog":{"bid":"MissingMid","text":"缺少帖子 ID"}}
-]}}`;
-  const { items, avatar } = parseTimeline(response, { uid: "1749127163" });
-  assert.equal(avatar, "https://tvax1.sinaimg.cn/avatar.jpg");
-  assert.deepEqual(items, [{
-    url: "https://m.weibo.cn/status/5370190923040007",
-    bodyText: "新车 发布 欢迎 预约试驾 [doge]",
-    title: "新车 发布 欢迎 预约试驾 [doge]",
-    publishedAt: "2026-12-03T06:50:39.000Z",
-    author: "雷军",
-    media: [{ kind: "image", url: "https://wx1.sinaimg.cn/large/photo.jpg" }],
-    raw: { verified_reason: "小米创办人" },
-  }, {
-    url: "https://m.weibo.cn/status/5370190923040008",
-    bodyText: "第二条微博",
-    title: "第二条微博",
-    publishedAt: null,
-    author: "雷军",
-    raw: {},
-  }]);
+test("reads the posts, page author and signed avatar from a hydrated profile", () => {
+  const { items, avatar } = parseTimeline(profile, { now: renderedAt });
+  const statusPosts = items.filter(item => !item.url.includes("#"));
+  const shortPosts = items.filter(item => item.url.includes("#"));
+  assert.ok(items.length >= 9);
+  assert.equal(statusPosts.length, 5);
+  assert.equal(shortPosts.length, 6);
+  for (const item of statusPosts) {
+    assert.match(item.url, /^https:\/\/m\.weibo\.cn\/status\/\d+$/);
+    assert.match(item.bodyText, /\.\.\.$/);
+  }
+  for (const item of shortPosts) {
+    assert.match(item.url, /^https:\/\/m\.weibo\.cn\/u\/1749127163#[a-f0-9]{16}$/);
+    assert.equal(new URL(item.url).hash.slice(1), createHash("sha1").update(item.bodyText).digest("hex").slice(0, 16));
+  }
+  for (const item of items) {
+    assert.equal(item.author, "雷军");
+    assert.ok(item.title.length <= 143);
+    assert.doesNotMatch(item.bodyText, /置顶|展开全文|21分钟前|6万次播放/);
+    assert.equal("retweeted_status" in item.raw, false);
+  }
+  assert.ok(items.some(item => item.bodyText.includes("关注和支持")));
+  assert.equal(items.find(item => item.url.endsWith("/5369510837357649"))?.publishedAt, "2026-11-25T14:30:00.000Z");
+  assert.deepEqual(items.find(item => item.url.endsWith("/5370190923040007"))?.media, [
+    { kind: "image", url: "https://wx1.sinaimg.cn/large/001Un9Srly1ijgi54mc5tj60u013z42p02.jpg" },
+    { kind: "image", url: "https://wx2.sinaimg.cn/large/001Un9Srly1ijgi545xddj60u013z44902.jpg" },
+    { kind: "image", url: "https://wx2.sinaimg.cn/large/001Un9Srly1ijgi54f70lj60u013z0xt02.jpg" },
+  ]);
+  assert.ok(avatar);
+  assert.ok(new URL(avatar).searchParams.get("ssig"));
+  assert.equal(parseTimeline(profile.replaceAll("ssig=", "unsigned="), { now: renderedAt }).avatar, null);
 });
 
-test("keeps the supplied long post excerpt and only the image cover of a video", () => {
-  const excerpt = "长文".repeat(72);
-  const response = `{"ok":1,"data":{"cards":[{"mblog":{
-    "id":"5370190923040009",
-    "isLongText":true,
-    "text":"${excerpt}…<a href='/detail/5370190923040009'>全文</a>",
-    "page_info":{"type":"video","page_pic":{"url":"https://wx1.sinaimg.cn/large/cover.jpg"},
-      "media_info":{"stream_url":"https://example.com/video.mp4"}}
-  }}]}}`;
-  const [item] = parseTimeline(response, { uid: "1749127163", now: new Date("2026-12-03T10:00:00Z") }).items;
-  assert.equal(item?.url, "https://m.weibo.cn/status/5370190923040009");
-  assert.equal(item?.bodyText, excerpt + "… 全文");
-  assert.equal(item?.title, excerpt.slice(0, 137) + "...");
-  assert.deepEqual(item?.media, [{ kind: "image", url: "https://wx1.sinaimg.cn/large/cover.jpg" }]);
+test("keeps up to nine distinct Weibo CDN images per post, upgrading only thumbnail path segments", () => {
+  const cdn = "https://wx1.sinaimg.cn";
+  const urls = [
+    `${cdn}/thumb180/a.jpg?name=thumb300`, `${cdn}/large/a.jpg?name=thumb300`,
+    `${cdn}/album/thumb300/b.jpg`, `${cdn}/mw690/c.jpg`, `${cdn}/mw2000/d.jpg`, `${cdn}/other/e.jpg`,
+    "https://sinaimg.cn/large/root.jpg", "https://wx1.sinaimg.cn.example.org/large/other.jpg", "ftp://wx1.sinaimg.cn/large/a.jpg",
+    ...Array.from({ length: 5 }, (_, i) => `http://wx2.sinaimg.cn/large/${i}.jpg`),
+  ];
+  const html = `<article class="weibo-main"><p>微博正文</p><img src="${cdn}/large/outside.jpg">
+    <div class="weibo-media">图片控件${urls.map(url => `<img src="${url}">`).join("")}</div></article>`;
+  const [item] = parseTimeline(html, { uid: "123" }).items;
+  assert.equal(item?.bodyText, "微博正文");
+  assert.deepEqual(item?.media, [
+    `${cdn}/large/a.jpg?name=thumb300`, `${cdn}/album/large/b.jpg`, `${cdn}/mw690/c.jpg`, `${cdn}/mw2000/d.jpg`, `${cdn}/other/e.jpg`,
+    ...Array.from({ length: 4 }, (_, i) => `http://wx2.sinaimg.cn/large/${i}.jpg`),
+  ].map(url => ({ kind: "image", url })));
 });
 
-test("rejects an empty timeline as an unrendered profile", () => {
-  assert.throws(() => parseTimeline('{"ok":1,"data":{"cards":[]}}'), /Weibo profile was not rendered/);
+test("reads relative dates from post headers and keeps a short post URL when its age changes", () => {
+  const { items } = parseTimeline(profile, { now: renderedAt });
+  const minutePost = items.find(item => item.bodyText.startsWith("这个雪季，你最期待的是什么？"));
+  const hourPost = items.find(item => item.url.endsWith("/5370204134838420"));
+  assert.ok(minutePost?.publishedAt);
+  assert.ok(hourPost?.publishedAt);
+  const minutes = (renderedAt.getTime() - Date.parse(minutePost.publishedAt)) / 60_000;
+  const hours = (renderedAt.getTime() - Date.parse(hourPost.publishedAt)) / 3_600_000;
+  assert.ok(minutes >= 21 && minutes < 22);
+  assert.ok(hours >= 2 && hours < 3);
+  assert.equal(parseTimeline(profile.replace(">21分钟前<", ">22分钟前<"), { now: renderedAt }).items
+    .find(item => item.bodyText === minutePost.bodyText)?.url, minutePost.url);
 });
 
-test("rejects a timeline explicitly belonging to a different profile", () => {
-  const response = `{"ok":1,"data":{"cards":[{"mblog":{
-    "id":"5370190923040009","text":"微博正文","user":{"idstr":"456"}
-  }}]}}`;
-  assert.throws(() => parseTimeline(response, { uid: "123" }), /Weibo profile UID 456 does not match requested UID 123/);
+test("short posts remain distinct after the ingest URL is normalized", () => {
+  const { items } = parseTimeline(profile, { now: renderedAt });
+  const identities = items.map(item => identityKeyForUrl(weiboUrlForIngest(item.url)));
+  assert.equal(new Set(identities).size, items.length);
+  assert.ok(identities.every(Boolean));
 });
 
 test("matches a Weibo post by its exact text", () => {
@@ -124,6 +130,23 @@ test("returns null for a Weibo post with no match or an empty article prefix", (
   const post = { mid: "5370288431696843", text: "这个雪季，你最期待的是什么？" };
   assert.equal(matchMblog("新车试驾开放", [post]), null);
   assert.equal(matchMblog("", [post]), null);
+});
+
+test("Weibo calendar dates use Beijing time and roll back a year only beyond one day", () => {
+  const now = new Date("2026-12-31T16:30:00Z");
+  for (const [label, expected] of [
+    ["12-31 23:45", "2026-12-31T15:45:00.000Z"],
+    ["12-31", "2026-12-30T16:00:00.000Z"],
+    ["昨天 23:45", "2026-12-31T15:45:00.000Z"],
+    ["00:15", "2026-12-31T16:15:00.000Z"],
+    ["01-02 00:30", "2027-01-01T16:30:00.000Z"],
+    ["01-02 00:31", "2026-01-01T16:31:00.000Z"],
+  ] as const) {
+    assert.equal(parseWeiboDisplayDate(label, now)?.toISOString(), expected, label);
+  }
+  for (const label of ["02-30", "25:00", "昨天 22:60", "未知"]) {
+    assert.equal(parseWeiboDisplayDate(label, now), null, label);
+  }
 });
 
 test("the first scan selects the five newest items even when an old post is pinned first", () => {
@@ -179,11 +202,11 @@ test("initial due times spread all configured accounts evenly across their tier 
 });
 
 test("only the two answers that mean readers lost the post withdraw it", () => {
-  // 实测应答（2026-12-03，m.weibo.cn/statuses/show 在页面会话里调用）。
+  // 实测应答（2026-12-03，页面会话里调用 m.weibo.cn/statuses/show）。
   assert.equal(classifyPostStatus({ ok: 1, data: { mid: "5371413280065125" } }), "alive");
   assert.equal(classifyPostStatus({ ok: 0, errno: "20101", msg: "该微博不存在", error_type: "alert", extra: "target weibo does not exist!" }), "deleted");
   assert.equal(classifyPostStatus({ ok: 0, errno: "20112", msg: "暂无查看权限", error_type: "alert", extra: "Permission Denied!" }), "restricted");
-  // 访客墙、限流、服务异常都没有「这条没了」的意思：不下结论，留到下一次。
+  // 限流、服务异常、访客墙都没有「这条没了」的意思：不下结论，留到下一次。
   assert.equal(classifyPostStatus({ ok: 0, errno: "100001", msg: "系统繁忙" }), "unknown");
   assert.equal(classifyPostStatus({ ok: -100, url: "https://visitor.passport.weibo.cn/visitor/visitor" }), "unknown");
   assert.equal(classifyPostStatus(null), "unknown");
