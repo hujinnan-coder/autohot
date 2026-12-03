@@ -1,15 +1,17 @@
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import http from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { config } from "@aihot/backend/config";
 import { getBoss, enqueue, QUEUES, recordRun, stopBoss } from "@aihot/backend/jobs/queue";
 
 import { closeDb, sql } from "@aihot/backend/db";
 import { closeInterruptedRuns, runOwner } from "@aihot/backend/jobs/runs";
-import { acquireWorkerInstance } from "@aihot/backend/operations/instance";
+import { acquireWorkerInstance, type LockLoss } from "@aihot/backend/operations/instance";
 import { BudgetExceededError } from "@aihot/backend/providers/receipts";
 
 after(async () => { await stopBoss(); await closeDb(); });
@@ -24,6 +26,121 @@ test("a worker lock excludes a second database session until released", async ()
   }
   const third = await acquireWorkerInstance(options);
   await third.release();
+});
+
+/** The backend holding the given worker lock in this database; null when nobody does (advisory locks are per database). */
+async function lockHolder(key: string): Promise<number | null> {
+  const [row] = await sql`SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted
+    AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+    AND classid = ((hashtext(${key})::bigint >> 32) & 4294967295)::oid
+    AND objid = (hashtext(${key})::bigint & 4294967295)::oid AND objsubid = 1`;
+  return row?.pid ?? null;
+}
+
+/** What the other sessions of this database are doing, for the message when a worker does not do what was expected. */
+async function sessions(): Promise<string> {
+  const rows = await sql`
+    SELECT pid, application_name, state, wait_event_type, wait_event, round(extract(epoch FROM now() - state_change))::int AS for_s, left(query, 70) AS query
+    FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() ORDER BY pid`;
+  return rows.map((row) => `${row.pid} ${row.application_name || "-"} ${row.state} ${row.wait_event_type ?? ""}/${row.wait_event ?? ""} ${row.for_s}s ${row.query ?? ""}`).join("\n");
+}
+
+/** Whether this process can pause the lock's backend: only a database running on this machine has it in reach. */
+function pausable(pid: number): boolean {
+  try {
+    return /postgres/i.test(execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" }));
+  } catch {
+    return false;
+  }
+}
+
+test("the worker refuses a pool of a single connection at once", async () => {
+  const max = sql.options.max;
+  sql.options.max = 1;
+  try {
+    await assert.rejects(acquireWorkerInstance({ key: `worker-pool-${tag()}`, waitMs: 0 }), /DATABASE_POOL_MAX is 1; the worker needs at least 2/);
+  } finally {
+    sql.options.max = max;
+  }
+});
+
+test("a lock session the database ends is reported lost at once, and the lock is free again", async () => {
+  const key = `worker-lost-${tag()}`;
+  const instance = await acquireWorkerInstance({ key, waitMs: 0, checkIntervalMs: 50, checkTimeoutMs: 2_000 });
+  let lost: LockLoss | undefined;
+  void instance.lost.then((loss) => { lost = loss; });
+  const holder = await lockHolder(key);
+  assert.ok(holder, "the instance holds the lock");
+  await delay(250);
+  assert.equal(lost, undefined, "an intact session passes its checks");
+  await sql`SELECT pg_terminate_backend(${holder})`;
+  const reported = await Promise.race([instance.lost, delay(2_000).then(() => null)]);
+  assert.equal(reported?.reason, "closed");
+  assert.equal(await lockHolder(key), null, "the lock went with its session");
+  await Promise.all([instance.release(), instance.release()]);
+  const next = await acquireWorkerInstance({ key, waitMs: 0 });
+  await next.release();
+});
+
+test("a release reports no loss", async () => {
+  const key = `worker-release-${tag()}`;
+  const instance = await acquireWorkerInstance({ key, waitMs: 0, checkIntervalMs: 20, checkTimeoutMs: 2_000 });
+  let lost = false;
+  void instance.lost.then(() => { lost = true; });
+  await delay(150);
+  await Promise.all([instance.release(), instance.release()]);
+  assert.equal(await lockHolder(key), null, "released once, by whichever call");
+  await delay(150);
+  assert.equal(lost, false, "closing the session at release is not a loss");
+});
+
+test("a lock session that stops answering is given up on its check's timeout", async (t) => {
+  const key = `worker-silent-${tag()}`;
+  const instance = await acquireWorkerInstance({ key, waitMs: 0, checkIntervalMs: 100, checkTimeoutMs: 500 });
+  const holder = await lockHolder(key);
+  if (!holder || !pausable(holder)) {
+    await instance.release();
+    t.skip("the lock's backend is not a process of this machine");
+    return;
+  }
+  t.after(() => { try { process.kill(holder, "SIGCONT"); } catch { /* already gone */ } });
+  process.kill(holder, "SIGSTOP");
+  const paused = performance.now();
+  const reported = await Promise.race([instance.lost, delay(5_000).then(() => null)]);
+  const afterMs = performance.now() - paused;
+  assert.equal(reported?.reason, "timeout");
+  assert.ok(afterMs >= 450 && afterMs < 4_000, `reported ${Math.round(afterMs)} ms after the backend fell silent`);
+  const releasing = performance.now();
+  await instance.release();
+  assert.ok(performance.now() - releasing < 1_000, "nothing waits on the silent session");
+  process.kill(holder, "SIGCONT");
+  const deadline = performance.now() + 5_000;
+  while ((await lockHolder(key)) !== null && performance.now() < deadline) await delay(50);
+  assert.equal(await lockHolder(key), null, "the session ended with its connection once the backend ran again");
+});
+
+test("a release while a check waits on a silent session neither hangs nor reports a loss", async (t) => {
+  const key = `worker-overlap-${tag()}`;
+  const instance = await acquireWorkerInstance({ key, waitMs: 0, checkIntervalMs: 100, checkTimeoutMs: 400 });
+  const holder = await lockHolder(key);
+  if (!holder || !pausable(holder)) {
+    await instance.release();
+    t.skip("the lock's backend is not a process of this machine");
+    return;
+  }
+  t.after(() => { try { process.kill(holder, "SIGCONT"); } catch { /* already gone */ } });
+  process.kill(holder, "SIGSTOP");
+  await delay(300); // one check has gone out and is waiting on the paused backend
+  let lost = false;
+  void instance.lost.then(() => { lost = true; });
+  const started = performance.now();
+  await instance.release();
+  assert.ok(performance.now() - started < 1_500, "the release gives up on the pending check, not on the session");
+  assert.equal(lost, false, "a check that times out after the release began is no loss");
+  process.kill(holder, "SIGCONT");
+  const deadline = performance.now() + 5_000;
+  while ((await lockHolder(key)) !== null && performance.now() < deadline) await delay(50);
+  assert.equal(await lockHolder(key), null);
 });
 
 test("an array-valued schedule result keeps its owner without adding a false result row", async () => {
@@ -144,4 +261,99 @@ test('ordinary clients leave timer dispatch to the designated worker', async () 
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.equal((await sql`SELECT count(*)::int AS count FROM pgboss.job WHERE name='ownership.target'`)[0]!.count, 1);
+});
+
+type LogLine = Record<string, unknown> & { msg: string };
+
+/** The real worker entry as a child process on this file's database, its log lines collected. */
+function startWorker() {
+  const lines: LogLine[] = [];
+  const other: string[] = [];
+  const child = spawn(process.execPath, ["apps/worker/src/main.ts"], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    env: { ...process.env, COLLECT_ENABLED: "false", MODEL_CALLS_ENABLED: "false" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  for (const stream of [child.stdout!, child.stderr!]) {
+    let rest = "";
+    stream.setEncoding("utf8");
+    stream.on("data", (chunk: string) => {
+      const parts = (rest + chunk).split("\n");
+      rest = parts.pop()!;
+      for (const part of parts) {
+        try { lines.push(JSON.parse(part)); } catch { other.push(part); }
+      }
+    });
+  }
+  const exited = once(child, "close");
+  const output = () => [...other, ...lines.map((line) => JSON.stringify(line))].join("\n");
+  return {
+    child,
+    lines,
+    exited,
+    count: (msg: string) => lines.filter((line) => line.msg === msg).length,
+    /** Resolves once a logged line matches; a worker that exits first, or stays silent, fails the test with its output. */
+    until: async (predicate: (line: LogLine) => boolean, ms = 30_000) => {
+      const deadline = Date.now() + ms;
+      while (!lines.some(predicate)) {
+        if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the worker exited before it logged the expected line:\n${output()}`);
+        if (Date.now() > deadline) throw new Error(`the worker did not log the expected line in time:\n${output()}\nsessions:\n${await sessions()}`);
+        await delay(50);
+      }
+    },
+    stop: async () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      await exited;
+    },
+  };
+}
+
+/** Resolves once the worker logs that it holds the lock, to the database session it holds the lock on. */
+async function holding(worker: ReturnType<typeof startWorker>): Promise<number> {
+  await worker.until((line) => line.msg === "instance lock acquired");
+  return Number(worker.lines.find((line) => line.msg === "instance lock acquired")?.session);
+}
+
+test("a worker whose lock session ends stops with the lock-lost status, and only then can another start", async () => {
+  const first = startWorker();
+  let second: ReturnType<typeof startWorker> | undefined;
+  try {
+    // Started together, either worker may win the lock: the first is up and holding it before the second exists.
+    const holder = await holding(first);
+    assert.equal(await lockHolder("worker_instance"), holder);
+    await first.until((line) => line.msg === "worker started");
+    second = startWorker();
+    await second.until((line) => line.msg === "another worker is running, waiting for it to exit");
+    assert.ok(!second.lines.some((line) => line.msg === "instance lock acquired"), "the second waits while the first holds the lock");
+    await sql`SELECT pg_terminate_backend(${holder})`;
+    assert.deepEqual(await first.exited, [75, null], "a lost lock is neither a normal stop (0) nor a crash (1)");
+    assert.ok(first.lines.some((line) => line.msg === "worker lost its instance lock" && line.reason === "closed"));
+    assert.equal(first.count("worker stopping"), 1);
+    assert.equal(first.count("worker stopped"), 1);
+    assert.equal(first.lines.find((line) => line.msg === "worker stopping")?.cause, "instance lock lost: closed");
+    const next = await holding(second);
+    assert.ok(next !== holder, "the second worker now holds the lock on a session of its own");
+    await second.until((line) => line.msg === "worker started", 60_000);
+    second.child.kill("SIGTERM");
+    assert.deepEqual(await second.exited, [0, null]);
+    assert.ok(!second.lines.some((line) => /lost/.test(line.msg)), "a normal stop is not a lost lock");
+    assert.equal(await lockHolder("worker_instance"), null);
+  } finally {
+    await first.stop();
+    await second?.stop();
+  }
+});
+
+test("repeated signals drain the worker once and it exits normally", async () => {
+  const worker = startWorker();
+  try {
+    await worker.until((line) => line.msg === "worker started");
+    for (const signal of ["SIGTERM", "SIGTERM", "SIGINT", "SIGTERM", "SIGINT"] as const) worker.child.kill(signal);
+    assert.deepEqual(await worker.exited, [0, null]);
+    assert.equal(worker.count("worker stopping"), 1);
+    assert.equal(worker.count("worker stopped"), 1);
+    assert.ok(!worker.lines.some((line) => /lost/.test(line.msg)));
+  } finally {
+    await worker.stop();
+  }
 });
