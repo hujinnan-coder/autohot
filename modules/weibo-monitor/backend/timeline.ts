@@ -1,16 +1,20 @@
-/// <reference lib="dom" />
-/// <reference lib="dom.iterable" />
-
-import { createHash } from "node:crypto";
-import { beijingDate } from "@aihot/contracts/time";
-import { contentDocument } from "@aihot/backend/lib/page-content";
-import { collapseWhitespace, stripTags, truncate } from "@aihot/backend/lib/text";
-import { parseLooseDate, readRelativeDate } from "@aihot/backend/sources/dates";
+import { stripTags, truncate } from "@aihot/backend/lib/text";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEIBO_ORIGIN = "https://m.weibo.cn";
-const WEIBO_UTC_OFFSET = "+08:00";
-const DAY_MS = 86_400_000;
+
+interface Mblog {
+  id?: unknown;
+  created_at?: unknown;
+  text?: unknown;
+  pics?: ({ large?: { url?: unknown } } | null)[];
+  page_info?: { type?: string; page_pic?: string | { url?: unknown } };
+  user?: { id?: number | string; idstr?: string; screen_name?: string; profile_image_url?: string; verified_reason?: string };
+}
+
+interface TimelineResponse {
+  data?: { cards?: ({ mblog?: Mblog } | null)[] };
+}
 
 export function parseWeiboDate(value: string): Date | null {
   const match = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) (\d{2}) (\d{2}:\d{2}:\d{2}) ([+-]\d{2})(\d{2}) (\d{4})$/.exec(value);
@@ -25,101 +29,68 @@ export function parseWeiboDate(value: string): Date | null {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
-export function parseWeiboDisplayDate(value: string, now = new Date()): Date | null {
-  if (!Number.isFinite(now.getTime())) return null;
-  const text = collapseWhitespace(value);
-  const relative = readRelativeDate(text, now, WEIBO_UTC_OFFSET).publishedAt;
-  if (relative) return relative;
-
-  // 微博的时分和月日均以北京时间显示。
-  const today = beijingDate(now);
-  if (/^\d{1,2}:\d{2}$/.test(text)) return parseLooseDate(today + " " + text, WEIBO_UTC_OFFSET);
-  if (!/^\d{2}-\d{2}(?: \d{1,2}:\d{2})?$/.test(text)) return null;
-  const year = Number(today.slice(0, 4));
-  const date = parseLooseDate(year + "-" + text, WEIBO_UTC_OFFSET);
-  return date && date.getTime() - now.getTime() > DAY_MS
-    ? parseLooseDate(year - 1 + "-" + text, WEIBO_UTC_OFFSET)
-    : date;
-}
-
-function postHeader(article: Element): Element | null {
-  const previous = article.previousElementSibling;
-  return previous?.matches("header.weibo-top") ? previous : article.querySelector("header.weibo-top");
-}
-
-function postAvatar(article: Element | undefined): string | null {
-  if (!article) return null;
-  const header = postHeader(article);
-  for (const img of [...(header?.querySelectorAll("img[src]") ?? []), ...article.querySelectorAll("img[src]")]) {
-    const url = URL.parse(img.getAttribute("src") ?? "");
-    if (url?.protocol === "https:" && /^(?:tvax|wx)[a-z0-9-]*\.sinaimg\.cn$/.test(url.hostname)
-        && url.searchParams.get("Expires") && url.searchParams.get("ssig")) return url.href;
+function mblogImages({ pics, page_info }: Mblog): Array<{ url: string; kind: "image" }> {
+  const candidates = Array.isArray(pics) ? pics.map(pic => pic?.large?.url) : [];
+  const cover = page_info?.page_pic;
+  if (page_info?.type === "video" || page_info?.type === "article") {
+    candidates.push(typeof cover === "string" ? cover : cover?.url);
   }
-  return null;
-}
-
-function postMedia(article: Element): Array<{ url: string; kind: "image" }> {
   const urls = new Set<string>();
-  for (const img of article.querySelectorAll(".weibo-media img[src]")) {
-    const url = URL.parse(img.getAttribute("src") ?? "");
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string") continue;
+    const url = URL.parse(candidate);
     if (!url || !/^https?:$/.test(url.protocol) || !url.hostname.endsWith(".sinaimg.cn")) continue;
-    url.pathname = url.pathname.replace(/\/(?:orj360|thumb180|thumb300)(?=\/)/, "/large");
     urls.add(url.href);
     if (urls.size === 9) break;
   }
   return Array.from(urls, url => ({ url, kind: "image" }));
 }
 
-function postText(article: Element): string {
-  for (const chrome of article.querySelectorAll("header, span.time, .tips-box, .weibo-media")) chrome.remove();
-  for (const control of article.querySelectorAll("a, button")) {
-    if (/^(?:展开全文|全文|关注|私信)$/.test(collapseWhitespace(control.textContent ?? ""))) control.remove();
-  }
-  return stripTags(article.innerHTML);
+function mblogText(html: string): string {
+  return stripTags(html.replace(/<img(?=\s|\/?>)(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, tag => {
+    const attributes = tag.matchAll(/\s+([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g);
+    for (const [, name, doubleQuoted, singleQuoted, unquoted] of attributes) {
+      if (name?.toLowerCase() === "alt") return doubleQuoted ?? singleQuoted ?? unquoted ?? "";
+    }
+    return " ";
+  }));
 }
 
-export function parseTimeline(html: string, { now = new Date(), uid }: { now?: Date; uid?: string } = {}) {
-  const document = contentDocument(html);
-  const articles = Array.from(document.querySelectorAll("article.weibo-main"));
-  const author = collapseWhitespace(document.querySelector(".mod-fil-n")?.textContent ?? "") || null;
-  const description = collapseWhitespace(document.querySelector(".mod-fil-desc")?.textContent ?? "");
-  const verifiedReason = /^微博认证：\s*(.+)$/.exec(description)?.[1];
-  if (!author && !articles.length) throw new Error("Weibo profile was not rendered");
+export function parseTimeline(text: string, { uid }: { now?: Date; uid?: string } = {}) {
+  const start = text.search(/\{\s*"ok"/);
+  if (start < 0) throw new Error("Weibo profile was not rendered");
+  const response = JSON.parse(text.slice(start).replace(/\r?\n```\s*$/, "")) as TimelineResponse;
+  const cards = response.data?.cards;
+  if (!Array.isArray(cards) || !cards.length) throw new Error("Weibo profile was not rendered");
 
-  // pageConfig 里的 UID 是被访问的账号，另一个 uid 字段属于访客。
-  const profileUid = uid ?? Array.from(document.querySelectorAll("script"), script =>
-    /\bpageConfig:\s*\[\s*\{\s*"type"\s*:\s*"uid"\s*,\s*"value"\s*:\s*"(\d+)"\s*\}/.exec(script.textContent ?? "")?.[1],
-  ).find(Boolean);
-  const avatar = postAvatar(articles[0]);
-  const items = articles.flatMap(article => {
-    const status = Array.from(article.querySelectorAll('a[href^="/status/"]'), link => link.getAttribute("href"))
-      .find(href => href && /^\/status\/\d+$/.test(href));
-    const time = postHeader(article)?.querySelector("span.time") ?? article.querySelector("span.time:not(.weibo-media span)");
-    const publishedAt = parseWeiboDisplayDate(time?.textContent ?? "", now)?.toISOString() ?? null;
-    const media = postMedia(article);
-    const bodyText = postText(article);
+  const profile = cards.find(card => card?.mblog)?.mblog?.user;
+  const profileUid = profile?.idstr ?? profile?.id;
+  if (uid && profileUid != null && String(profileUid) !== uid) {
+    throw new Error(`Weibo profile UID ${profileUid} does not match requested UID ${uid}`);
+  }
+  const avatar = typeof profile?.profile_image_url === "string" ? profile.profile_image_url || null : null;
+  const items = cards.flatMap(card => {
+    const mblog = card?.mblog;
+    if (!mblog || typeof mblog.text !== "string") return [];
+    const { id, created_at, user } = mblog;
+    if (typeof id !== "string" && !(typeof id === "number" && Number.isSafeInteger(id))) return [];
+    const mid = String(id);
+    if (!/^\d+$/.test(mid)) return [];
+    const bodyText = mblogText(mblog.text);
     if (!bodyText) return [];
-    if (!status && !profileUid) throw new Error("Weibo profile has no account UID");
-    const path = status ?? `/u/${profileUid}#${createHash("sha1").update(bodyText).digest("hex").slice(0, 16)}`;
+    const publishedAt = typeof created_at === "string" ? parseWeiboDate(created_at)?.toISOString() ?? null : null;
+    const media = mblogImages(mblog);
     return [{
-      url: WEIBO_ORIGIN + path,
+      url: `${WEIBO_ORIGIN}/status/${mid}`,
       title: truncate(bodyText, 140, "..."),
       bodyText,
       publishedAt,
-      author,
+      author: user?.screen_name ?? null,
       ...(media.length ? { media } : {}),
-      // 先收录转发正文，等拿到真实转发样本再拆分 retweeted_status。
-      raw: verifiedReason ? { verified_reason: verifiedReason } : {},
+      raw: user?.verified_reason ? { verified_reason: user.verified_reason } : {},
     }];
   });
   return { items, avatar };
-}
-
-/** 入库去重会去掉 URL 片段，短微博的哈希也放进查询参数。 */
-export function weiboUrlForIngest(url: string): string {
-  const link = new URL(url);
-  if (link.hash) link.searchParams.set("weibo_post", link.hash.slice(1));
-  return link.href;
 }
 
 export function selectFirstScanItems<T extends { publishedAt: string | null }>(items: readonly T[]): T[] {
