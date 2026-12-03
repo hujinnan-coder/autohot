@@ -7,6 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
+import type { ItemRow } from "@aihot/backend/publication/items";
 import { SITE } from "@aihot/site";
 
 const dir = await mkdtemp(path.join(tmpdir(), "aihot-media-test-"));
@@ -16,7 +17,8 @@ process.env.MODEL_CALLS_ENABLED = "false";
 const { produceImage } = await import("@aihot/backend/media/images");
 const { renderOg, ogEtag, fallbackFontFiles, FALLBACK_FONTS, OG_TEMPLATE_VERSION } = await import("@aihot/backend/media/og");
 const { posterEtag, renderPoster, POSTER_TEMPLATE_VERSION } = await import("@aihot/backend/media/poster");
-const { xView } = await import("@aihot/backend/publication/items");
+const { extremeAspect, probeImageSize } = await import("@aihot/backend/media/probe");
+const { toFeedItemSummary, xView } = await import("@aihot/backend/publication/items");
 
 let imageHits = 0;
 let failureHits = 0;
@@ -48,6 +50,7 @@ const server = createServer(async (req, res) => {
   if (req.url === "/binary-alias") { res.writeHead(200, { "content-type": "binary/octet-stream" }); return res.end(png); }
   if (req.url === "/binary-alias-error") { res.writeHead(200, { "content-type": "binary/octet-stream" }); return res.end("<html>Not an image</html>"); }
   if (req.url === "/binary-error") { res.writeHead(200, { "content-type": "application/octet-stream" }); return res.end("<html>Image not found</html>"); }
+  if (req.url === "/missing-image.png") { res.writeHead(404, { "content-type": "image/png" }); return res.end(png); }
   if (req.url === "/fail") { failureHits++; res.writeHead(502); return res.end(); }
   if (req.url === "/gone") { refusalHits++; res.writeHead(404); return res.end(); }
   if (req.url === "/refused") { refusalHits++; res.writeHead(403); return res.end(); }
@@ -66,6 +69,49 @@ after(async () => {
   await stopBoss();
   await closeDb();
   await rm(dir, { recursive: true, force: true });
+});
+
+test("image probing returns real pixels and rejects failed responses or non-images", async () => {
+  assert.deepEqual(await probeImageSize(`${base}/binary-image`), { width: 800, height: 400 });
+  assert.equal(await probeImageSize(`${base}/missing-image.png`), null);
+  assert.equal(await probeImageSize(`${base}/binary-error`), null);
+
+  const closed = createServer();
+  await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
+  const { port } = closed.address() as { port: number };
+  await new Promise<void>((resolve) => closed.close(() => resolve()));
+  assert.equal(await probeImageSize(`http://127.0.0.1:${port}/image.png`), null);
+});
+
+test("only known aspect ratios outside 0.6 through 2.8 are extreme", () => {
+  assert.equal(extremeAspect({ width: 59, height: 100 }), true);
+  assert.equal(extremeAspect({ width: 60, height: 100 }), false);
+  assert.equal(extremeAspect({ width: 800, height: 400 }), false);
+  assert.equal(extremeAspect({ width: 280, height: 100 }), false);
+  assert.equal(extremeAspect({ width: 281, height: 100 }), true);
+  assert.equal(extremeAspect({ height: 400 }), false);
+  assert.equal(extremeAspect({ width: 800 }), false);
+});
+
+test("feed covers skip extreme images and omit the cover when every image is extreme", () => {
+  const now = new Date();
+  const row: ItemRow = {
+    id: "cover-fixture", title: "Cover fixture", original_title: null, summary: null, reason: null,
+    category: null, tags: [], score: null, selected: true, channel: "news", source_id: "fixture",
+    url: `${base}/article`, published_at: now, discovered_at: now, timeline_at: now,
+    seat: true, visibility: "public", body_mode: "summary", indexable: true, fact_id: null,
+    source_name: "Fixture", source_icon_url: null, source_mode: "editorial", x_post: null, x_article: null,
+    author: null, language: null, story_public_id: null, story_title: null, zh_text: null, quoted_zh: null,
+  };
+  const extremes: NonNullable<ItemRow["media"]> = [
+    { kind: "image", url: `${base}/portrait.png`, width: 100, height: 400 },
+    { kind: "image", url: `${base}/separator.png`, width: 2920, height: 10 },
+  ];
+  const normal = { kind: "image", url: `${base}/image`, width: 800, height: 400 } as const;
+  const { cover } = toFeedItemSummary({ ...row, media: [...extremes, normal] });
+  assert.ok(cover);
+  assert.equal(new URL(cover.url, base).searchParams.get("u"), normal.url);
+  assert.equal(toFeedItemSummary({ ...row, media: extremes }).cover, undefined);
 });
 
 test("simultaneous modes share original bytes, preserve dimensions and use their disk caches", async () => {

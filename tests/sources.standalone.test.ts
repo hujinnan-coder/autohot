@@ -12,6 +12,7 @@ import { after, test } from "node:test";
 import { config } from "@aihot/backend/config";
 import { extractFromUrl, pageRules } from "@aihot/backend/content/extract";
 import { sanitizeBody, trimTrailingChrome } from "@aihot/backend/content/sanitize";
+import { BROWSER_UA, DEFAULT_UA } from "@aihot/backend/lib/http-fetch";
 import { unsupportedConfig } from "@aihot/backend/sources/config-keys";
 import { fetchDetail, fetchWebList, fromHtml, fromMarkdown } from "@aihot/backend/sources/web-list";
 import { fetchRss } from "@aihot/backend/sources/rss";
@@ -90,10 +91,10 @@ const pages: Record<string, () => string> = {
 function article(title: string, text: string) {
   return `<html><head><title>${title}</title><meta property="article:published_time" content="2026-09-23T12:00:00Z"></head><body><article><h1>${title}</h1><p>${text}</p></article></body></html>`;
 }
-const languages: Array<{ path: string; language: string | undefined }> = [];
+const requests: Array<{ path: string; language?: string; userAgent?: string }> = [];
 const server = http.createServer((req, res) => {
   const path = req.url ?? "";
-  languages.push({ path, language: req.headers["accept-language"] });
+  requests.push({ path, language: req.headers["accept-language"], userAgent: req.headers["user-agent"] });
   if (path === "/news") {
     res.writeHead(302, { location: "/api/news.json" });
     return res.end();
@@ -153,12 +154,12 @@ test("HTML list cards supply excerpts without requesting detail pages", async ()
   const drop = { listSummaryDropSelector: ".more" };
   assert.deepEqual(unsupportedConfig("web_list", { ...listing, ...summary, ...drop }), []);
 
-  const start = languages.length;
+  const start = requests.length;
   const excerpts = async (extra: Record<string, unknown>) => (await fetchWebList(source({ ...listing, ...extra }))).map((item) => item.excerpt);
   assert.deepEqual(await excerpts({}), [undefined, undefined, undefined, undefined]);
   assert.deepEqual(await excerpts(summary), ["A card summary. 查看更多>", "An attribute summary.", undefined, "查看更多>"]);
   assert.deepEqual(await excerpts({ ...summary, ...drop }), ["A card summary.", "An attribute summary.", undefined, undefined]);
-  assert.deepEqual(languages.slice(start).map((hit) => hit.path), ["/summary-list", "/summary-list", "/summary-list"]);
+  assert.deepEqual(requests.slice(start).map((hit) => hit.path), ["/summary-list", "/summary-list", "/summary-list"]);
 });
 
 test("Jina card links become posts with their own titles", () => {
@@ -475,7 +476,7 @@ test("an items path that is not an array names the layer it stopped at, that lay
 
 test("a source's language reaches its listing, detail page and article body, which stay in that language", async () => {
   const EN = "en-US,en;q=0.9";
-  const sent = (path: string) => languages.filter((hit) => hit.path === path).at(-1)?.language;
+  const sent = (path: string) => requests.filter((hit) => hit.path === path).at(-1)?.language;
   const listing = { url: `${site}/en/blog`, parseMode: "html", itemSelector: "a.row", titleSelector: "p", publishedAtSelector: "time", publishedAtUtcOffset: "+00:00" };
   const web = source({ ...listing, acceptLanguage: EN, detail: { publishedAtSelector: "meta[property='article:published_time']" } });
   const [item] = await fetchWebList(web);
@@ -485,7 +486,7 @@ test("a source's language reaches its listing, detail page and article body, whi
   assert.match(detail.body?.text ?? "", /^Agents now finish/);
   const body = await extractFromUrl(item!.url, "article:fixture", pageRules({ acceptLanguage: EN }));
   assert.match(body?.text ?? "", /^Agents now finish/);
-  assert.equal(languages.some((hit) => hit.path === "/zh/post"), false, "no read was sent to the translation");
+  assert.equal(requests.some((hit) => hit.path === "/zh/post"), false, "no read was sent to the translation");
   await fetchRss(source({ feedUrl: `${site}/en/feed.xml`, acceptLanguage: EN }));
   assert.equal(sent("/en/feed.xml"), EN);
   await fetchJsonList(source({ url: `${site}/en/items.json`, titlePaths: ["title"], urlTemplate: "{raw:url}", acceptLanguage: EN }));
@@ -495,6 +496,20 @@ test("a source's language reaches its listing, detail page and article body, whi
   await fetchWebList(source(listing));
   assert.match(sent("/en/blog") ?? "", /^zh-CN/);
   assert.match((await extractFromUrl(item!.url, "article:fixture", pageRules({})))?.text ?? "", /^智能体/);
+});
+
+test("RSS and web lists send the browser user agent only when configured", async () => {
+  const feed = { feedUrl: `${site}/en/feed.xml` };
+  const listing = { url: `${site}/en/blog`, parseMode: "html", itemSelector: "a.row", titleSelector: "p" };
+  for (const [extra, userAgent] of [[{}, DEFAULT_UA], [{ browserUa: true }, BROWSER_UA]] as const) {
+    const start = requests.length;
+    await fetchRss(source({ ...feed, ...extra }));
+    await fetchWebList(source({ ...listing, ...extra }));
+    assert.deepEqual(requests.slice(start).map((hit) => [hit.path, hit.userAgent]), [
+      ["/en/feed.xml", userAgent],
+      ["/en/blog", userAgent],
+    ]);
+  }
 });
 
 test("a page of several megabytes is read directly, keeping its tables", async () => {
