@@ -136,7 +136,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -528,7 +529,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -548,7 +550,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -568,7 +571,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -588,7 +592,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -608,7 +613,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -628,7 +634,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -648,7 +655,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -668,7 +676,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -688,7 +697,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -708,7 +718,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -728,7 +739,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": true,
       "syndicate_fulltext": false
@@ -748,7 +760,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": true,
       "syndicate_fulltext": false
@@ -768,7 +781,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -805,7 +819,8 @@
       "interval_minutes": 60,
       "tags": [
         "评测机构",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -822,7 +837,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -840,7 +856,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -858,7 +875,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -876,7 +894,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -894,7 +913,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -912,7 +932,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -930,7 +951,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -948,7 +970,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -966,7 +989,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -984,7 +1008,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1002,7 +1027,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1020,7 +1046,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1038,7 +1065,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1056,7 +1084,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1074,7 +1103,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1092,7 +1122,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1110,7 +1141,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1128,7 +1160,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1146,7 +1179,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1164,7 +1198,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1182,7 +1217,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1200,7 +1236,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1218,7 +1255,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1236,7 +1274,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1254,7 +1293,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1275,7 +1315,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "日本"
+        "日本",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1296,7 +1337,8 @@
       "tags": [
         "媒体",
         "日本",
-        "产业"
+        "产业",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1316,7 +1358,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "日本"
+        "日本",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1336,7 +1379,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "日本"
+        "日本",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1356,7 +1400,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "韩国"
+        "韩国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1377,7 +1422,8 @@
       "tags": [
         "媒体",
         "韩国",
-        "电动车"
+        "电动车",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1397,7 +1443,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "韩国"
+        "韩国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1417,7 +1464,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "韩国"
+        "韩国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1498,7 +1546,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1518,7 +1567,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1538,7 +1588,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1558,7 +1609,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1579,7 +1631,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1599,7 +1652,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1620,7 +1674,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1641,7 +1696,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1661,7 +1717,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -1683,7 +1740,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1704,7 +1762,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1739,7 +1798,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1772,7 +1832,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": true,
       "syndicate_fulltext": false
@@ -1806,7 +1867,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "欧洲"
+        "欧洲",
+        "外文"
       ],
       "site_fulltext": true,
       "syndicate_fulltext": false
@@ -1827,7 +1889,8 @@
       "tags": [
         "媒体",
         "海外",
-        "特斯拉"
+        "特斯拉",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1848,7 +1911,8 @@
       "tags": [
         "媒体",
         "海外",
-        "宝马"
+        "宝马",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1869,7 +1933,8 @@
       "tags": [
         "媒体",
         "海外",
-        "特斯拉"
+        "特斯拉",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -4010,7 +4075,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4028,7 +4094,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4046,7 +4113,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4064,7 +4132,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4082,7 +4151,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4100,7 +4170,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4118,7 +4189,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4136,7 +4208,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4154,7 +4227,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4172,7 +4246,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4190,7 +4265,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "媒体"
+        "媒体",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4208,7 +4284,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "媒体"
+        "媒体",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4226,7 +4303,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4244,7 +4322,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4262,7 +4341,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4280,7 +4360,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4298,7 +4379,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4316,7 +4398,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4334,7 +4417,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4352,7 +4436,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4370,7 +4455,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4388,7 +4474,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4406,7 +4493,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "媒体"
+        "媒体",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4424,7 +4512,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4442,7 +4531,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4460,7 +4550,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "媒体"
+        "媒体",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4478,7 +4569,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4496,7 +4588,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4514,7 +4607,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4532,7 +4626,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4550,7 +4645,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4568,7 +4664,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "媒体"
+        "媒体",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4586,7 +4683,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4604,7 +4702,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4622,7 +4721,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4640,7 +4740,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4658,7 +4759,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4676,7 +4778,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "媒体"
+        "媒体",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4694,7 +4797,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4730,7 +4834,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4748,7 +4853,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4766,7 +4872,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "媒体"
+        "媒体",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4802,7 +4909,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4856,7 +4964,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -4874,7 +4983,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -5039,7 +5149,8 @@
       "interval_minutes": 60,
       "tags": [
         "官方",
-        "海外"
+        "海外",
+        "外文"
       ],
       "site_fulltext": true,
       "syndicate_fulltext": false
@@ -5133,7 +5244,8 @@
       "interval_minutes": 60,
       "tags": [
         "官方",
-        "海外"
+        "海外",
+        "外文"
       ],
       "site_fulltext": true,
       "syndicate_fulltext": false
@@ -5182,7 +5294,8 @@
       "tags": [
         "官方",
         "海外",
-        "电动车"
+        "电动车",
+        "外文"
       ],
       "site_fulltext": true,
       "syndicate_fulltext": false
@@ -5216,7 +5329,8 @@
       "interval_minutes": 60,
       "tags": [
         "官方",
-        "海外"
+        "海外",
+        "外文"
       ],
       "site_fulltext": true,
       "syndicate_fulltext": false
@@ -5287,7 +5401,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -5305,7 +5420,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -5395,7 +5511,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -5413,7 +5530,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -5449,7 +5567,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -5467,7 +5586,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "记者"
+        "记者",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -5488,7 +5608,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "美国"
+        "美国",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false

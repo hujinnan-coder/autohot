@@ -53,11 +53,22 @@ async function groupPool(q: TimelineQuery, now: Date, factIds: number[]) {
  */
 const groupedAnchors = cachedByKey(binding, (q: TimelineQuery) => queryGroupedAnchors(q, new Date()), { freshMs: 5000, maxStaleMs: 60_000, maxKeys: 50 });
 
-async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
+/** A card of the selected timeline: its key and anchor time. */
+export interface AnchorRow {
+  gk: string;
+  anchor: number;
+}
+
+type GroupMember = RepresentativeRow & { gk: string; sort_at: Date; channel: string; source_id: string };
+
+/**
+ * Every report of the selected set with the key of the card it belongs to: its fact's card while it is
+ * still evidence of that fact, otherwise a card of its own.
+ */
+async function selectedMembers(q: TimelineQuery, now: Date) {
   // Every selected report is read here on each cold request, so nothing may cost a scan per row: a
   // per-row EXISTS over publications (a story-level press check nobody read) once took 12 seconds.
-  type GroupMember = RepresentativeRow & { gk: string; sort_at: Date; channel: string; source_id: string };
-  const members = await sql<GroupMember[]>`
+  return sql<GroupMember[]>`
     SELECT p.article_id AS id, p.sort_at, p.timeline_at, p.body_mode, p.score, p.channel, p.source_id,
       CASE WHEN p.fact_id IS NOT NULL AND ${ownFactEvidenceCondition()}
         THEN 'f' || p.fact_id::text ELSE 'a' || p.article_id END AS gk,
@@ -66,16 +77,56 @@ async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
     -- A composite (multi-topic) analysis has no fact of its own; its lead topic's own card is
     -- on the same screen, so the retelling card would sit right next to it. It still shows on
     -- fact pages (mention), the browse stream and feeds; only its own home-timeline card folds.
-    WHERE ${selectedCondition(now)} AND NOT ${compositeCondition()} ${filterSql(q)}`;
+    -- 外文源（tags 含“外文”）报道同样公开、同样进事件页与全部动态，但首页时间线只出中文：
+    -- 同一事件的中文报道（IT之家/盖世等）已经在卡上，英文原文沉到次级展示（站长 2026-12-01）。
+    WHERE ${selectedCondition(now)} AND NOT ${compositeCondition()}
+      AND NOT (s.tags && ARRAY['外文']::text[]) ${filterSql(q)}`;
+}
+
+/** One row per card before the daily cap, newest first: a fact is dated by the report holding its card, a standalone report by itself. */
+export function groupCards(members: readonly GroupMember[]): AnchorRow[] {
   const groups = new Map<string, GroupMember[]>();
   for (const member of members) groups.set(member.gk, [...(groups.get(member.gk) ?? []), member]);
-  const rows = [...groups].flatMap(([gk, groupRows]) => {
+  return [...groups].flatMap(([gk, groupRows]) => {
     if (!gk.startsWith("f")) return [{ gk, anchor: groupRows[0]!.sort_at.getTime() }];
     const holder = holdSeatRepresentative(groupRows);
     if (!holder) return [];
     return [{ gk, anchor: holder.sort_at.getTime() }];
   }).sort((a, b) => b.anchor - a.anchor || (a.gk < b.gk ? 1 : a.gk > b.gk ? -1 : 0));
-  return capDailyCards(rows);
+}
+
+async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
+  return capDailyCards(groupCards(await selectedMembers(q, now)));
+}
+
+/** Cards of one Beijing day, for the daily check (scripts/selection-health.ts). */
+export interface DayCards {
+  day: string;
+  /** Reports of the selected set dated this day by their own time. */
+  reports: number;
+  /** Cards anchored this day before the daily cap. */
+  beforeCap: number;
+  /** Cards the home page shows for this day. */
+  shown: number;
+  /** beforeCap − shown: the cards the daily cap put aside. */
+  cut: number;
+}
+
+/**
+ * Card counts of the given Beijing days, from the same read and the same cap as the home page without
+ * filters. A report folded into a fact's card is a report of its own day and makes no card; the card
+ * belongs to the day of the report holding it.
+ */
+export async function loadDailyCards(now: Date, days: readonly string[]): Promise<DayCards[]> {
+  const members = await selectedMembers({ channel: "all", category: null, tag: null }, now);
+  const beforeCap = groupCards(members);
+  const shown = capDailyCards(beforeCap);
+  const on = <T extends { anchor: number }>(rows: readonly T[], day: string) => rows.filter((r) => beijingDate(r.anchor) === day).length;
+  return days.map((day) => {
+    const cards = on(beforeCap, day);
+    const kept = on(shown, day);
+    return { day, reports: members.filter((m) => beijingDate(m.sort_at) === day).length, beforeCap: cards, shown: kept, cut: cards - kept };
+  });
 }
 
 /**
@@ -145,7 +196,8 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
         SELECT p.fact_id, p.article_id AS id, p.body_mode, p.score, p.timeline_at, p.channel, p.source_id, ${REPRESENTATIVE_COLUMNS}
         FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
         WHERE p.fact_id IN ${sql(factIds)}
-          AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()} ${filterSql(q)}`
+          AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()}
+          AND NOT (s.tags && ARRAY['外文']::text[]) ${filterSql(q)}`
       : Promise.resolve([] as Member[]),
     groupPool(q, now, factIds),
   ]);
