@@ -35335,6 +35335,4406 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1897515745",
+      "name": "漂亮大果子",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1897515745"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1421019895",
+      "name": "张抗抗KK",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1421019895"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1134551323",
+      "name": "电盒校长",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1134551323"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2497196192",
+      "name": "老胡的车生活",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2497196192"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-8340136310",
+      "name": "Tim潘子",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "8340136310"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7871239944",
+      "name": "小米汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7871239944"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7762107285",
+      "name": "罗永浩的十字路口",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7762107285"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2633750580",
+      "name": "AlexCui聊车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2633750580"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2786616510",
+      "name": "AIMIKKKK",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2786616510"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6056333833",
+      "name": "车造-宗泽远",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6056333833"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6001272153",
+      "name": "理想汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6001272153"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5236687183",
+      "name": "小王同学_DrEV",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5236687183"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-3032210184",
+      "name": "鸿蒙智行",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "3032210184"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2808113672",
+      "name": "盛嘉成",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2808113672"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1893903530",
+      "name": "谢欣哲",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1893903530"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5771625979",
+      "name": "拉面师傅Design",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5771625979"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6154677703",
+      "name": "若愚_Allen",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6154677703"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2189485651",
+      "name": "王诗奇Mr兔",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2189485651"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2013006481",
+      "name": "亢岳",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2013006481"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1822894882",
+      "name": "极速拍档-小乔",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1822894882"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5710264970",
+      "name": "小鹏汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5710264970"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2816866443",
+      "name": "德卤爱开车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2816866443"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1752219264",
+      "name": "东风日产",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1752219264"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5523343390",
+      "name": "小禾尖尖Log",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5523343390"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2775352495",
+      "name": "波波玩个车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2775352495"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5888499702",
+      "name": "小特叔叔",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5888499702"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1818507787",
+      "name": "追风Mia_",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1818507787"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2244925365",
+      "name": "老七",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2244925365"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5675889356",
+      "name": "蔚来",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5675889356"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7785431482",
+      "name": "万万_ECC",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7785431482"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1242347463",
+      "name": "常岩CY",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1242347463"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7576049404",
+      "name": "极氪Zeekr",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7576049404"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1923266925",
+      "name": "刘爱斯ACE",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1923266925"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7464657321",
+      "name": "杰克涛",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7464657321"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1277274355",
+      "name": "臧智渊",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1277274355"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-3991156086",
+      "name": "亚菡_Apple",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "3991156086"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1660447171",
+      "name": "田涛",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1660447171"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-9108582129",
+      "name": "奕境汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "9108582129"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6579715655",
+      "name": "极速拍档-NANA",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6579715655"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6031625275",
+      "name": "领克汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6031625275"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6406826296",
+      "name": "影总Tim",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6406826296"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1019459904",
+      "name": "老和山老司机",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1019459904"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2863918220",
+      "name": "张梦龙",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2863918220"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7051232180",
+      "name": "若楠不加糖",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7051232180"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7435661244",
+      "name": "张曼玉Mandy",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7435661244"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1168377245",
+      "name": "胡永平",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1168377245"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1840067451",
+      "name": "长城汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1840067451"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1677920540",
+      "name": "何先生CarEngineer",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1677920540"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7484252187",
+      "name": "保镖的车库",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7484252187"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7840958524",
+      "name": "欧尼茜茜-_-",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7840958524"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2028368935",
+      "name": "常青-CQ",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2028368935"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7861479245",
+      "name": "佳怡一路佳境",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7861479245"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-8376598367",
+      "name": "AIVA汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "8376598367"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7951439510",
+      "name": "XP-Nick",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7951439510"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2610500695",
+      "name": "鸿雷Ray",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2610500695"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2120270883",
+      "name": "布朗倪Suki",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2120270883"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2303608985",
+      "name": "终极小腾",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2303608985"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1772243183",
+      "name": "花王袁景辉",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1772243183"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7992998758",
+      "name": "尚界汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7992998758"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7743101006",
+      "name": "长城汽车李瑞峰",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7743101006"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2130818754",
+      "name": "唐伯伯--唐华寅",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2130818754"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6129682509",
+      "name": "思行Si-Hang",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6129682509"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1270709290",
+      "name": "堂主撩車",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1270709290"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1666454854",
+      "name": "梅赛德斯-奔驰",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1666454854"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1734741902",
+      "name": "王自如AI",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1734741902"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5733022737",
+      "name": "Cam_谢建超",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5733022737"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6344923869",
+      "name": "广汽丰田彭宝林",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6344923869"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-3206985652",
+      "name": "陈哲然Dk",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "3206985652"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2871987140",
+      "name": "孟大胡子",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2871987140"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2062985282",
+      "name": "大懒货",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2062985282"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5345406643",
+      "name": "二萌_er",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5345406643"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7545341480",
+      "name": "IM智己汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7545341480"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1874600054",
+      "name": "霜霜轱辘球-",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1874600054"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1761731257",
+      "name": "汽车之家",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1761731257"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1078559203",
+      "name": "穆杉伯男",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1078559203"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2142609687",
+      "name": "科技圣斗士",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2142609687"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2142777533",
+      "name": "王铁根",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2142777533"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1859155964",
+      "name": "高转青年-栗子",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1859155964"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1757381295",
+      "name": "齐宇的车与家",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1757381295"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5872290888",
+      "name": "零跑汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5872290888"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7092141596",
+      "name": "开电车的昌老司",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7092141596"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2928919557",
+      "name": "Shanghai-AUTO陈熠豪",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2928919557"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7856217087",
+      "name": "小梨同学_DrEV",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7856217087"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1746221281",
+      "name": "比亚迪汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1746221281"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1744309167",
+      "name": "元何元",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1744309167"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2860427934",
+      "name": "高转青年-魏sir",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2860427934"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1654901425",
+      "name": "王腾Thomas",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1654901425"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5580021814",
+      "name": "胖子车神暖暖",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5580021814"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7794864065",
+      "name": "吉利银河",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7794864065"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5271269026",
+      "name": "杰兰路LandRoads",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5271269026"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2247527385",
+      "name": "时睦华",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2247527385"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7720639936",
+      "name": "益达Dreamer",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7720639936"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6206650207",
+      "name": "五菱老于",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6206650207"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-3533221204",
+      "name": "小曹同学营业中",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "3533221204"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-3099488525",
+      "name": "鱼老斯Leetime",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "3099488525"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1171350004",
+      "name": "梁家翔",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1171350004"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1898907123",
+      "name": "痛快舒畅",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1898907123"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7711487956",
+      "name": "AITO汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7711487956"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1652185502",
+      "name": "电动知士大雨",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1652185502"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-3063296203",
+      "name": "保时捷",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "3063296203"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
