@@ -3,13 +3,14 @@
 // Failure modes: such a reader lands on a 404; the Location carries an unescaped character and the server answers 500,
 // or an escape turns into a separator (%23); the cut leaves the site (//host) or climbs a dot segment; a real page,
 // its .data, a slug in another script or an alias with its own rule is redirected; an API path answers anything but
-// itself.
+// itself; a request opened under an alias of the site address is served there instead of going to the site address,
+// loses its path, or is sent on when it already names the site address (a loop).
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { after, before, test } from 'node:test';
 import Fastify from 'fastify';
 import { closeDb } from '@aihot/backend/db';
-import { resolveRedirect } from '@aihot/contracts/http-policy';
+import { resolveHostRedirect, resolveRedirect } from '@aihot/contracts/http-policy';
 import { registerOg } from '../apps/api/src/routes/og.ts';
 import { startWebServer, type WebServer } from '../apps/web/tests/web-server.ts';
 
@@ -116,4 +117,45 @@ test('ordinary first topic page keeps its permanent redirect', async () => {
   const response = await fetch(`${web.origin}/topics/openai/page/1`, { redirect: 'manual' });
   assert.equal(response.status, 308);
   assert.equal(response.headers.get('location'), '/topics/openai');
+});
+
+test('a request under an alias of the site address goes to the site address first, with its path and query', async () => {
+  const get = (path: string, headers: Record<string, string>) => new Promise<{ status: number | undefined; headers: import('node:http').IncomingHttpHeaders; body: string }>((resolve, reject) => {
+    request(`${web.origin}${path}`, { headers }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    }).on('error', reject).end();
+  });
+  // The bare domain, however the header spells it, and named by a proxy in its own header.
+  const spellings: Record<string, string>[] = [{ host: 'autohot.tech' }, { host: 'Autohot.tech:80' }, { host: 'autohot.tech, www.autohot.tech' }, { 'x-forwarded-host': 'autohot.tech' }];
+  for (const headers of spellings) {
+    // Pages, their data, API paths and feeds alike: the answer comes before any of them is looked at.
+    for (const path of ['/', '/daily/page/2?utm_source=x', '/api/health', '/feed.xml']) {
+      const response = await get(path, headers);
+      assert.equal(response.status, 301, `${JSON.stringify(headers)} ${path}: ${web.logs()}`);
+      assert.equal(response.headers.location, `${web.origin}${path}`);
+      assert.equal(response.headers['cache-control'], 'no-store');
+      assert.equal(response.body, '');
+    }
+  }
+  // The site's own host, a name that merely contains the alias and the address the server runs on are served:
+  // the api's own answer comes back, with no Location.
+  for (const host of ['www.autohot.tech', 'notautohot.tech', 'autohot.tech.example.org']) {
+    const response = await get('/api/health', { host });
+    assert.equal(response.status, 404, `${host}: ${web.logs()}`);
+    assert.equal(response.headers.location, undefined);
+  }
+});
+
+test('the alias redirect follows the site address, and never its own host', () => {
+  assert.equal(resolveHostRedirect(undefined, '/', 'https://www.autohot.tech'), null);
+  assert.equal(resolveHostRedirect('autohot.tech', '/', undefined), null, 'no site address to send it to');
+  assert.equal(resolveHostRedirect('www.autohot.tech', '/', 'https://www.autohot.tech'), null);
+  assert.deepEqual(resolveHostRedirect('Autohot.tech:80', '/a?b=1', 'https://www.autohot.tech/'),
+    { status: 301, location: 'https://www.autohot.tech/a?b=1', headers: { 'Cache-Control': 'no-store' } });
+  assert.equal(resolveHostRedirect('autohot.tech', '*', 'https://www.autohot.tech')?.location, 'https://www.autohot.tech/', 'a target that is not a path gives the root');
+  assert.equal(resolveHostRedirect('autohot.tech', '/', 'https://autohot.tech'), null, 'the alias is the site address itself: no loop');
+  assert.equal(resolveHostRedirect('autohot.tech:443', '/', 'https://autohot.tech'), null);
 });

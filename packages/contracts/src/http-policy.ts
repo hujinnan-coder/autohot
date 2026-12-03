@@ -1,7 +1,7 @@
 // Outward HTTP behaviour, defined once: CORS, the public interface version, redirects and which process
 // owns a path, the engine's and then those of the site's modules. The API server and the web server both
 // read this module.
-import { ABOUT, POLICY, SITE } from "@aihot/site";
+import { ABOUT, DEPLOYMENT, POLICY, SITE } from "@aihot/site";
 import { MODULES } from "@aihot/site/modules";
 
 /** CORS for /api/v1/* and /openapi-v1.json. */
@@ -110,6 +110,22 @@ export function resolveRedirect(pathname: string, search: string): RedirectDecis
   // The Location repeats the reader's query, so it never enters shared caches.
   if (page && !isApiOwned(pathname)) return { status: 301, location: page + search, headers: { "Cache-Control": "private, no-store" } };
   return null;
+}
+
+/**
+ * Whether a request came in under an alias of the site's address (DEPLOYMENT.hostRedirects, site/site.ts): the
+ * first host of the header, without its port, is one of them. Such a request is sent to the site's own address
+ * (`siteUrl`, SITE_URL) with its path and query, so a link opened under the alias still lands; a target that is
+ * not a path gives the root. Nothing when `siteUrl` is not set or already names that host (a loop would follow).
+ * Never cached: the answer is the host's alone.
+ */
+export function resolveHostRedirect(hostHeader: string | undefined, pathAndQuery: string, siteUrl: string | undefined): RedirectDecision | null {
+  const host = (hostHeader ?? "").split(",")[0]!.trim().toLowerCase().replace(/:\d+$/, "");
+  if (!DEPLOYMENT.hostRedirects.includes(host) || !siteUrl) return null;
+  let site: URL;
+  try { site = new URL(siteUrl); } catch { return null; }
+  if (site.host.replace(/:\d+$/, "") === host) return null;
+  return { status: 301, location: site.origin + (pathAndQuery.startsWith("/") ? pathAndQuery : "/"), headers: { "Cache-Control": NO_STORE } };
 }
 
 /** ASCII punctuation that no page address holds and that prose puts right after a link: quotes, brackets, Markdown. */

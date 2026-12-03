@@ -288,6 +288,11 @@ export const DEPLOYMENT = {
   /** 反向代理把没登录的后台访问转去登录时，用哪个请求头带上原来的地址（选填，登录后回到那里）。 */
   loginReturnHeader: null as string | null,
   /**
+   * 站点地址的别名域名（选填）：用这些域名打开的任何地址，网页服务在处理之前都 301 到 SITE_URL，路径和查询串原样带过去，
+   * 比如主地址带 www 时把裸域名写在这里。写小写的主机名，不带端口；主地址本身由环境变量 SITE_URL 设置。
+   */
+  hostRedirects: ["autohot.tech"] as string[],
+  /**
    * 图片代理从原站取图的流量上限：超过后没缓存的图先返回 503，等这一分钟或这一天过去，当天额度用完会进运营日报；
    * null 就不设上限。环境变量 IMGPROXY_UPSTREAM_MB_PER_MINUTE、IMGPROXY_UPSTREAM_GB_PER_DAY 优先。
    */

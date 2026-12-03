@@ -9,7 +9,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequestListener } from "@react-router/node";
 import { RouterContextProvider, type ServerBuild } from "react-router";
-import { isApiOwned, isPrivatePage, resolveRedirect, type RedirectDecision } from "@aihot/contracts/http-policy";
+import { isApiOwned, isPrivatePage, resolveHostRedirect, resolveRedirect, type RedirectDecision } from "@aihot/contracts/http-policy";
 import { READER_PAGE_HEADERS, READER_PRIVATE_HEADERS } from "@aihot/contracts/reader";
 import { BROWSER_MAX_SECONDS, READER_WALL_ENABLED } from "./app/lib/api.server.ts";
 import { proxyToApi } from "./app/lib/api-proxy.server.ts";
@@ -172,12 +172,9 @@ async function handle(req: import("node:http").IncomingMessage, res: import("nod
   const pathname = qi >= 0 ? raw.slice(0, qi) : raw;
   const search = qi >= 0 ? raw.slice(qi) : "";
 
-  // APEX_REDIRECT: 裸域 443 由 Caddy 终结后 301，这里给 80 端口补一条同样的跳转。
-  const reqHost = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "").split(",")[0].trim().toLowerCase().replace(/:\d+$/, "");
-  if (reqHost === "autohot.tech") {
-    res.writeHead(301, { Location: `https://www.autohot.tech${raw}`, "Cache-Control": "no-store" });
-    return res.end();
-  }
+  // Under an alias of the site's address (its bare domain, site/site.ts), every path goes to the site's own address first.
+  const hop = resolveHostRedirect(String(req.headers["x-forwarded-host"] ?? req.headers.host ?? ""), raw, process.env.SITE_URL);
+  if (hop) return redirectResponse(res, hop);
 
   const decision = resolveRedirect(pathname, search);
   const apiOwned = isApiOwned(pathname);

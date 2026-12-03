@@ -60,6 +60,8 @@ docker compose --profile https up -d --build
 
 MCP 默认接受 `SITE_URL` 的主机以及 `localhost`、`127.0.0.1`、`[::1]`。额外主机用 `MCP_ALLOWED_HOSTS` 配置，以逗号分隔，例如 `extra.example:8443,[2001:db8::1]`。主机名不区分大小写，IPv6 必须加方括号；可带 0–65535 的十进制端口，匹配时忽略端口。包含路径、用户信息或非法端口的配置不会生效。`127.1` 等别名需要明确列入；此配置只影响 Host 校验，不扩大浏览器 Origin 许可。
 
+站点还有别的访问域名时（比如主地址带 `www`，读者却输入了裸域名），把它写进 `site/site.ts` 的 `DEPLOYMENT.hostRedirects`（小写的主机名，不带端口）：用这个域名打开的任何地址，网页在处理之前都 301 到 `SITE_URL`，路径和查询串原样带过去，不进缓存。`SITE_URL` 自己的主机不受影响。
+
 前面有 Nginx、CDN 这类缓存时，要遵循应用返回的缓存期限（`Cache-Control`）：公开网页、导航数据、API、RSS、条目 Markdown、报告分享图、站点地图，以及接入说明 `/api/v1/agent` 和 `/openapi-v1.json`（五分钟到期后也要重新验证），都不要另加更长的缓存期，不要在到期后离线返回旧内容，也不要在转发旧响应时重新起算它的寿命；不要让代理和 CDN 叠加缓存动态内容。框架不代管自建站的 CDN，也不替它清缓存。
 
 ### 更新
@@ -138,6 +140,8 @@ docker compose run --rm setup && docker compose up -d
 硬上限管不到的钱：服务器、对象存储和备份流量；不走回执的支出（启用读者邮件后，SMTP 发信的费用）；各平台按套餐或赠金结算的部分（按单价算会高估，比如 MiMo 的 Token Plan）。这些仍要看成本页的余额跑道和平台账单。
 
 **精选日检**改成了脚本：`docker compose exec worker node scripts/selection-health.ts`，加 `--json` 输出机器可读的结果，加 `--now=<ISO 时间>` 复现某个时刻。原来的 `scripts/selection-health.sql` 删除。昨天和今天按北京时间算，四个卡数指标和首页用同一套读取逻辑，定义见需求文档 `docs/autohot-requirements.md` 第 18 节。
+
+**别名域名跳转改读站点配置**：`site/site.ts` 的 `DEPLOYMENT.hostRedirects` 列出要跳到 `SITE_URL` 的域名（本站是裸域名 `autohot.tech`），判断在 `packages/contracts/src/http-policy.ts` 的 `resolveHostRedirect`。当天早些时候收进 git 的 `apps/web/server.ts` 里写死域名的写法（`93917ad`）被它替换，线上行为不变；`SITE_URL` 自己的主机不会被跳转。
 
 #### 全站升级改造（2026 年 12 月 3 日）
 
