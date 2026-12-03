@@ -44,7 +44,9 @@ const ADMIN_READERS = "/api/admin/readers";
 const ADMIN_APPLICATIONS = "/api/admin/reader-applications";
 const ADMIN_LOOKUPS = "/api/admin/reader-lookups";
 const profile = { name: "测试读者", company: "示例公司", job_title: "产品经理", wechat: "wechat-example", referrer: "介绍人" };
-const consent = { tracking_consent: false, terms_accepted: true, privacy_accepted: true, terms_version: "1", privacy_version: "1" };
+// The versions are the ones the policy pages state; nothing in the test spells them out.
+const versions = readerConfig({}, null);
+const consent = { tracking_consent: false, terms_accepted: true, privacy_accepted: true, terms_version: versions.termsVersion, privacy_version: versions.privacyVersion };
 let ipSequence = 0;
 function uniqueIp() {
   ipSequence++;
@@ -729,7 +731,7 @@ test("the registered route inventory fails closed, the preview is narrow, and wa
   const preview = await f.call("GET", `${BASE}/preview/${id}`);
   assert.equal(preview.statusCode, 200, preview.body);
   assert.deepEqual(preview.json(), { title: "分享标题", summary: "分享摘要", source: "来源", published_at: now.toISOString(),
-    application: { path: "/join", terms_version: "1", privacy_version: "1" } });
+    application: { path: "/join", terms_version: f.policy.termsVersion, privacy_version: f.policy.privacyVersion } });
   assert.equal(preview.headers["x-robots-tag"], "noindex, nofollow");
   assert.equal(preview.headers["cache-control"], "private, no-store");
   assert.equal((await f.call("GET", `/items/${id}/markdown`)).statusCode, 401);

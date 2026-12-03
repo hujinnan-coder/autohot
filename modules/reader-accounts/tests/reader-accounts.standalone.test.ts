@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import path from "node:path";
+import { copyMeta } from "@aihot/contracts/copy";
 import { beijingAt } from "@aihot/contracts/time";
+import { REPO_ROOT } from "@aihot/backend/config";
 import { SITE } from "@aihot/site";
 import { migrationPlan } from "../../../scripts/migration-safety.ts";
-import { DAY, HOUR, LIMITS, MINUTE, readerConfig } from "../backend/config.ts";
+import { DAY, HOUR, LIMITS, MINUTE, pageVersion, readerConfig } from "../backend/config.ts";
 import { publicWallPath } from "../backend/gate-policy.ts";
 import { adminLookupsInput, eventsInput } from "../backend/inputs.ts";
 import { createSmtpMailer, loadNodemailer, NotConfigured, plainMail, SmtpSendError, unconfiguredMailer } from "../backend/mailer.ts";
@@ -100,6 +103,22 @@ test("admin lookups accept one page of applications and up to two reader IDs per
   assert.equal(adminLookupsInput.safeParse({ reader_ids: ids(2 * LIMITS.resultPage), application_ids: ids(LIMITS.resultPage) }).success, true);
   assert.equal(adminLookupsInput.safeParse({ reader_ids: ids(2 * LIMITS.resultPage + 1) }).success, false);
   assert.equal(adminLookupsInput.safeParse({ application_ids: ids(LIMITS.resultPage + 1) }).success, false);
+});
+
+test("the consent versions are the ones the policy pages state, and a page without a version is refused", () => {
+  const policy = readerConfig({}, null);
+  const page = (name: string) => readFileSync(path.join(REPO_ROOT, "site/pages", name), "utf8");
+  assert.equal(policy.termsVersion, copyMeta(page("terms.md"))["版本"]);
+  assert.equal(policy.privacyVersion, copyMeta(page("privacy.md"))["版本"]);
+  const undated = "# 隐私说明\n\n这是模板。\n\n| 项 | 值 |\n|---|---|\n| 生效日期 | 2026-12-10 |\n";
+  assert.throws(() => pageVersion(undated, "privacy"), /site\/pages\/privacy\.md 的「版本」/);
+  assert.throws(() => pageVersion(undated.replace("| 生效日期 |", "| 版本 |  |\n| 生效日期 |"), "privacy"), /「版本」/);
+  const dated = undated.replace("| 生效日期 |", "| 版本 | 2026-12-10 |\n| 生效日期 |");
+  assert.equal(pageVersion(dated, "privacy"), "2026-12-10");
+  // The facts table is the page's first table: one quoted in the body says nothing about the version.
+  assert.equal(pageVersion(`${dated}\n## 1. 正文\n\n填写示例：\n\n| 项 | 值 |\n|---|---|\n| 版本 | 1999-01-01 |\n`, "privacy"), "2026-12-10");
+  // A name twice in the table is not a version either: either row could be the one meant.
+  assert.throws(() => pageVersion(dated.replace("| 生效日期 |", "| 版本 | 1999-01-01 |\n| 生效日期 |"), "privacy"), /twice/);
 });
 
 test("reader configuration requires both secrets and a 32-character token for an enabled wall", async () => {

@@ -1,5 +1,6 @@
 // Minimal Markdown → HTML for our own static site copy (legal pages, about, agent guide).
 // Trusted input only: never used for third-party content.
+import { copyMeta } from "@aihot/contracts/copy";
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -99,10 +100,7 @@ export interface CopyDocument {
  */
 export function parseCopyFile(md: string, firstSection = /^## /m): CopyDocument {
   const title = (/^#\s+(.+)$/m.exec(md)?.[1] ?? "").replace(/（现行版）|（现网）/g, "").trim();
-  const meta: Record<string, string> = {};
-  for (const m of md.matchAll(/^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|$/gm)) {
-    if (m[1] !== "项" && !/^-+$/.test(m[1]!)) meta[m[1]!] = m[2]!;
-  }
+  const meta = copyMeta(md);
   const introMatch = /页首说明：\s*\n+((?:>.*\n?)+)/.exec(md);
   const intro = introMatch ? introMatch[1]!.replace(/^>\s?/gm, "").replace(/\n/g, "").trim() : null;
   const start = md.search(firstSection);

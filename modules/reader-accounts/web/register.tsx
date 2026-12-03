@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
+import { POLICY } from "@aihot/site";
 import type { Screen } from "@aihot/web/components/shell/screens";
 import { buttonClass } from "@aihot/web/components/ui/Controls";
 import { apiGet } from "@aihot/web/lib/api.server";
@@ -78,7 +79,7 @@ function Registration({ code, returnTo, initialVersions }: { code: string; retur
           <ReferrerField />
           <fieldset key={`${versions.terms_version}/${versions.privacy_version}`} className="space-y-3 border-t border-line pt-4 text-[13px] leading-relaxed text-ink-2">
             <label className="flex items-start gap-2"><input type="checkbox" name="terms" required className="mt-1 accent-accent" />
-              <span>我已阅读并同意<Link to="/terms" target="_blank" rel="noopener noreferrer" className={textLink}>《服务条款》</Link></span>
+              <span>我已阅读并同意<Link to="/terms" target="_blank" rel="noopener noreferrer" className={textLink}>《{POLICY.terms.name}》</Link></span>
             </label>
             <label className="flex items-start gap-2"><input type="checkbox" name="privacy" required className="mt-1 accent-accent" />
               <span>我已阅读并同意<Link to="/privacy" target="_blank" rel="noopener noreferrer" className={textLink}>《隐私说明》</Link></span>

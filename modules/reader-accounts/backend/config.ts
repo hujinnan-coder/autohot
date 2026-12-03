@@ -1,4 +1,25 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { copyMeta } from "@aihot/contracts/copy";
 import { READER_INVITE_BATCH_LIMIT, READER_PAGE_SIZE } from "../types.ts";
+
+// Worked out from this file, not imported from the backend's config: that module reads the environment as it
+// loads, and the callers of this one set theirs first.
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+
+/**
+ * The 版本 a policy page states in its facts table (site/pages/<page>.md). The reader is shown that page, so
+ * the version they agree to is the one written on it: editing the page is how the version changes. The
+ * framework's template cell (请填写) is taken as written: refusing it here would stop a site that still
+ * runs the template from starting.
+ */
+export function pageVersion(md: string, page: string): string {
+  const version = copyMeta(md)["版本"]?.trim() ?? "";
+  if (!version || version.length > 50) {
+    throw new Error(`site/pages/${page}.md 的「版本」要写在文档信息表里，1 到 50 个字符。`);
+  }
+  return version;
+}
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -62,8 +83,8 @@ export function readerConfig(env: NodeJS.ProcessEnv, secret: string | null) {
     inactiveGraceDays: integer(env, "READER_INACTIVE_GRACE_DAYS", 3),
     adminEmail: env.READER_ADMIN_EMAIL?.trim() || null,
     production: env.NODE_ENV === "production",
-    termsVersion: env.READER_TERMS_VERSION?.trim() || "1",
-    privacyVersion: env.READER_PRIVACY_VERSION?.trim() || "1",
+    termsVersion: pageVersion(readFileSync(path.join(REPO_ROOT, "site/pages/terms.md"), "utf8"), "terms"),
+    privacyVersion: pageVersion(readFileSync(path.join(REPO_ROOT, "site/pages/privacy.md"), "utf8"), "privacy"),
   };
 }
 
