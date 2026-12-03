@@ -34961,6 +34961,380 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "x-yunta_tsai",
+      "name": "Yun-Ta Tsai（特斯拉高级工程师·AI 芯片与推理）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:yunta_tsai -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "高管"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-julianibarz",
+      "name": "Julian Ibarz（特斯拉 Optimus AI 负责人）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:julianibarz -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "高管"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-roshanthomas",
+      "name": "Roshan Thomas（特斯拉供应链副总裁）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:roshanthomas -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "高管"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-lawsonfulton",
+      "name": "Lawson Fulton（特斯拉 Reality View 负责人）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:lawsonfulton -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "高管"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-robotaxitracker",
+      "name": "Robotaxi Tracker（美国 AV 车队注册与里程跟踪）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:robotaxitracker -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-texasavtracker",
+      "name": "Texas AV Tracker（德州 DMV 自动驾驶车队跟踪）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:texasavtracker -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-wholemars",
+      "name": "Omar Qazi（Whole Mars Catalog·FSD 社区头部）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:wholemars -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-farzyness",
+      "name": "Farzad Mesbahi（前 SpaceX/Tesla·EV 与 AI 分析）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:farzyness -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-scotsrule08",
+      "name": "Spencer（出行与自动驾驶分析）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:scotsrule08 -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-thejefflutz",
+      "name": "Jeff Lutz（前制造与供应链 C 级高管·产能分析）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:thejefflutz -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "高管"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-tphuang",
+      "name": "tphuang（EV/能源/芯片独立分析·中文圈数据转译）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:tphuang -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-piloly",
+      "name": "Roland Pircher（特斯拉销量与财务数据可视化）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:piloly -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-sinoautoinsight",
+      "name": "Tu Le（Sino Auto Insights·中国汽车业分析）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:SinoAutoInsight -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-brandenflasch",
+      "name": "Branden Flasch（EV 与可持续交通分析）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:brandenflasch -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-alexa_stjohn",
+      "name": "Alexa St. John（美联社汽车与气候记者）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:alexa_stjohn -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-_balaji_km",
+      "name": "Balaji Krishnamurthy（Uber CFO）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:_balaji_km -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "高管"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-andrewgordonmac",
+      "name": "Andrew Macdonald（Uber 高管·AV 合作落地）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:andrewgordonmac -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "高管"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-joetegtmeyer",
+      "name": "Joe Tegtmeyer（Giga Texas 工厂航拍跟踪）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:JoeTegtmeyer -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-jayinshanghai",
+      "name": "Jay in Shanghai（上海特斯拉车主俱乐部创始人）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:JayinShanghai -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-sendilpalani",
+      "name": "Sendil Palani（Zipline CFO·前特斯拉财务副总裁）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:sendilpalani -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "高管"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-ethanmckanna",
+      "name": "Ethan McKanna（Robotaxi Tracker 创始人·AV 实测里程）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:ethanmckanna -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-donronnelly",
+      "name": "Ryan Donnelly（特斯拉工程师）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:DonRonnelly -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "高管"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
