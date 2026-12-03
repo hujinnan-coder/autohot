@@ -1,18 +1,21 @@
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import http from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { after, test } from "node:test";
+import { after, test, type TestContext } from "node:test";
+import postgres from "postgres";
 import { config } from "@aihot/backend/config";
+import { upsertMaterial } from "@aihot/backend/content/materials";
 import { getBoss, enqueue, QUEUES, recordRun, stopBoss } from "@aihot/backend/jobs/queue";
 
 import { closeDb, sql } from "@aihot/backend/db";
 import { closeInterruptedRuns, runOwner } from "@aihot/backend/jobs/runs";
 import { acquireWorkerInstance, type LockLoss } from "@aihot/backend/operations/instance";
 import { BudgetExceededError } from "@aihot/backend/providers/receipts";
+import { publishArticle } from "@aihot/backend/publication/publish";
 
 after(async () => { await stopBoss(); await closeDb(); });
 
@@ -48,7 +51,9 @@ async function sessions(): Promise<string> {
 /** Whether this process can pause the lock's backend: only a database running on this machine has it in reach. */
 function pausable(pid: number): boolean {
   try {
-    return /postgres/i.test(execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" }));
+    const command = execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+    const database = decodeURIComponent(new URL(config.databaseUrl).pathname.slice(1));
+    return /^\s*postgres:/i.test(command) && command.includes(` ${database} `);
   } catch {
     return false;
   }
@@ -73,11 +78,13 @@ test("a lock session the database ends is reported lost at once, and the lock is
   assert.ok(holder, "the instance holds the lock");
   await delay(250);
   assert.equal(lost, undefined, "an intact session passes its checks");
-  await sql`SELECT pg_terminate_backend(${holder})`;
+  assert.ok((await sql`SELECT pg_terminate_backend(${holder}) AS terminated`)[0]?.terminated);
   const reported = await Promise.race([instance.lost, delay(2_000).then(() => null)]);
   assert.equal(reported?.reason, "closed");
   assert.equal(await lockHolder(key), null, "the lock went with its session");
-  await Promise.all([instance.release(), instance.release()]);
+  const released = instance.release();
+  assert.equal(instance.release(), released, "release of a closed session is idempotent");
+  await released;
   const next = await acquireWorkerInstance({ key, waitMs: 0 });
   await next.release();
 });
@@ -188,20 +195,20 @@ test("recovery closes a killed process's runs, preserves live and foreign owners
     }, 10);
     await pending;
   `;
+  let output = "";
   const child = spawn(process.execPath, ["--input-type=module", "-e", script, id], { env: { ...process.env, TZ: "UTC" }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
-  let stderr = "";
-  child.stderr!.on("data", data => { stderr += data; });
+  const exited = childExit(t, child, () => output);
+  for (const stream of [child.stdout!, child.stderr!]) stream.on("data", data => { output += data; });
   try {
-    await Promise.race([once(child, "message"), once(child, "exit").then(() => { throw new Error(`owner child exited: ${stderr}`); })]);
+    await Promise.race([once(child, "message"), exited().then(() => { throw new Error(`owner child exited: ${output}`); })]);
     const [running] = await sql`SELECT detail FROM job_runs WHERE job = ${id}`;
     assert.equal(running!.detail.owner.pid, child.pid);
     assert.equal(running!.detail.owner.host, (await runOwner()).host);
     await closeInterruptedRuns();
     assert.equal((await sql`SELECT status FROM job_runs WHERE job=${id}`)[0]!.status, "running");
     assert.equal((await sql`SELECT status FROM fetch_runs WHERE source_id=${id}`)[0]!.status, "running");
-    const exit = once(child, "exit");
     child.kill("SIGKILL");
-    await exit;
+    await exited();
     const owner = await runOwner();
     const [foreign] = await sql`INSERT INTO job_runs(job,detail) VALUES(${id + "-foreign"},${sql.json({ owner: { ...owner, host: "another-host" } })}) RETURNING id`;
     const [unknown] = await sql`INSERT INTO job_runs(job) VALUES(${id + "-unknown"}) RETURNING id`;
@@ -222,7 +229,6 @@ test("recovery closes a killed process's runs, preserves live and foreign owners
     assert.deepEqual(unchanged.map(row => row.status), ["running", "running", "skipped", "ok"]);
     assert.deepEqual(await closeInterruptedRuns(), { jobs: 0, fetches: 0 });
   } finally {
-    if (child.exitCode === null && child.signalCode === null) { const exit = once(child,"exit"); child.kill("SIGKILL"); await exit; }
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
@@ -265,15 +271,52 @@ test('ordinary clients leave timer dispatch to the designated worker', async () 
 
 type LogLine = Record<string, unknown> & { msg: string };
 
+/** Register cleanup as soon as the child is spawned, and bound each wait for its exit. */
+function childExit(t: TestContext, child: ChildProcess, output: () => string) {
+  const closed = once(child, "close");
+  void closed.catch(() => {}); // A spawn error can arrive before the test starts waiting for exit.
+  async function exited() {
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`child did not exit within 60 seconds:\n${output()}`)), 60_000);
+    });
+    try {
+      return await Promise.race([closed, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await exited();
+  });
+  return exited;
+}
+
 /** The real worker entry as a child process on this file's database, its log lines collected. */
-function startWorker() {
+function startWorker(t: TestContext) {
   const lines: LogLine[] = [];
   const other: string[] = [];
+  const output = () => [...other, ...lines.map((line) => JSON.stringify(line))].join("\n");
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    COLLECT_ENABLED: "false",
+    MODEL_CALLS_ENABLED: "false",
+    FEISHU_CONTENT_PUSH_ENABLED: "false",
+    FEISHU_INTERNAL_ENABLED: "false",
+    DINGTALK_CONTENT_PUSH_ENABLED: "false",
+    INDEXNOW_SUBMIT_ENABLED: "false",
+    BAIDU_PUSH_ENABLED: "false",
+    PROVIDER_BALANCE_ENABLED: "false",
+    READER_MAIL_ENABLED: "false",
+  };
+  for (const key of ["SECRET_ID", "SECRET_KEY", "BUCKET", "REGION", "DOMAIN"]) delete env[`DB_BACKUP_STORE_${key}`];
   const child = spawn(process.execPath, ["apps/worker/src/main.ts"], {
     cwd: fileURLToPath(new URL("..", import.meta.url)),
-    env: { ...process.env, COLLECT_ENABLED: "false", MODEL_CALLS_ENABLED: "false" },
+    env,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  const exited = childExit(t, child, output);
   for (const stream of [child.stdout!, child.stderr!]) {
     let rest = "";
     stream.setEncoding("utf8");
@@ -284,13 +327,13 @@ function startWorker() {
         try { lines.push(JSON.parse(part)); } catch { other.push(part); }
       }
     });
+    stream.on("end", () => { if (rest) other.push(rest); });
   }
-  const exited = once(child, "close");
-  const output = () => [...other, ...lines.map((line) => JSON.stringify(line))].join("\n");
   return {
     child,
     lines,
     exited,
+    output,
     count: (msg: string) => lines.filter((line) => line.msg === msg).length,
     /** Resolves once a logged line matches; a worker that exits first, or stays silent, fails the test with its output. */
     until: async (predicate: (line: LogLine) => boolean, ms = 30_000) => {
@@ -301,10 +344,6 @@ function startWorker() {
         await delay(50);
       }
     },
-    stop: async () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-      await exited;
-    },
   };
 }
 
@@ -314,46 +353,114 @@ async function holding(worker: ReturnType<typeof startWorker>): Promise<number> 
   return Number(worker.lines.find((line) => line.msg === "instance lock acquired")?.session);
 }
 
-test("a worker whose lock session ends stops with the lock-lost status, and only then can another start", async () => {
-  const first = startWorker();
-  let second: ReturnType<typeof startWorker> | undefined;
-  try {
-    // Started together, either worker may win the lock: the first is up and holding it before the second exists.
-    const holder = await holding(first);
-    assert.equal(await lockHolder("worker_instance"), holder);
-    await first.until((line) => line.msg === "worker started");
-    second = startWorker();
-    await second.until((line) => line.msg === "another worker is running, waiting for it to exit");
-    assert.ok(!second.lines.some((line) => line.msg === "instance lock acquired"), "the second waits while the first holds the lock");
-    await sql`SELECT pg_terminate_backend(${holder})`;
-    assert.deepEqual(await first.exited, [75, null], "a lost lock is neither a normal stop (0) nor a crash (1)");
-    assert.ok(first.lines.some((line) => line.msg === "worker lost its instance lock" && line.reason === "closed"));
-    assert.equal(first.count("worker stopping"), 1);
-    assert.equal(first.count("worker stopped"), 1);
-    assert.equal(first.lines.find((line) => line.msg === "worker stopping")?.cause, "instance lock lost: closed");
-    const next = await holding(second);
-    assert.ok(next !== holder, "the second worker now holds the lock on a session of its own");
-    await second.until((line) => line.msg === "worker started", 60_000);
-    second.child.kill("SIGTERM");
-    assert.deepEqual(await second.exited, [0, null]);
-    assert.ok(!second.lines.some((line) => /lost/.test(line.msg)), "a normal stop is not a lost lock");
-    assert.equal(await lockHolder("worker_instance"), null);
-  } finally {
-    await first.stop();
-    await second?.stop();
-  }
+test("a worker whose lock session ends stops with the lock-lost status, and only then can another start", async (t) => {
+  const first = startWorker(t);
+  // Started together, either worker may win the lock: the first is up and holding it before the second exists.
+  const holder = await holding(first);
+  assert.equal(await lockHolder("worker_instance"), holder);
+  await first.until((line) => line.msg === "worker started");
+  const second = startWorker(t);
+  await second.until((line) => line.msg === "another worker is running, waiting for it to exit");
+  assert.ok(!second.lines.some((line) => line.msg === "instance lock acquired"), "the second waits while the first holds the lock");
+  await sql`SELECT pg_terminate_backend(${holder})`;
+  assert.deepEqual(await first.exited(), [75, null], first.output());
+  assert.ok(first.lines.some((line) => line.msg === "worker lost its instance lock" && line.reason === "closed"));
+  assert.equal(first.count("worker stopping"), 1);
+  assert.equal(first.count("worker stopped"), 1);
+  assert.equal(first.lines.find((line) => line.msg === "worker stopping")?.cause, "instance lock lost: closed");
+  const next = await holding(second);
+  assert.ok(next !== holder, "the second worker now holds the lock on a session of its own");
+  await second.until((line) => line.msg === "worker started", 60_000);
+  second.child.kill("SIGTERM");
+  assert.deepEqual(await second.exited(), [0, null], second.output());
+  assert.ok(!second.lines.some((line) => /lost/.test(line.msg)), "a normal stop is not a lost lock");
+  assert.equal(await lockHolder("worker_instance"), null);
 });
 
-test("repeated signals drain the worker once and it exits normally", async () => {
-  const worker = startWorker();
-  try {
-    await worker.until((line) => line.msg === "worker started");
-    for (const signal of ["SIGTERM", "SIGTERM", "SIGINT", "SIGTERM", "SIGINT"] as const) worker.child.kill(signal);
-    assert.deepEqual(await worker.exited, [0, null]);
-    assert.equal(worker.count("worker stopping"), 1);
-    assert.equal(worker.count("worker stopped"), 1);
-    assert.ok(!worker.lines.some((line) => /lost/.test(line.msg)));
-  } finally {
-    await worker.stop();
-  }
+test("repeated signals drain the worker once and it exits normally", async (t) => {
+  const worker = startWorker(t);
+  await worker.until((line) => line.msg === "worker started");
+  for (const signal of ["SIGTERM", "SIGTERM", "SIGINT", "SIGTERM", "SIGINT"] as const) worker.child.kill(signal);
+  assert.deepEqual(await worker.exited(), [0, null], worker.output());
+  assert.equal(worker.count("worker stopping"), 1);
+  assert.equal(worker.count("worker stopped"), 1);
+  assert.ok(!worker.lines.some((line) => /lost/.test(line.msg)));
 });
+
+/** Publishing a live selection enqueues its notification through the real publication path. */
+async function publishSelection(sourceId: string): Promise<string> {
+  const key = tag();
+  const { articleId } = await upsertMaterial({
+    sourceId, url: `https://example.org/${key}`, title: `News ${key}`, bodyStatus: "none", via: "fetch", publishedAt: new Date(),
+  });
+  await sql`INSERT INTO analyses (article_id, input_revision, origin, relevance, category, title_zh, summary_zh, reason_zh, score, selected)
+    VALUES (${articleId}, 1, 'rule', 'pass', 'new-car', ${`新闻 ${key}`}, '测试摘要', '推荐理由', 90, true)`;
+  await sql`UPDATE articles SET grouping_status = 'complete', grouped_at = now(), selection_adds_value = true WHERE id = ${articleId}`;
+  assert.equal((await publishArticle(articleId))?.selected, true);
+  const [job] = await sql<{ id: string }[]>`SELECT id FROM pgboss.job WHERE name = ${QUEUES.notifySelected} AND data->>'articleId' = ${articleId}`;
+  assert.ok(job, "publishing the selection enqueued its notification");
+  return job.id;
+}
+
+async function notificationState(id: string): Promise<string | undefined> {
+  const [job] = await sql<{ state: string }[]>`SELECT state FROM pgboss.job WHERE name = ${QUEUES.notifySelected} AND id = ${id}`;
+  return job?.state;
+}
+
+async function waitForNotification(worker: ReturnType<typeof startWorker>, id: string, expected: "active" | "completed") {
+  const deadline = performance.now() + 30_000;
+  while (performance.now() < deadline) {
+    if (await notificationState(id) === expected) {
+      if (expected === "completed") return;
+      // An active job may still be warming its share image. Wait until its write actually hits the lock.
+      const waiting = await sql`SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+        WHERE l.locktype = 'relation' AND l.relation = 'delivery_leases'::regclass AND NOT l.granted
+        AND a.datname = current_database() AND a.query LIKE '%INSERT INTO delivery_leases%'`;
+      if (waiting.length) return;
+    }
+    await delay(50);
+  }
+  assert.fail(`notification ${id} did not become ${expected}${expected === "active" ? " and block on delivery_leases" : ""}:\n${worker.output()}\n${await sessions()}`);
+}
+
+for (const signalFirst of [false, true]) {
+  test(`lock loss ${signalFirst ? "during signal drain" : "before a signal"} stops a worker with a blocked notification`, async (t) => {
+    const sourceId = `worker-notify-${tag()}`;
+    await sql`INSERT INTO sources (id, name, kind, tier, participation_mode) VALUES (${sourceId}, 'Worker notifications', 'rss', 'T1', 'editorial')`;
+    const first = startWorker(t);
+    const holder = await holding(first);
+    await first.until((line) => line.msg === "worker started");
+
+    const locker = postgres(config.databaseUrl, { max: 1, connect_timeout: 10, onnotice: () => {} });
+    try {
+      await locker`BEGIN`;
+      await locker`LOCK TABLE delivery_leases IN ACCESS EXCLUSIVE MODE`;
+      const job = await publishSelection(sourceId);
+      await waitForNotification(first, job, "active");
+      if (signalFirst) {
+        first.child.kill("SIGTERM");
+        await first.until((line) => line.msg === "worker stopping");
+      }
+
+      const lostAt = performance.now();
+      assert.ok((await sql`SELECT pg_terminate_backend(${holder}) AS terminated`)[0]?.terminated);
+      assert.deepEqual(await first.exited(), [signalFirst ? 0 : 75, null], first.output());
+      assert.ok(performance.now() - lostAt < 60_000, first.output());
+      assert.equal(first.count("worker stopping"), 1, first.output());
+      assert.equal(first.count("worker stopped"), 1, first.output());
+      assert.equal(first.count("worker lost its instance lock"), 1, first.output());
+      assert.equal(first.lines.find((line) => line.msg === "worker stopping")?.cause, signalFirst ? "SIGTERM" : "instance lock lost: closed");
+      assert.doesNotMatch(first.output(), /UnhandledPromiseRejection|ERR_UNHANDLED_REJECTION|uncaughtException|worker shutdown failed/i);
+      if (!signalFirst) assert.equal(await notificationState(job), "failed", first.output());
+    } finally {
+      await locker.end({ timeout: 0 });
+    }
+
+    const second = startWorker(t);
+    assert.notEqual(await holding(second), holder);
+    await second.until((line) => line.msg === "worker started");
+    await waitForNotification(second, await publishSelection(sourceId), "completed");
+    second.child.kill("SIGTERM");
+    assert.deepEqual(await second.exited(), [0, null], second.output());
+  });
+}

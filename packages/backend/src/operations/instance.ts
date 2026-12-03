@@ -44,6 +44,7 @@ export async function acquireWorkerInstance(
   if (sql.options.max < 2) throw new Error(`DATABASE_POOL_MAX is ${sql.options.max}; the worker needs at least 2`);
 
   let state: "acquiring" | "held" | "lost" | "released" = "acquiring";
+  let disconnected = false;
   let resolveLost!: (loss: LockLoss) => void;
   const lost = new Promise<LockLoss>((resolve) => { resolveLost = resolve; });
   /** Records the first loss only; a loss after a release started, or during the wait for the lock, is none. */
@@ -62,7 +63,10 @@ export async function acquireWorkerInstance(
     connect_timeout: 10,
     onnotice: () => {},
     // A session-level advisory lock ends with its session, so a closed connection is a released lock.
-    onclose: () => lose("closed", "the database closed the lock's connection"),
+    onclose: () => {
+      disconnected = true;
+      lose("closed", "the database closed the lock's connection");
+    },
   });
 
   let timer: NodeJS.Timeout | undefined;
@@ -115,7 +119,8 @@ export async function acquireWorkerInstance(
       clearTimeout(timer);
       // A check that already went out settles on its own; its answer no longer counts, only whether it came.
       await checking;
-      if (held && !unanswered) {
+      // A statement on a disconnected client would try to open a new session, which cannot unlock the old one.
+      if (held && !unanswered && !disconnected) {
         try {
           await bounded(session`SELECT pg_advisory_unlock(hashtext(${key}))`);
         } catch {
@@ -123,7 +128,7 @@ export async function acquireWorkerInstance(
         }
       }
       // A session that answers is closed politely; one that does not is cut off at once.
-      await session.end({ timeout: held && !unanswered ? 5 : 0 }).catch(() => {});
+      await session.end({ timeout: held && !unanswered && !disconnected ? 5 : 0 }).catch(() => {});
     })());
   }
 
@@ -132,13 +137,13 @@ export async function acquireWorkerInstance(
   let waiting = false;
   try {
     do {
-      const [row] = await session<{ locked: boolean }[]>`SELECT pg_try_advisory_lock(hashtext(${key})) AS locked`;
+      const [row] = await bounded(session<{ locked: boolean; pid: number }[]>`
+        SELECT pg_try_advisory_lock(hashtext(${key})) AS locked, pg_backend_pid() AS pid`);
       if (row?.locked) {
-        const [identity] = await session<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
         state = "held";
         schedule();
         // When a waiting worker got the lock, and on which session: "worker started" comes only after the rest of its startup.
-        console.log(JSON.stringify({ level: "info", msg: "instance lock acquired", key, session: identity?.pid, waitedMs: Math.round(performance.now() - started) }));
+        console.log(JSON.stringify({ level: "info", msg: "instance lock acquired", key, session: row.pid, waitedMs: Math.round(performance.now() - started) }));
         return { lost, release };
       }
       const remaining = deadline - performance.now();

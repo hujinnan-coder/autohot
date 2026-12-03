@@ -14,6 +14,7 @@ export { shutdownSignal } from "../lib/shutdown.ts";
 
 let boss: PgBoss | null = null;
 let starting: Promise<PgBoss> | null = null;
+let refusingNewJobs = false;
 
 export interface JobData {
   "content.analyze": { articleId: string; attemptTag?: string };
@@ -83,8 +84,20 @@ export async function getBoss({ supervise = false } = {}): Promise<PgBoss> {
 
 /** Let in-flight backups and paid calls finish; process supervisors wait longer for cleanup. */
 export const STOP_TIMEOUT_MS = 470_000;
+/** Time for in-flight jobs to finish after lock loss, when another worker can take over at any moment. */
+export const LOCK_LOSS_STOP_TIMEOUT_MS = 15_000;
 
-export async function stopBoss(): Promise<void> {
+/** Refuse jobs even if a fetch already in progress returns after the lock was lost. */
+export function refuseNewJobs(): void {
+  refusingNewJobs = true;
+}
+
+function assertAcceptingJobs(): void {
+  if (refusingNewJobs) throw new Error("worker stopped: instance lock lost");
+}
+
+export async function stopBoss({ timeoutMs = STOP_TIMEOUT_MS, refuseNewJobs = false } = {}): Promise<void> {
+  if (refuseNewJobs) refusingNewJobs = true;
   shutdownSignal.abort();
   if (boss) {
     const draining = boss;
@@ -109,7 +122,7 @@ export async function stopBoss(): Promise<void> {
     const progress = setInterval(() => report("waiting"), 10_000);
     progress.unref();
     try {
-      await draining.stop({ graceful: true, timeout: STOP_TIMEOUT_MS });
+      await draining.stop({ graceful: true, timeout: timeoutMs });
       report("complete");
     } finally {
       clearInterval(progress);
@@ -167,7 +180,10 @@ export async function retryReleasedReceiptJobs(): Promise<number> {
 /** The worker's handler for one queue (jobs/*.ts), called with each job's data. */
 export async function work<Q extends QueueName>(boss: PgBoss, name: Q, options: WorkOptions, handler: (data: JobData[Q]) => Promise<unknown>): Promise<void> {
   await ensureQueue(name);
-  await boss.work<JobData[Q]>(name, options, async ([job]) => (job ? handler(job.data) : undefined));
+  await boss.work<JobData[Q]>(name, options, async ([job]) => {
+    assertAcceptingJobs();
+    return job ? handler(job.data) : undefined;
+  });
 }
 
 /** The worker's handlers for the site's modules' queues. */
@@ -175,6 +191,7 @@ export async function workModuleQueues(boss: PgBoss): Promise<void> {
   for (const queue of serverModules().flatMap((m) => m.queues ?? [])) {
     await ensureQueue(queue.name, queue.options);
     await boss.work(queue.name, { ...queue.worker, perJobResults: true }, async (jobs) => {
+      assertAcceptingJobs();
       const output = await queue.run(jobs.map(job => job.data) as never[]);
       return jobs.map(job => ({ id: job.id, status: "completed" as const, output }));
     });
@@ -184,6 +201,7 @@ export async function workModuleQueues(boss: PgBoss): Promise<void> {
 // Scheduled task bookkeeping: every run leaves a row, so operators see the latest result.
 
 export async function recordRun<T>(job: string, fn: () => Promise<T>): Promise<T> {
+  assertAcceptingJobs();
   const [row] = await sql<{ id: number }[]>`INSERT INTO job_runs (job, detail) VALUES (${job}, ${sql.json({ owner: await runOwner() })}) RETURNING id`;
   try {
     const result = await fn();

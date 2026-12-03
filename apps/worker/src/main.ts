@@ -2,7 +2,7 @@
 // modules (site/modules/server.ts).
 import { assertProductionSecrets } from "@aihot/backend/config";
 import { closeDb } from "@aihot/backend/db";
-import { getBoss, stopBoss, workModuleQueues } from "@aihot/backend/jobs/queue";
+import { getBoss, LOCK_LOSS_STOP_TIMEOUT_MS, refuseNewJobs, STOP_TIMEOUT_MS, stopBoss, workModuleQueues } from "@aihot/backend/jobs/queue";
 import { installModules } from "@aihot/backend/modules";
 import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
 import { registerContentJobs } from "@aihot/backend/jobs/content";
@@ -22,44 +22,91 @@ assertProductionSecrets([["auth", "IMG_PROXY_SIGN_SECRET"]]);
 
 const instance = await acquireWorkerInstance();
 
+// stopBoss also awaits database calls without their own deadline. The normal 500 s limit leaves
+// time for releasing the lock and closing the pool within Compose's 515 s stop grace period.
+const DRAIN_MARGIN_MS = 30_000;
+
 let heartbeat: NodeJS.Timeout | undefined;
 let ready = false;
 let stopping: Promise<void> | null = null;
+let rearmDrain: ((drainMs: number) => void) | undefined;
+
+async function drainQueues(drainMs: number, cause: string, lockLost: boolean): Promise<boolean> {
+  const started = performance.now();
+  let timer: NodeJS.Timeout | undefined;
+  let deadline = Infinity;
+  const cutoff = new Promise<{ status: "cutoff" }>((resolve) => {
+    rearmDrain = (ms) => {
+      const timeoutMs = ms + DRAIN_MARGIN_MS;
+      const nextDeadline = performance.now() + timeoutMs;
+      if (nextDeadline >= deadline) return;
+      deadline = nextDeadline;
+      clearTimeout(timer);
+      timer = setTimeout(() => resolve({ status: "cutoff" }), timeoutMs);
+    };
+    rearmDrain(drainMs);
+  });
+  const stopped = stopBoss({ timeoutMs: drainMs, refuseNewJobs: lockLost }).then(
+    () => ({ status: "stopped" as const }),
+    (error: unknown) => ({ status: "failed" as const, error }),
+  );
+  try {
+    const result = await Promise.race([stopped, cutoff]);
+    if (result.status === "failed") throw result.error;
+    if (result.status === "stopped") return true;
+    console.error(JSON.stringify({ level: "error", msg: "queue drain cut off", cause, waitedMs: Math.round(performance.now() - started) }));
+    return false;
+  } finally {
+    clearTimeout(timer);
+    rearmDrain = undefined;
+  }
+}
 
 /**
  * Drains the queues, then releases the lock and exits with `exitCode`. Idempotent: a later signal or the lock
  * check while it runs joins it, so the queues are drained once and the first cause decides the exit code.
  */
-function shutdown(exitCode: number, cause: string): Promise<void> {
+function shutdown(exitCode: number, cause: string, drainMs: number): Promise<void> {
   if (stopping) return stopping;
+  const wasReady = ready;
+  const lockLost = exitCode === LOCK_LOST_EXIT;
   stopping = (async () => {
     const started = performance.now();
     console.log(JSON.stringify({ level: exitCode ? "error" : "info", msg: "worker stopping", cause, exitCode }));
     clearInterval(heartbeat);
+    let drained = false;
     try {
       // Until startup has finished there is nothing to drain; a queue that is still starting goes with the process.
-      if (ready) await stopBoss();
+      if (wasReady) drained = await drainQueues(drainMs, cause, lockLost);
     } finally {
       await instance.release();
     }
     // Startup's own steps may still be awaiting the pool: leave it to the exit instead of pulling it from under them.
-    if (!ready) return process.exit(exitCode);
-    const closing = performance.now();
-    await closeDb();
-    console.log(JSON.stringify({ level: "info", msg: "worker stopped", elapsedMs: Math.round(performance.now() - started),
-      databaseCloseMs: Math.round(performance.now() - closing) }));
+    if (!wasReady) return process.exit(exitCode);
+    let databaseCloseMs: number | undefined;
+    if (drained) {
+      const closing = performance.now();
+      await closeDb();
+      databaseCloseMs = Math.round(performance.now() - closing);
+    }
+    console.log(JSON.stringify({ level: "info", msg: "worker stopped", elapsedMs: Math.round(performance.now() - started), databaseCloseMs }));
     process.exit(exitCode);
   })().catch((error) => {
     console.error(JSON.stringify({ level: "error", msg: "worker shutdown failed", error: logError(error) }));
-    process.exit(1);
+    process.exit(lockLost ? LOCK_LOST_EXIT : 1);
   });
   return stopping;
 }
 
-// The lock's session ended or can no longer be read: from here nothing new starts, and what is running drains.
+process.on("SIGTERM", () => { void shutdown(0, "SIGTERM", STOP_TIMEOUT_MS); });
+process.on("SIGINT", () => { void shutdown(0, "SIGINT", STOP_TIMEOUT_MS); });
+
+// A fetch may still return jobs after shutdown has begun, including during an existing signal drain.
 void instance.lost.then((loss) => {
+  refuseNewJobs();
+  rearmDrain?.(LOCK_LOSS_STOP_TIMEOUT_MS);
   console.error(JSON.stringify({ level: "error", msg: "worker lost its instance lock", reason: loss.reason, detail: loss.detail }));
-  return shutdown(LOCK_LOST_EXIT, `instance lock lost: ${loss.reason}`);
+  return shutdown(LOCK_LOST_EXIT, `instance lock lost: ${loss.reason}`, LOCK_LOSS_STOP_TIMEOUT_MS);
 });
 
 await ensureContentTargets();
@@ -72,8 +119,8 @@ await registerNotifyJobs(boss);
 await registerPublicationJobs(boss);
 await workModuleQueues(boss);
 await registerSchedules(boss);
-heartbeat = startHeartbeat("worker");
-console.log(JSON.stringify({ level: "info", msg: "worker started", pid: process.pid }));
-ready = true;
-process.on("SIGTERM", () => { void shutdown(0, "SIGTERM"); });
-process.on("SIGINT", () => { void shutdown(0, "SIGINT"); });
+if (!stopping) {
+  heartbeat = startHeartbeat("worker");
+  console.log(JSON.stringify({ level: "info", msg: "worker started", pid: process.pid }));
+  ready = true;
+}
