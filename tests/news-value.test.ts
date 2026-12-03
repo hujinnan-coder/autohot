@@ -176,12 +176,24 @@ test("a report with surer sources takes the card of the news it confirms; a mere
   assert.equal((await state(scoop.id)).fact_id, scoop.result.factId, "the scoop stays in the event as the first report");
   assert.equal(await cards([fuller, scoop.id]), 1, "one card for the news, the fuller one");
 
+  // 完整三连更替（站长小米例）：爆料 → 求证 → 当事方官宣，官宣最终持卡。
+  const partySource = `${sourceId}-party-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${partySource},'Party','rss','T1','editorial','2100-01-01')`;
+  relation = "SAME_OCCURRENCE";
+  selection = { addsValue: true, reason: "当事方发布", fullerSource: true };
+  const announce = await report(text + "官方公告", "single", true, partySource);
+  const result3 = await groupArticle(announce);
+  assert.equal(result3.factId, scoop.result.factId, "the announcement joins the same fact");
+  assert.deepEqual(result3.retired, [fuller], "the announcement displaces the fuller account");
+  assert.deepEqual([await seatOf(announce), (await state(fuller)).selected, (await state(scoop.id)).selected], [true, false, false]);
+  assert.equal(await cards([announce, fuller, scoop.id]), 1, "still one card after three turns");
+
   // The event page tells how the account grew: the first report, then the one with sources of its own.
   const detail = (await loadStoryDetail(scoop.result.storyId!))!;
   assert.equal(detail.developments.length, 1, "one happening, however many reports");
   const [only] = detail.developments;
-  assert.deepEqual([only!.track, only!.representative.id], ["fullest", fuller]);
-  assert.deepEqual(only!.chain.map((r) => [r.id, r.source.name]), [[scoop.id, "Press"]], "the route: the first report; the retelling added nothing and is left out");
+  assert.deepEqual([only!.track, only!.representative.id], ["party", announce], "the announcement holds the card (most-authority track)");
+  assert.deepEqual(only!.chain.map((r) => [r.id, r.source.name]), [[scoop.id, "Press"], [fuller, "Press"]], "the route: the first report, then the fuller confirmation; the retelling added nothing and is left out");
 });
 
 for (const sameUrl of [false, true]) test(`a ${sameUrl ? "same-url" : "same-fact"} copy cannot revive a low-increment fact without new value`, async () => {
