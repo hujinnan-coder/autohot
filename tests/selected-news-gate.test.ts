@@ -18,8 +18,8 @@ before(async () => {
   await getBoss();
   await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at)
     VALUES (${SOURCE},'News gate','rss','T1','editorial','2100-01-01')`;
-  // This file's clock moves only when a test moves it: past the public timeline's five-second
-  // grouped snapshot (Date.now) instead of waiting for it.
+  // This file's clock moves only when a test moves it: past the public timeline's grouped snapshot,
+  // which answers from a copy up to 60 seconds old (Date.now) instead of waiting for it.
   mock.timers.enable({ apis: ["Date"], now: Date.now() });
 });
 after(async () => { mock.timers.reset(); await app.close(); await stopBoss(); await closeDb(); });
@@ -50,7 +50,7 @@ test('an unresolved selection never leaks after the old deadline and completion 
 
   await sql`UPDATE articles SET grouping_status='complete',grouped_at=now(),grouping_error=NULL,selection_adds_value=true WHERE id=${id}`;
   await publishArticle(id);
-  mock.timers.tick(5_100); // the public timeline's existing five-second grouped snapshot expires
+  mock.timers.tick(61_000); // past the public timeline's grouped snapshot
   for (const path of selectedOutlets) assert.ok((await read(path)).includes(id), `${path} missed completed news`);
   assert.equal((await selectedContent(id)).status, 'ready');
   await publishArticle(id);
@@ -63,13 +63,13 @@ test('a confirmed but redundant explanation stays in all, and an editor can expl
   await sql`UPDATE articles SET grouping_status='complete',grouped_at=now(),selection_adds_value=false,
     selection_value_reason='已选发布稿已经包含全部要点' WHERE id=${id}`;
   await publishArticle(id);
-  mock.timers.tick(5_100); // read past the previous test's snapshot, or this check passes on stale rows
+  mock.timers.tick(61_000); // read past the previous test's snapshot, or this check passes on stale rows
   assert.ok(!(await read('/api/site/timeline?limit=40')).includes(id));
   assert.ok((await read('/api/v1/items?mode=all')).includes(id));
   assert.equal((await selectedContent(id)).status, 'skipped');
   await sql`INSERT INTO editorial_overrides(article_id,fields,reason,updated_by)
     VALUES (${id},'{"selected":true}','editor verified independent value','test')`;
   await publishArticle(id);
-  mock.timers.tick(5_100);
+  mock.timers.tick(61_000);
   assert.ok((await read('/api/site/timeline?limit=40')).includes(id));
 });
