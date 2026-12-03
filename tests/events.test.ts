@@ -254,6 +254,7 @@ test("old story addresses and grouping targets reach the survivor after a long s
   const first = await newFact();
   const moved = await member(first.fact);
   await publishArticle(moved);
+  await sql`INSERT INTO grouping_decisions (article_id, fact_id, story_id, verdict) VALUES (${moved}, ${first.fact}, ${first.story}, 'same-fact')`;
   const [original] = await sql<{ public_id: string }[]>`SELECT public_id FROM stories WHERE id = ${first.story}`;
   const alias = randomUUID();
   await sql`INSERT INTO story_aliases (public_id, story_id) VALUES (${alias}, ${first.story})`;
@@ -269,6 +270,42 @@ test("old story addresses and grouping targets reach the survivor after a long s
   assert.equal(await liveStory(first.story), last.story);
   const [publication] = await sql`SELECT story_id FROM publications WHERE article_id = ${moved}`;
   assert.equal(publication!.story_id, last.story);
+  const [decision] = await sql`SELECT story_id FROM grouping_decisions WHERE article_id = ${moved}`;
+  assert.equal(decision!.story_id, last.story);
+});
+
+test("successive fact merges send redirects, aliases and decisions straight to the survivor", async () => {
+  const a = await newFact();
+  const b = await newFact();
+  const c = await newFact();
+  const aReport = await member(a.fact, "primary");
+  const bReport = await member(b.fact, "primary");
+  await member(c.fact, "primary");
+  await sql`INSERT INTO grouping_decisions (article_id, fact_id, story_id, verdict)
+            VALUES (${aReport}, ${a.fact}, ${a.story}, 'same-fact'), (${bReport}, ${b.fact}, ${b.story}, 'same-fact')`;
+  const [earlier] = await sql<{ id: number; public_id: string }[]>`INSERT INTO stories (public_id, title, merged_into)
+            VALUES (${randomUUID()}, ${T}, ${a.story}) RETURNING id, public_id`;
+  const [oldest] = await sql<{ id: number; public_id: string }[]>`INSERT INTO stories (public_id, title, merged_into)
+            VALUES (${randomUUID()}, ${T}, ${earlier!.id}) RETURNING id, public_id`;
+  const alias = randomUUID();
+  await sql`INSERT INTO story_aliases (public_id, story_id)
+            VALUES (${earlier!.public_id}, ${a.story}), (${oldest!.public_id}, ${earlier!.id}), (${alias}, ${b.story})`;
+  const oldStories = [a.story, b.story, earlier!.id, oldest!.id];
+  const oldAddresses = await sql<{ public_id: string }[]>`SELECT public_id FROM stories WHERE id IN ${sql(oldStories)}`;
+  const publicIds = [...oldAddresses.map(r => r.public_id), alias];
+
+  assert.deepEqual(await mergeFactInto(a.fact, b.fact, "test", "test-editor"), { moved: 1 });
+  assert.deepEqual(await mergeFactInto(b.fact, c.fact, "test", "test-editor"), { moved: 2 });
+
+  const redirects = await sql`SELECT merged_into FROM stories WHERE id IN ${sql(oldStories)}`;
+  assert.deepEqual(redirects.map(r => r.merged_into), oldStories.map(() => c.story));
+  const aliases = await sql`SELECT story_id FROM story_aliases WHERE public_id = ANY(${publicIds}::uuid[])`;
+  assert.deepEqual(aliases.map(r => r.story_id), publicIds.map(() => c.story));
+  const decisions = await sql`SELECT fact_id, story_id FROM grouping_decisions WHERE article_id IN (${aReport}, ${bReport})`;
+  assert.deepEqual(decisions.map(r => [r.fact_id, r.story_id]), [[c.fact, c.story], [c.fact, c.story]]);
+  // An emptied fact follows its reports, so lookups on older decisions still find the story.
+  const facts = await sql`SELECT story_id FROM facts WHERE id IN (${a.fact}, ${b.fact}) ORDER BY id`;
+  assert.deepEqual(facts.map(r => r.story_id), [a.story, b.story].map(() => c.story));
 });
 
 test("explicitly insufficient original material cannot found an event or retain an automatic fact", async () => {
