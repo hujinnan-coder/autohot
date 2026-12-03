@@ -31,11 +31,6 @@ const MEDIA = `test-topics-media-${T}`;
 installModules(SERVER_MODULES);
 const app = await buildApp();
 
-before(async () => {
-  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, next_fetch_at) VALUES
-    (${OFFICIAL}, 'Official', 'rss', 'T1', 'editorial', '2100-01-01'),
-    (${MEDIA}, 'Media', 'rss', 'T2', 'editorial', '2100-01-01')`;
-});
 after(async () => {
   await app.close();
   await stopBoss();
@@ -95,6 +90,24 @@ async function members(slug: string): Promise<string[]> {
   for (let p = 2; p <= first.pageCount; p++) out.push(...ids((await page(slug, p)).items));
   return out;
 }
+
+const orderedFollowingIds: string[] = [];
+let sharedFollowingId: string;
+const pagedFollowingIds: string[] = [];
+before(async () => {
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, next_fetch_at) VALUES
+    (${OFFICIAL}, 'Official', 'rss', 'T1', 'editorial', '2100-01-01'),
+    (${MEDIA}, 'Media', 'rss', 'T2', 'editorial', '2100-01-01')`;
+
+  // The HTTP routes share a cached topic index. Publish these before any test loads it.
+  for (const [i, brand] of ["bmw", "volvo", "bmw", "volvo"].entries()) {
+    orderedFollowingIds.push(await report({ at: hoursAgo(2 + i), title: `${brand} 发布新车型 ${i} ${T}`, subjects: [brand] }));
+  }
+  sharedFollowingId = await report({ at: hoursAgo(2.5), title: `吉利和极氪发布联合公告 ${T}`, subjects: ["geely", "zeekr"] });
+  for (let i = 0; i <= TOPIC_PAGE_SIZE; i++) {
+    pagedFollowingIds.push(await report({ at: hoursAgo(2 + i), title: `比亚迪发布新车型 ${i} ${T}`, subjects: ["byd"] }));
+  }
+});
 
 test("a company topic takes the articles about it, not the ones that only mention it", async () => {
   const about = await report({ at: hoursAgo(30), title: `FSD 推出新版本 ${T}`, subjects: ["tesla"] });
@@ -178,20 +191,6 @@ test("every topic has a page; unknown topics and pages past the end have none", 
   const body = JSON.parse(index.body) as { groups: Array<{ key: string }>; topics: Array<{ slug: string }> };
   assert.deepEqual(body.groups.map((g) => g.key), ["company", "field", "genre"]);
   assert.deepEqual(body.topics.map((t) => t.slug).sort(), TOPICS.map((t) => t.slug).sort(), "the index lists every topic");
-});
-
-const orderedFollowingIds: string[] = [];
-let sharedFollowingId: string;
-const pagedFollowingIds: string[] = [];
-before(async () => {
-  // The HTTP routes share a cached topic index. Publish these before any test loads it.
-  for (const [i, brand] of ["bmw", "volvo", "bmw", "volvo"].entries()) {
-    orderedFollowingIds.push(await report({ at: hoursAgo(2 + i), title: `${brand} 发布新车型 ${i} ${T}`, subjects: [brand] }));
-  }
-  sharedFollowingId = await report({ at: hoursAgo(2.5), title: `吉利和极氪发布联合公告 ${T}`, subjects: ["geely", "zeekr"] });
-  for (let i = 0; i <= TOPIC_PAGE_SIZE; i++) {
-    pagedFollowingIds.push(await report({ at: hoursAgo(2 + i), title: `比亚迪发布新车型 ${i} ${T}`, subjects: ["byd"] }));
-  }
 });
 
 const followingFeed = (slugs: string[], pages = 1) => app.inject({
