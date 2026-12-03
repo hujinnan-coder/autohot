@@ -263,7 +263,7 @@ async function readsAsNoise(fb: { id: number; content: string; screenshot_key: s
  * One from a page a module handles itself is not told either: its screenshot goes to Feishu and the module takes it.
  */
 async function pushFeedback(id: number): Promise<"sent" | "kept" | "disabled" | "dropped"> {
-  if (!screenshotsForwarded()) return "disabled";
+  if (!feedbackPushEnabled()) return "disabled";
   const [fb] = await sql<{ id: number; content: string; screenshot_key: string | null; page_url: string | null; status: string }[]>`
     SELECT id, content, screenshot_key, page_url, status FROM feedback WHERE id = ${id} AND forwarded_at IS NULL`;
   if (fb?.status === "new" && (await readsAsNoise(fb).catch(() => false))) {
@@ -276,6 +276,12 @@ async function pushFeedback(id: number): Promise<"sent" | "kept" | "disabled" | 
     if (dropped) return "dropped";
   }
   return forwardFeedbackToFeishu(id, !fb || !moduleHandlesFeedback(fb.page_url));
+}
+
+/** Whether a report can be pushed anywhere: the message app's chat, else the alert group's webhook. */
+export function feedbackPushEnabled(): boolean {
+  return feishuInternalEnabled()
+    && (credential("integrations", "FEISHU_INTERNAL_CHAT_ID") !== null || credential("integrations", "FEISHU_ALERT_WEBHOOK_URL") !== null);
 }
 
 /**
