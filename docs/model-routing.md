@@ -41,7 +41,7 @@ Claude 和 Codex 不要合并成一个账单：Codex 订阅只产出 OAuth token
 
 - Claude 在 `feat/<主题>` 分支改前端和架构，Codex 在另一个分支改后端，靠 PR 交接，不靠复制粘贴。
 - 同一次任务里，Claude 负责派活和验收，Codex 只负责实现。
-- **本机现在有两份同源克隆**：`~/Desktop/autohot`（ZCode 在用，较新）和 `~/Desktop/autohot-codex`（Codex 侧，11-17 的旧提交）。两个仓库同时改会分叉，尽快挑一个留下，另一个归档或删掉。
+- **本机只有一份主检出**：`~/Desktop/autohot`。11 月那两份同源克隆并存的时期已经结束；其它克隆和临时工作树用完就删，不要在里面改代码。
 
 ## 审查三轮封顶
 
