@@ -47,10 +47,11 @@ async function groupPool(q: TimelineQuery, now: Date, factIds: number[]) {
 
 /**
  * The selected set grouped into cards (fact or standalone item) with their representative times, newest
- * first. Every timeline page and its day counts read this list; it is kept for five seconds per
- * filter scope (a newly selected report appears at most that much later).
+ * first. Every timeline page and its day counts read this list. Per filter scope it stays fresh for
+ * five seconds. Until it is 60 seconds old (the route's Cache-Control lifetime), readers can get the
+ * old list immediately while one background refresh loads the new list for later readers.
  */
-const groupedAnchors = cachedByKey(binding, (q: TimelineQuery) => queryGroupedAnchors(q, new Date()), { freshMs: 5000, maxStaleMs: 5000, maxKeys: 50 });
+const groupedAnchors = cachedByKey(binding, (q: TimelineQuery) => queryGroupedAnchors(q, new Date()), { freshMs: 5000, maxStaleMs: 60_000, maxKeys: 50 });
 
 async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
   // Every selected report is read here on each cold request, so nothing may cost a scan per row: a

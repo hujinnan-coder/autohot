@@ -4,10 +4,38 @@
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { closeDb, sql } from "@aihot/backend/db";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 
 after(closeDb);
+
+test("the timeline serves cached anchors while refreshing newly released reports", async (t) => {
+  const id = `timeline-cache-${tag()}`;
+  const now = new Date();
+  const at = new Date(+now - 60_000);
+  const release = new Date(+now + 1_000);
+  const url = `https://example.org/${id}`;
+  await sql`INSERT INTO sources (id, name, kind, tier) VALUES (${id}, ${id}, 'rss', 'T1')`;
+  await sql`INSERT INTO articles (id, source_id, identity_key, url, title, timeline_at, discovered_at)
+    VALUES (${id}, ${id}, ${id}, ${url}, ${id}, ${at}, ${at})`;
+  await sql`INSERT INTO publications (article_id, source_id, title, url, timeline_at, discovered_at, sort_at, visible_after,
+    selected, eligible, visibility, channel, tags)
+    VALUES (${id}, ${id}, ${id}, ${url}, ${at}, ${at}, ${at}, ${release}, true, true, 'public', 'news', ${[id]})`;
+
+  t.mock.timers.enable({ apis: ["Date"], now: +now });
+  const filters = { channel: "all" as const, category: null, tag: id };
+  assert.deepEqual((await loadTimeline(filters)).cards, []);
+  t.mock.timers.tick(6_000);
+  assert.deepEqual((await loadTimeline(filters)).cards, [], "the first reader gets the cached list");
+  const deadline = performance.now() + 5_000;
+  let refreshed = await loadTimeline(filters);
+  while (!refreshed.cards.length && performance.now() < deadline) {
+    await setTimeout(10);
+    refreshed = await loadTimeline(filters);
+  }
+  assert.deepEqual(refreshed.cards.map(card => card.item.id), [id], "later readers get the refreshed list");
+});
 
 test("timeline grouping preserves evidence scope and filter-local anchors", async () => {
   const prefix = `timeline-scope-${tag()}`;
