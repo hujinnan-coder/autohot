@@ -113,7 +113,7 @@ docker compose run --rm setup && docker compose up -d
 
 没有迁移，没有必填的新环境变量（`.env.example` 补了 `JINA_BASE_URL`、`DAJIALA_BASE_URL`、`SOCIALDATA_BASE_URL` 和本机直跑用的四个监听地址，都是选填）。依赖升到了当前版本，`nodemailer` 跨了大版本，测试里加了一条真实加载邮件库的冒烟；不用 Docker 的部署先 `npm ci`。升级后要注意的变化：
 
-- **worker 同一时间只有一个**：启动时先取数据库里的单实例锁，上一个 worker 没退出时最多等 540 秒（约等于 compose 给它的 515 秒停止宽限期），再等不到就报错退出，由 Docker 重启。按下面的顺序更新（先 `stop` 再 `up`）碰不到；直接 `up -d --build` 时，新 worker 会等旧的把付费调用和备份收尾，日志里 `another worker is running, waiting for it to exit` 就是在等。
+- **worker 同一时间只有一个**：启动时先取数据库里的单实例锁，上一个 worker 没退出时最多等 540 秒（约等于 compose 给它的 515 秒停止宽限期），再等不到就报错退出，由 Docker 重启。按下面的顺序更新（先 `stop` 再 `up`）碰不到；直接 `up -d --build` 时，新 worker 会等旧的把付费调用和备份收尾，日志里 `another worker is running, waiting for it to exit` 就是在等。锁占着连接池的一条连接，`DATABASE_POOL_MAX` 至少设 2（默认 10，不用改），设成 1 时 worker 启动会直接报错。
 - **首页时间线**：同一筛选条件的分组结果 5 秒内直接用缓存；之后来的第一个读者立刻拿到上一份（最多旧 60 秒，和接口的 `Cache-Control` 一致）并触发后台刷新，再来的读者拿到新的。刚选上的报道会晚一次请求出现；撤下的内容不受影响，卡片在输出前仍按当前可见性复核。
 - **web 容器的健康检查**改打经它转发的 `/api/health`：进程和它背后的 API 都好才算健康，不再因为首页渲染慢被判不健康。db、setup、caddy 的日志也加了轮转（每个 10 MB × 3）。
 - **微博短帖补到真链接后**，精选同步流（`/api/v1/selected/*`）和 MCP 拿到的原文链接跟着更新，原来停在博主主页。升级前补过链的存量条目要回填一次：`docker compose run --rm --no-deps setup node scripts/backfill-ledger-links.ts` 先看数量和样例（默认只报告），确认后加 `--apply`，条目多时用 `--limit=N` 分批。每条回填都会向同步流追加一次 upsert。
