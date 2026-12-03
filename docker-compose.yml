@@ -23,6 +23,13 @@ x-backend: &backend
     db:
       condition: service_healthy
 
+# Every container keeps at most three 10 MB log files: a chatty database or proxy must not fill the disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     image: postgres:17-alpine
@@ -38,12 +45,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+    logging: *logging
 
   # Applies the database migrations and seeds the demo sources, then exits.
   setup:
     <<: *backend
     restart: "no"
     command: ["sh", "-c", "node scripts/migrate.ts && node scripts/seed.ts"]
+    logging: *logging
 
   # The memory limits for api, worker and web are starting points. Adjust them to actual usage.
   api:
@@ -62,11 +71,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
-    logging: &app-logging
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
     deploy:
       resources:
         limits:
@@ -82,7 +87,7 @@ services:
     depends_on:
       setup:
         condition: service_completed_successfully
-    logging: *app-logging
+    logging: *logging
     deploy:
       resources:
         limits:
@@ -110,13 +115,15 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    # The health of the process and of the API behind it, not of one page: rendering the home page reads
+    # the whole timeline, so a slow database made a working container report unhealthy.
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/', { redirect: 'manual' }).then(r => process.exit(r.status >= 200 && r.status < 400 ? 0 : 1), () => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health', { redirect: 'manual' }).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 15s
-    logging: *app-logging
+    logging: *logging
     deploy:
       resources:
         limits:
@@ -136,6 +143,7 @@ services:
       - caddy:/data
     depends_on:
       - web
+    logging: *logging
 
 volumes:
   db: {}
