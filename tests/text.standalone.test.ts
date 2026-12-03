@@ -27,6 +27,29 @@ test("stripTags keeps existing comment handling without swallowing following tex
   }
 });
 
+test("a comment that holds a tag ends at its own close, and its tail is not text", () => {
+  // A feed escapes the markup it means to keep out of the page: the comment carries an image, so its body has a `>`.
+  assert.equal(stripTags('<!-- <img src="a"> -->hello'), "hello");
+  assert.equal(stripTags('<p>x</p><!-- <img src="a"> --><p>y</p>'), "x y");
+  // A comment that never closes keeps the old first-`>` behavior, so its tail still shows.
+  assert.equal(stripTags("a<!-- b > c"), "a c");
+  // The other close a comment may carry: `--!>` ends it too, even with a tag before it.
+  assert.equal(stripTags("<!-- a > b --!>tail"), "tail");
+  // An empty comment closes at once, so a later comment's close does not take the text between them.
+  assert.equal(stripTags("<!-->abc<!-- c -->d"), "abc d");
+  assert.equal(stripTags("<!--->abc<!-- c -->d"), "abc d");
+  // Each comment's close is found in one pass, so a long page of comments is not read again per comment.
+  const page = Array.from({ length: 5000 }, (_, i) => `<!-- wp:paragraph --><p>Paragraph ${i}.</p><!-- /wp:paragraph -->`).join("");
+  const begun = performance.now();
+  assert.equal(stripTags(page).split(" ").length, 10000);
+  assert.ok(performance.now() - begun < 500, "comments are stripped in one pass");
+  // Comments that never close are not searched to the end again one by one either.
+  const unclosed = Array.from({ length: 5000 }, (_, i) => `<!-- <img src="${i}.png"> caption ${i}`).join(" ");
+  const started = performance.now();
+  assert.equal(stripTags(unclosed).split(" ").length, 10000);
+  assert.ok(performance.now() - started < 500, "unclosed comments are stripped in one pass");
+});
+
 test("stripTags preserves existing spacing, entities, and hidden-content handling", () => {
   assert.equal(stripTags("<p>one</p><p>two</p>"), "one two");
   assert.equal(stripTags("a<br>b"), "a b");
@@ -62,4 +85,23 @@ test("writing and public reading agree about Chinese, including Japanese with ka
   assert.equal(isChineseBody({ language: null, body_text: "新的人工智能新车上市了。" }), true);
   assert.equal(isChineseBody({ language: "zh-Hans", body_text: "API" }), true);
   assert.equal(isChineseBody({ language: "en", body_text: "An English article quoting 人工智能." }), false);
+});
+
+// Issue #478: an English body that merely links to 「简体中文」 was read as Chinese, so its translation was
+// skipped and no exit showed one. Long texts need a real share of Han; short strings keep the presence test.
+test("a few Han characters in a long English body do not make it Chinese", () => {
+  const english = "Let AI use your phone, fully offline. ".repeat(400);
+  for (const body_text of [english + "简体中文", "This article has been translated to Chinese 简体中文. " + english]) {
+    assert.equal(isChineseBody({ language: null, body_text }), false);
+    assert.equal(exportTranslation({ language: null, body_text, tr_html: "<p>译文</p>", tr_complete: true }), "<p>译文</p>");
+  }
+  assert.equal(isChineseBody({ language: null, body_text: "这是一段真正用中文写成的长正文，讲的是模型与智能体。".repeat(120) }), true);
+  // Chinese news full of product names and a link is about a quarter Han, and is still Chinese.
+  const news = "10 月 1 日消息，昨日推送 26H2 更新后，微软在官网公布了 Windows 11 ISO 下载镜像，支持全新安装与升级。下载地址：https://www.microsoft.com/en-us/software-download/windows11?utm_source=feed&utm_medium=rss 。Microsoft Windows Insider Program 同步更新 Release Preview Channel。";
+  assert.equal(isChineseBody({ language: null, body_text: news.repeat(2) }), true);
+  assert.equal(isChineseBody({ language: "en", body_text: "这是一段真正用中文写成的长正文。".repeat(120) }), false);
+  assert.equal(isChineseBody({ language: "zh", body_text: english }), true);
+  assert.equal(isChineseBody({ language: null, body_text: "これはテストの文章です。".repeat(300) }), false);
+  assert.equal(looksZh("BLA 开源发布"), true);
+  assert.equal(looksZh("Hello 世界"), true);
 });

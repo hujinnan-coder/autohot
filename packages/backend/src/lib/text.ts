@@ -4,12 +4,20 @@ export function collapseWhitespace(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
-/** A declared language wins; otherwise Han text is Chinese only without Japanese or Korean script. */
+/** A declared language wins. Otherwise Han text is Chinese only without Japanese or Korean script, and
+ * a long text needs a real share of Han (a tenth of its letters), not a single character: an English
+ * body that merely links to 「简体中文」 carries a handful of Han characters in thousands of letters
+ * (issue #478), while Chinese news full of product names and links still runs to about a quarter Han.
+ * Short strings (titles, posts, quotes) keep the presence test. Translation and every reading exit
+ * share this rule, so a body that is translated is also shown translated.
+ */
 export function isChineseText(text: string, language?: string | null): boolean {
   const declared = language?.toLowerCase().split(/[-_]/)[0];
   if (declared === "zh") return true;
   if (declared && !["und", "unknown", "other", "zxx"].includes(declared)) return false;
-  return /\p{Script=Han}/u.test(text) && !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text);
+  if (!/\p{Script=Han}/u.test(text) || /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text)) return false;
+  const letters = (text.match(/\p{L}/gu) ?? []).length;
+  return letters < 200 || (text.match(/\p{Script=Han}/gu) ?? []).length / letters >= 0.1;
 }
 
 export function truncate(s: string, max: number, ellipsis = "…"): string {
@@ -23,12 +31,16 @@ export function truncate(s: string, max: number, ellipsis = "…"): string {
  * title such as `title="Platforms > Xbox"` must not end the tag there and leak the
  * rest of it into the text.
  * This follows the small part of the HTML tokenizer needed here: an equals sign
- * starts a quoted value only after an attribute name. Comments, doctypes and
- * `< a>` keep the old first-`>` behavior because they are not element tags here.
+ * starts a quoted value only after an attribute name. A comment ends at its own
+ * close (`-->` or `--!>`), so a tag inside it does not cut it short; an unfinished
+ * comment, a doctype and `< a>` keep the old first-`>` behavior because they are
+ * not element tags here.
  */
 export function stripTagMarkup(html: string, replacement = " "): string {
   let out = "";
   let at = 0;
+  // Once a comment finds no close, no later one can: the rest of the page is part of what was searched.
+  let closeAhead = true;
   while (at < html.length) {
     const start = html.indexOf("<", at);
     if (start < 0) return out + html.slice(at);
@@ -37,6 +49,20 @@ export function stripTagMarkup(html: string, replacement = " "): string {
     const firstEnd = html.indexOf(">", start + 1);
     if (firstEnd < 0) return out + html.slice(start);
     let end = firstEnd;
+    // A comment ends at its own close: a tag it carries has a `>` before the `--`, and stopping there leaves the tail as text.
+    if (closeAhead && html.startsWith("<!--", start)) {
+      // `<!-->` and `<!--->` are empty comments that close at once, so `-->` counts from inside the opener and
+      // `--!>` only after it. One scan stops at the first close: a page of many comments stays linear.
+      const closer = /--!?>/g;
+      closer.lastIndex = start + 2;
+      let close = closer.exec(html);
+      while (close && close[0] === "--!>" && close.index < start + 4) {
+        closer.lastIndex = close.index + 1;
+        close = closer.exec(html);
+      }
+      if (close) end = close.index + close[0].length - 1;
+      else closeAhead = false;
+    }
     // Only element attributes need quote handling; other markup keeps its existing behavior.
     if (/^<\/?[a-z]/i.test(html.slice(start, start + 3))) {
       let quote = "";
