@@ -22,12 +22,17 @@ const T = tag();
 const sourceId = `group-reliability-${T}`;
 const signalSource = `group-reliability-signal-${T}`;
 let response: "complete" | "missing" = "complete";
+// A later report of the fixture's event folds under the card already showing it, so the withdraw cases
+// below need a report that holds a card of its own: the judge keeps "withdraw-*" reports apart from every
+// other one (all decisions UNRELATED), in the batch and in the pair comparison alike.
+const apart = /标题：[^\n]*withdraw-(?:revision|regroup)/;
 const provider = await stub((_hit, request) => {
   const body = JSON.parse(request.body);
   const text = body.messages[1].content as string;
-  if (text.includes("【报道 A】")) return { choices: [{ message: { content: JSON.stringify({ a: "发布", b: "发布", relation: "SAME_OCCURRENCE", difference: "", confidence: 1 }) } }] };
+  if (text.includes("【报道 A】")) return { choices: [{ message: { content: JSON.stringify({ a: "发布", b: "发布", relation: apart.test(text) ? "UNRELATED" : "SAME_OCCURRENCE", difference: "", confidence: 1 }) } }] };
   const ids = [...text.matchAll(/【候选 (C\d+)】/g)].map(m => m[1]);
-  return { choices: [{ message: { content: JSON.stringify({ query: "新新车上市", decisions: (response === "missing" ? [] : ids).map(id => ({ id, relation: "SAME_OCCURRENCE", confidence: 1, note: "" })), selection: { addsValue: true, reason: "fixture news" } }) } }] };
+  const ownEvent = apart.test(text.split("\n").slice(0, 2).join("\n"));
+  return { choices: [{ message: { content: JSON.stringify({ query: "新新车上市", decisions: (response === "missing" ? [] : ids).map(id => ({ id, relation: ownEvent ? "UNRELATED" : "SAME_OCCURRENCE", confidence: 1, note: "" })), selection: { addsValue: true, reason: "fixture news" } }) } }] };
 });
 pointModels(provider.url, ["deepseek-flash", "mimo-v2.6-flash", "glm-5.3-flash"]);
 MODELS["test-group-primary"] = { ...MODELS["deepseek-flash"]!, key: "test-group-primary" };
@@ -319,6 +324,8 @@ for (const lateFailure of [false, true]) test(`an old grouping ${lateFailure ? "
 
 
 // Failure mode: a pending decision is recorded but an old public projection still exposes it as selected.
+// The report opens an event of its own (the judge keeps it apart), so it is the one holding the card
+// when its decision falls due again.
 for (const change of ["revision", "regroup"] as const) test(`${change} withdraws the old selected projection in the same transaction`, async () => {
   const suffix = `withdraw-${change}`;
   const id = await report(suffix);
