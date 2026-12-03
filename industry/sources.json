@@ -5053,7 +5053,7 @@
         "parseMode": "html",
         "itemSelector": ".news a[href*=21jingji.com/article]",
         "linkSelector": "a",
-        "titleSelector": "a .title h2",
+        "titleSelector": ".title h2",
         "allowUrlPrefixes": [
           "https://www.21jingji.com/article/",
           "https://m.21jingji.com/article/"

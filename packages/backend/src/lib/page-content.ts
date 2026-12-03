@@ -17,6 +17,13 @@ export function assertPageContent(title: string, text: string): void {
     || /^We couldn't find the page you were looking for\. This is either because:/i.test(lead)) {
     throw new UnavailablePageError("error or security interstitial instead of content");
   }
+  // A paywalled page whose article is invisible gives Readability its accessibility links; that
+  // "body" changes with the page chrome on every fetch (FT), so it is no body at all. The shell is
+  // a run of skip links at the very top; prose merely mentions one or two of them.
+  const skipLinks = lead.slice(0, 160).match(/Accessibility help|Skip to (?:navigation|main content|content|footer)/gi);
+  if (skipLinks && skipLinks.length >= 3) {
+    throw new UnavailablePageError("accessibility navigation instead of content");
+  }
 }
 
 /** Enough of the page's opening text for the interstitial templates above. */

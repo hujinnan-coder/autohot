@@ -88,6 +88,17 @@ test("soft 404 and security interstitials cannot become native article bodies", 
   assert.ok(readable(html("Why 404 errors happen", prose), `${base}/valid`)?.text.includes(prose.trim()));
 });
 
+test("a paywalled page's accessibility navigation is no body, an article mentioning skips is", () => {
+  // FT behind its wall: Readability scores the page chrome, which changes on every fetch.
+  const shell = html("FT pays the price", "Accessibility help Skip to navigation Skip to main content Skip to footer > "
+    + "Explore subscriptions. Includes exclusive features and content. FT Professional Find out why. ".repeat(6));
+  assert.equal(readable(shell, `${base}/walled`), null);
+  // A real article about accessibility links keeps its body: the phrases are in prose, not the opening.
+  const article = html("How skip links work", "This guide explains why a site offers Skip to navigation and Skip to main content "
+    + "for keyboard users, with measured benefits for screen reader navigation across large documents. ".repeat(8));
+  assert.ok(readable(article, `${base}/valid`)?.text.includes("keyboard users"));
+});
+
 test("a missing target stays unconfirmed and its paid response is reused, not bought again", async () => {
   const excerpt = "The publisher's actual feed description remains available.";
   const { articleId } = await upsertMaterial({ sourceId, url: `${base}/${T}/missing`, title: "A real headline", excerpt, via: "fetch" });
