@@ -172,6 +172,13 @@ async function handle(req: import("node:http").IncomingMessage, res: import("nod
   const pathname = qi >= 0 ? raw.slice(0, qi) : raw;
   const search = qi >= 0 ? raw.slice(qi) : "";
 
+  // APEX_REDIRECT: 裸域 443 由 Caddy 终结后 301，这里给 80 端口补一条同样的跳转。
+  const reqHost = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "").split(",")[0].trim().toLowerCase().replace(/:\d+$/, "");
+  if (reqHost === "autohot.tech") {
+    res.writeHead(301, { Location: `https://www.autohot.tech${raw}`, "Cache-Control": "no-store" });
+    return res.end();
+  }
+
   const decision = resolveRedirect(pathname, search);
   const apiOwned = isApiOwned(pathname);
   if (decision && (!READER_WALL_ENABLED || apiOwned)) return redirectResponse(res, decision);
