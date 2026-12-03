@@ -9,6 +9,7 @@ import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { setSeoIndexed } from "@aihot/backend/admin/content";
 import { publishArticle } from "@aihot/backend/publication/publish";
+import { querySiteStats } from "@aihot/backend/publication/stats";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { buildApp } from "../apps/api/src/app.ts";
 
@@ -29,6 +30,28 @@ async function fixture(name: string, mode = "editorial", relevance = "pass") {
   await publishArticle(id, { releasedAt: minuteAgo });
   return id;
 }
+
+test("about page counts listed reports and shows only released selections with a seat", async () => {
+  const now = new Date();
+  const before = await querySiteStats(now);
+  const scheduled = await fixture("Scheduled selection");
+  const unseated = await fixture("Unseated selection");
+  await sql`UPDATE publications SET visible_after = ${new Date(+now + 86_400_000)} WHERE article_id = ${scheduled}`;
+  await sql`UPDATE publications SET seat = false, eligible = false WHERE article_id = ${unseated}`;
+
+  const hidden = await querySiteStats(now);
+  assert.equal(hidden.items, before.items);
+  assert.equal(hidden.day.collected, before.day.collected);
+  assert.equal(hidden.selected, before.selected + 1);
+  assert.deepEqual(hidden.latest, before.latest);
+
+  await sql`UPDATE publications SET eligible = true WHERE article_id = ${unseated}`;
+  const listed = await querySiteStats(now);
+  assert.equal(listed.items, before.items + 1);
+  assert.equal(listed.day.collected, before.day.collected + 1);
+  assert.equal(listed.selected, hidden.selected);
+  assert.deepEqual(listed.latest, before.latest);
+});
 
 test("indexing and sitemap require a readable source, while manual archive indexing remains available", async () => {
   const archive = await fixture("Archived editorial", "editorial", "block");
