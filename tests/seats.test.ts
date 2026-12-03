@@ -9,12 +9,13 @@ import { after, before, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { stopBoss } from "@aihot/backend/jobs/queue";
-import { publishArticle, rebuildPublicationTimeline } from "@aihot/backend/publication/publish";
+import { publishArticle, rebuildPublicationTimeline, type V1ItemPayload } from "@aihot/backend/publication/publish";
 import { channelOf } from "@aihot/backend/publication/rules";
 import { ITEM_COPY } from "@aihot/site";
 import { encodeCursor, decodeCursor, queryBinding } from "@aihot/backend/lib/cursor";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { buildApp } from "../apps/api/src/app.ts";
+import { resolveAuthor } from "../modules/weibo-monitor/backend/resolve-links.ts";
 
 const T = tag();
 const MEDIA = `test-seats-media-${T}`;
@@ -177,6 +178,35 @@ test("Weibo source IDs take precedence over X data in the publication channel", 
   assert.equal(channelOf(X, "x_search", false), "x");
   assert.equal(channelOf(MEDIA, "rss", true), "x");
   assert.equal(channelOf(MEDIA, "rss", false), "news");
+});
+
+test("resolving a selected Weibo post publishes its real link to v1 sync clients", async () => {
+  const uid = String(Date.now());
+  const source = `weibopage-${uid}`;
+  const profile = `https://m.weibo.cn/u/${uid}`;
+  const mid = `${uid}01`;
+  const realUrl = `https://m.weibo.cn/status/${mid}`;
+  const text = `微博新帖正文 ${T}`;
+  const at = new Date(Date.now() - 60_000);
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode)
+    VALUES (${source}, ${source}, 'external', 'T2', 'editorial')`;
+  const { articleId } = await upsertMaterial({ sourceId: source, url: `${profile}?weibo_post=${T}`,
+    title: text, bodyText: text, bodyStatus: "ok", via: "fetch", publishedAt: at, discoveredAt: at });
+  await sql`INSERT INTO analyses (article_id, input_revision, origin, relevance, category, title_zh, summary_zh, score, selected)
+    VALUES (${articleId}, 1, 'rule', 'pass', 'new-car', ${text}, '对外摘要', 90, true)`;
+  await publishArticle(articleId, { releasedAt: at });
+
+  const snapshot = await get("/api/v1/selected/snapshot?limit=1000");
+  assert.equal(snapshot.status, 200);
+  assert.equal((snapshot.json.items as V1ItemPayload[]).find(item => item.id === articleId)?.links.original, profile);
+  await resolveAuthor(source, [{ article_id: articleId, source_id: source, title: text, body_text: text,
+    timeline_at: at, published_at: at }], [{ mid, text }], new AbortController().signal);
+
+  const changes = await get(`/api/v1/selected/changes?cursor=${encodeURIComponent(snapshot.json.cursor)}`);
+  assert.equal(changes.status, 200);
+  const upsert = (changes.json.changes as Array<{ op: string; item?: V1ItemPayload }>)
+    .find(change => change.op === "upsert" && change.item?.id === articleId);
+  assert.equal(upsert?.item?.links.original, realUrl);
 });
 
 test("selected Weibo posts yield to the latest post from the same source on the same fact when no press covers the story", async () => {

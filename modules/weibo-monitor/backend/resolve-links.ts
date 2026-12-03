@@ -3,7 +3,7 @@
 import { sql } from "@aihot/backend/db";
 import { shutdownSignal } from "@aihot/backend/lib/shutdown";
 import { stripTags, truncate } from "@aihot/backend/lib/text";
-import { setPublicationUrl } from "@aihot/backend/publication/publish";
+import { publishArticle, setPublicationUrl } from "@aihot/backend/publication/publish";
 import { chromium, type Browser } from "playwright-core";
 import { parseWeiboDate } from "./timeline.ts";
 
@@ -90,15 +90,15 @@ async function captureMblogs(browser: Browser, uid: string): Promise<Mblog[]> {
   }
 }
 
-async function resolveAuthor(sourceId: string, articles: PendingArticle[], mblogs: Mblog[], signal: AbortSignal) {
-  return sql.begin(async tx => {
+export async function resolveAuthor(sourceId: string, articles: PendingArticle[], mblogs: Mblog[], signal: AbortSignal) {
+  const { resolvedIds, skipped } = await sql.begin(async tx => {
     // 手动回填可能与定时任务重叠。锁住同一信源，再读取已占用的真链接。
     await tx`SELECT id FROM sources WHERE id = ${sourceId} FOR UPDATE`;
     const linked = await tx<{ url: string }[]>`
       SELECT url FROM articles WHERE source_id = ${sourceId} AND url = ANY(${mblogs.map(post => statusUrl(post.mid))}::text[])`;
     const usedUrls = new Set(linked.map(row => row.url));
     const available = mblogs.filter(post => !usedUrls.has(statusUrl(post.mid)));
-    let resolved = 0;
+    const resolvedIds: string[] = [];
     let skipped = 0;
     for (const article of articles) {
       if (signal.aborted) break;
@@ -112,14 +112,26 @@ async function resolveAuthor(sourceId: string, articles: PendingArticle[], mblog
         if (updated.count) {
           await setPublicationUrl(tx, article.article_id, url);
           available.splice(available.indexOf(post), 1);
-          resolved += 1;
+          resolvedIds.push(article.article_id);
           continue;
         }
       }
       skipped += 1;
     }
-    return { resolved, skipped };
+    return { resolvedIds, skipped };
   });
+
+  // The link transaction must release its source and article locks before publication takes seat and ledger locks.
+  let failed = false;
+  for (const articleId of resolvedIds) {
+    try {
+      await publishArticle(articleId);
+    } catch (error) {
+      console.error(`微博条目 ${articleId} 补链后重发布失败`, error);
+      failed = true;
+    }
+  }
+  return { resolved: resolvedIds.length, skipped, failed };
 }
 
 export async function resolvePendingWeiboLinks(
@@ -169,6 +181,7 @@ export async function resolvePendingWeiboLinks(
         const counts = await resolveAuthor(sourceId, articles, mblogs, signal);
         result.resolved += counts.resolved;
         result.skipped += counts.skipped;
+        if (counts.failed) result.failed += 1;
       } catch (error) {
         if (signal.aborted) break;
         console.error(`微博作者 ${uid} 真链接解析失败`, error);
