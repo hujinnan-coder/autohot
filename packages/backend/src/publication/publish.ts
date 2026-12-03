@@ -193,7 +193,7 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
     FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id WHERE p.fact_id = ${factId}`;
   // 独立源（当事方高管/官方号）参与持卡竞争：当事人帖就是卡面（三轨道最权威轨），
   // 不再「beside 组卡并排」。落选的当事人帖与普通转述一样折进事实。
-  const candidates = members.filter((m) => m.holds).map((m) => ({ ...m, score: m.score === null ? null : Number(m.score), storyPress: m.story_press }));
+  const candidates = members.filter((m) => m.holds).map((m) => ({ ...m, score: m.score === null ? null : Number(m.score) }));
   const rep = holdSeatRepresentative(candidates);
   const weibo = latestWeiboBySource(members.filter((m) => m.holds && m.channel === "weibo"));
   let own: "upsert" | "remove" | null = null;

@@ -6,13 +6,6 @@
 import { SELECTION } from "@aihot/industry/selection";
 import { sql } from "../db.ts";
 
-/** These reports share their fact's display slot. 站长 2026-12-02：当事人（独立源）帖参与持卡竞争
- *  （holdSeatRepresentative 的 party 档），赢不了就与普通转述一样折进事实——不再 beside 组卡并排。
- *  独立源清单仍用于 faceCards 的 echoes 撤帖与当事人原帖的精选豁免。 */
-export function foldableSelectionCondition() {
-  return sql`true`;
-}
-
 /**
  * Only confirmed news enters p.selected (publish.ts). The release timestamp also supports
  * historical imports and ensures every outlet uses the same actual publication time.

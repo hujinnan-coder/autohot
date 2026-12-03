@@ -36,7 +36,7 @@ for (const m of members) byFact.set(m.fact_id, [...(byFact.get(m.fact_id) ?? [])
 /** The reports whose seat differs from what settleSeats gives them now. */
 function driftOf(rows: Row[]): Row[] {
   const holds = rows.filter((r) => r.holds);
-  const rep = holdSeatRepresentative(holds.map((r) => ({ ...r, score: r.score === null ? null : Number(r.score), storyPress: r.story_press })));
+  const rep = holdSeatRepresentative(holds.map((r) => ({ ...r, score: r.score === null ? null : Number(r.score) })));
   const weibo = latestWeiboBySource(holds.filter((r) => r.channel === "weibo"));
   const sameFactPress = holds.some((r) => r.channel !== "weibo");
   const seat = (r: Row) => !r.holds || r.article_id === rep?.article_id

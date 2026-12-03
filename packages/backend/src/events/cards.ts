@@ -12,7 +12,7 @@ import { chatJson } from "../providers/llm.ts";
 import { completeReceipt } from "../providers/receipts.ts";
 import { republishTx } from "../publication/publish.ts";
 import { echoesOfIndependent, independentOfEcho, independentSelectedSources, isIndependentSelectedSource } from "../publication/rules.ts";
-import { foldableSelectionCondition, seatedCondition } from "../publication/scope.ts";
+import { seatedCondition } from "../publication/scope.ts";
 import { factCards, recallCards, type CardRow } from "./recall.ts";
 import { REPRESENTATIVE_COLUMNS, type RepresentativeIdentity, type RepresentativeRow } from "../publication/representative.ts";
 import { PAIR_SYSTEM, PairSchema, RELATE_PROMPT_VERSION, STORY_REVIEW_MIN_CONFIDENCE, TIE_MIN_CONFIDENCE, pairUser, reportText, type ReportView } from "./relate.ts";
@@ -86,7 +86,7 @@ async function firstSame(reader: Reader, cards: CardRow[]): Promise<CardRow | nu
 export async function factCard(factId: number): Promise<(RepresentativeRow & RepresentativeIdentity & { article_id: string }) | null> {
   const [row] = await sql<(RepresentativeRow & RepresentativeIdentity & { article_id: string })[]>`
     SELECT p.article_id, p.source_id, p.body_mode, p.score, p.timeline_at, ${REPRESENTATIVE_COLUMNS} FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
-    WHERE p.fact_id = ${factId} AND ${seatedCondition(new Date())} AND ${foldableSelectionCondition()} LIMIT 1`;
+    WHERE p.fact_id = ${factId} AND ${seatedCondition(new Date())} LIMIT 1`;
   return row ?? null;
 }
 

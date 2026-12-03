@@ -11,7 +11,7 @@ import {
   FEED_ITEM_COLUMNS, ITEM_FROM, categoryCondition, channelCondition, tagCondition, toFeedItemSummary,
   type ItemRow,
 } from "./items.ts";
-import { compositeCondition, evidenceCondition, foldableSelectionCondition, listedCondition, ownFactEvidenceCondition, selectedCondition } from "./scope.ts";
+import { compositeCondition, evidenceCondition, listedCondition, ownFactEvidenceCondition, selectedCondition } from "./scope.ts";
 
 export interface TimelineQuery extends TimelineFilters {
   cursor?: string | null;
@@ -59,7 +59,7 @@ async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
   type GroupMember = RepresentativeRow & { gk: string; sort_at: Date; channel: string; source_id: string };
   const members = await sql<GroupMember[]>`
     SELECT p.article_id AS id, p.sort_at, p.timeline_at, p.body_mode, p.score, p.channel, p.source_id,
-      CASE WHEN p.fact_id IS NOT NULL AND ${ownFactEvidenceCondition()} AND ${foldableSelectionCondition()}
+      CASE WHEN p.fact_id IS NOT NULL AND ${ownFactEvidenceCondition()}
         THEN 'f' || p.fact_id::text ELSE 'a' || p.article_id END AS gk,
       ${REPRESENTATIVE_COLUMNS}
     FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
@@ -145,7 +145,7 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
         SELECT p.fact_id, p.article_id AS id, p.body_mode, p.score, p.timeline_at, p.channel, p.source_id, ${REPRESENTATIVE_COLUMNS}
         FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
         WHERE p.fact_id IN ${sql(factIds)}
-          AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()} AND ${foldableSelectionCondition()} ${filterSql(q)}`
+          AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()} ${filterSql(q)}`
       : Promise.resolve([] as Member[]),
     groupPool(q, now, factIds),
   ]);
