@@ -12,7 +12,6 @@ import { completeReceipt } from "../packages/backend/src/providers/receipts.ts";
 import { z } from "zod";
 import { pmap } from "./eval-tools.ts";
 
-const budgetMessage = (service: string, window: string) => `Budget for ${service} exhausted (${window})`;
 const RETRIES = 4, RETRY_WAIT_MS = 65_000;
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
 const days = Number(arg("days") || 7);
@@ -104,7 +103,7 @@ try {
           continue;
         }
         failed++;
-        logError(error, "fact_sources 回填失败", { factId: fact_id });
+        console.error(`fact_sources 回填失败（事实 ${fact_id}）`, logError(error));
         return 0;
       }
     }

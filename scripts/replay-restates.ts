@@ -8,7 +8,7 @@ import { installModules } from "../packages/backend/src/modules.ts";
 import { SERVER_MODULES } from "@aihot/site/modules/server";
 import { chatJson } from "../packages/backend/src/providers/llm.ts";
 import { modelRoute } from "../packages/backend/src/editorial/models.ts";
-import { BATCH_SYSTEM, BatchSchema, batchUser, GROUP_BODY_CHARS, type CandidateView, type ReportView } from "../packages/backend/src/events/relate.ts";
+import { BATCH_SYSTEM, BatchSchema, batchUser, type CandidateView, type ReportView } from "../packages/backend/src/events/relate.ts";
 
 const limit = Number(process.argv[2] ?? 40);
 installModules([...SERVER_MODULES]);

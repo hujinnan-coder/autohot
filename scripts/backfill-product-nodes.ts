@@ -11,7 +11,6 @@ import { chatJson } from "../packages/backend/src/providers/llm.ts";
 import { completeReceipt } from "../packages/backend/src/providers/receipts.ts";
 import { pmap } from "./eval-tools.ts";
 
-const budgetMessage = (service: string, window: string) => `Budget for ${service} exhausted (${window})`;
 const RETRIES = 4, RETRY_WAIT_MS = 65_000;
 const intervalMs = Number(process.argv.find((a) => a.startsWith("--interval-ms="))?.split("=")[1]) || 900;
 
