@@ -1,6 +1,8 @@
 // Feishu delivery uses the message app for internal feedback, operations alerts and image uploads.
 // Content groups use custom bot webhooks, and so do
 // alerts when FEISHU_ALERT_WEBHOOK_URL is set (they are plain text; feedback screenshots need the app).
+// Feedback goes to the app's chat when one is configured, otherwise through that same alert webhook as
+// plain text (the screenshot then stays on the server and is read in the admin).
 // Alerts and feedback never go to content groups, and content never goes to internal chats. What the owner is
 // told (sendAlert) goes first to Agent 自动化中台, which passes it on.
 // Everything outward is off unless explicitly enabled (development and tests stay silent).
@@ -294,29 +296,40 @@ async function screenshotFor(fb: { id: number; screenshot_key: string | null; cr
  * Forwards one feedback to the internal chat, with its screenshot. Until that succeeds the feedback keeps
  * the reason in forward_error, and the forwarding sweep (operations/feedback.ts) tries it again.
  * `tell` false: the chat is not told, and only the screenshot goes to Feishu ("kept").
+ *
+ * Without a chat id the site sends the same report through the alert group's custom-bot webhook
+ * (FEISHU_ALERT_WEBHOOK_URL) as plain text: a custom bot cannot upload pictures, so the message says
+ * where the screenshot is instead of carrying it.
  */
 export async function forwardFeedbackToFeishu(id: number, tell = true): Promise<"sent" | "kept" | "disabled"> {
   if (!feishuInternalEnabled()) return "disabled";
   const chat = credential("integrations", "FEISHU_INTERNAL_CHAT_ID");
-  if (!chat) return "disabled";
+  const webhook = chat ? null : credential("integrations", "FEISHU_ALERT_WEBHOOK_URL");
+  if (!chat && !webhook) return "disabled";
   const [fb] = await sql<{ id: number; content: string; email: string | null; note: string | null; page_url: string | null; screenshot_key: string | null; created_at: Date }[]>`
     SELECT id, content, email, note, page_url, screenshot_key, created_at FROM feedback WHERE id = ${id} AND forwarded_at IS NULL`;
   if (!fb) return "disabled";
   try {
-    const shot = await screenshotFor(fb);
+    // A webhook cannot take the picture; there is nothing to upload for it.
+    const shot = chat ? await screenshotFor(fb) : null;
     if (!tell) {
       await sql`UPDATE feedback SET forward_error = NULL WHERE id = ${id}`;
       return "kept";
     }
-    const paragraphs: unknown[][] = [
-      [{ tag: "text", text: fb.content }],
-      [{ tag: "text", text: `页面：${fb.page_url ?? "—"}` }],
-      [{ tag: "text", text: `邮箱：${fb.email ?? "（未留）"}` }],
-    ];
-    if (fb.note) paragraphs.push([{ tag: "text", text: fb.note }]);
-    if (shot.imageKey) paragraphs.push([{ tag: "img", image_key: shot.imageKey }]);
-    else if (shot.note) paragraphs.push([{ tag: "text", text: shot.note }]);
-    await sendToChat(chat, "post", { zh_cn: { title: `反馈 #${fb.id}`, content: paragraphs } });
+    const lines = [fb.content, `页面：${fb.page_url ?? "—"}`, `邮箱：${fb.email ?? "（未留）"}`];
+    if (fb.note) lines.push(fb.note);
+    if (chat) {
+      const paragraphs: unknown[][] = lines.map((text) => [{ tag: "text", text }]);
+      if (shot?.imageKey) paragraphs.push([{ tag: "img", image_key: shot.imageKey }]);
+      else if (shot?.note) paragraphs.push([{ tag: "text", text: shot.note }]);
+      await sendToChat(chat, "post", { zh_cn: { title: `反馈 #${fb.id}`, content: paragraphs } });
+    } else {
+      if (fb.screenshot_key) lines.push(`截图：后台「反馈」第 ${fb.id} 条查看`);
+      for (const piece of webhookPieces(`反馈 #${fb.id}\n${lines.join("\n")}`)) {
+        const result = await webhookTurn(() => sendWebhook(webhook!, { msg_type: "text", content: { text: piece } }));
+        if (result.status !== "sent") throw new Error(`feishu feedback webhook ${result.status}: ${result.body}`);
+      }
+    }
     await sql`UPDATE feedback SET forwarded_at = now(), forward_error = NULL WHERE id = ${id}`;
     return "sent";
   } catch (error) {

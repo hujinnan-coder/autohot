@@ -48,7 +48,7 @@ process.env.FEISHU_APP_SECRET = "test-secret";
 process.env.FEISHU_INTERNAL_CHAT_ID = "oc_test";
 
 // Feishu's message app, answered here: uploads and sends fail while the switches say so.
-const feishu = { uploadFails: false, uploadRefused: false, uploads: 0, uploaded: null as Buffer | null, sendFails: false, sent: [] as Array<{ title: string; content: unknown[][] }> };
+const feishu = { uploadFails: false, uploadRefused: false, uploads: 0, uploaded: null as Buffer | null, sendFails: false, sent: [] as Array<{ title: string; content: unknown[][] }>, webhookFails: false, hooks: [] as string[] };
 const MODEL_URL = "https://model.test/v1";
 const model = { noise: false, fails: false, calls: 0 };
 const realFetch = globalThis.fetch;
@@ -69,6 +69,11 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     return Response.json({ code: 0, data: { image_key: `img_${T}` } });
   }
   if (url.endsWith(`/im/v1/images/img_${T}`)) return new Response(new Uint8Array(feishu.uploaded!), { headers: { "content-type": "image/png" } });
+  if (url.includes("/open-apis/bot/v2/hook/")) {
+    if (feishu.webhookFails) return Response.json({ code: 19024, msg: "webhook broken" });
+    feishu.hooks.push(String(JSON.parse(String(init?.body)).content?.text ?? ""));
+    return Response.json({ code: 0, Msg: "success" });
+  }
   if (url.includes("/im/v1/messages")) {
     if (feishu.sendFails) return Response.json({ code: 99, msg: "send broken" });
     const content = JSON.parse(JSON.parse(String(init?.body)).content).zh_cn;
@@ -690,4 +695,42 @@ test("multipart retries reuse one screenshot and ID across both Host headers", a
   assert.equal(retry.statusCode, 201);
   assert.equal(first.json().id, retry.json().id);
   assert.equal((await readdir(path.join(config.dataDir, "feedback-screenshots"))).length, before + 1);
+});
+
+test("without an internal chat the feedback goes through the alert webhook, and the screenshot stays here", async (t) => {
+  const chat = process.env.FEISHU_INTERNAL_CHAT_ID;
+  delete process.env.FEISHU_INTERNAL_CHAT_ID;
+  process.env.FEISHU_ALERT_WEBHOOK_URL = `https://open.feishu.cn/open-apis/bot/v2/hook/${T}`;
+  t.after(() => {
+    process.env.FEISHU_INTERNAL_CHAT_ID = chat!;
+    delete process.env.FEISHU_ALERT_WEBHOOK_URL;
+  });
+  const { id, file } = await submit();
+  const uploads = feishu.uploads;
+  assert.equal(await forwardFeedbackToFeishu(id), "sent");
+  const text = feishu.hooks.at(-1) ?? "";
+  assert.ok(text.includes(`反馈 #${id}`), "the report is addressed as itself");
+  assert.ok(text.includes(`反馈 ${T}-${n}`), "the content is carried over");
+  assert.ok(text.includes("页面："), "the page the reader reported from is there");
+  assert.ok(text.includes(`第 ${id} 条查看`), "a custom bot cannot take the picture: the message says where it is");
+  assert.equal(feishu.uploads, uploads, "no picture is uploaded for a webhook");
+  assert.ok(existsSync(file), "the screenshot stays on the server");
+  assert.deepEqual({ ...(await state(id)) }, { forwarded: true, forward_error: null, screenshot_key: `local:${path.basename(file)}` });
+});
+
+test("a webhook that refuses keeps the feedback waiting for the sweep", async (t) => {
+  const chat = process.env.FEISHU_INTERNAL_CHAT_ID;
+  delete process.env.FEISHU_INTERNAL_CHAT_ID;
+  process.env.FEISHU_ALERT_WEBHOOK_URL = `https://open.feishu.cn/open-apis/bot/v2/hook/${T}`;
+  t.after(() => {
+    process.env.FEISHU_INTERNAL_CHAT_ID = chat!;
+    delete process.env.FEISHU_ALERT_WEBHOOK_URL;
+  });
+  const { id } = await submit();
+  feishu.webhookFails = true;
+  await assert.rejects(forwardFeedbackToFeishu(id));
+  const waiting = await state(id);
+  assert.deepEqual([waiting.forwarded, waiting.forward_error?.startsWith("feishu feedback webhook")], [false, true]);
+  feishu.webhookFails = false;
+  assert.equal(await forwardFeedbackToFeishu(id), "sent");
 });
