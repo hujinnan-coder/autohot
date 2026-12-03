@@ -34,9 +34,14 @@ export async function correctReportClassification(tx: Tx, articleId: string, rea
       const moving = from[entriesKey]!.filter(e => e.itemId === articleId);
       from[entriesKey] = from[entriesKey]!.filter(e => e.itemId !== articleId);
       let target = groups.find(g => g[labelKey] === label);
-      if (!target) { target = { [labelKey]: label, [entriesKey]: [] }; groups.push(target); }
+      if (!target) {
+        target = { [labelKey]: label, [entriesKey]: [] };
+        if (!daily) target.summary = null;
+        groups.push(target);
+      }
       target[entriesKey]!.push(...moving);
-      if (!daily) { from.summary = null; target.summary = null; }
+      // Only the introduction of the section it left may refer to a removed entry.
+      if (!daily) from.summary = null;
     }
     const arranged = groups.filter(g => g[entriesKey]?.length).sort((a, b) => SECTION_ORDER.indexOf(a[labelKey]!) - SECTION_ORDER.indexOf(b[labelKey]!));
     if (daily) {

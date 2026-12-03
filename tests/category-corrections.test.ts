@@ -4,6 +4,7 @@
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { CATEGORIES } from "@aihot/industry/taxonomy";
 import { sql, closeDb } from "@aihot/backend/db";
 import { overrideFields } from "@aihot/backend/admin/content";
 import { upsertMaterial } from "@aihot/backend/content/materials";
@@ -78,4 +79,36 @@ test("category corrections revise every standard report atomically without selec
   const [restored] = await sql`SELECT content FROM reports WHERE kind='daily' AND key='2097-01-02'`;
   assert.equal(restored!.content.sections[0].label, "新车");
   assert.equal(restored!.content.metrics.modelsReleased, 1);
+});
+
+test("weekly and monthly corrections keep the introduction of the existing destination section", async () => {
+  const sourceId = `category-intro-${tag()}`;
+  const from = CATEGORIES.find(c => c.key === "new-car")!;
+  const target = CATEGORIES.find(c => c.key === "tech")!;
+  await sql`INSERT INTO sources (id,name,kind,tier,participation_mode) VALUES (${sourceId},'Category intro fixture','rss','T2','editorial')`;
+  const { articleId } = await upsertMaterial({ sourceId, url: `https://example.com/${sourceId}`, title: "电池技术更新", bodyText: "正文", bodyStatus: "ok", via: "fetch", publishedAt: new Date() });
+  await sql`INSERT INTO analyses (article_id,input_revision,origin,relevance,category,tags,title_zh,summary_zh,score,selected)
+    VALUES (${articleId},1,'rule','pass',${from.key},ARRAY['技术发布'],'电池技术更新','电池技术摘要',70,true)`;
+  await publishArticle(articleId, { releasedAt: new Date() });
+  const themes = [
+    { heading: from.section, summary: "新车栏目导读", storyRefs: [{ itemId: articleId }, { itemId: `${articleId}-car` }] },
+    { heading: target.section, summary: "技术栏目导读", storyRefs: [{ itemId: `${articleId}-tech` }] },
+  ];
+  const reportIds = [];
+  for (const kind of ["weekly", "monthly"]) {
+    const [report] = await sql<{ id: number }[]>`INSERT INTO reports (kind,key,window_start,window_end,content,generated_at)
+      VALUES (${kind},${sourceId},now(),now(),${sql.json({ themes })},now()) RETURNING id`;
+    reportIds.push(report!.id);
+  }
+
+  await overrideFields(articleId, { fields: { category: target.key }, version: 0, reason: "更正电池技术分类" }, "test-category");
+
+  const saved = await sql`SELECT content FROM reports WHERE id IN ${sql(reportIds)}`;
+  assert.equal(saved.length, 2);
+  for (const report of saved) {
+    assert.deepEqual(report.content.themes, [
+      { ...themes[0], summary: null, storyRefs: [{ itemId: `${articleId}-car` }] },
+      { ...themes[1], storyRefs: [{ itemId: `${articleId}-tech` }, { itemId: articleId }] },
+    ]);
+  }
 });
