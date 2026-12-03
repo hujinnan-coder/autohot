@@ -347,4 +347,4 @@ Automotive News（403）、BYDOTA（超时）。站长 2026-11-20 确认：连�
 
 ## 18. 精选健康日检（2026-12-03 起）
 
-每日 09:10「每日精选观察与查漏审计」automation 追加执行 `scripts/selection-health.sql`（scp 到生产 docker cp 进 aihot-db-1 后 psql 执行），四段输出追加到「门槛观察」小节：昨日归组延迟四档分布（same-fact 发布→判定）、无持卡行事实数（应恒 0，非 0 跑 `scripts/reseat-all.ts --apply`）、restates_others/fuller_source 新判定数（观察模型判定倾向）、当天进入精选事实数（对照 40 卡配额）与分日被裁数（`cut_by_cap` 段，配额调参依据）。
+每日 09:10「每日精选观察与查漏审计」automation 追加执行 `scripts/selection-health.sql`（scp 到生产 docker cp 进 aihot-db-1 后 psql 执行），各段输出追加到「门槛观察」小节：昨日归组延迟四档分布（same-fact 发布→判定）、无持卡行事实数（应恒 0，非 0 跑 `scripts/reseat-all.ts --apply`；该脚本 12-03 起按 `settleSeats` 的席位公式逐行判定，干跑的 `seat drift N / M` 同样可信，非 0 即重算）、restates_others/fuller_source 新判定数（观察模型判定倾向）、当天进入精选事实数（对照 40 卡配额）与分日被裁数（`cut_by_cap` 段，配额调参依据）、持卡稿被判「转述」的卡（近 30 天，第三列「转述稿压过更早的精选」应恒 0）、当事人帖昨日评分分布与「差一点（30–41）」清单（只记录，一周后复盘「当事人帖评分层豁免宽度」时看被挡掉的重要官宣；12-02 基线：213 条里 25 过线、20 差一点、125 低于 30）。
