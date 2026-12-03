@@ -26,6 +26,21 @@ async function article() {
   return (await upsertMaterial({ sourceId, url: `https://example.com/${tag()}`, title: "审查材料", bodyText: "正文", bodyStatus: "ok", via: "fetch", publishedAt: new Date() })).articleId;
 }
 
+test("overriding display tags keeps analyzed entities unless an editor sets them explicitly", async () => {
+  const id = await article();
+  await sql`INSERT INTO analyses (article_id, input_revision, origin, relevance, summary_zh, tags, subjects, selected)
+            VALUES (${id}, 1, 'rule', 'pass', '摘要', ARRAY['新车上市'], ARRAY['byd'], false)`;
+  await publishArticle(id);
+  const tags = async () => (await sql<{ tags: string[] }[]>`SELECT tags FROM publications WHERE article_id = ${id}`)[0]!.tags;
+  assert.deepEqual(await tags(), ["新车上市", "entity:byd"]);
+
+  await overrideFields(id, { fields: { tags: ["技术发布"] }, version: 0, reason: "更正显示标签" }, "test");
+  assert.deepEqual(await tags(), ["技术发布", "entity:byd"]);
+
+  await overrideFields(id, { fields: { tags: ["技术发布", "entity:geely"] }, version: 1, reason: "更正实体标签" }, "test");
+  assert.deepEqual(await tags(), ["技术发布", "entity:geely"]);
+});
+
 test("concurrent source intake creates one source for the same feed", async () => {
   const blocker = await sql.reserve();
   await blocker`BEGIN`;
