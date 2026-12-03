@@ -5,6 +5,9 @@ import { sql } from "../db.ts";
 export async function acquireWorkerInstance(
   { key = "worker_instance", waitMs = 540_000, intervalMs = 5000 }: { key?: string; waitMs?: number; intervalMs?: number } = {},
 ): Promise<{ release(): Promise<void> }> {
+  // The lock keeps one of the pool's connections for the worker's whole life; with a single connection
+  // nothing else the worker does could ever get one.
+  if (sql.options.max < 2) throw new Error(`DATABASE_POOL_MAX is ${sql.options.max}; the worker needs at least 2 because one connection holds its instance lock`);
   const reserved = await sql.reserve();
   const deadline = performance.now() + waitMs;
   let waiting = false;
