@@ -1,9 +1,11 @@
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { costsOverview, updateCostBudget, upsertCostPrice } from "@aihot/backend/admin/costs";
+import { costsOverview, updateCostBudget, updateCostHardCap, upsertCostPrice } from "@aihot/backend/admin/costs";
+import { Conflict } from "@aihot/backend/audit";
 import { costsCsv } from "@aihot/backend/admin/costs-export";
 import { closeDb, sql } from "@aihot/backend/db";
+import { readCostHardCap } from "@aihot/backend/providers/receipts";
 import { addDays, beijingAt, beijingDate } from "@aihot/contracts/time";
 
 const prefix = `test-admin-costs-${tag()}`;
@@ -11,6 +13,7 @@ const purpose = `${prefix}-purpose`;
 const services = {
   actual: `${prefix}-actual`, priced: `${prefix}-priced`, unpriced: `${prefix}-unpriced`, daily: `${prefix}-daily`,
   monthly: `${prefix}-monthly`, subjects: `${prefix}-subjects`, writable: `${prefix}-writable`, pipeline: `${prefix}-pipeline`,
+  opening: `${prefix}-opening`,
 };
 const deepseekModels = { midnight: `${prefix}-midnight`, periods: `${prefix}-periods` };
 const idleBudget = `${prefix}-idle`;
@@ -198,6 +201,18 @@ test("costs mark embeddings as local when the configured host is loopback", asyn
   assert.deepEqual((await costsOverview()).localServices, []);
   delete process.env.EMBEDDING_BASE_URL;
   assert.deepEqual((await costsOverview()).localServices, []);
+  // The name the provider runs under with a DashScope key: its own endpoint, when that is the local one.
+  const dashscope = process.env.DASHSCOPE_BASE_URL, own = process.env.EMBEDDING_API_KEY;
+  t.after(() => {
+    for (const [name, value] of [["DASHSCOPE_BASE_URL", dashscope], ["EMBEDDING_API_KEY", own]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  process.env.DASHSCOPE_BASE_URL = "http://127.0.0.1:11434/v1";
+  assert.deepEqual((await costsOverview()).localServices, ["dashscope"]);
+  process.env.EMBEDDING_API_KEY = "test-key";
+  assert.deepEqual((await costsOverview()).localServices, []);
 });
 
 test("cost budget persists cleared fields and forecasts from the current Beijing month", async (t) => {
@@ -271,15 +286,145 @@ test("top subjects merge article revisions and rank the ten most expensive subje
 
 test("price writes insert and replace a rate and return the price table", async () => {
   const service = services.writable;
-  const initial = { service, model: "", currency: "CNY", inputPerMtok: 0.75, cachedPerMtok: null, outputPerMtok: 2 };
+  const initial = { service, model: "", currency: "CNY", inputPerMtok: 0.75, cachedPerMtok: null, outputPerMtok: 2, perRequest: null };
   assert.deepEqual((await upsertCostPrice(initial, prefix)).find((row) => row.service === service), initial);
-  const updated = { ...initial, currency: "USD", inputPerMtok: null, cachedPerMtok: 0, outputPerMtok: 3.125 };
+  const updated = { ...initial, currency: "USD", inputPerMtok: null, cachedPerMtok: 0, outputPerMtok: 3.125, perRequest: 0.5 };
   const prices = await upsertCostPrice(updated, prefix);
   assert.deepEqual(prices.filter((row) => row.service === service), [updated]);
   assert.deepEqual((await costsOverview()).prices, prices);
   const changes = await sql`SELECT before, after FROM audit_log WHERE actor = ${prefix} AND action = 'costs.price'
     AND subject = ${`${service}/`} ORDER BY id`;
   assert.deepEqual([...changes], [{ before: null, after: initial }, { before: initial, after: updated }]);
+});
+
+test("the cost hard cap is set, cleared and audited, and the costs page shows the month, refusals and what it would refuse", async (t) => {
+  const keys = ["cost.hardCap", "cost.hardCap.refused"];
+  const previous = await sql<{ key: string; value: unknown; updated_by: string | null; updated_at: Date }[]>`SELECT * FROM settings WHERE key IN ${sql(keys)}`;
+  t.after(async () => {
+    await sql`DELETE FROM settings WHERE key IN ${sql(keys)}`;
+    for (const row of previous) {
+      await sql`INSERT INTO settings (key, value, updated_by, updated_at) VALUES (${row.key}, ${sql.json(row.value as never)}, ${row.updated_by}, ${row.updated_at})`;
+    }
+  });
+  // The saving dates its month with the database clock unless told: this test names its own instant.
+  const now = +beijingAt("2030-06-12", "10:00");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const service = services.monthly;
+  const id = await receipt(service, "capped");
+  await sql`INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status, started_at, reserved_cny, settled_cny)
+    VALUES
+      (${id}, 1, ${service}, 'capped', 'received', ${beijingAt("2030-06-10", "10:00")}, 4, 2.5),
+      (${id}, 2, ${service}, 'capped', 'pending', ${beijingAt("2030-06-12", "09:00")}, 1, NULL),
+      (${id}, 3, ${service}, 'capped', 'unknown', ${beijingAt("2030-06-11", "10:00")}, 0.5, NULL),
+      (${id}, 4, ${service}, 'capped', 'received', ${beijingAt("2030-05-31", "23:59")}, 99, 99)`;
+
+  const initial = { monthlyCNY: 3000, usdCny: 7.2 };
+  assert.deepEqual(await updateCostHardCap(initial, prefix, now), initial);
+  const cleared = { monthlyCNY: null, usdCny: 7.2 };
+  assert.deepEqual(await updateCostHardCap({ usdCny: 7.2 }, prefix, now), cleared);
+  await updateCostHardCap(initial, prefix, now);
+  const changes = await sql`SELECT before, after FROM audit_log WHERE actor = ${prefix} AND action = 'costs.hardCap' ORDER BY id`;
+  assert.deepEqual([...changes].map(({ before, after }) => ({ before, after })), [
+    { before: null, after: initial }, { before: initial, after: cleared }, { before: cleared, after: initial },
+  ]);
+  assert.equal((await readCostHardCap())?.monthlyCNY, 3000);
+
+  const refusal = { month: "2030-06", refusals: 3, firstAt: "2030-06-11T02:00:00.000Z", lastAt: "2030-06-12T01:30:00.000Z", reasons: { month: 2, unpriced: 1 }, services: { jina: 3 } };
+  await sql`INSERT INTO settings (key, value) VALUES ('cost.hardCap.refused', ${sql.json(refusal as never)})`;
+  const { hardCap } = await costsOverview(1);
+  // Settled this month, plus what is still reserved (in flight, or unknown): last month's ¥99 is not counted.
+  assert.deepEqual({ ...hardCap, blockers: hardCap.blockers.filter((b) => b.reason === "rate") }, {
+    monthlyCNY: 3000, usdCny: 7.2, openingCNY: 0, openingUnpriced: 0, settledCNY: 2.5, reservedCNY: 1.5, refused: refusal, blockers: [],
+  });
+  await sql`UPDATE settings SET value = ${sql.json({ ...refusal, month: "2030-05" } as never)} WHERE key = 'cost.hardCap.refused'`;
+  assert.equal((await costsOverview(1)).hardCap.refused, null, "an old month's refusals are not this month's");
+
+  // A model called today, priced in USD, is refused while the cap has no rate for USD.
+  const usd = await receipt(service, "usd-model");
+  await sql`INSERT INTO service_prices (service, model, currency, input_per_mtok, output_per_mtok) VALUES (${service}, 'usd-model', 'USD', 1, 1)`;
+  await sql`INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status, usage)
+    VALUES (${usd}, 1, ${service}, 'usd-model', 'received', '{"prompt_tokens":10}')`;
+  await updateCostHardCap({ monthlyCNY: 3000 }, prefix, now);
+  assert.deepEqual((await costsOverview(1)).hardCap.blockers.filter((b) => b.service === service && b.model === "usd-model"), [{ service, model: "usd-model", reason: "rate" }]);
+  await updateCostHardCap(initial, prefix, now);
+  assert.deepEqual((await costsOverview(1)).hardCap.blockers.filter((b) => b.service === service && b.model === "usd-model"), []);
+
+  // Jina without an API key is its free tier: nothing to reserve, so a missing ceiling does not block it.
+  const jina = await receipt("jina", null, `${prefix}-jina`);
+  await sql`INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status) VALUES (${jina}, 1, 'jina', NULL, 'received')`;
+  assert.deepEqual((await costsOverview(1)).hardCap.blockers.filter((b) => b.service === "jina"), []);
+  process.env.JINA_API_KEY = "test-key";
+  try {
+    assert.deepEqual((await costsOverview(1)).hardCap.blockers.filter((b) => b.service === "jina"), [{ service: "jina", model: null, reason: "unpriced" }]);
+  } finally {
+    delete process.env.JINA_API_KEY;
+  }
+});
+
+test("switching the cap on counts what the month has already cost without it, and says so when that is in USD without a rate", async (t) => {
+  const keys = ["cost.hardCap", "cost.hardCap.opening"];
+  const previous = await sql<{ key: string; value: unknown; updated_by: string | null; updated_at: Date }[]>`SELECT * FROM settings WHERE key IN ${sql(keys)}`;
+  t.after(async () => {
+    await sql`DELETE FROM settings WHERE key IN ${sql(keys)}`;
+    for (const row of previous) {
+      await sql`INSERT INTO settings (key, value, updated_by, updated_at) VALUES (${row.key}, ${sql.json(row.value as never)}, ${row.updated_by}, ${row.updated_at})`;
+    }
+  });
+  const now = +beijingAt("2031-03-12", "10:00");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const service = services.opening;
+  const id = await receipt(service, "m");
+  await sql`INSERT INTO service_prices (service, model, currency, input_per_mtok) VALUES (${service}, 'm', 'CNY', 1)`;
+  // ¥3 of tokens this month and ¥2 in February, both with no cap set; one still in flight costs nothing yet.
+  await sql`INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status, started_at, usage)
+    VALUES (${id}, 1, ${service}, 'm', 'received', ${beijingAt("2031-03-11", "09:00")}, '{"prompt_tokens":3000000,"completion_tokens":0}'),
+           (${id}, 2, ${service}, 'm', 'received', ${beijingAt("2031-02-20", "09:00")}, '{"prompt_tokens":2000000,"completion_tokens":0}'),
+           (${id}, 3, ${service}, 'm', 'pending', ${beijingAt("2031-03-12", "09:59")}, NULL)`;
+  const counted = async () => { const { hardCap } = await costsOverview(1); return [hardCap.openingCNY, hardCap.settledCNY, hardCap.reservedCNY]; };
+  assert.deepEqual(await counted(), [0, 0, 0], "no cap set: nothing is counted");
+  // Tokens no price covers cannot be put in a figure: counted apart, and said so on the page.
+  const unpriced = await receipt(`${prefix}-unpriced-call`, "m");
+  await sql`INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status, started_at, usage)
+    VALUES (${unpriced}, 1, ${`${prefix}-unpriced-call`}, 'm', 'received', ${beijingAt("2031-03-11", "12:00")}, '{"prompt_tokens":7000000,"completion_tokens":0}')`;
+
+  assert.deepEqual(await updateCostHardCap({ monthlyCNY: 10, usdCny: 7.2 }, prefix, now), { monthlyCNY: 10, usdCny: 7.2 });
+  const [opening] = await sql<{ value: { month: string; cny: number; unpriced: number; unbounded: number } }[]>`SELECT value FROM settings WHERE key = 'cost.hardCap.opening'`;
+  // The attempt still in flight has no saved bound to reserve from: it is counted apart, not refused.
+  assert.deepEqual({ ...opening!.value, unbounded: Math.min(1, opening!.value.unbounded) }, { month: "2031-03", cny: 3, unpriced: 1, unbounded: 1 });
+  assert.deepEqual(await counted(), [3, 3, 0], "the month's earlier spend counts as settled, the unpriced call not");
+  assert.equal((await costsOverview(1)).hardCap.openingUnpriced, 1);
+
+  // A USD cost this month and no rate: the saving is refused, and nothing was changed.
+  await sql`INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status, started_at, cost, currency, cost_basis)
+    VALUES (${id}, 4, ${service}, 'm', 'received', ${beijingAt("2031-03-11", "10:00")}, 2, 'USD', 'actual')`;
+  await assert.rejects(updateCostHardCap({ monthlyCNY: 10 }, prefix, now), Conflict);
+  assert.equal((await readCostHardCap())?.usdCny, 7.2);
+  // With the rate: ¥3 + 2 × 7.2.
+  await updateCostHardCap({ monthlyCNY: 10, usdCny: 7.2 }, prefix, now);
+  assert.equal((await counted())[0], 17.4);
+  // Cleared: nothing is counted and the opening goes.
+  await updateCostHardCap({ usdCny: 7.2 }, prefix, now);
+  assert.deepEqual(await counted(), [0, 0, 0], "cleared: nothing is counted");
+  assert.equal((await sql`SELECT 1 FROM settings WHERE key = 'cost.hardCap.opening'`).length, 0);
+});
+
+test("a price is kept to the millionth, a per-request ceiling is not lost to rounding, and an added row cannot overwrite one that exists", async (t) => {
+  const service = `${prefix}-added`;
+  const blank = { service, model: "", currency: "CNY", inputPerMtok: null, cachedPerMtok: null, outputPerMtok: null, perRequest: null };
+  t.after(() => sql`DELETE FROM service_prices WHERE service = ${service}`);
+  // Added: a row with no rates yet.
+  assert.ok((await upsertCostPrice({ ...blank, createOnly: true }, prefix)).some((p) => p.service === service && p.perRequest === null));
+  // Added again: refused, and the row keeps what was entered on it since.
+  await upsertCostPrice({ ...blank, perRequest: 0.5 }, prefix);
+  await assert.rejects(upsertCostPrice({ ...blank, createOnly: true }, prefix), Conflict);
+  // A rate the column would keep as another number, or as nothing, is refused rather than quietly changed.
+  for (const bad of [{ inputPerMtok: 1.2345678 }, { perRequest: 0.0000004 }, { perRequest: 0 }]) {
+    await assert.rejects(upsertCostPrice({ ...blank, ...bad }, prefix));
+  }
+  const [row] = await sql<{ input_per_mtok: number | null; per_request: number | null }[]>`SELECT input_per_mtok, per_request FROM service_prices WHERE service = ${service}`;
+  assert.deepEqual({ ...row }, { input_per_mtok: null, per_request: 0.5 });
+  // The cap itself is bounded to what the attempt columns can hold.
+  await assert.rejects(updateCostHardCap({ monthlyCNY: 1e9 }, prefix));
 });
 
 test("output KPIs count distinct selections and reports and isolate article pipeline spend", async (t) => {

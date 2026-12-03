@@ -581,6 +581,35 @@ test("the monthly forecast compares each currency with its budget and sends once
   }
 });
 
+test("refusals by the cost hard cap are told once a Beijing day, and again only for refusals since the last telling", async () => {
+  const day = "2024-05-10";
+  const key = "cost.hardcap.2024-05";
+  const refusal = { month: "2024-05", refusals: 4, firstAt: beijingAt(addDays(day, -1), "08:00").toISOString(), lastAt: beijingAt(day, "00:05").toISOString(), reasons: { month: 3, unpriced: 1 }, services: { jina: 3, deepseek: 1 } };
+  const set = (value: object) => sql`INSERT INTO settings (key, value) VALUES ('cost.hardCap.refused', ${sql.json(value as never)})
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+  const title = async () => (await sql<{ title: string }[]>`SELECT value->${key}::text->>'title' AS title FROM settings WHERE key = 'alerts.state'`)[0]?.title;
+  try {
+    await sql`INSERT INTO settings (key, value) VALUES ('cost.hardCap', ${sql.json({ monthlyCNY: 3000, usdCny: null })})
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+    await set(refusal);
+    assert.deepEqual(await costAlertsAt(day), [key]);
+    assert.equal(await title(), "本月付费额度到了硬上限，付费调用被拒发");
+    assert.deepEqual(await costAlertsAt(day, "23:50"), []);
+    // The next day, with no refusal since: not told again. The prices may have been entered, or the cap raised.
+    assert.deepEqual(await costAlertsAt(addDays(day, 1)), []);
+    // A refusal since the last telling is.
+    await set({ ...refusal, refusals: 5, reasons: { month: 4, unpriced: 1 }, lastAt: beijingAt(addDays(day, 1), "08:00").toISOString() });
+    assert.deepEqual(await costAlertsAt(addDays(day, 2)), [key]);
+    // Only what the cap could not price: said in its own words.
+    await set({ ...refusal, refusals: 7, reasons: { unpriced: 6, rate: 1 }, lastAt: beijingAt(addDays(day, 2), "08:00").toISOString() });
+    assert.deepEqual(await costAlertsAt(addDays(day, 3)), [key]);
+    assert.equal(await title(), "硬上限开着，但有调用算不出费用上界、发不出去");
+  } finally {
+    await sql`DELETE FROM settings WHERE key IN ('cost.hardCap', 'cost.hardCap.refused')`;
+    await sql`UPDATE settings SET value = value - ${key}::text WHERE key = 'alerts.state'`;
+  }
+});
+
 test("a deliberately dropped delivery closes without claiming successful delivery", async () => {
   const now = Date.now();
   const [d] = await sql<{ id: number }[]>`INSERT INTO deliveries(target_key,subject_kind,subject_id,dedupe_key,status)

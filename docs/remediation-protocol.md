@@ -55,7 +55,8 @@
 **后端语义**
 - `later` 级告警只进 09:00 摘要（`sendDigest`），不即时发送；新 finding 必须按级别选对通道。
 - `Finding` 的 `impact/heals/action/detail` 全是可选字段；`formatAlert` 只渲染前三个，`detail` 只进摘要。
-- `service_prices` 没有 `per_request` 列（`0051` 已删）；`cost` 列语义是供应商返回的实际费用，不回填估算值。
+- `service_prices.per_request` 自迁移 `0212`（2026-12-04）起存在：`0051` 以没人用删过，月度硬上限加回来，存按次计费服务的单次上界（大于 0、最多 6 位小数，或空）；`cost` 列：模型调用留空由单价估算，Jina/SocialData/大家拉存调用方或供应商给的数额（`cost_basis` 区分 actual 与 estimated）。
+- 月度金额硬上限（`settings` 的 `cost.hardCap`，默认关）：`providers/receipts.ts` 发送前按 `CostBound` 预留（`receipt_attempts.reserved_cny`，金额在 SQL numeric 里算、向上取到百万分之一元）、回执后结算（`settled_cny`，按量计价的不超过预留；按次计价的按调用方记录的费用，可能高于单次上界）；月度判断一律在 `cost:hardCap` 事务锁内、用数据库时钟和 numeric 比较；结果未知、5xx、408 与过滤截断保持预留，只有 4xx（408 除外）/未发出退回；人工放行选「未计费」才退；不花钱的调用（`FREE`）不参与月度比较；开启时（`admin/costs.ts`）把本月已花记为期初（`cost.hardCap.opening`），并给在途与未知的旧请求按回执里保存的 `costBound` 补预留。
 - BLOCK 内容默认投影 withdrawn，但管理员的收录决策（`seo_indexed_at`）与 `override.visibility` 同级优先。
 - 归组必须串行：`stories`/`facts` 无唯一约束，`localConcurrency: 1` 是唯一保护。
 - 日报窗口边界是出刊时间 07:00，不是午夜。

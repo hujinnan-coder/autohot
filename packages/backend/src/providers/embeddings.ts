@@ -8,7 +8,7 @@ import { config, credential } from "../config.ts";
 import { sql } from "../db.ts";
 import { sha256 } from "../lib/ids.ts";
 import { z } from "zod";
-import { assertAccepted, completeReceipt, ModelOutputError, ModelUnavailableError, paidRequest, rejectReceivedResponse } from "./receipts.ts";
+import { assertAccepted, completeReceipt, FREE, ModelOutputError, ModelUnavailableError, paidRequest, rejectReceivedResponse } from "./receipts.ts";
 
 const own = !!credential("models", "EMBEDDING_API_KEY");
 export const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || (own ? "text-embedding-3-small" : "text-embedding-v4");
@@ -29,7 +29,10 @@ async function embedBatch(texts: string[], subject: string, attemptTag?: string)
   const base = own ? credential("models", "EMBEDDING_BASE_URL") ?? "https://api.openai.com/v1" : credential("models", "DASHSCOPE_BASE_URL") ?? "https://dashscope.aliyuncs.com/compatible-mode/v1";
   const key = own ? credential("models", "EMBEDDING_API_KEY") : credential("models", "DASHSCOPE_API_KEY");
   if (!key) throw new ModelUnavailableError("EMBEDDING_API_KEY (or DASHSCOPE_API_KEY) missing");
-  const request = { service: SERVICE, model: EMBEDDING_MODEL, purpose: "embedding", subject, identity: { model: EMBEDDING_MODEL, dims: EMBEDDING_DIMS, texts: texts.map((t) => sha256(t)) }, requestSummary: { count: texts.length }, attemptTag };
+  // A loopback endpoint (a local model) charges nothing; a cloud one by its input tokens, never more than their bytes.
+  const local = ["127.0.0.1", "localhost", "[::1]"].includes(URL.parse(base)?.hostname ?? "");
+  const request = { service: SERVICE, model: EMBEDDING_MODEL, purpose: "embedding", subject, identity: { model: EMBEDDING_MODEL, dims: EMBEDDING_DIMS, texts: texts.map((t) => sha256(t)) }, requestSummary: { count: texts.length }, attemptTag,
+    costBound: local ? FREE : { inputTokens: texts.reduce((bytes, text) => bytes + Buffer.byteLength(text, "utf8") + 64, 0), maxOutputTokens: 0 } };
   const call = async () => {
     const res = await fetch(`${base.replace(/\/$/, "")}/embeddings`, {
       method: "POST",

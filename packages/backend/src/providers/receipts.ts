@@ -7,19 +7,31 @@
 //    caller. ops.recover releases it once after 30 minutes (operations/recover.ts), so a lost answer
 //    costs at most one repeat; after that it waits for the admin. A primary handed to a backup stays
 //    unknown for billing and is not automatically released or sent again.
+// 5. With the monthly cost hard cap set (settings cost.hardCap, the admin costs page), every service draws
+//    on one allowance per Beijing calendar month. Before sending, the request reserves the most it can cost
+//    by what is known then; the receipt settles it to what it did cost, never above the reservation. A
+//    request the provider turned away (a 4xx answer) releases its reservation; any other failure or an
+//    unknown outcome keeps it, since it may have been billed. An answer already received is reused without
+//    reserving or charging again. A request admitted while no cap was set and answered under one is
+//    accounted for when its answer arrives.
+import { addDays, beijingDate, beijingMidnight, monthRange } from "@aihot/contracts/time";
 import { sql, type Db } from "../db.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { shutdownSignal } from "../lib/shutdown.ts";
+import { priceFor, type ServicePrice } from "./pricing.ts";
 
 /** The text of a spent budget's error; with `%` for both parts it is the LIKE pattern that finds every saved one. */
 export const budgetMessage = (service: string, window: string) => `Budget for ${service} exhausted (${window})`;
 
 export class BudgetExceededError extends Error {
   readonly service: string;
+  /** The limit that refused: a request-count window (minute, hour, day), the provider stop, or one of the cost cap's reasons. */
+  readonly window: string;
   readonly retryAfterSeconds: number;
   constructor(service: string, window: string, retryAfterSeconds: number) {
     super(budgetMessage(service, window));
     this.service = service;
+    this.window = window;
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }
@@ -164,6 +176,23 @@ export interface CallOutcome {
   cost?: { amount: number; currency: string; basis: "actual" | "estimated" } | null;
 }
 
+/**
+ * What bounds the cost of one request by what is known before it is sent. The cost hard cap reserves
+ * against it; a request without one is not sent while the cap is set, because nothing bounds its cost.
+ */
+export type CostBound =
+  /** Priced by tokens: at most `inputTokens` in and `maxOutputTokens` out, at the prices of the service and model. */
+  | { inputTokens: number; maxOutputTokens: number }
+  /** Priced per request: at most the per-request ceiling entered for the service (service_prices.per_request). */
+  | { perRequest: true }
+  /** Nothing is charged for it (a local model). */
+  | { free: true };
+
+/** The bound of a service priced per request. */
+export const PER_REQUEST: CostBound = { perRequest: true };
+/** The bound of a call nothing is charged for: a local model, a service's free tier. */
+export const FREE: CostBound = { free: true };
+
 export interface ReceiptRequest {
   service: string;
   model?: string | null;
@@ -177,6 +206,7 @@ export interface ReceiptRequest {
   attemptTag?: string;
   /** A backup request continues this logical request without resending its unknown primary (marked on the primary). */
   fallbackFor?: string;
+  costBound?: CostBound;
 }
 
 export interface ReceiptResult {
@@ -257,6 +287,301 @@ async function checkBudget(tx: Db, service: string, model?: string | null): Prom
   if (c.day >= budget.per_day) throw new BudgetExceededError(service, "day", 3600);
 }
 
+/** The monthly cost hard cap (settings `cost.hardCap`, set on the admin costs page). */
+export interface CostHardCap {
+  /** The most every paid service together may cost in one Beijing calendar month, in CNY. */
+  monthlyCNY: number;
+  /** CNY per USD, as the operator entered it; a call priced in USD is refused while it is unset. */
+  usdCny: number | null;
+}
+
+const HARD_CAP_KEY = "cost.hardCap";
+/**
+ * What the current month had cost before the cap was switched on (admin/costs.ts writes it when the cap
+ * is saved): attempts made with no cap set carry no reservation, so their spend is counted from here.
+ */
+const HARD_CAP_OPENING_KEY = "cost.hardCap.opening";
+/**
+ * Every decision against the cap holds this transaction lock: admitting a request, saving the cap, and
+ * accounting for a request that was in flight when the cap was switched on. It is taken before any
+ * receipt row: the first request of a fallback updates the receipt of the call it backs up, which a retry
+ * of that call holds while it waits here.
+ */
+const HARD_CAP_LOCK = "cost:hardCap";
+/** Why and how often the cap refused to send, for the alert layer (operations/alerts.ts). */
+export const HARD_CAP_REFUSED_KEY = "cost.hardCap.refused";
+/** The windows a refusal by the cap carries: the month's allowance is spent, or the cost of this request cannot be known. */
+const CAP_WINDOWS: ReadonlySet<string> = new Set(["month", "unpriced", "rate"]);
+
+export interface CostCapRefusal {
+  month: string;
+  refusals: number;
+  firstAt: string;
+  lastAt: string;
+  /** Refusals by reason: month (the allowance is spent), unpriced (no bound or price), rate (USD without a rate). */
+  reasons: Record<string, number>;
+  services: Record<string, number>;
+}
+
+/** Null while no cap is set: nothing is reserved and every call goes as before. */
+export async function readCostHardCap(db: Db = sql): Promise<CostHardCap | null> {
+  const [row] = await db<{ value: { monthlyCNY?: number | null; usdCny?: number | null } }[]>`SELECT value FROM settings WHERE key = ${HARD_CAP_KEY}`;
+  const monthlyCNY = row?.value.monthlyCNY;
+  if (typeof monthlyCNY !== "number" || !(monthlyCNY > 0)) return null;
+  const usdCny = row!.value.usdCny;
+  return { monthlyCNY, usdCny: typeof usdCny === "number" && usdCny > 0 ? usdCny : null };
+}
+
+/**
+ * The cap's lock, held to the end of the transaction, and the cap as it stands under it: null when none
+ * is set. For whoever changes what the month counts (the cap itself, or the spend of a request that
+ * started without a reservation).
+ */
+export async function lockCostHardCap(tx: Db): Promise<CostHardCap | null> {
+  await tx`SELECT pg_advisory_xact_lock(hashtext(${HARD_CAP_LOCK}))`;
+  return readCostHardCap(tx);
+}
+
+/** The same for admitting a request: no lock at all while no cap is set, so a deployment without the cap runs as before. */
+async function lockCostHardCapIfSet(tx: Db): Promise<CostHardCap | null> {
+  if (!(await readCostHardCap(tx))) return null;
+  // It may have been set, changed or cleared while the lock was waited for.
+  return lockCostHardCap(tx);
+}
+
+/** [start, end) of the Beijing calendar month `now` falls in. */
+function beijingMonth(now: Date): { start: Date; end: Date } {
+  const range = monthRange(beijingDate(now).slice(0, 7))!;
+  return { start: beijingMidnight(range.start), end: beijingMidnight(addDays(range.end, 1)) };
+}
+
+/**
+ * Rounds up to the millionth of a yuan, the precision the columns keep. A double's own error is not
+ * rounded up with it (0.01 × 7.2 is a hair above 0.072 in binary and is not a millionth more); for
+ * amounts that must be exact whatever their size, cnyCeil6 does the arithmetic in the database.
+ */
+export const ceil6 = (amount: number) => (Number.isFinite(amount) && amount > 0 ? Math.ceil(amount * 1e6 - 1e-6) / 1e6 : 0);
+
+/**
+ * The month the cap counts, placed by the database clock (or by `now`): its [start, end) and what it
+ * had cost before the cap was switched on. started_at is written with the database clock too, so a
+ * request is counted in the month its row names even when the two are written either side of midnight.
+ */
+async function capMonth(db: Db, now?: Date): Promise<{ now: Date; start: Date; end: Date; openingCNY: number }> {
+  now ??= (await db<{ now: Date }[]>`SELECT now() AS now`)[0]!.now;
+  const { start, end } = beijingMonth(now);
+  const [opening] = await db<{ value: { month: string; cny?: number } }[]>`SELECT value FROM settings WHERE key = ${HARD_CAP_OPENING_KEY}`;
+  const thisMonth = opening?.value.month === beijingDate(now).slice(0, 7) ? opening.value : null;
+  return { now, start, end, openingCNY: typeof thisMonth?.cny === "number" && thisMonth.cny > 0 ? ceil6(thisMonth.cny) : 0 };
+}
+
+/**
+ * The month's CNY so far: settled attempts at what they cost plus what was spent before the cap was
+ * switched on, and the rest (in flight, or of unknown outcome) at what they reserved.
+ */
+export async function costCapMonthSpend(db: Db = sql, now?: Date): Promise<{ start: Date; end: Date; openingCNY: number; settledCNY: number; reservedCNY: number }> {
+  const { start, end, openingCNY } = await capMonth(db, now);
+  const [row] = await db<{ settled: number; reserved: number }[]>`
+    SELECT coalesce(sum(settled_cny), 0)::float8 AS settled,
+           coalesce(sum(reserved_cny) FILTER (WHERE settled_cny IS NULL), 0)::float8 AS reserved
+    FROM receipt_attempts
+    WHERE origin = 'live' AND reserved_cny IS NOT NULL AND started_at >= ${start} AND started_at < ${end}`;
+  return { start, end, openingCNY, settledCNY: row!.settled + openingCNY, reservedCNY: row!.reserved };
+}
+
+/** A service_prices row with its rates as decimal text, for arithmetic that stays exact. */
+type PricedRow = ServicePrice & { input_text: string | null; cached_text: string | null; output_text: string | null; per_request_text: string | null };
+
+/** The price row that applies to `service` and `model` (the model's own, else the service-wide one). */
+async function pricedRow(tx: Db, service: string, model: string | null): Promise<PricedRow | undefined> {
+  const rows = await tx<PricedRow[]>`
+    SELECT p.*, p.input_per_mtok::text AS input_text, p.cached_per_mtok::text AS cached_text,
+           p.output_per_mtok::text AS output_text, p.per_request::text AS per_request_text
+    FROM service_prices p WHERE p.service = ${service} AND p.model IN (${model ?? ""}, '')`;
+  return rows.find((row) => row === priceFor(rows, service, model));
+}
+
+/** CNY per unit of a currency, as decimal text: 1 for CNY, the saved rate for USD, refused without one. */
+function rateText(service: string, currency: string, usdCny: number | null): string {
+  if (currency === "CNY") return "1";
+  if (currency === "USD" && usdCny !== null) return String(usdCny);
+  throw new BudgetExceededError(service, "rate", 3600);
+}
+
+/**
+ * `tokens × rate per million`, summed over the terms and times `rate`, rounded up to the millionth of
+ * a yuan: the database's exact decimals, not a double's (10,000.10 × 7.9 comes out a hair above
+ * 79,000.79 in binary, and a hair above is a refusal for a request that fits exactly).
+ */
+async function cnyCeil6(tx: Db, terms: ReadonlyArray<readonly [number, string]>, rate: string): Promise<number> {
+  const [row] = await tx<{ amount: number }[]>`
+    SELECT ceil(coalesce(sum(t.tokens::numeric * t.rate::numeric), 0) * ${rate}::numeric)::float8 / 1e6 AS amount
+    FROM unnest(${terms.map(([tokens]) => tokens)}::numeric[], ${terms.map(([, per]) => per)}::text[]) AS t(tokens, rate)`;
+  return row!.amount;
+}
+
+/** Whether a bound read back from a saved request is one of the three kinds this file writes. */
+function isCostBound(value: unknown): value is CostBound {
+  if (!value || typeof value !== "object") return false;
+  const bound = value as Record<string, unknown>;
+  return bound.free === true || bound.perRequest === true
+    || (typeof bound.inputTokens === "number" && typeof bound.maxOutputTokens === "number");
+}
+
+/**
+ * The most one request can cost in CNY, from what is known before it is sent. A token-priced call takes
+ * its input bound at the dearer of the entered input rates (a cached token is never charged more than
+ * that) and its output cap at the list price: the off-peak discount is not counted on, so the cap is
+ * reached no later than the bill. A per-request service takes the per-request ceiling the operator
+ * entered. Refused when that cannot be known: no bound, no price, or USD without a rate. Nothing, for
+ * a request whose bound says nothing is charged for it.
+ */
+async function mostCny(tx: Db, req: Pick<ReceiptRequest, "service" | "model" | "costBound">, cap: CostHardCap): Promise<number> {
+  const bound = req.costBound;
+  if (!bound) throw new BudgetExceededError(req.service, "unpriced", 3600);
+  if ("free" in bound) return 0;
+  if ("perRequest" in bound) {
+    const price = await pricedRow(tx, req.service, null);
+    if (!price?.per_request_text) throw new BudgetExceededError(req.service, "unpriced", 3600);
+    // The ceiling is per request: a million of them at the same figure is it in yuan.
+    return cnyCeil6(tx, [[1_000_000, price.per_request_text]], rateText(req.service, price.currency, cap.usdCny));
+  }
+  const price = await pricedRow(tx, req.service, req.model ?? null);
+  const input = !price?.input_text ? null
+    : price.cached_text && Number(price.cached_text) > Number(price.input_text) ? price.cached_text : price.input_text;
+  if ((bound.inputTokens > 0 && input === null) || (bound.maxOutputTokens > 0 && !price?.output_text)) {
+    throw new BudgetExceededError(req.service, "unpriced", 3600);
+  }
+  return cnyCeil6(tx, [[bound.inputTokens, input ?? "0"], [bound.maxOutputTokens, price!.output_text ?? "0"]], rateText(req.service, price!.currency, cap.usdCny));
+}
+
+/**
+ * What the request reserves against the cost hard cap before it is sent, in CNY. The caller holds the
+ * cap's lock and the cap as read under it. The comparison is the database's, in exact decimals, over
+ * the reservation rounded up to the precision of its column: a request that fits exactly is not
+ * refused, and what is stored is never below what was admitted. A refusal is re-checked in an hour,
+ * like a spent day: what is in flight may settle below its reservation, and the operator may raise the
+ * cap. A request nothing is charged for is not compared at all: the cap does not stop what is free.
+ */
+async function reserveForCap(tx: Db, req: ReceiptRequest, cap: CostHardCap): Promise<number> {
+  const reserved = await mostCny(tx, req, cap);
+  if (reserved === 0) return 0;
+  const { start, end, openingCNY } = await capMonth(tx);
+  const [row] = await tx<{ over: boolean }[]>`
+    SELECT (coalesce(sum(a.settled_cny), 0) + coalesce(sum(a.reserved_cny) FILTER (WHERE a.settled_cny IS NULL), 0)
+            + ${openingCNY.toFixed(6)}::numeric + ${reserved.toFixed(6)}::numeric) > ${String(cap.monthlyCNY)}::numeric AS over
+    FROM receipt_attempts a
+    WHERE a.origin = 'live' AND a.reserved_cny IS NOT NULL AND a.started_at >= ${start} AND a.started_at < ${end}`;
+  if (row!.over) throw new BudgetExceededError(req.service, "month", 3600);
+  return reserved;
+}
+
+/**
+ * Gives their reservation to the month's attempts that have none and are not finished: sent while no
+ * cap was set, still in flight or of an unknown outcome. From the moment the cap is switched on they
+ * hold what they can cost, like any other request. Their bound is the one saved with the request;
+ * attempts older than that (none saved) are only counted, as nothing can bound them now. Refused, as
+ * a request would be, when a saved bound cannot be priced: the saving is not done then.
+ */
+export async function reserveUnreservedAttempts(tx: Db, start: Date, cap: CostHardCap): Promise<{ reserved: number; unbounded: number }> {
+  const rows = await tx<{ id: number; service: string; model: string | null; bound: unknown }[]>`
+    SELECT a.id, r.service, r.model, r.request->'costBound' AS bound
+    FROM receipt_attempts a JOIN receipts r ON r.id = a.receipt_id
+    WHERE a.origin = 'live' AND a.reserved_cny IS NULL AND a.status IN ('pending', 'unknown') AND a.started_at >= ${start}`;
+  let unbounded = 0;
+  for (const row of rows) {
+    if (!isCostBound(row.bound)) {
+      unbounded += 1;
+      continue;
+    }
+    const reserved = await mostCny(tx, { service: row.service, model: row.model, costBound: row.bound }, cap);
+    await tx`UPDATE receipt_attempts SET reserved_cny = ${reserved} WHERE id = ${row.id}`;
+  }
+  return { reserved: rows.length - unbounded, unbounded };
+}
+
+/** Notes a refusal by the cap for the alert layer: this Beijing month's count, by reason and by service. */
+async function noteCapRefusal(req: ReceiptRequest, error: BudgetExceededError): Promise<void> {
+  await sql.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtext(${HARD_CAP_REFUSED_KEY}))`;
+    // Read once the count is this transaction's to change, so a refusal noted later never carries an earlier time.
+    const now = new Date().toISOString();
+    const [row] = await tx<{ value: CostCapRefusal }[]>`SELECT value FROM settings WHERE key = ${HARD_CAP_REFUSED_KEY}`;
+    const month = beijingDate(now).slice(0, 7);
+    const value: CostCapRefusal = row?.value.month === month ? row.value : { month, refusals: 0, firstAt: now, lastAt: now, reasons: {}, services: {} };
+    value.refusals += 1;
+    value.lastAt = now;
+    value.reasons[error.window] = (value.reasons[error.window] ?? 0) + 1;
+    value.services[req.service] = (value.services[req.service] ?? 0) + 1;
+    await tx`INSERT INTO settings (key, value, updated_by) VALUES (${HARD_CAP_REFUSED_KEY}, ${tx.json(value as never)}, 'receipts')
+             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+  });
+}
+
+/** The rate saved with the cap, also while no cap is set: a reservation made under it is settled at it whatever the cap is now. */
+async function savedUsdCny(tx: Db): Promise<number | null> {
+  const [row] = await tx<{ value: { usdCny?: number | null } }[]>`SELECT value FROM settings WHERE key = ${HARD_CAP_KEY}`;
+  const rate = row?.value.usdCny;
+  return typeof rate === "number" && rate > 0 ? rate : null;
+}
+
+/**
+ * What the attempt cost in CNY once its outcome is known, never more than it reserved, and settled by
+ * what the answer says whatever the cap is now: a reservation made under it stays accounted for. A
+ * token-priced answer is settled by its usage at the entered prices, and only when those price the
+ * whole of it: a rate the reservation needed that has been withdrawn since, or (for a call with output
+ * to pay for) a usage without its output count, leaves the reservation standing rather than guessing
+ * low. What the provider reports is taken as it comes, within reason: no negative counts, and no more
+ * cached tokens than input tokens. A per-request service is settled by the cost the caller recorded,
+ * which may be above the ceiling reserved for it: that ceiling is the operator's figure. A request the
+ * provider did not take cost nothing.
+ */
+async function settledCny(tx: Db, req: ReceiptRequest, reserved: number, outcome: CallOutcome, refused: boolean): Promise<number> {
+  const bound = req.costBound;
+  if (refused || !bound || "free" in bound) return 0;
+  try {
+    const usdCny = await savedUsdCny(tx);
+    if ("perRequest" in bound) {
+      return outcome.cost ? cnyCeil6(tx, [[1_000_000, String(outcome.cost.amount)]], rateText(req.service, outcome.cost.currency, usdCny)) : reserved;
+    }
+    const usage = (outcome.usage ?? {}) as Record<string, unknown>;
+    const prompt = Math.max(0, Number(usage.prompt_tokens) || 0);
+    const completion = Math.max(0, Number(usage.completion_tokens) || 0);
+    // Embeddings have no output to pay for: their usage names no output count.
+    if (!prompt || (bound.maxOutputTokens > 0 && usage.completion_tokens == null)) return reserved;
+    const price = await pricedRow(tx, req.service, req.model ?? null);
+    if (!price?.input_text || (completion > 0 && !price.output_text)) return reserved;
+    const cached = Math.min(prompt, Math.max(0, Number((usage.prompt_tokens_details as Record<string, unknown> | undefined)?.cached_tokens ?? usage.prompt_cache_hit_tokens) || 0));
+    const cachedRate = price.cached_text && Number(price.cached_text) <= Number(price.input_text) ? price.cached_text : price.input_text;
+    const estimate = await cnyCeil6(tx, [
+      [prompt - cached, price.input_text], [cached, cachedRate], [completion, price.output_text ?? "0"],
+    ], rateText(req.service, price.currency, usdCny));
+    return Math.min(estimate, reserved);
+  } catch (error) {
+    if (error instanceof BudgetExceededError) return reserved;
+    throw error;
+  }
+}
+
+/**
+ * The reservation to settle for an attempt whose outcome has arrived: its own, or, for a request
+ * admitted while no cap was set and answered under one (one whose admission overlapped the moment the
+ * cap was switched on), the bound of its request, so that it is accounted for like any other. Null
+ * when there is still no cap, or when its cost cannot be bounded now (it was sent, so it is not
+ * refused for that).
+ */
+async function reservationToSettle(tx: Db, req: ReceiptRequest, reserved: number | null): Promise<number | null> {
+  if (reserved !== null) return reserved;
+  const cap = await lockCostHardCap(tx);
+  if (!cap) return null;
+  try {
+    return await mostCny(tx, req, cap);
+  } catch (error) {
+    if (error instanceof BudgetExceededError) return null;
+    throw error;
+  }
+}
+
 /**
  * Runs a paid request at most once per logical key and returns its raw response.
  * A caller persisting business results completes the receipt in the same transaction.
@@ -264,9 +589,11 @@ async function checkBudget(tx: Db, service: string, model?: string | null): Prom
 export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallOutcome>, beforeRequest?: (tx: Db) => Promise<void>): Promise<ReceiptResult> {
   const logicalKey = logicalKeyFor(req);
 
-  const claimed = await sql.begin(async (tx) => {
+  const claim = () => sql.begin(async (tx) => {
     // Serialise budget checks per service so concurrent workers cannot overshoot.
     await tx`SELECT pg_advisory_xact_lock(hashtext(${"budget:" + req.service}))`;
+    // Under the cap's lock before any receipt row is touched (see HARD_CAP_LOCK).
+    const cap = await lockCostHardCapIfSet(tx);
     const [existing] = await tx<ReceiptRow[]>`
       SELECT id, status, response, created_at, updated_at FROM receipts WHERE logical_key = ${logicalKey} FOR UPDATE`;
     if (existing?.status === "received" || existing?.status === "completed") return { kind: "reuse" as const, row: existing };
@@ -282,26 +609,36 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
       if (existing.status === "unknown") return { kind: "unknown" as const, row: existing };
       // failed: the provider did not take the request, or its answer was unusable; a new attempt is allowed.
       await checkBudget(tx, req.service, req.model);
+      const reserved = cap ? await reserveForCap(tx, req, cap) : null;
       await beforeRequest?.(tx);
       const [r] = await tx<{ attempts: number }[]>`
         UPDATE receipts SET status = 'pending', attempts = attempts + 1, error = NULL, updated_at = now() WHERE id = ${existing.id} RETURNING attempts`;
-      const attemptId = await startAttempt(tx, existing.id, r!.attempts, req);
-      return { kind: "call" as const, id: existing.id, attemptId };
+      const attemptId = await startAttempt(tx, existing.id, r!.attempts, req, reserved);
+      return { kind: "call" as const, id: existing.id, attemptId, reserved };
     }
     await checkBudget(tx, req.service, req.model);
+    const reserved = cap ? await reserveForCap(tx, req, cap) : null;
     await beforeRequest?.(tx);
     const [row] = await tx<{ id: number }[]>`
       INSERT INTO receipts (logical_key, service, model, purpose, subject, status, request, attempts)
       VALUES (${logicalKey}, ${req.service}, ${req.model ?? null}, ${req.purpose}, ${req.subject ?? null}, 'pending',
-              ${tx.json((req.requestSummary ?? {}) as never)}, 1)
+              ${tx.json({ ...(req.requestSummary ?? {}), costBound: req.costBound ?? null } as never)}, 1)
       RETURNING id`;
     if (req.fallbackFor) {
       await tx`UPDATE receipts SET request = request || ${tx.json({ fallbackReceiptId: row!.id })}
                WHERE logical_key = ${req.fallbackFor}`;
     }
-    const attemptId = await startAttempt(tx, row!.id, 1, req);
-    return { kind: "call" as const, id: row!.id, attemptId };
+    const attemptId = await startAttempt(tx, row!.id, 1, req, reserved);
+    return { kind: "call" as const, id: row!.id, attemptId, reserved };
   });
+  let claimed: Awaited<ReturnType<typeof claim>>;
+  try {
+    claimed = await claim();
+  } catch (error) {
+    // The refusal rolled back with the claim; it is noted apart, so the alert layer can tell the operator.
+    if (error instanceof BudgetExceededError && CAP_WINDOWS.has(error.window)) await noteCapRefusal(req, error);
+    throw error;
+  }
 
   if (claimed.kind === "reuse") return { receiptId: claimed.row.id, response: claimed.row.response, reused: true };
   if (claimed.kind === "busy") throw new ReceiptBusyError(`Receipt ${claimed.row.id} is in flight`);
@@ -309,7 +646,7 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
     throw new ReceiptUnknownError(claimed.row.id, `Receipt ${claimed.row.id} has an unknown outcome; it is released once automatically, then from the admin`);
   }
 
-  const { id: receiptId, attemptId } = claimed;
+  const { id: receiptId, attemptId, reserved } = claimed;
   const started = performance.now();
   let outcome: CallOutcome;
   try {
@@ -319,11 +656,20 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
     // account/spending refusal (not a throttle or a private resource) also stops new calls to the service.
     const spendingRefused = error instanceof ProviderRejectedError && providerSpendingRefused(req.service, error.message);
     const status = error instanceof ProviderRejectedError ? "failed" : "unknown";
+    // A request that never reached the provider, or got a 4xx answer, was not done and so not billed.
+    // A 5xx, a timeout answer, or an answer cut off by the provider's filter may have been.
+    const turnedAway = error instanceof ProviderRejectedError
+      && (error.status === null || (error.status >= 400 && error.status < 500 && error.status !== 408));
     // "unknown": the request may have reached the provider (timeout, reset): do not re-send automatically.
     const message = (error instanceof ProviderRejectedError ? error.message : String(error)).slice(0, 2000);
     await sql.begin(async (tx) => {
+      // The reservation first, under the cap's lock, before the receipt's rows are locked.
+      const held = await reservationToSettle(tx, req, reserved);
       await tx`UPDATE receipts SET status = ${status}, error = ${message}, updated_at = now() WHERE id = ${receiptId}`;
       await tx`UPDATE receipt_attempts SET status = ${status}, error = ${message}, latency_ms = ${Math.round(performance.now() - started)}, finished_at = now() WHERE id = ${attemptId}`;
+      // A reservation stays with the month unless the provider turned the request away: an outcome not
+      // known to be unbilled may have been, and keeps it until someone settles it by hand.
+      if (held !== null) await tx`UPDATE receipt_attempts SET reserved_cny = ${held}, settled_cny = ${turnedAway ? 0 : null} WHERE id = ${attemptId}`;
       if (spendingRefused) await stopForRefusal(tx, providerStopKey(req.service, req.model));
     });
     // The first transport failure needs the same durable identity as a later unknown-result retry.
@@ -332,6 +678,8 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
   }
 
   await sql.begin(async (tx) => {
+    const held = await reservationToSettle(tx, req, reserved);
+    const settled = held === null ? null : await settledCny(tx, req, held, outcome, false);
     await tx`
       UPDATE receipts SET
         status = 'received',
@@ -348,7 +696,8 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
       UPDATE receipt_attempts SET
         status = 'received', request_id = ${outcome.requestId ?? null}, usage = ${outcome.usage ? tx.json(outcome.usage as never) : null},
         cost = ${outcome.cost?.amount ?? null}, currency = ${outcome.cost?.currency ?? null}, cost_basis = ${outcome.cost?.basis ?? null},
-        latency_ms = ${Math.round(performance.now() - started)}, finished_at = now()
+        latency_ms = ${Math.round(performance.now() - started)}, finished_at = now(),
+        reserved_cny = ${held}, settled_cny = ${settled}
       WHERE id = ${attemptId}`;
     // A real answer is the only proof that access is back; it releases a stop without waiting for it.
     await clearStop(tx, providerStopKey(req.service, req.model), attemptId);
@@ -356,9 +705,10 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
   return { receiptId, response: outcome.response, reused: false };
 }
 
-async function startAttempt(tx: Db, receiptId: number, attempt: number, req: ReceiptRequest): Promise<number> {
+async function startAttempt(tx: Db, receiptId: number, attempt: number, req: ReceiptRequest, reserved: number | null): Promise<number> {
   const [row] = await tx<{ id: number }[]>`
-    INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status) VALUES (${receiptId}, ${attempt}, ${req.service}, ${req.model ?? null}, 'pending')
+    INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status, reserved_cny)
+    VALUES (${receiptId}, ${attempt}, ${req.service}, ${req.model ?? null}, 'pending', ${reserved})
     RETURNING id`;
   return row!.id;
 }
@@ -398,11 +748,14 @@ export function awaitingRelease(receipt: ReturnType<typeof sql> = sql`receipts`)
 /**
  * Releases an unknown receipt: marked failed, so the next attempt of its request calls again (who
  * releases and when: operations/recover.ts). Null when the receipt is not, or no longer, unknown.
+ * `billed: false` is an operator's finding that the provider did not charge for it: what it reserved
+ * against the cost hard cap returns to the month. Anything else leaves that reservation where it is.
  */
-export async function releaseUnknownReceipt(db: Db, id: number, error: string): Promise<{ subject: string | null; purpose: string } | null> {
+export async function releaseUnknownReceipt(db: Db, id: number, error: string, billed: boolean | null = null): Promise<{ subject: string | null; purpose: string } | null> {
   const [released] = await db<{ subject: string | null; purpose: string }[]>`
     UPDATE receipts SET status = 'failed', error = ${error}, updated_at = now() WHERE id = ${id} AND status = 'unknown' RETURNING subject, purpose`;
-  if (released) await db`UPDATE receipt_attempts SET status = 'failed', error = ${error} WHERE receipt_id = ${id} AND status = 'unknown'`;
+  if (released) await db`UPDATE receipt_attempts SET status = 'failed', error = ${error}, settled_cny = CASE WHEN ${billed === false} THEN 0 ELSE settled_cny END
+                         WHERE receipt_id = ${id} AND status = 'unknown'`;
   return released ?? null;
 }
 

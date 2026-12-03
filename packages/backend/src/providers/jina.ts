@@ -1,10 +1,11 @@
 // Jina Reader (r.jina.ai): browser-rendered page text. Both the free and paid tiers use the egress
-// proxy, receipts, and the per-minute/hour/day budget (any zero stops it).
+// proxy, receipts, and the per-minute/hour/day budget (any zero stops it); only the paid tier (an API
+// key) is charged, so only it counts against the cost hard cap.
 import { randomUUID } from "node:crypto";
 import { credential } from "../config.ts";
 import { guardedFetch } from "../lib/http-fetch.ts";
 import { assertPageContent, contentDocument, UnavailablePageError } from "../lib/page-content.ts";
-import { assertAccepted, paidRequest } from "./receipts.ts";
+import { assertAccepted, FREE, paidRequest, PER_REQUEST } from "./receipts.ts";
 
 /** A source address read through Jina: this prefix, then the page's own address. */
 export const JINA_PREFIX = "https://r.jina.ai/";
@@ -46,7 +47,7 @@ export async function jinaRead(
   // A per-read listing is keyed by an ID of its own, not the clock: two reads can see the same clock reading.
   const read = opts.round ? { round: opts.round } : opts.perRead ? { read: randomUUID() } : {};
   const receipt = await paidRequest(
-    { service: "jina", model: null, purpose: opts.purpose, subject: opts.subject, identity: { url: targetUrl, day, format: opts.format ?? "markdown", ...read, ...remove, ...wait, ...timeout }, requestSummary: { url: targetUrl } },
+    { service: "jina", model: null, purpose: opts.purpose, subject: opts.subject, identity: { url: targetUrl, day, format: opts.format ?? "markdown", ...read, ...remove, ...wait, ...timeout }, requestSummary: { url: targetUrl }, costBound: key ? PER_REQUEST : FREE },
     async () => {
       const res = await guardedFetch(`${base}/${targetUrl}`, {
         headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), "x-return-format": opts.format ?? "markdown", accept: "text/plain", ...tolerance, ...remove, ...wait, ...timeout },

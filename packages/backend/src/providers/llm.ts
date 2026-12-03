@@ -115,16 +115,39 @@ function isConnectFailure(error: unknown): boolean {
   return ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT", "CERT_HAS_EXPIRED"].includes(code ?? "");
 }
 
+/**
+ * Request fields an operator's extra JSON may hold that change what a call costs beyond what requestFor
+ * counts (a larger output cap, several answers, a tool list or another prompt in its place). With one of
+ * them present the cost of the call is not bounded.
+ */
+const UNBOUNDED_EXTRA: ReadonlySet<string> = new Set([
+  "max_tokens", "max_completion_tokens", "max_output_tokens", "n", "messages", "model", "tools", "tool_choice", "logprobs",
+]);
+/** What any inlined image is charged at least, over and above its bytes: the tile-based APIs bill a small picture whole tiles (85, 255 at high detail). */
+const IMAGE_TOKENS = 256;
+
 function requestFor<S extends z.ZodType>(opts: ChatJsonOptions<S>, spec: ModelSpec) {
   const temperature = opts.temperature ?? 0.2;
   // Never below 512: a smaller cap cut short structured answers down to an empty response (production, 2026-06-19).
   const maxTokens = Math.max(opts.maxTokens ?? 1500, 512) + (spec.reasoningTokens ?? 0);
   const userText = typeof opts.user === "string" ? opts.user : JSON.stringify(opts.user);
+  const images = Array.isArray(opts.user) ? opts.user.filter((part) => part.type === "image_url") : [];
+  // An image sent inline (a data URL) is covered by its bytes. One the provider fetches from an
+  // address is not: what it charges for it is not in the request, so the cost is not bounded.
+  const remoteImage = images.some((part) => !part.image_url.url.startsWith("data:"));
+  const unboundedExtra = Object.keys(spec.extra ?? {}).some((key) => UNBOUNDED_EXTRA.has(key));
   const request: ReceiptRequest = {
     service: spec.service, model: spec.model, purpose: opts.purpose, subject: opts.subject,
     identity: { model: spec.model, promptVersion: opts.promptVersion, system: sha256(opts.system), user: sha256(userText), temperature, maxTokens, extra: spec.extra ?? null },
     requestSummary: { promptVersion: opts.promptVersion, systemHash: sha256(opts.system), userHash: sha256(userText), userChars: userText.length, temperature, maxTokens },
     attemptTag: opts.attemptTag,
+    // The most the call can cost, known before it is sent: no tokenizer emits more tokens than the bytes
+    // of its text (64 covers the framing of each message, IMAGE_TOKENS what a small image is billed at
+    // least), and the output is capped at maxTokens. Not given when something could change that.
+    costBound: remoteImage || unboundedExtra ? undefined : {
+      inputTokens: Buffer.byteLength(`${opts.system ?? ""}\n${userText}`, "utf8") + 64 + images.length * IMAGE_TOKENS,
+      maxOutputTokens: maxTokens,
+    },
   };
   return { request, temperature, maxTokens, userText };
 }

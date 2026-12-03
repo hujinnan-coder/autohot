@@ -441,6 +441,8 @@ export interface AdminCosts {
     inputPerMtok: number | null;
     cachedPerMtok: number | null;
     outputPerMtok: number | null;
+    /** The most one request of a per-request service can cost; the cost hard cap reserves it before sending. Kept to the millionth of a yuan, and above zero. */
+    perRequest: number | null;
   }>;
   budget: {
     monthlyCNY: number | null;
@@ -448,6 +450,42 @@ export interface AdminCosts {
     alertBalance: number | null;
     monthSpend: Record<string, number>;
     forecast: Record<string, number>;
+  };
+  /**
+   * The monthly cost hard cap: what every paid service together may cost in one Beijing calendar month.
+   * A paid request reserves the most it can cost before it is sent and is settled to what it did cost.
+   */
+  hardCap: {
+    /** Null: no cap, paid requests go as before. */
+    monthlyCNY: number | null;
+    /** CNY per USD as saved; a call priced in USD is refused while it is null. */
+    usdCny: number | null;
+    /** What the month had cost before the cap was switched on, counted as spent from then; 0 while no cap is set. */
+    openingCNY: number;
+    /** Calls of that earlier spend whose tokens no price covered: they could not be put in a figure and are not in openingCNY. */
+    openingUnpriced: number;
+    /**
+     * Settled this month in CNY at the entered prices, the opening included: a cached-price line applies
+     * to cached tokens, the off-peak discount never does. 0 while no cap is set.
+     */
+    settledCNY: number;
+    /**
+     * Reserved this month and not settled yet: in flight, or of an unknown outcome, which stays reserved
+     * until the operator finds it was not billed. 0 while no cap is set.
+     */
+    reservedCNY: number;
+    /** This month's refusals by the cap; null when there are none this month. */
+    refused: {
+      month: string;
+      refusals: number;
+      firstAt: string;
+      lastAt: string;
+      /** By reason: month (the allowance is spent), unpriced (no bound or price), rate (USD without a rate). */
+      reasons: Record<string, number>;
+      services: Record<string, number>;
+    } | null;
+    /** Services and models called in the last 24 hours that the cap would refuse as priced now. */
+    blockers: Array<{ service: string; model: string | null; reason: "unpriced" | "rate" }>;
   };
   platform: Array<{
     service: string;

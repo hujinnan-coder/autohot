@@ -3,7 +3,7 @@
 // as the actual cost. Docs: https://s.apifox.cn/410674f9-f451-4b4f-957a-5f54f243bc83
 import { credential } from "../config.ts";
 import { guardedFetch } from "../lib/http-fetch.ts";
-import { assertAccepted, paidRequest, ProviderRejectedError, type CallOutcome } from "./receipts.ts";
+import { assertAccepted, paidRequest, PER_REQUEST, ProviderRejectedError, type CallOutcome } from "./receipts.ts";
 
 export interface MpPost {
   position: number;
@@ -52,7 +52,9 @@ function base(): { url: string; key: string } {
 function outcomeOf(json: { code?: number; msg?: string; cost_money?: number }, label: string): CallOutcome["cost"] {
   const code = Number(json.code ?? 0);
   if (code === -1) throw new ProviderRejectedError(`dajiala ${label}: rate limited`, 429, true);
-  if (code !== 0) throw new ProviderRejectedError(`dajiala ${label} code ${code}: ${json.msg ?? ""}`.trim(), code, false);
+  // The answer came back whole with the provider's own refusal in its body: 200 is what the receipts
+  // read as "answered, maybe billed", which keeps the cost hard cap's reservation. The code stays in the message.
+  if (code !== 0) throw new ProviderRejectedError(`dajiala ${label} code ${code}: ${json.msg ?? ""}`.trim(), 200, false);
   return typeof json.cost_money === "number" ? { amount: json.cost_money, currency: "CNY", basis: "actual" } : null;
 }
 
@@ -60,7 +62,7 @@ function outcomeOf(json: { code?: number; msg?: string; cost_money?: number }, l
 export async function mpHistory(ghid: string, opts: { subject: string; window: string }): Promise<MpHistory> {
   const { url, key } = base();
   const receipt = await paidRequest(
-    { service: "dajiala", purpose: "mp_history", subject: opts.subject, identity: { ghid, window: opts.window }, requestSummary: { ghid } },
+    { service: "dajiala", purpose: "mp_history", subject: opts.subject, identity: { ghid, window: opts.window }, requestSummary: { ghid }, costBound: PER_REQUEST },
     async () => {
       const res = await guardedFetch(`${url}/fbmain/monitor/v3/post_history`, {
         method: "POST",
@@ -84,7 +86,7 @@ export async function mpHistory(ghid: string, opts: { subject: string; window: s
 export async function mpArticle(articleUrl: string, opts: { subject: string; identity: string }): Promise<MpArticle> {
   const { url, key } = base();
   const receipt = await paidRequest(
-    { service: "dajiala", purpose: "mp_article", subject: opts.subject, identity: { article: opts.identity }, requestSummary: { url: articleUrl } },
+    { service: "dajiala", purpose: "mp_article", subject: opts.subject, identity: { article: opts.identity }, requestSummary: { url: articleUrl }, costBound: PER_REQUEST },
     async () => {
       const res = await guardedFetch(`${url}/fbmain/monitor/v3/article_detail?${new URLSearchParams({ url: articleUrl, key, mode: "1", verifycode: "" })}`, {
         redirectPolicy: "same-origin",

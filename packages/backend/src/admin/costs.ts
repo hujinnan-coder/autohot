@@ -1,20 +1,31 @@
 import type { AdminCosts, BeforeJson } from "@aihot/contracts/admin";
-import { beijingDate, beijingMidnight, monthRange } from "@aihot/contracts/time";
+import { addDays, beijingDate, beijingMidnight, monthRange } from "@aihot/contracts/time";
 import { z } from "zod";
-import { audit } from "../audit.ts";
+import { audit, Conflict } from "../audit.ts";
 import { credential } from "../config.ts";
 import { one, sql, type Db } from "../db.ts";
 import { balanceRunway, dailyAttemptCosts, deepseekServices, estimateAttemptUsage, platformBalances, uncostedAttemptTotals, type AttemptUsage } from "../operations/balances.ts";
-import type { ServicePrice } from "../providers/pricing.ts";
+import { BudgetExceededError, ceil6, costCapMonthSpend, HARD_CAP_REFUSED_KEY, lockCostHardCap, reserveUnreservedAttempts, type CostCapRefusal } from "../providers/receipts.ts";
+import { PER_REQUEST_SERVICES, priceFor, type ServicePrice } from "../providers/pricing.ts";
 
 type Budget = Pick<AdminCosts["budget"], "monthlyCNY" | "monthlyUSD" | "alertBalance">;
+type HardCapSettings = Pick<AdminCosts["hardCap"], "monthlyCNY" | "usdCny">;
 type Price = AdminCosts["prices"][number];
 type Spend = { amount: number; currency: string };
 
 const budgetKey = "cost.budget";
 const budgetAmount = z.number().nonnegative().nullish();
 const budgetInput = z.object({ monthlyCNY: budgetAmount, monthlyUSD: budgetAmount, alertBalance: budgetAmount });
-const tokenPrice = z.number().nonnegative().max(99_999_999.999999).nullable().default(null);
+/**
+ * The hard cap is a limit or nothing: a zero would read as "spend nothing", which is what pausing is
+ * for. Bounded to what an attempt's column can hold, and a rate to what no currency has left.
+ */
+const hardCapInput = z.object({ monthlyCNY: z.number().positive().max(99_999_999).nullish(), usdCny: z.number().positive().max(10_000).nullish() });
+/** Rates are kept to the millionth: one that would be stored as another number is refused, not quietly changed. */
+const sixDecimals = (value: number) => Math.round(value * 1e6) / 1e6 === value;
+const tokenPrice = z.number().nonnegative().max(99_999_999.999999).refine(sixDecimals, "最多 6 位小数").nullable().default(null);
+/** Above zero, and not so little that the column keeps it as zero: a per-request ceiling of zero lets a charged service through for nothing. */
+const perRequestPrice = z.number().min(0.000001).max(99_999_999.999999).refine(sixDecimals, "最多 6 位小数").nullable().default(null);
 const priceInput = z.object({
   service: z.string().trim().min(1),
   model: z.string(), // An empty model is the service-wide fallback.
@@ -22,6 +33,9 @@ const priceInput = z.object({
   inputPerMtok: tokenPrice,
   cachedPerMtok: tokenPrice,
   outputPerMtok: tokenPrice,
+  perRequest: perRequestPrice,
+  /** The costs page's "add a row": refused when the row exists, so it cannot overwrite its rates with blanks. */
+  createOnly: z.boolean().optional().default(false),
 });
 
 const numeric = (value: number | string | null) => value === null ? null : Number(value);
@@ -53,11 +67,95 @@ export async function updateCostBudget(input: unknown, actor: string): Promise<B
   });
 }
 
+const hardCapKey = "cost.hardCap";
+/** The month's spend made before the cap was switched on; providers/receipts.ts counts it with the month. */
+const hardCapOpeningKey = "cost.hardCap.opening";
+
+/**
+ * What the month [start, end) had cost with no reservation against a cap, in the calls that are
+ * finished: what was spent before the cap was switched on, or while it was off. Attempts made under a
+ * cap are left to their own reservation, and ones not finished are given one (reserveUnreservedAttempts).
+ * Calls whose tokens no price covers cannot be put in a figure and are counted apart. The total is CNY
+ * at the rate about to be saved; a spend in another currency waits for its rate.
+ */
+async function spendBeforeCap(tx: Db, start: Date, end: Date, usdCny: number | null): Promise<{ cny: number; unpriced: number }> {
+  const rows = await tx<CostRow[]>`
+    WITH usage AS (
+      SELECT a.service, a.model, ${attemptCostTotals(deepseekServices())}
+      FROM receipt_attempts a
+      WHERE a.origin = 'live' AND a.reserved_cny IS NULL AND a.status IN ('received', 'failed')
+        AND a.started_at >= ${start} AND a.started_at < ${end}
+      GROUP BY a.service, a.model, a.currency
+    )
+    SELECT u.*, ${usagePrices} FROM usage u`;
+  const totals = new Map<string, number>();
+  let unpriced = 0;
+  for (const row of rows) {
+    addAttemptSpend(totals, row);
+    if (!chargedSpend(row) && !estimateWithTokens(row) && (Number(row.tokens_in_uncosted) > 0 || Number(row.tokens_out_uncosted) > 0)) unpriced += row.calls;
+  }
+  let cny = 0;
+  for (const { amount, currency } of spendAmounts(totals)) {
+    if (currency === "CNY") cny += amount;
+    else if (currency === "USD" && usdCny !== null) cny += amount * usdCny;
+    else throw new Conflict(`本月已有 ${amount.toFixed(2)} ${currency} 的花费，开启硬上限前先填${currency === "USD" ? "美元汇率" : `${currency} 兑人民币的汇率`}`);
+  }
+  if (!Number.isFinite(cny)) throw new Conflict("本月花费折算后超出了能记录的范围");
+  return { cny: ceil6(cny), unpriced };
+}
+
+/**
+ * Sets or clears the monthly cost hard cap (providers/receipts.ts reads it before every paid request).
+ * Switched on, it counts what the month has already cost without it, and gives a reservation to the
+ * requests sent without it that are not finished. `now` defaults to the database clock, the one
+ * attempts are dated with.
+ */
+export async function updateCostHardCap(input: unknown, actor: string, now?: number): Promise<HardCapSettings> {
+  const next = hardCapInput.parse(input);
+  const subject = `settings:${hardCapKey}`;
+  return sql.begin(async (tx) => {
+    // The cap's own lock: no request is admitted, and none that started without a cap is accounted for, meanwhile.
+    await lockCostHardCap(tx);
+    now ??= (await tx<{ now: Date }[]>`SELECT now() AS now`)[0]!.now.getTime();
+    const range = monthRange(beijingDate(now).slice(0, 7))!;
+    const start = beijingMidnight(range.start), end = beijingMidnight(addDays(range.end, 1));
+    // The stored setting, not readCostHardCap's view: a cleared cap still has a rate worth recording.
+    const [row] = await tx<{ value: HardCapSettings }[]>`SELECT value FROM settings WHERE key = ${hardCapKey}`;
+    const before = row?.value ?? null;
+    const value: HardCapSettings = { monthlyCNY: next.monthlyCNY ?? null, usdCny: next.usdCny ?? null };
+    await tx`INSERT INTO settings (key, value, updated_by) VALUES (${hardCapKey}, ${tx.json(value as never)}, ${actor})
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
+    const opening = value.monthlyCNY === null ? null : await (async () => {
+      const spent = await spendBeforeCap(tx, start, end, value.usdCny);
+      const held = await reserveUnreservedAttempts(tx, start, { monthlyCNY: value.monthlyCNY!, usdCny: value.usdCny }).catch((error: unknown) => {
+        if (error instanceof BudgetExceededError) {
+          throw new Conflict(`有开启前发出、还没结束的付费请求算不出费用上界（${error.message}）：补上缺的单价或汇率后再保存`);
+        }
+        throw error;
+      });
+      return { month: beijingDate(now).slice(0, 7), cny: spent.cny, unpriced: spent.unpriced, unbounded: held.unbounded };
+    })();
+    if (opening) {
+      await tx`INSERT INTO settings (key, value, updated_by) VALUES (${hardCapOpeningKey}, ${tx.json(opening as never)}, 'costs')
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+    } else {
+      await tx`DELETE FROM settings WHERE key = ${hardCapOpeningKey}`;
+    }
+    const notes = opening ? [
+      `本月开启前已花 ¥${opening.cny}`,
+      opening.unpriced && `${opening.unpriced} 次调用没有单价、未计入`,
+      opening.unbounded && `${opening.unbounded} 笔未结束的旧请求没有上界、未计入`,
+    ].filter(Boolean).join("；") : null;
+    await audit(actor, "costs.hardCap", subject, notes, before, value, { db: tx });
+    return value;
+  });
+}
+
 function serializePrice(row: ServicePrice): Price {
   return {
     service: row.service, model: row.model, currency: row.currency,
     inputPerMtok: numeric(row.input_per_mtok), cachedPerMtok: numeric(row.cached_per_mtok),
-    outputPerMtok: numeric(row.output_per_mtok),
+    outputPerMtok: numeric(row.output_per_mtok), perRequest: numeric(row.per_request),
   };
 }
 
@@ -67,17 +165,18 @@ async function listPrices(db: Db = sql) {
 }
 
 export async function upsertCostPrice(input: unknown, actor: string): Promise<Price[]> {
-  const { service, model, currency, inputPerMtok, cachedPerMtok, outputPerMtok } = priceInput.parse(input);
+  const { service, model, currency, inputPerMtok, cachedPerMtok, outputPerMtok, perRequest, createOnly } = priceInput.parse(input);
   const subject = `${service}/${model}`;
   return sql.begin(async (tx) => {
     // Serialize updates to this price, including simultaneous first inserts.
     await tx`SELECT pg_advisory_xact_lock(hashtext(${`costs.price:${subject}`}))`;
     const [before] = await tx<ServicePrice[]>`SELECT * FROM service_prices WHERE service = ${service} AND model = ${model}`;
+    if (before && createOnly) throw new Conflict(`${subject} 的单价已经有了：改它请用“改价”，不要新增`);
     const after = one(await tx<ServicePrice[]>`
-      INSERT INTO service_prices (service, model, currency, input_per_mtok, cached_per_mtok, output_per_mtok)
-      VALUES (${service}, ${model}, ${currency}, ${inputPerMtok}, ${cachedPerMtok}, ${outputPerMtok})
+      INSERT INTO service_prices (service, model, currency, input_per_mtok, cached_per_mtok, output_per_mtok, per_request)
+      VALUES (${service}, ${model}, ${currency}, ${inputPerMtok}, ${cachedPerMtok}, ${outputPerMtok}, ${perRequest})
       ON CONFLICT (service, model) DO UPDATE SET currency = EXCLUDED.currency, input_per_mtok = EXCLUDED.input_per_mtok,
-        cached_per_mtok = EXCLUDED.cached_per_mtok, output_per_mtok = EXCLUDED.output_per_mtok, updated_at = now()
+        cached_per_mtok = EXCLUDED.cached_per_mtok, output_per_mtok = EXCLUDED.output_per_mtok, per_request = EXCLUDED.per_request, updated_at = now()
       RETURNING *`);
     await audit(actor, "costs.price", subject, null, before ? serializePrice(before) : null, serializePrice(after), { db: tx });
     return listPrices(tx);
@@ -207,12 +306,68 @@ async function pipelineSpend(since: Date, services: string[]): Promise<Record<st
   return Object.fromEntries(spendAmounts(totals).map(({ currency, amount }) => [currency, amount]));
 }
 
+/**
+ * The cost hard cap as the costs page shows it: the setting (the rate saved with it included, also while
+ * no cap is set), what the month has settled and still holds, this month's refusals, and the services
+ * called in the last 24 hours that the cap would refuse as priced now (what to enter before switching
+ * it on). The check asks for what admitting a request needs, not for what past answers happened to
+ * report: a token-priced call needs its input rate, and its output rate unless it has no output to pay
+ * for (embeddings).
+ */
+async function hardCapOverview(localServices: string[], now: number): Promise<AdminCosts["hardCap"]> {
+  const [stored, month, opening, refusal, called, rows] = await Promise.all([
+    sql<{ value: Partial<HardCapSettings> }[]>`SELECT value FROM settings WHERE key = ${hardCapKey}`,
+    costCapMonthSpend(sql, new Date(now)),
+    sql<{ value: { month: string; unpriced?: number } }[]>`SELECT value FROM settings WHERE key = ${hardCapOpeningKey}`,
+    sql<{ value: CostCapRefusal }[]>`SELECT value FROM settings WHERE key = ${HARD_CAP_REFUSED_KEY}`,
+    sql<{ service: string; model: string | null; embedding: boolean }[]>`
+      SELECT a.service, a.model, r.purpose = 'embedding' AS embedding
+      FROM receipt_attempts a JOIN receipts r ON r.id = a.receipt_id
+      WHERE a.origin = 'live' AND a.started_at > now() - interval '1 day' GROUP BY a.service, a.model, r.purpose`,
+    sql<ServicePrice[]>`SELECT * FROM service_prices`,
+  ]);
+  const saved = stored[0]?.value;
+  const positive = (value: unknown): value is number => typeof value === "number" && value > 0;
+  const monthlyCNY = positive(saved?.monthlyCNY) ? saved.monthlyCNY : null;
+  const usdCny = positive(saved?.usdCny) ? saved.usdCny : null;
+  const thisMonth = beijingDate(month.start).slice(0, 7);
+  const blockers: AdminCosts["hardCap"]["blockers"] = [];
+  for (const { service, model, embedding } of called) {
+    if (localServices.includes(service)) continue;
+    // Jina without an API key is its free tier: charged nothing, so the cap has nothing to reserve.
+    if (service === "jina" && !credential("collectors", "JINA_API_KEY")) continue;
+    const perRequest = PER_REQUEST_SERVICES.has(service);
+    const price = priceFor(rows, service, perRequest ? null : model);
+    const unpriced = !price || (perRequest
+      ? price.per_request == null
+      : price.input_per_mtok == null || (!embedding && price.output_per_mtok == null));
+    const reason = unpriced ? "unpriced" : price.currency !== "CNY" && (price.currency !== "USD" || usdCny === null) ? "rate" : null;
+    if (reason && !blockers.some((b) => b.service === service && b.model === model && b.reason === reason)) blockers.push({ service, model, reason });
+  }
+  const active = monthlyCNY !== null;
+  return {
+    monthlyCNY, usdCny,
+    openingCNY: active ? month.openingCNY : 0,
+    openingUnpriced: active && opening[0]?.value.month === thisMonth ? opening[0].value.unpriced ?? 0 : 0,
+    settledCNY: active ? month.settledCNY : 0, reservedCNY: active ? month.reservedCNY : 0,
+    refused: refusal[0]?.value.month === thisMonth ? refusal[0].value : null,
+    blockers,
+  };
+}
+
 export async function costsOverview(days = 7): Promise<BeforeJson<AdminCosts>> {
   days = Math.min(90, Number(days) || 7);
   const now = Date.now();
   const since = new Date(now - days * 86400_000);
   const today = beijingDate(now);
   const services = deepseekServices();
+  // A loopback embeddings endpoint (a local model) has no provider charge. Report that apart from receipt totals,
+  // under both names the embeddings provider uses: its own endpoint, and DashScope's for a DashScope key.
+  const loopback = (name: string) => ["127.0.0.1", "localhost", "[::1]"].includes(URL.parse(credential("models", name) ?? "")?.hostname ?? "");
+  const localServices = [
+    ...(loopback("EMBEDDING_BASE_URL") ? ["embedding"] : []),
+    ...(!credential("models", "EMBEDDING_API_KEY") && loopback("DASHSCOPE_BASE_URL") ? ["dashscope"] : []),
+  ];
   // A failed retry belongs to both subsets. Aggregate each scope with the same pricing inputs.
   const usageQuery = sql<UsageRow[]>`
     WITH usage AS (
@@ -228,7 +383,7 @@ export async function costsOverview(days = 7): Promise<BeforeJson<AdminCosts>> {
     SELECT u.service, u.model, u.purpose, jsonb_object_agg(u.name, to_jsonb(u)) AS totals, ${usagePrices}
     FROM usage u GROUP BY u.service, u.model, u.purpose ORDER BY u.service, u.model, u.purpose`;
   const dailyCosts = dailyAttemptCosts(since);
-  const [usage, platform, dailyUsage, runway, budgets, settings, prices, monthly, subjects, pipelineCost, outputCounts] = await Promise.all([
+  const [usage, platform, dailyUsage, runway, budgets, settings, prices, monthly, subjects, pipelineCost, hardCap, outputCounts] = await Promise.all([
     usageQuery,
     platformBalances(days),
     dailyCosts,
@@ -244,6 +399,7 @@ export async function costsOverview(days = 7): Promise<BeforeJson<AdminCosts>> {
     monthlyAttemptCosts(today, services),
     topSubjects(since, services),
     pipelineSpend(since, services),
+    hardCapOverview(localServices, now),
     sql<{ selected: number; reports: number }[]>`
       SELECT (SELECT count(DISTINCT article_id)::int FROM selected_ledger WHERE op = 'upsert' AND changed_at >= ${since}) AS selected,
              (SELECT count(*)::int FROM reports WHERE generated_at >= ${since}) AS reports`,
@@ -278,11 +434,8 @@ export async function costsOverview(days = 7): Promise<BeforeJson<AdminCosts>> {
     };
   });
   const { selected, reports } = one(outputCounts);
-  // Loopback embeddings have no provider charge. Report that separately from receipt totals.
-  const embeddingHost = URL.parse(credential("models", "EMBEDDING_BASE_URL") ?? "")?.hostname;
-  const localServices = ["127.0.0.1", "localhost", "[::1]"].includes(embeddingHost ?? "") ? ["embedding"] : [];
   return {
-    days, localServices, rows, platform, daily, runway, prices, monthly,
+    days, localServices, rows, platform, daily, runway, prices, monthly, hardCap,
     topSubjects: subjects,
     budget: { ...budgetValues(settings), monthSpend, forecast },
     budgets: budgets.map((b) => ({ service: b.service, perDay: b.per_day, used24h: b.used_24h })),

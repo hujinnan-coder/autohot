@@ -1,16 +1,24 @@
 // Paid requests: an answer already received is reused, every request actually sent counts against the
 // budget (retries of one logical request included), a lost answer is bought again at most once, an
 // answer cut off at the output limit says so, and the valve stops calls before they are sent.
+// With the monthly cost hard cap set, a request reserves the most it can cost before it is sent and is
+// settled to what it did cost (never more); services share one allowance a Beijing month, which counts
+// what the month cost before the cap was switched on; an outcome not known to be unbilled keeps its
+// reservation until an operator finds it was, a reused answer is not charged again, and what cannot be
+// priced is not sent.
 import { gate, stub, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { beijingDate } from "@aihot/contracts/time";
 import { z } from "zod";
 import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { chatJson } from "@aihot/backend/providers/llm";
 import { embeddingsAvailable } from "@aihot/backend/providers/embeddings";
-import { assertAccepted, failureKind, ProviderRejectedError, BudgetExceededError, logicalKeyFor, markStalePendingReceipts, ModelOutputError, paidRequest, providerStopKey, ReceiptUnknownError } from "@aihot/backend/providers/receipts";
+import { assertAccepted, costCapMonthSpend, failureKind, FREE, HARD_CAP_REFUSED_KEY, ProviderRejectedError, BudgetExceededError, logicalKeyFor, markStalePendingReceipts, ModelOutputError, paidRequest, PER_REQUEST, providerStopKey, readCostHardCap, ReceiptUnknownError, releaseUnknownReceipt, type CostCapRefusal } from "@aihot/backend/providers/receipts";
 import { autoReleaseUnknownReceipts } from "@aihot/backend/operations/recover";
+import { updateCostHardCap } from "@aihot/backend/admin/costs";
+import { Conflict } from "@aihot/backend/audit";
 
 const usage = { prompt_tokens: 80, completion_tokens: 20, total_tokens: 100 };
 let answer: (hit: number) => string = () => '{"ok":true}';
@@ -438,4 +446,528 @@ test("an answer to a call sent before the refusal does not release the stop", as
     await sql`DELETE FROM receipts WHERE service = ${service}`;
     await sql`DELETE FROM settings WHERE key = ${providerStopKey(service)}`;
   }
+});
+
+// ---- The monthly cost hard cap (settings cost.hardCap) ----
+
+const setCap = (cap: { monthlyCNY: number; usdCny?: number | null } | null) => cap
+  ? sql`INSERT INTO settings (key, value, updated_by) VALUES ('cost.hardCap', ${sql.json(cap as never)}, 'test')
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`
+  : sql`DELETE FROM settings WHERE key = 'cost.hardCap'`;
+const price = (row: { service: string; model?: string; currency?: string; input?: number | null; cached?: number | null; output?: number | null; perRequest?: number | null }) => sql`
+  INSERT INTO service_prices (service, model, currency, input_per_mtok, cached_per_mtok, output_per_mtok, per_request)
+  VALUES (${row.service}, ${row.model ?? ""}, ${row.currency ?? "CNY"}, ${row.input ?? null}, ${row.cached ?? null}, ${row.output ?? null}, ${row.perRequest ?? null})
+  ON CONFLICT (service, model) DO UPDATE SET currency = EXCLUDED.currency, input_per_mtok = EXCLUDED.input_per_mtok,
+    cached_per_mtok = EXCLUDED.cached_per_mtok, output_per_mtok = EXCLUDED.output_per_mtok, per_request = EXCLUDED.per_request`;
+const dropPrices = (...services: string[]) => sql`DELETE FROM service_prices WHERE service IN ${sql(services)}`;
+/** The attempts of the cap tests: cleared first, so each test has the month to itself. */
+const clearCapSpend = () => sql`DELETE FROM receipts WHERE service LIKE 'cap-%' OR subject LIKE 'cap-model-%'`;
+const attemptsOf = async (key: string) => (await sql<{ reserved_cny: number | null; settled_cny: number | null; status: string }[]>`
+  SELECT a.reserved_cny, a.settled_cny, a.status FROM receipt_attempts a JOIN receipts r ON r.id = a.receipt_id
+  WHERE r.logical_key = ${key} ORDER BY a.id`).map((row) => ({ ...row }));
+const spend = async () => { const m = await costCapMonthSpend(); return [m.settledCNY, m.reservedCNY]; };
+const refusedByCap = (window: string) => (error: unknown) => error instanceof BudgetExceededError && error.window === window;
+
+test("the cost cap reserves the most a request can cost before sending and settles it to what it cost", async () => {
+  const T = tag();
+  const tokens = `cap-tokens-${T}`, each = `cap-each-${T}`;
+  await price({ service: tokens, model: "m", input: 2, cached: 0.2, output: 8 });
+  await price({ service: each, perRequest: 0.5 });
+  await setCap({ monthlyCNY: 10 });
+  await clearCapSpend();
+  try {
+    const byTokens = { service: tokens, model: "m", purpose: "invariant_test", identity: { t: T, k: 1 }, costBound: { inputTokens: 1_000_000, maxOutputTokens: 250_000 } };
+    await paidRequest(byTokens, async () => ({ response: { ok: true }, usage: { prompt_tokens: 200_000, completion_tokens: 50_000 } }));
+    // A million input tokens at ¥2 and 250k output tokens at ¥8 reserve ¥4; 200k and 50k settle to ¥0.80.
+    assert.deepEqual(await attemptsOf(logicalKeyFor(byTokens)), [{ reserved_cny: 4, settled_cny: 0.8, status: "received" }]);
+
+    const perRequest = { service: each, purpose: "invariant_test", identity: { t: T, k: 2 }, costBound: PER_REQUEST };
+    await paidRequest(perRequest, async () => ({ response: { ok: true }, cost: { amount: 0.014, currency: "CNY", basis: "estimated" } }));
+    assert.deepEqual(await attemptsOf(logicalKeyFor(perRequest)), [{ reserved_cny: 0.5, settled_cny: 0.014, status: "received" }]);
+    assert.deepEqual(await spend(), [0.814, 0]);
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(tokens, each);
+  }
+});
+
+test("services running at the same time share one monthly allowance: the last of it is taken once", async () => {
+  const T = tag();
+  const a = `cap-race-a-${T}`, b = `cap-race-b-${T}`;
+  await price({ service: a, input: 1, output: 0 });
+  await price({ service: b, input: 1, output: 0 });
+  await setCap({ monthlyCNY: 1 });
+  await clearCapSpend();
+  try {
+    // The first is held in flight (its reservation committed) until the second has been answered.
+    const entered = gate<void>(), release = gate<void>();
+    const sent: string[] = [];
+    const first = paidRequest({ service: a, purpose: "invariant_test", identity: { t: T, k: 1 }, costBound: { inputTokens: 600_000, maxOutputTokens: 0 } }, async () => {
+      sent.push(a);
+      entered.open();
+      await release.promise;
+      return { response: { ok: true }, usage: { prompt_tokens: 100_000, completion_tokens: 0 } };
+    });
+    await entered.promise;
+    // Each would reserve ¥0.60 of the ¥1.00: while the first holds its ¥0.60, the second is refused before it is sent.
+    await assert.rejects(paidRequest({ service: b, purpose: "invariant_test", identity: { t: T, k: 2 }, costBound: { inputTokens: 600_000, maxOutputTokens: 0 } }, async () => {
+      sent.push(b);
+      return { response: { ok: true }, usage: { prompt_tokens: 100_000, completion_tokens: 0 } };
+    }), refusedByCap("month"));
+    assert.deepEqual(sent, [a]);
+    assert.deepEqual(await spend(), [0, 0.6]);
+    release.open();
+    assert.equal((await first).reused, false);
+    // The first settled at its usage, so ¥0.90 of the allowance is back. An answer that reports no
+    // usage is not guessed below its bound: it settles at what it reserved.
+    const next = { service: a, purpose: "invariant_test", identity: { t: T, k: "next" }, costBound: { inputTokens: 900_000, maxOutputTokens: 0 } };
+    assert.equal((await paidRequest(next, async () => ({ response: { ok: true } }))).reused, false);
+    assert.deepEqual(await attemptsOf(logicalKeyFor(next)), [{ reserved_cny: 0.9, settled_cny: 0.9, status: "received" }]);
+    assert.deepEqual(await spend(), [1, 0]);
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(a, b);
+  }
+});
+
+test("a request the cap refuses is never sent; one the provider turns away gives its reservation back", async () => {
+  const T = tag();
+  const s = `cap-refuse-${T}`;
+  await price({ service: s, input: 1, output: 0 });
+  await setCap({ monthlyCNY: 1 });
+  await sql`DELETE FROM settings WHERE key = ${HARD_CAP_REFUSED_KEY}`;
+  try {
+    const request = (k: string, tokens: number) => ({ service: s, purpose: "invariant_test", identity: { t: T, k }, costBound: { inputTokens: tokens, maxOutputTokens: 0 } });
+    await paidRequest(request("spent", 900_000), async () => ({ response: {}, usage: { prompt_tokens: 900_000 } }));
+    let sends = 0;
+    await assert.rejects(paidRequest(request("too-big", 200_000), async () => { sends += 1; return { response: {} }; }), refusedByCap("month"));
+    assert.equal(sends, 0);
+    // One that fits is sent. The provider turning it away means it is not billed: its ¥0.10 returns.
+    await assert.rejects(paidRequest(request("turned-away", 100_000), async () => {
+      sends += 1;
+      throw new ProviderRejectedError("stub HTTP 429: rate limited", 429, true);
+    }), ProviderRejectedError);
+    assert.equal(sends, 1);
+    // The retry of the same request reserves again (a second attempt of the same receipt) and goes through.
+    await paidRequest(request("turned-away", 100_000), async () => ({ response: {}, usage: { prompt_tokens: 100_000 } }));
+    assert.deepEqual(await attemptsOf(logicalKeyFor(request("turned-away", 0))), [
+      { reserved_cny: 0.1, settled_cny: 0, status: "failed" },
+      { reserved_cny: 0.1, settled_cny: 0.1, status: "received" },
+    ]);
+    assert.deepEqual(await spend(), [1, 0]);
+    // What the cap refused is noted for the alert layer, and asks for a re-check in an hour like a spent day.
+    const [note] = await sql<{ value: CostCapRefusal }[]>`SELECT value FROM settings WHERE key = ${HARD_CAP_REFUSED_KEY}`;
+    assert.equal([note.value.month, note.value.refusals, note.value.reasons.month, note.value.services[s]].join(" "), `${beijingDate(new Date()).slice(0, 7)} 1 1 1`);
+    await assert.rejects(paidRequest(request("still-full", 100_000), async () => ({ response: {} })), (error: unknown) => error instanceof BudgetExceededError && error.retryAfterSeconds === 3600);
+  } finally {
+    await setCap(null);
+    await sql`DELETE FROM settings WHERE key = ${HARD_CAP_REFUSED_KEY}`;
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+});
+
+test("an unknown outcome keeps its reservation, and a reused answer is not charged again", async () => {
+  const T = tag();
+  const s = `cap-unknown-${T}`;
+  await price({ service: s, input: 1, output: 0 });
+  await setCap({ monthlyCNY: 1 });
+  await clearCapSpend();
+  try {
+    const request = { service: s, purpose: "invariant_test", identity: { t: T }, costBound: { inputTokens: 600_000, maxOutputTokens: 0 } };
+    await assert.rejects(paidRequest(request, async () => { throw new Error("timeout"); }), ReceiptUnknownError);
+    assert.deepEqual(await attemptsOf(logicalKeyFor(request)), [{ reserved_cny: 0.6, settled_cny: null, status: "unknown" }]);
+    assert.deepEqual(await spend(), [0, 0.6]);
+    // Released for a retry, it stays charged: it may have been billed. The retry has to reserve again.
+    const [receipt] = await sql<{ id: number }[]>`SELECT id FROM receipts WHERE logical_key = ${logicalKeyFor(request)}`;
+    await releaseUnknownReceipt(sql, receipt!.id, "released");
+    assert.deepEqual(await spend(), [0, 0.6]);
+    let sends = 0;
+    await assert.rejects(paidRequest(request, async () => { sends += 1; return { response: {} }; }), refusedByCap("month"));
+    assert.equal(sends, 0);
+
+    const ok = { service: s, purpose: "invariant_test", identity: { t: T, k: "ok" }, costBound: { inputTokens: 300_000, maxOutputTokens: 0 } };
+    await paidRequest(ok, async () => ({ response: { ok: true }, usage: { prompt_tokens: 50_000 } }));
+    const before = await spend();
+    // A second ask for the same answer reuses it: nothing sent, nothing reserved, nothing charged.
+    assert.equal((await paidRequest(ok, async () => { throw new Error("must not be sent"); })).reused, true);
+    assert.deepEqual(await spend(), before);
+    assert.equal((await attemptsOf(logicalKeyFor(ok))).length, 1);
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+});
+
+test("the allowance is the Beijing calendar month a request starts in", async () => {
+  const T = tag();
+  const s = `cap-month-${T}`;
+  await price({ service: s, input: 1, output: 0 });
+  await setCap({ monthlyCNY: 1 });
+  await clearCapSpend();
+  try {
+    const { start } = await costCapMonthSpend();
+    // Started in the last second of the previous month, answered after: it settles into that month.
+    const late = { service: s, purpose: "invariant_test", identity: { t: T, k: "late" }, costBound: { inputTokens: 900_000, maxOutputTokens: 0 } };
+    await paidRequest(late, async () => {
+      await sql`UPDATE receipt_attempts SET started_at = ${new Date(+start - 1000)} WHERE status = 'pending' AND reserved_cny IS NOT NULL`;
+      return { response: {}, usage: { prompt_tokens: 900_000 } };
+    });
+    assert.deepEqual(await attemptsOf(logicalKeyFor(late)), [{ reserved_cny: 0.9, settled_cny: 0.9, status: "received" }]);
+    assert.deepEqual(await spend(), [0, 0]);
+    // The new month starts with the whole allowance: a request that needs ¥0.95 of the ¥1.00 goes through.
+    await paidRequest({ service: s, purpose: "invariant_test", identity: { t: T, k: "new-month" }, costBound: { inputTokens: 950_000, maxOutputTokens: 0 } }, async () => ({ response: {}, usage: { prompt_tokens: 50_000, completion_tokens: 0 } }));
+    assert.deepEqual(await spend(), [0.05, 0]);
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+});
+
+test("a call the cap cannot price is not sent, USD needs the entered rate, and with no cap nothing is reserved", async () => {
+  const T = tag();
+  const usd = `cap-usd-${T}`;
+  await price({ service: usd, currency: "USD", perRequest: 0.01 });
+  await setCap({ monthlyCNY: 1000 });
+  await clearCapSpend();
+  await sql`DELETE FROM settings WHERE key = ${HARD_CAP_REFUSED_KEY}`;
+  try {
+    let sends = 0;
+    const call = async () => { sends += 1; return { response: {}, cost: { amount: 0.002, currency: "USD", basis: "estimated" as const } }; };
+    const request = { service: usd, purpose: "invariant_test", identity: { t: T }, costBound: PER_REQUEST };
+    await assert.rejects(paidRequest(request, call), refusedByCap("rate"));
+    await assert.rejects(paidRequest({ service: usd, purpose: "invariant_test", identity: { t: T, k: "no-bound" } }, call), refusedByCap("unpriced"));
+    await assert.rejects(paidRequest({ service: `cap-no-price-${T}`, purpose: "invariant_test", identity: { t: T }, costBound: { inputTokens: 10, maxOutputTokens: 10 } }, call), refusedByCap("unpriced"));
+    assert.equal(sends, 0);
+    const [note] = await sql<{ value: CostCapRefusal }[]>`SELECT value FROM settings WHERE key = ${HARD_CAP_REFUSED_KEY}`;
+    assert.deepEqual([note.value.reasons, note.value.refusals], [{ rate: 1, unpriced: 2 }, 3]);
+
+    await setCap({ monthlyCNY: 1000, usdCny: 7.2 });
+    await paidRequest(request, call);
+    assert.deepEqual(await attemptsOf(logicalKeyFor(request)), [{ reserved_cny: 0.072, settled_cny: 0.0144, status: "received" }]);
+
+    // A call nothing is charged for (a local model, a free tier) needs no price and settles to nothing.
+    const free = { service: `cap-free-${T}`, purpose: "invariant_test", identity: { t: T }, costBound: FREE };
+    await paidRequest(free, async () => ({ response: {}, cost: { amount: 0.5, currency: "CNY", basis: "estimated" as const } }));
+    assert.deepEqual(await attemptsOf(logicalKeyFor(free)), [{ reserved_cny: 0, settled_cny: 0, status: "received" }]);
+    assert.deepEqual(await spend(), [0.0144, 0]);
+    // Nothing is charged for it, so the cap does not refuse it even once the month is over.
+    await setCap({ monthlyCNY: 0.01, usdCny: 7.2 });
+    await paidRequest({ service: `cap-free-2-${T}`, purpose: "invariant_test", identity: { t: T }, costBound: FREE }, async () => ({ response: {} }));
+    assert.deepEqual(await spend(), [0.0144, 0]);
+
+    await setCap(null);
+    const off = { ...request, identity: { t: T, k: "off" } };
+    await paidRequest(off, call);
+    assert.deepEqual(await attemptsOf(logicalKeyFor(off)), [{ reserved_cny: null, settled_cny: null, status: "received" }]);
+    assert.equal(sends, 2);
+  } finally {
+    await setCap(null);
+    await sql`DELETE FROM settings WHERE key = ${HARD_CAP_REFUSED_KEY}`;
+    await clearCapSpend();
+    await dropPrices(usd);
+  }
+});
+
+test("a model call under the cap reserves by its prompt and output cap, and is not sent without a price", async () => {
+  await setCap({ monthlyCNY: 1000 });
+  await clearCapSpend();
+  // The tests above left deepseek's request-count budget tight; only the cost cap may refuse here.
+  const [budget] = await sql<{ per_minute: number; per_hour: number; per_day: number }[]>`SELECT per_minute, per_hour, per_day FROM budgets WHERE service = 'deepseek'`;
+  await sql`UPDATE budgets SET per_minute = 100000, per_hour = 100000, per_day = 100000 WHERE service = 'deepseek'`;
+  answer = () => '{"ok":true}';
+  try {
+    const subject = `cap-model-${tag()}`;
+    const before = provider.hits();
+    await assert.rejects(ask(subject), refusedByCap("unpriced"));
+    assert.equal(provider.hits(), before, "not sent while the model has no price");
+    await price({ service: "deepseek", model: "deepseek-flash", input: 2, cached: 0.2, output: 8 });
+    const { receiptId } = await ask(subject);
+    assert.equal(provider.hits() - before, 1);
+    const [row] = await sql<{ reserved_cny: number; settled_cny: number }[]>`SELECT reserved_cny, settled_cny FROM receipt_attempts WHERE receipt_id = ${receiptId}`;
+    // 1500 output tokens at ¥8 a million, and the short prompt at ¥2: a bound above the 80 + 20 tokens the stub reports.
+    assert.ok(row!.reserved_cny > 0.012 && row!.reserved_cny < 0.0122, String(row!.reserved_cny));
+    assert.equal(row!.settled_cny, 0.00032);
+
+    // An image inlined as a data URL is covered by its bytes; one the provider would fetch from an
+    // address is not bounded by the request, so under the cap it is not sent.
+    const parts = (url: string) => [{ type: "text" as const, text: "input" }, { type: "image_url" as const, image_url: { url } }];
+    const imageAsk = (url: string) => chatJson({ model: "deepseek-flash", purpose: "invariant_test", subject: `cap-model-${tag()}`, promptVersion: "t1", system: "s", user: parts(url), schema: z.object({ ok: z.boolean() }) });
+    const hits = provider.hits();
+    await assert.rejects(imageAsk("https://example.com/a.png"), refusedByCap("unpriced"));
+    assert.equal(provider.hits(), hits);
+    const inline = await imageAsk("data:image/png;base64,iVBORw0KGgo=");
+    // Its bytes, plus the fixed minimum any inlined image is billed at least.
+    const bytes = Buffer.byteLength(`s\n${JSON.stringify(parts("data:image/png;base64,iVBORw0KGgo="))}`, "utf8") + 64 + 256;
+    const [image] = await sql<{ reserved_cny: number }[]>`SELECT reserved_cny FROM receipt_attempts WHERE receipt_id = ${inline.receiptId}`;
+    assert.ok(Math.abs(image!.reserved_cny - (bytes * 2 + 1500 * 8) / 1e6) < 1e-6, String(image!.reserved_cny));
+  } finally {
+    await sql`UPDATE budgets SET per_minute = ${budget!.per_minute}, per_hour = ${budget!.per_hour}, per_day = ${budget!.per_day} WHERE service = 'deepseek'`;
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices("deepseek");
+  }
+});
+
+test("a request sent with no cap and answered under one is accounted for from its bound", async () => {
+  const T = tag();
+  const s = `cap-switched-on-${T}`;
+  await price({ service: s, input: 1, output: 0 });
+  await setCap(null);
+  await clearCapSpend();
+  try {
+    const request = (k: string) => ({ service: s, purpose: "invariant_test", identity: { t: T, k }, costBound: { inputTokens: 300_000, maxOutputTokens: 0 } });
+    // Admitted with no cap (nothing reserved); the cap is switched on while the request is in flight.
+    await paidRequest(request("answered"), async () => { await setCap({ monthlyCNY: 1 }); return { response: {}, usage: { prompt_tokens: 50_000, completion_tokens: 0 } }; });
+    assert.deepEqual(await attemptsOf(logicalKeyFor(request("answered"))), [{ reserved_cny: 0.3, settled_cny: 0.05, status: "received" }]);
+    const unknown = async (k: string) => {
+      try {
+        await paidRequest(request(k), async () => { await setCap({ monthlyCNY: 1 }); throw new Error("socket hang up"); });
+      } catch (error) {
+        assert.ok(error instanceof ReceiptUnknownError);
+        return error.receiptId;
+      }
+      throw new Error("expected an unknown outcome");
+    };
+    await setCap(null);
+    const billed = await unknown("billed");
+    const notBilled = await unknown("not-billed");
+    // Each outcome not known to be unbilled holds what its request could have cost.
+    assert.deepEqual(await spend(), [0.05, 0.6]);
+    // The operator's finding that the provider did bill leaves it spent; that it did not returns it.
+    await releaseUnknownReceipt(sql, billed, "人工核对：供应商已计费但结果未取回", true);
+    assert.deepEqual(await spend(), [0.05, 0.6]);
+    await releaseUnknownReceipt(sql, notBilled, "人工核对：供应商未计费", false);
+    assert.deepEqual(await spend(), [0.05, 0.3]);
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+});
+
+test("only a request the provider turned away costs nothing: a 5xx, a timeout answer or a cut-off answer keeps its reservation", async () => {
+  const T = tag();
+  const s = `cap-turned-away-${T}`;
+  await price({ service: s, input: 1, output: 0 });
+  await setCap({ monthlyCNY: 1000 });
+  await clearCapSpend();
+  try {
+    const cases: Array<[ProviderRejectedError, number | null]> = [
+      [new ProviderRejectedError("stub HTTP 429: rate limited", 429, true), 0],
+      [new ProviderRejectedError("stub HTTP 404: no such model", 404, false), 0],
+      [new ProviderRejectedError("stub HTTP 400: bad request", 400, false), 0],
+      [new ProviderRejectedError("connect failed: ECONNREFUSED", null, true), 0],
+      [new ProviderRejectedError("stub HTTP 408: request timeout", 408, true), null],
+      [new ProviderRejectedError("stub HTTP 500: internal error", 500, true), null],
+      [new ProviderRejectedError("stub HTTP 502: bad gateway", 502, true), null],
+      [new ProviderRejectedError("stub finish_reason=content_filter: content_filter", 200, false), null],
+    ];
+    for (const [error, settled] of cases) {
+      const request = { service: s, purpose: "invariant_test", identity: { t: T, message: error.message }, costBound: { inputTokens: 100_000, maxOutputTokens: 0 } };
+      await assert.rejects(paidRequest(request, async () => { throw error; }), ProviderRejectedError);
+      assert.deepEqual(await attemptsOf(logicalKeyFor(request)), [{ reserved_cny: 0.1, settled_cny: settled, status: "failed" }], error.message);
+    }
+    // The four turned away gave ¥0.40 back; the other four hold ¥0.40 until someone finds they were not billed.
+    assert.deepEqual(await spend(), [0, 0.4]);
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+});
+
+test("a token-priced settlement never exceeds the reservation, and stands at it when the answer cannot be priced whole", async () => {
+  const T = tag();
+  const s = `cap-settle-${T}`;
+  await price({ service: s, model: "m", input: 2, cached: 0.2, output: 8 });
+  await setCap({ monthlyCNY: 1000 });
+  await clearCapSpend();
+  try {
+    const request = (k: string, tokens: number) => ({ service: s, model: "m", purpose: "invariant_test", identity: { t: T, k }, costBound: { inputTokens: tokens, maxOutputTokens: 0 } });
+    const attempt = async (req: ReturnType<typeof request>) => (await attemptsOf(logicalKeyFor(req)))[0];
+    const rates = () => sql`UPDATE service_prices SET output_per_mtok = 8, input_per_mtok = 2 WHERE service = ${s}`;
+    // For a call with output to pay for, a usage without its output count is not taken as having output nothing.
+    await paidRequest({ ...request("no-output-count", 0), costBound: { inputTokens: 100_000, maxOutputTokens: 100_000 } }, async () => ({ response: {}, usage: { prompt_tokens: 1_000 } }));
+    // The output rate withdrawn while the request was in flight: the whole reservation stands, not the input alone.
+    await paidRequest(request("rate-withdrawn", 100_000), async () => {
+      await sql`UPDATE service_prices SET output_per_mtok = NULL WHERE service = ${s}`;
+      return { response: {}, usage: { prompt_tokens: 1_000, completion_tokens: 100 } };
+    });
+    // A rate raised while in flight does not settle above the reservation.
+    await rates();
+    await paidRequest(request("rate-raised", 1_000), async () => {
+      await sql`UPDATE service_prices SET input_per_mtok = 200 WHERE service = ${s}`;
+      return { response: {}, usage: { prompt_tokens: 1_000, completion_tokens: 0 } };
+    });
+    await rates();
+    assert.deepEqual(await attempt(request("no-output-count", 0)), { reserved_cny: 1, settled_cny: 1, status: "received" });
+    assert.deepEqual(await attempt(request("rate-withdrawn", 0)), { reserved_cny: 0.2, settled_cny: 0.2, status: "received" });
+    assert.deepEqual(await attempt(request("rate-raised", 0)), { reserved_cny: 0.002, settled_cny: 0.002, status: "received" });
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+});
+
+test("a request that fits the allowance exactly is admitted, and a reservation is stored rounded up to the column's precision", async () => {
+  const T = tag();
+  const s = `cap-exact-${T}`;
+  await price({ service: s, input: 1, output: 0 });
+  await setCap({ monthlyCNY: 0.3 });
+  await clearCapSpend();
+  try {
+    const request = (k: string, tokens: number) => ({ service: s, purpose: "invariant_test", identity: { t: T, k }, costBound: { inputTokens: tokens, maxOutputTokens: 0 } });
+    await paidRequest(request("tenth", 100_000), async () => ({ response: {}, usage: { prompt_tokens: 100_000 } }));
+    // ¥0.10 settled, then exactly the remaining ¥0.20: 0.1 + 0.2 is not above 0.3.
+    await paidRequest(request("fifth", 200_000), async () => ({ response: {}, usage: { prompt_tokens: 0 } }));
+    assert.deepEqual(await spend(), [0.3, 0]);
+    // A millionth of a yuan more does not fit.
+    await assert.rejects(paidRequest(request("one-more", 1), async () => ({ response: {} })), refusedByCap("month"));
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+  // Four ten-millionths of a yuan reserve one millionth, not nothing.
+  await price({ service: s, input: 0.4 });
+  await setCap({ monthlyCNY: 1 });
+  try {
+    const tiny = { service: s, purpose: "invariant_test", identity: { t: T, k: "tiny" }, costBound: { inputTokens: 1, maxOutputTokens: 0 } };
+    await paidRequest(tiny, async () => ({ response: {}, usage: { prompt_tokens: 1, completion_tokens: 0 } }));
+    // A cost below the column's precision is not stored as nothing: it takes the millionth it rounds up to.
+    assert.deepEqual(await attemptsOf(logicalKeyFor(tiny)), [{ reserved_cny: 0.000001, settled_cny: 0.000001, status: "received" }]);
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+});
+
+test("what nothing is charged for never stands in the month's comparison, and a request that fits a large allowance exactly is admitted", async () => {
+  const T = tag();
+  const s = `cap-exact-decimals-${T}`;
+  await price({ service: s, currency: "USD", input: 10_000.1 });
+  await setCap({ monthlyCNY: 79_000.79, usdCny: 7.9 });
+  await clearCapSpend();
+  try {
+    // A million tokens at $10,000.10 a million, at 7.9: ¥79,000.79 to the cent. In a double the product
+    // is a hair above, which would refuse a request that fits the allowance exactly.
+    const exact = { service: s, purpose: "invariant_test", identity: { t: T, k: "exact" }, costBound: { inputTokens: 1_000_000, maxOutputTokens: 0 } };
+    await paidRequest(exact, async () => ({ response: {}, usage: { prompt_tokens: 1_000_000, completion_tokens: 0 } }));
+    assert.deepEqual(await attemptsOf(logicalKeyFor(exact)), [{ reserved_cny: 79_000.79, settled_cny: 79_000.79, status: "received" }]);
+    // The allowance is now used to the last millionth, and a free call still goes through.
+    await assert.rejects(paidRequest({ service: s, purpose: "invariant_test", identity: { t: T, k: "more" }, costBound: { inputTokens: 1, maxOutputTokens: 0 } }, async () => ({ response: {} })), refusedByCap("month"));
+    await paidRequest({ service: `cap-free-exact-${T}`, purpose: "invariant_test", identity: { t: T }, costBound: FREE }, async () => ({ response: {} }));
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+});
+
+test("a call with no output to pay for is settled by its input count alone, and usage is taken within reason", async () => {
+  const T = tag();
+  const s = `cap-vectors-${T}`;
+  await price({ service: s, model: "v", input: 1, cached: 0.1, output: 2 });
+  await setCap({ monthlyCNY: 1000 });
+  await clearCapSpend();
+  try {
+    const request = (k: string, costBound: { inputTokens: number; maxOutputTokens: number }) => ({ service: s, model: "v", purpose: "invariant_test", identity: { t: T, k }, costBound });
+    // Embeddings report prompt_tokens and total_tokens only: no output count, and none needed.
+    const vectors = { service: s, model: "v", purpose: "embedding", identity: { t: T, k: "vectors" }, costBound: { inputTokens: 30_000, maxOutputTokens: 0 } };
+    await paidRequest(vectors, async () => ({ response: {}, usage: { prompt_tokens: 10_000, total_tokens: 10_000 } }));
+    assert.deepEqual(await attemptsOf(logicalKeyFor(vectors)), [{ reserved_cny: 0.03, settled_cny: 0.01, status: "received" }]);
+    // More cached tokens than input tokens, or negative counts, are clipped, not subtracted.
+    await paidRequest(request("odd", { inputTokens: 30_000, maxOutputTokens: 10_000 }), async () => ({ response: {}, usage: { prompt_tokens: 10_000, completion_tokens: -5, prompt_tokens_details: { cached_tokens: 40_000 } } }));
+    assert.deepEqual((await attemptsOf(logicalKeyFor(request("odd", { inputTokens: 0, maxOutputTokens: 0 }))))[0], { reserved_cny: 0.05, settled_cny: 0.001, status: "received" });
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+});
+
+test("a reservation made under the cap is settled by its answer after the cap is cleared", async () => {
+  const T = tag();
+  const s = `cap-cleared-${T}`;
+  await price({ service: s, input: 1, output: 0 });
+  await setCap({ monthlyCNY: 1000 });
+  await clearCapSpend();
+  try {
+    const request = { service: s, purpose: "invariant_test", identity: { t: T }, costBound: { inputTokens: 8_000_000, maxOutputTokens: 0 } };
+    await paidRequest(request, async () => { await setCap(null); return { response: {}, usage: { prompt_tokens: 1_000_000, completion_tokens: 0 } }; });
+    assert.deepEqual(await attemptsOf(logicalKeyFor(request)), [{ reserved_cny: 8, settled_cny: 1, status: "received" }]);
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+});
+
+test("switching the cap on gives the requests in flight the reservation of their saved bound", async () => {
+  const T = tag();
+  const s = `cap-inflight-${T}`, dead = `cap-inflight-dead-${T}`;
+  await price({ service: s, input: 1, output: 0 });
+  await setCap(null);
+  await clearCapSpend();
+  // Declared outside the try, so the finally can let the held request go after a failed assertion.
+  const release = gate<void>();
+  try {
+    const entered = gate<void>();
+    // Sent with no cap set; the cap is switched on (through the admin's own saving) while it is in flight.
+    const inFlight = { service: s, purpose: "invariant_test", identity: { t: T, k: "in-flight" }, costBound: { inputTokens: 600_000, maxOutputTokens: 0 } };
+    const pending = paidRequest(inFlight, async () => {
+      entered.open();
+      await release.promise;
+      return { response: {}, usage: { prompt_tokens: 100_000, completion_tokens: 0 } };
+    });
+    await entered.promise;
+    await updateCostHardCap({ monthlyCNY: 1 }, "test");
+    assert.deepEqual(await attemptsOf(logicalKeyFor(inFlight)), [{ reserved_cny: 0.6, settled_cny: null, status: "pending" }]);
+    const unboundedBefore = (await sql<{ value: { unbounded: number } }[]>`SELECT value FROM settings WHERE key = 'cost.hardCap.opening'`)[0]!.value.unbounded;
+    // So it is the month's to spend from that moment: a request for the last ¥0.50 is refused, one for ¥0.40 goes.
+    await assert.rejects(paidRequest({ service: s, purpose: "invariant_test", identity: { t: T, k: "too-much" }, costBound: { inputTokens: 500_000, maxOutputTokens: 0 } }, async () => ({ response: {} })), refusedByCap("month"));
+    release.open();
+    await pending;
+    assert.deepEqual(await attemptsOf(logicalKeyFor(inFlight)), [{ reserved_cny: 0.6, settled_cny: 0.1, status: "received" }]);
+    await paidRequest({ service: s, purpose: "invariant_test", identity: { t: T, k: "fits" }, costBound: { inputTokens: 500_000, maxOutputTokens: 0 } }, async () => ({ response: {}, usage: { prompt_tokens: 100_000, completion_tokens: 0 } }));
+    assert.deepEqual(await spend(), [0.2, 0]);
+
+    // An attempt older than the saved bounds (none recorded) cannot be bounded: it is counted apart, not refused.
+    const [old] = await sql<{ id: number }[]>`
+      INSERT INTO receipts (logical_key, service, purpose, status, request, attempts) VALUES (${`cap-old-${T}`}, ${s}, 'invariant_test', 'unknown', '{}', 1) RETURNING id`;
+    await sql`INSERT INTO receipt_attempts (receipt_id, attempt, service, status) VALUES (${old!.id}, 1, ${s}, 'unknown')`;
+    // One with a saved bound that no price covers would be refused as a request is: the saving is not done.
+    const [deadRow] = await sql<{ id: number }[]>`
+      INSERT INTO receipts (logical_key, service, purpose, status, request, attempts)
+      VALUES (${`cap-dead-${T}`}, ${dead}, 'invariant_test', 'unknown', ${sql.json({ costBound: { inputTokens: 10, maxOutputTokens: 10 } } as never)}, 1) RETURNING id`;
+    await sql`INSERT INTO receipt_attempts (receipt_id, attempt, service, status) VALUES (${deadRow!.id}, 1, ${dead}, 'unknown')`;
+    await assert.rejects(updateCostHardCap({ monthlyCNY: 5 }, "test"), Conflict);
+    assert.equal((await readCostHardCap())?.monthlyCNY, 1, "a refused saving leaves the cap as it was");
+    await sql`UPDATE receipt_attempts SET status = 'failed' WHERE receipt_id = ${deadRow!.id}`;
+    await updateCostHardCap({ monthlyCNY: 5 }, "test");
+    const [opening] = await sql<{ value: { unbounded: number } }[]>`SELECT value FROM settings WHERE key = 'cost.hardCap.opening'`;
+    assert.equal(opening!.value.unbounded, unboundedBefore + 1, "the attempt with no saved bound is counted apart");
+  } finally {
+    release.open();
+    await setCap(null);
+    await sql`DELETE FROM settings WHERE key = 'cost.hardCap.opening'`;
+    await sql`DELETE FROM receipt_attempts WHERE receipt_id IN (SELECT id FROM receipts WHERE logical_key IN ${sql([`cap-old-${T}`, `cap-dead-${T}`])})`;
+    await sql`DELETE FROM receipts WHERE logical_key IN ${sql([`cap-old-${T}`, `cap-dead-${T}`])}`;
+    await clearCapSpend();
+    await dropPrices(s);
+  }
+});
+
+test("the bound of a request is saved with its receipt", async () => {
+  const { receiptId } = await paidRequest({ service: `cap-saved-bound-${tag()}`, purpose: "invariant_test", identity: { t: tag() }, costBound: { inputTokens: 12, maxOutputTokens: 3456 } }, async () => ({ response: {} }));
+  const [row] = await sql<{ bound: unknown }[]>`SELECT request->'costBound' AS bound FROM receipts WHERE id = ${receiptId}`;
+  assert.deepEqual(row!.bound, { inputTokens: 12, maxOutputTokens: 3456 });
+  await sql`DELETE FROM receipts WHERE id = ${receiptId}`;
 });

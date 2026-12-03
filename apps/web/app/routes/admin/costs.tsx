@@ -5,7 +5,8 @@ import { SITE } from "@aihot/site";
 import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
 import { bj, money, num } from "../../features/admin/format";
-import { AdminPage, Badge, Button, Card, DataTable, Empty, FilterChips, Input, Stat } from "../../features/admin/ui";
+import { toast } from "../../features/admin/toast";
+import { AdminPage, Badge, Button, Card, DataTable, Empty, FilterChips, Input, Select, Stat } from "../../features/admin/ui";
 import { useEffect, useState } from "react";
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -77,6 +78,9 @@ const perCall = (t: ModelCost) => {
   return t.calls > 0 && entries.length === 1 ? { amount: entries[0]![1] / t.calls, currency: entries[0]![0] } : null;
 };
 
+// A money field as the request takes it: null when left empty (not set), undefined when it is not a number.
+const amountOf = (s: string): number | null | undefined => (s.trim() === "" ? null : Number.isFinite(Number(s)) ? Number(s) : undefined);
+
 const toneOfDays = (daysLeft: number) => (daysLeft <= 3 ? "bad" : daysLeft <= 7 ? "warn" : "ok") as "bad" | "warn" | "ok";
 
 // The monthly budget editor: inline like the settings page's quota rows, saved through the audited PUT.
@@ -96,8 +100,9 @@ function BudgetEditor({ initial }: { initial: AdminCosts["budget"] }) {
   }, [initial]);
   const changed = v.monthlyCNY !== (initial.monthlyCNY?.toString() ?? "") || v.monthlyUSD !== (initial.monthlyUSD?.toString() ?? "") || v.alertBalance !== (initial.alertBalance?.toString() ?? "");
   const save = async () => {
-    const amount = (s: string) => (s.trim() === "" ? null : Number(s));
-    await run("PUT", "/api/admin/costs/budget", { monthlyCNY: amount(v.monthlyCNY), monthlyUSD: amount(v.monthlyUSD), alertBalance: amount(v.alertBalance) }, { label: "budget", success: "预算已保存" });
+    const amounts = { monthlyCNY: amountOf(v.monthlyCNY), monthlyUSD: amountOf(v.monthlyUSD), alertBalance: amountOf(v.alertBalance) };
+    if (Object.values(amounts).some((a) => a === undefined || a! < 0)) return toast("金额要填 0 或更大的数，不带逗号；留空表示不设", "error");
+    await run("PUT", "/api/admin/costs/budget", amounts, { label: "budget", success: "预算已保存" });
   };
   return (
     <div className="flex flex-wrap items-end gap-3">
@@ -118,7 +123,39 @@ function BudgetEditor({ initial }: { initial: AdminCosts["budget"] }) {
   );
 }
 
-// One editable service_prices row: prices the estimates rely on, editable without touching SQL.
+// The hard cap editor: the month's limit and the rate a USD-priced call is converted at, through the audited PUT.
+function HardCapEditor({ initial }: { initial: AdminCosts["hardCap"] }) {
+  const { run, pending } = useAdminAction();
+  const [v, setV] = useState({ monthlyCNY: initial.monthlyCNY?.toString() ?? "", usdCny: initial.usdCny?.toString() ?? "" });
+  useEffect(() => {
+    setV({ monthlyCNY: initial.monthlyCNY?.toString() ?? "", usdCny: initial.usdCny?.toString() ?? "" });
+  }, [initial]);
+  const changed = v.monthlyCNY !== (initial.monthlyCNY?.toString() ?? "") || v.usdCny !== (initial.usdCny?.toString() ?? "");
+  const save = async () => {
+    const amounts = { monthlyCNY: amountOf(v.monthlyCNY), usdCny: amountOf(v.usdCny) };
+    // Checked here: a value the request cannot carry ("3,000") would otherwise go out as null and clear
+    // the cap. Left empty is a null of its own: no cap, or no rate.
+    if (Object.values(amounts).some((a) => a === undefined || (a !== null && a <= 0))) return toast("金额要填大于 0 的数，不带逗号；留空表示不设", "error");
+    await run("PUT", "/api/admin/costs/hard-cap", amounts, { label: "hardCap", success: "硬上限已保存" });
+  };
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <label className="text-[12px] text-ink-3">
+        月度硬上限 ¥
+        <Input className="mt-1 w-28" inputMode="decimal" value={v.monthlyCNY} onChange={(e) => setV({ ...v, monthlyCNY: e.target.value })} placeholder="不拦" />
+      </label>
+      <label className="text-[12px] text-ink-3">
+        1 美元 = ? 元
+        <Input className="mt-1 w-28" inputMode="decimal" value={v.usdCny} onChange={(e) => setV({ ...v, usdCny: e.target.value })} placeholder="美元计价的调用拒发" />
+      </label>
+      <Button size="sm" busy={pending === "hardCap"} disabled={!changed} onClick={save}>保存</Button>
+    </div>
+  );
+}
+
+const capReason = (reason: string) => (({ month: "额度用完", unpriced: "算不出费用上界", rate: "缺美元汇率" }) as Record<string, string>)[reason] ?? reason;
+
+// One editable service_prices row: prices the estimates and the hard cap rely on, editable without touching SQL.
 function PriceRow({ p }: { p: AdminCosts["prices"][number] }) {
   const { run, pending } = useAdminAction();
   const [editing, setEditing] = useState(false);
@@ -126,10 +163,16 @@ function PriceRow({ p }: { p: AdminCosts["prices"][number] }) {
     inputPerMtok: p.inputPerMtok?.toString() ?? "",
     cachedPerMtok: p.cachedPerMtok?.toString() ?? "",
     outputPerMtok: p.outputPerMtok?.toString() ?? "",
+    perRequest: p.perRequest?.toString() ?? "",
   });
   const save = async () => {
-    const rate = (s: string) => (s.trim() === "" ? null : Number(s));
-    if ((await run("PUT", "/api/admin/costs/prices", { service: p.service, model: p.model, currency: p.currency, inputPerMtok: rate(v.inputPerMtok), cachedPerMtok: rate(v.cachedPerMtok), outputPerMtok: rate(v.outputPerMtok) }, { label: `price-${p.service}-${p.model}`, success: "单价已更新，新的估算立即生效" })) !== null) setEditing(false);
+    const rates = { inputPerMtok: amountOf(v.inputPerMtok), cachedPerMtok: amountOf(v.cachedPerMtok), outputPerMtok: amountOf(v.outputPerMtok), perRequest: amountOf(v.perRequest) };
+    const bad = Object.values(rates).some((r) => r === undefined || r! < 0);
+    // Checked here: a value the request cannot carry would go out as null and wipe the rate.
+    if (bad || (rates.perRequest != null && rates.perRequest <= 0)) {
+      return toast("单价要填 0 或更大的数，不带逗号；单次上界要大于 0；留空表示没有", "error");
+    }
+    if ((await run("PUT", "/api/admin/costs/prices", { service: p.service, model: p.model, currency: p.currency, ...rates }, { label: `price-${p.service}-${p.model}`, success: "单价已更新，新的估算立即生效" })) !== null) setEditing(false);
   };
   if (!editing) {
     return (
@@ -140,6 +183,7 @@ function PriceRow({ p }: { p: AdminCosts["prices"][number] }) {
         <td className="px-3 py-2 text-right font-mono text-[12px]">{p.inputPerMtok ?? "—"}</td>
         <td className="px-3 py-2 text-right font-mono text-[12px]">{p.cachedPerMtok ?? "—"}</td>
         <td className="px-3 py-2 text-right font-mono text-[12px]">{p.outputPerMtok ?? "—"}</td>
+        <td className="px-3 py-2 text-right font-mono text-[12px]">{p.perRequest ?? "—"}</td>
         <td className="px-3 py-2 text-right"><Button size="sm" onClick={() => setEditing(true)}>改价</Button></td>
       </tr>
     );
@@ -149,7 +193,7 @@ function PriceRow({ p }: { p: AdminCosts["prices"][number] }) {
       <td className="px-3 py-2 font-mono text-[12px]">{p.service}</td>
       <td className="px-3 py-2 font-mono text-[12px]">{p.model || "（全服务通用价）"}</td>
       <td className="px-3 py-2 text-right">{p.currency}</td>
-      {(["inputPerMtok", "cachedPerMtok", "outputPerMtok"] as const).map((k) => (
+      {(["inputPerMtok", "cachedPerMtok", "outputPerMtok", "perRequest"] as const).map((k) => (
         <td key={k} className="px-2 py-2 text-right"><Input className="w-24" inputMode="decimal" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></td>
       ))}
       <td className="px-3 py-2 text-right">
@@ -159,6 +203,39 @@ function PriceRow({ p }: { p: AdminCosts["prices"][number] }) {
         </span>
       </td>
     </tr>
+  );
+}
+
+// A new service_prices row, with no rates yet. Sent as create-only: the row then shows above to be priced, and one
+// that exists already is refused (here and by the api) instead of having its rates overwritten with blanks.
+function PriceRowAdd({ prices }: { prices: AdminCosts["prices"] }) {
+  const { run, pending } = useAdminAction();
+  const [v, setV] = useState({ service: "", model: "", currency: "CNY" });
+  const save = async () => {
+    const row = { service: v.service.trim(), model: v.model.trim(), currency: v.currency };
+    if (!row.service) return toast("服务名不能为空", "error");
+    if (prices.some((p) => p.service === row.service && p.model === row.model)) return toast("这一行已经有了：点它后面的「改价」", "error");
+    if ((await run("PUT", "/api/admin/costs/prices", { ...row, createOnly: true, inputPerMtok: null, cachedPerMtok: null, outputPerMtok: null, perRequest: null }, { label: "price-new", success: "已新增一行，点「改价」填上单价" })) !== null) setV({ service: "", model: "", currency: "CNY" });
+  };
+  return (
+    <div className="flex flex-wrap items-end gap-3 border-t border-line/70 px-4 py-3">
+      <label className="text-[12px] text-ink-3">
+        服务（如 jina、deepseek）
+        <Input className="mt-1 w-44 font-mono" value={v.service} onChange={(e) => setV({ ...v, service: e.target.value })} placeholder="service_prices 的 service" />
+      </label>
+      <label className="text-[12px] text-ink-3">
+        模型（按次计费的服务留空）
+        <Input className="mt-1 w-44 font-mono" value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} placeholder="留空 = 全服务通用价" />
+      </label>
+      <label className="text-[12px] text-ink-3">
+        币种
+        <Select className="mt-1 w-24" value={v.currency} onChange={(e) => setV({ ...v, currency: e.target.value })}>
+          <option value="CNY">CNY</option>
+          <option value="USD">USD</option>
+        </Select>
+      </label>
+      <Button size="sm" busy={pending === "price-new"} onClick={save}>新增一行</Button>
+    </div>
   );
 }
 
@@ -250,10 +327,15 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
   const overBudget = budgetCNY != null && forecastCNY > budgetCNY;
   const perSelected = c.outputs.selectedArticles > 0 ? sumMoney(...Object.entries(c.outputs.pipelineCost).map(([cur, amount]) => ({ [cur]: amount }))) : null;
 
+  // The hard cap counts at list price, so it runs ahead of the month spend above; reserved is what is in flight or unknown.
+  const capUsed = c.hardCap.settledCNY + c.hardCap.reservedCNY;
+  const capLeft = c.hardCap.monthlyCNY !== null ? c.hardCap.monthlyCNY - capUsed : null;
+  const capSpentUp = capLeft !== null && capLeft <= 0;
+
   return (
     <AdminPage
       title="成本"
-      subtitle="回答四个问题：钱还够用多久（余额跑道，15 分钟采样）、有没有超预算（月度金额预算与月底预测）、每天烧多快、花在哪一步值不值（次均成本、重试浪费、按内容归因）。估算按高峰价推算，空闲时段（周末全天、工作日夜间与午间、法定节假日）自动折半，调休上班日按工作日计；MiMo 按列表价估算（Token Plan 的夜间 0.8 倍折扣不计入）。"
+      subtitle="回答四个问题：钱还够用多久（余额跑道，15 分钟采样）、有没有超预算（月度金额预算与月底预测）、每天烧多快、花在哪一步值不值（次均成本、重试浪费、按内容归因）。估算按高峰价推算，空闲时段（周末全天、工作日夜间与午间、法定节假日）自动折半，调休上班日按工作日计；MiMo 按列表价估算（Token Plan 的夜间 0.8 倍折扣不计入）。月度预算只提醒，月度硬上限才拦：开着时付费调用发送前按牌价预留，超过上限就拒发。"
       actions={
         <FilterChips
           param="days"
@@ -312,6 +394,58 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
             产出对照：窗口内精选 <span className="num font-semibold">{num(c.outputs.selectedArticles)}</span> 篇、日报 <span className="num font-semibold">{num(c.outputs.reports)}</span> 份；文章流水线（预筛/评分/理解/摘要/结构化）花费 {moneyTotals(perSelected ?? {})}
             {c.outputs.selectedArticles > 0 && perSelected && Object.keys(perSelected).length === 1 ? <>，每篇入选 ≈ <span className="num font-semibold">{money(Object.values(perSelected)[0]! / c.outputs.selectedArticles, Object.keys(perSelected)[0]!)}</span></> : null}。
           </div>
+        </Card>
+
+        <Card title="月度硬上限（拦住付费调用）" right={<HardCapEditor initial={c.hardCap} />}>
+          {c.hardCap.monthlyCNY !== null ? (
+            <>
+              <div className="text-[13px]">
+                本月已结算 <span className="num font-semibold">{money(c.hardCap.settledCNY)}</span>
+                {c.hardCap.openingCNY > 0 && <span className="text-ink-3">（含开启前的 {money(c.hardCap.openingCNY)}）</span>}
+                {c.hardCap.openingUnpriced > 0 && (
+                  <Badge tone="warn" title="开启前这个月里没有单价可循的调用：算不出金额，没有计入上面的数。补上单价后重新保存硬上限会按新价重算">另有 {num(c.hardCap.openingUnpriced)} 次调用没有单价、未计入</Badge>
+                )}
+                ，仍占用 <span className="num font-semibold">{money(c.hardCap.reservedCNY)}</span>
+                ，上限 <span className="num">{money(c.hardCap.monthlyCNY)}</span>
+                <span className={`num ml-2 ${capSpentUp ? "font-semibold text-hot" : "text-ink-3"}`}>{capLeft! > 0 ? `还剩 ${money(capLeft)}` : `已超 ${money(-capLeft!)}`}</span>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface ring-1 ring-line">
+                <span className={`block h-full ${capSpentUp ? "bg-hot" : "bg-accent"}`} style={{ width: `${Math.min(100, (capUsed / c.hardCap.monthlyCNY) * 100)}%` }} />
+              </div>
+              <div className="mt-1 text-[11px] text-ink-4">
+                已结算加仍占用占上限的比例。按单价表的牌价计，空闲时段的折半不算，所以会比上面的月度花费先到线；
+                仍占用的是在途请求和结果未知的请求，结果未知的一直占着，直到在“运行”页核对放行时选了“未计费”才退回。
+                保存硬上限时会把这个月开启之前的花费一并计入，再保存一次会按当时的单价重新算。
+              </div>
+              {c.hardCap.refused && (
+                <div className="mt-3 text-[12.5px] text-hot">
+                  本月被硬上限拒发 <span className="num font-semibold">{num(c.hardCap.refused.refusals)}</span> 次（{bj(c.hardCap.refused.firstAt)} — {bj(c.hardCap.refused.lastAt)}）：
+                  {Object.entries(c.hardCap.refused.reasons).map(([reason, n]) => `${capReason(reason)} ${num(n)}`).join("、")}
+                  ；按服务：{Object.entries(c.hardCap.refused.services).map(([service, n]) => `${service} ${num(n)}`).join("、")}
+                </div>
+              )}
+            </>
+          ) : (
+            <Empty>
+              没有设硬上限：付费调用只受按次数的限流约束。填一个月度金额保存后，每次付费调用发送前先按费用上界预留，本月已结算加预留超过上限就拒发，被拒的调用不发送。
+            </Empty>
+          )}
+          {c.hardCap.blockers.length ? (
+            <div className="mt-3 text-[12.5px]">
+              <div className="text-ink-3">硬上限开着时，近 24 小时调过的这些服务现在会被拒发，先在单价表里补齐：</div>
+              <ul className="mt-1.5 space-y-1">
+                {c.hardCap.blockers.map((b) => (
+                  <li key={`${b.service}|${b.model ?? ""}`} className="flex items-center gap-2 font-mono text-[12px]">
+                    <span>{b.service}</span>
+                    <span className="text-ink-4">{b.model || "（不限模型）"}</span>
+                    <Badge tone="warn">{capReason(b.reason)}</Badge>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <div className="mt-3 text-[12.5px] text-ink-4">近 24 小时调过的服务和模型，按现在的单价和汇率都能算出费用上界。</div>
+          )}
         </Card>
 
         <Card title="平台侧余额与跑道" pad={false}>
@@ -529,7 +663,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
           </Card>
         </div>
 
-        <Card title="单价表（估算的依据，改价立即生效且记入审计）" pad={false}>
+        <Card title="单价表（估算与硬上限的依据，改价立即生效且记入审计）" pad={false}>
           {c.prices.length ? (
             <table className="w-full text-[13px]">
               <thead>
@@ -540,7 +674,8 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                   <th className="px-3 py-2 text-right font-medium">输入 ¥/Mtok</th>
                   <th className="px-3 py-2 text-right font-medium">缓存 ¥/Mtok</th>
                   <th className="px-3 py-2 text-right font-medium">输出 ¥/Mtok</th>
-                  <th className="px-3 py-2" />
+                  <th className="px-3 py-2 text-right font-medium" title="按次计费的服务一次调用最多花多少，硬上限按它预留；按 token 计费的模型留空">单次上界</th>
+                  <th className="px-3" />
                 </tr>
               </thead>
               <tbody>
@@ -550,7 +685,8 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
           ) : (
             <Empty>service_prices 表为空：没有单价的服务显示"未定价"。DeepSeek 与 MiMo 的官方价可从各自价格页抄入。</Empty>
           )}
-          <div className="px-4 py-3 text-[12px] text-ink-4">改价只影响之后的估算，历史数据不按新价重算；DeepSeek 空闲时段半价与节假日由系统自动折算，无需在此体现。</div>
+          <div className="px-4 py-3 text-[12px] text-ink-4">改价只影响之后的估算，历史数据不按新价重算；DeepSeek 空闲时段半价与节假日由系统自动折算，无需在此体现。单次上界给按次计费的服务（Jina、SocialData、大家拉）填，硬上限开着时缺它的调用会被拒发。</div>
+          <PriceRowAdd prices={c.prices} />
         </Card>
       </div>
     </AdminPage>

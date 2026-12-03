@@ -29,7 +29,7 @@ import { dailyAttemptCosts, latestProviderBalances } from "./balances.ts";
 import { GROUPING_WARN_AFTER_MS, waitingSelectedNews } from "./grouping.ts";
 import { upstreamFindings } from "../media/upstream.ts";
 import { serverModules } from "../modules.ts";
-import { awaitingRelease, providerAccessRefused } from "../providers/receipts.ts";
+import { awaitingRelease, costCapMonthSpend, HARD_CAP_REFUSED_KEY, providerAccessRefused, readCostHardCap, type CostCapRefusal } from "../providers/receipts.ts";
 import { dueMonthly, dueWeekly } from "../reports/compose.ts";
 import { SOURCE_PROBLEMS, sourceHealth } from "../sources/health.ts";
 
@@ -622,6 +622,8 @@ type PrivateNotice = ReturnType<typeof formatAlert> & { id: string; recovery: bo
 interface AlertEntry {
   title: string;
   since: string;
+  /** For a finding over a running count: the count this telling covered, so only what came after is told again. */
+  count?: number;
   sentAt?: string;
   undeliveredAt?: string;
   agentOnly?: true;
@@ -646,18 +648,20 @@ async function checkCostAlerts(now: number, state: AlertState, sent: string[]) {
   const today = beijingDate(now);
   const spikeKey = `cost.spike.${addDays(today, -1)}`;
   const budgetKey = `cost.overbudget.${today.slice(0, 7)}`;
+  const capKey = `cost.hardcap.${today.slice(0, 7)}`;
   const sentToday = (key: string) => {
     const at = state[key]?.sentAt;
     return !!at && beijingDate(at) === today;
   };
-  async function tell(finding: Finding) {
+  // `progress` is kept with the entry: how much of a running count this telling covered.
+  async function tell(finding: Finding, progress: { count?: number } = {}) {
     if (sentToday(finding.key)) return;
     const open = state[finding.key];
     const since = open ? new Date(open.since) : new Date(now);
     const msg = formatAlert(finding, since, now, !!open?.sentAt);
     const entry = { title: finding.title, since: since.toISOString() };
     if (await sendAlert(msg.title, msg.lines) === "sent") {
-      const delivered = { ...entry, sentAt: new Date(now).toISOString() };
+      const delivered = { ...entry, ...progress, sentAt: new Date(now).toISOString() };
       await saveAlertEntry(finding.key, delivered);
       state[finding.key] = delivered;
       sent.push(finding.key);
@@ -674,7 +678,7 @@ async function checkCostAlerts(now: number, state: AlertState, sent: string[]) {
   const { alertBalance, monthlyCNY, monthlyUSD } = row?.value ?? {};
   for (const [key, entry] of Object.entries(state)) {
     if ((entry.costClosed && !sentToday(key)) || (key.startsWith("cost.spike.") && key !== spikeKey)
-      || (key.startsWith("cost.overbudget.") && key !== budgetKey)) delete state[key];
+      || (key.startsWith("cost.overbudget.") && key !== budgetKey) || (key.startsWith("cost.hardcap.") && key !== capKey)) delete state[key];
     else if (key.startsWith(COST_BALANCE_PREFIX) && alertBalance == null) close(key);
   }
 
@@ -714,6 +718,29 @@ async function checkCostAlerts(now: number, state: AlertState, sent: string[]) {
     const findings = await costSpendFindings(now, today, checkSpike ? spikeKey : null, budgetKey, budgets);
     if (!sentToday(budgetKey) && !findings.some(({ key }) => key === budgetKey)) delete state[budgetKey];
     for (const finding of findings) await tell(finding);
+  }
+  // The hard cap refusing to send is the month's spending stopped, or a price missing under the cap.
+  // Told once the count passes what the last telling covered: an old count does not come back every
+  // day once the prices are entered or the cap is raised. (Times would not do: a refusal noted while
+  // this check runs would read as newer than the telling that already includes it.)
+  const [refused] = await sql<{ value: CostCapRefusal }[]>`SELECT value FROM settings WHERE key = ${HARD_CAP_REFUSED_KEY}`;
+  const refusal = refused?.value;
+  if (!sentToday(capKey) && refusal?.month === today.slice(0, 7) && refusal.refusals > (state[capKey]?.count ?? 0)) {
+    const spent = refusal.reasons.month ?? 0;
+    const month = await costCapMonthSpend(sql, new Date(now));
+    const cap = await readCostHardCap();
+    const byService = Object.entries(refusal.services).map(([service, n]) => `${providerName(service)} ${n} 次`).join("、");
+    await tell({
+      key: capKey, level: "today",
+      title: spent ? "本月付费额度到了硬上限，付费调用被拒发" : "硬上限开着，但有调用算不出费用上界、发不出去",
+      impact: [
+        spent && `本月已结算 ¥${month.settledCNY.toFixed(2)}、仍占用 ¥${month.reservedCNY.toFixed(2)}，硬上限 ¥${cap?.monthlyCNY ?? "已取消"}`,
+        !spent && `按现在的单价，这些调用在硬上限下发不出去`,
+        `本月已拒发 ${refusal.refusals} 次（${Object.entries(refusal.reasons).map(([reason, n]) => reason === "month" ? `额度用完 ${n} 次` : reason === "rate" ? `缺美元汇率 ${n} 次` : `缺单价或单次上界 ${n} 次`).join("，")}）：${byService}`,
+      ].filter(Boolean).join("；"),
+      heals: spent ? "在途的请求结算后可能退回一部分；站长调高上限，或到下月 1 日" : "不会：补上缺的单价、单次上界或汇率后才恢复",
+      action: spent ? "去后台成本页核对消耗：是正常用量就调高硬上限，不是就先查是哪一步在花钱" : "去后台成本页的硬上限一栏看会被拒发的清单，补上单价、单次上界或美元汇率",
+    }, { count: refusal.refusals });
   }
   // Missing prices is a "later" follow-up: like the others it waits for the 09:00 digest (sendDigest), not an alert.
 }

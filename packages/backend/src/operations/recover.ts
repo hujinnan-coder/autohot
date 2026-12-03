@@ -2,7 +2,8 @@
 // "unknown" and are never re-sent on their own. An unknown receipt is released once automatically after
 // half an hour without checking the provider's bill, so a lost answer costs at most one repeat; one that
 // turns unknown again waits for an authorized manual release with the actual billing state and a note. A released
-// receipt lets its request call again, and an article that stopped on it goes back to processing.
+// receipt lets its request call again, and an article that stopped on it goes back to processing. What such
+// a receipt reserved against the cost hard cap stays spent, unless the operator found it was not billed.
 // A primary already handed to a backup is retained for billing; only the backup may need recovery.
 import { audit, Conflict } from "../audit.ts";
 import { sql } from "../db.ts";
@@ -18,7 +19,7 @@ export const AUTO_RELEASE_NOTE = "自动放行：结果未知超过 30 分钟，
 
 async function release(id: number, error: string, actor: string, note: string, billed: boolean | null) {
   return sql.begin(async (tx) => {
-    const receipt = await releaseUnknownReceipt(tx, id, error);
+    const receipt = await releaseUnknownReceipt(tx, id, error, billed);
     if (!receipt) return null;
     const requeued = await resumeAfterRelease(receipt, tx);
     await audit(actor, "receipt.release", `receipt:${id}`, note, { status: "unknown" }, { status: "failed", billed, requeued }, { db: tx });

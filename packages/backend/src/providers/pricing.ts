@@ -7,6 +7,17 @@ export interface ServicePrice {
   input_per_mtok: Numeric;
   cached_per_mtok: Numeric;
   output_per_mtok: Numeric;
+  /** The most one request of a per-request service can cost; the cost hard cap reserves it before sending. */
+  per_request: Numeric;
+}
+
+/** The services priced per request rather than by tokens (Jina, SocialData, Dajiala): what bounds them is service_prices.per_request. */
+export const PER_REQUEST_SERVICES: ReadonlySet<string> = new Set(["jina", "socialdata", "dajiala"]);
+
+/** The price of a model, or the service-wide row with an empty model; undefined when neither is entered. */
+export function priceFor(prices: ServicePrice[], service: string | null, model: string | null): ServicePrice | undefined {
+  return prices.find((p) => p.service === service && p.model === model)
+    ?? prices.find((p) => p.service === service && p.model === "");
 }
 
 /** Token totals for attempts without a cost of their own. */
@@ -20,8 +31,7 @@ export function estimateUsage(
   prices: ServicePrice[], service: string | null, model: string | null, usage: UncostedUsage,
   { requireInputOrOutputPrice = false } = {},
 ) {
-  const price = prices.find((p) => p.service === service && p.model === model)
-    ?? prices.find((p) => p.service === service && p.model === "");
+  const price = priceFor(prices, service, model);
   if (!price || (price.input_per_mtok === null && price.cached_per_mtok === null && price.output_per_mtok === null)) return null;
   // The models overview has always required a usable input or output rate.
   if (requireInputOrOutputPrice && !price.input_per_mtok && !price.output_per_mtok) return null;
