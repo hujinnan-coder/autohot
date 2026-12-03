@@ -29,6 +29,8 @@ test("Chinese month and day use the source's current year and retain their preci
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-20T00:00:00Z") });
   assert.deepEqual(readPublicationDate("11月11日"), { publishedAt: new Date("2026-11-10T16:00:00Z"), publicationTime: "2026-11-11" });
   assert.deepEqual(readPublicationDate("11月11日 16:12"), { publishedAt: new Date("2026-11-11T08:12:00Z"), publicationTime: "2026-11-11T08:12:00.000Z" });
+  assert.equal(readPublicationDate("11月11日（更新：午後4時12分）").publicationTime, "2026-11-11");
+  assert.equal(readPublicationDate("11月11日 午後4時12分").publicationTime, "2026-11-11T08:12:00.000Z");
   assert.equal(iso("发布于 11月11日 6:12:34"), "2026-11-10T22:12:34.000Z");
   assert.equal(iso("发布时间：11月11日"), "2026-11-10T16:00:00.000Z");
   // A date may lead the value, but a date mentioned later in prose is ignored.
@@ -64,6 +66,27 @@ test('"at" between the date and the time joins them like a space', () => {
   assert.equal(iso("2026-09-26 at 10:30"), "2026-09-26T02:30:00.000Z");
   assert.equal(iso("09/26/2026 at 10:30"), "2026-09-26T02:30:00.000Z");
   assert.deepEqual(readPublicationDate("2026-09-26 at 10:30").publicationTime, "2026-09-26T02:30:00.000Z");
+});
+
+test("Japanese clocks retain their time and only a clock read with the date sets time precision", () => {
+  assert.equal(iso("2026年11月25日 15時12分"), "2026-11-25T07:12:00.000Z");
+  assert.equal(iso("2026年11月25日 15時12分", "+09:00"), "2026-11-25T06:12:00.000Z");
+  assert.equal(iso("2026年11月25日 15時12分30秒"), "2026-11-25T07:12:30.000Z");
+  assert.equal(iso("2026年11月25日 午後3時12分"), "2026-11-25T07:12:00.000Z");
+  assert.equal(iso("2026年11月25日 午前3時12分"), "2026-11-24T19:12:00.000Z");
+  assert.equal(readPublicationDate("2026年11月25日 午前12時0分", "+09:00").publicationTime, "2026-11-24T15:00:00.000Z");
+  assert.equal(readPublicationDate("2026年11月25日 午後12時0分", "+09:00").publicationTime, "2026-11-25T03:00:00.000Z");
+  assert.equal(readPublicationDate("2026年11月25日 15時12分").publicationTime, "2026-11-25T07:12:00.000Z");
+  for (const value of ["2026年11月27日（金）16時47分", "2026年11月27日（金）午後4時47分", "Nov 27, 2026 (午後4時47分)", "Nov 27, 2026 (16:47 GMT)"]) {
+    assert.deepEqual(readPublicationDate(value), { publishedAt: new Date("2026-11-26T16:00:00.000Z"), publicationTime: "2026-11-27" }, value);
+  }
+  assert.equal(iso("2026/11/2 9時47分"), "2026-11-02T01:47:00.000Z");
+  assert.equal(iso("2026年11月27日 9時7分"), "2026-11-27T01:07:00.000Z");
+  assert.equal(iso("2026年11月27日 午後4時47分7秒"), "2026-11-27T08:47:07.000Z");
+  assert.equal(iso("2026年11月27日 4:47（更新：午後5時30分）"), "2026-11-26T20:47:00.000Z");
+  assert.equal(iso("2026年11月27日 4:47（更新：5:30 PM）"), "2026-11-26T20:47:00.000Z");
+  assert.equal(iso("2026/11/2午前9時47分"), "2026-11-02T01:47:00.000Z");
+  assert.equal(iso("2026/11/3午後4時47分"), "2026-11-03T08:47:00.000Z");
 });
 
 test("an abbreviated month may end with a period", () => {
@@ -209,6 +232,8 @@ test("a day-first source's slash dates swap month and day, ambiguous ones do not
   assert.equal(iso("20/11/2026", "+00:00", true), "2026-11-20T00:00:00.000Z");
   assert.equal(iso("05/11/2026", "+00:00", true), "2026-11-05T00:00:00.000Z");
   assert.equal(iso("05/11/2026 10:30", "+00:00", true), "2026-11-05T10:30:00.000Z");
+  assert.equal(readPublicationDate("05/11/2026 (updated at 10:30 PM)", "+08:00", true).publicationTime, "2026-11-05");
+  assert.equal(readPublicationDate("05/11/2026 10:30 PM", "+08:00", true).publicationTime, "2026-11-05T14:30:00.000Z");
   // Without the flag an impossible US month stays unread rather than guessed.
   assert.equal(iso("20/11/2026", "+00:00"), null);
 });
@@ -249,6 +274,14 @@ test("a byline ahead of the date in the same element is no part of it", () => {
   assert.deepEqual(readRelativeDate("版面之外·今天 15:46", now), readRelativeDate("今天 15:46", now));
   assert.deepEqual(readRelativeDate("创业邦的创作者·48分钟前", now), { publishedAt: new Date("2026-10-24T09:42:00Z"), publicationTime: "2026-10-24T09:42:00.000Z" });
   assert.deepEqual(readRelativeDate("20社 · 昨天 09:00", now), readRelativeDate("昨天 09:00", now));
+});
+
+test("an element that opens with a separator reads the relative date after it", () => {
+  const now = new Date("2026-10-24T10:30:00.000Z");
+  for (const value of ["2小时前", "37分钟前", "今天 15:46"]) {
+    assert.deepEqual(readRelativeDate(`· ${value}`, now), readRelativeDate(value, now));
+  }
+  assert.deepEqual(readRelativeDate("·今天 15:46", now), { publishedAt: null, publicationTime: null });
 });
 
 test("an age in short English units reads like the long ones", () => {
