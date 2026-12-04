@@ -1,6 +1,6 @@
 // Stories (events) and the hot ranking through the public read layer. The website sees heat values;
 // v1 and MCP only see ranks and counts.
-import type { HeatPoint, HotResponse, StoryDetail, StoryFactView, StoryReportView } from "@aihot/contracts/site";
+import type { HeatPoint, HotResponse, StoryDetail, StoryFactView, StoryReportView, StoryTimelineView } from "@aihot/contracts/site";
 import type { ReaderPreview } from "@aihot/contracts/reader";
 import { SITE } from "@aihot/site";
 import { sql } from "../db.ts";
@@ -157,7 +157,13 @@ async function relatedStories(storyId: number, now: Date) {
     ) ORDER BY st.latest_at DESC NULLS LAST, st.id DESC LIMIT 8`;
 }
 
-export async function loadStoryDetail(storyId: number, now = new Date()): Promise<StoryDetail | null> {
+const TIMELINE_PAGE_SIZE = 100;
+
+export async function loadStoryDetail(
+  storyId: number,
+  now = new Date(),
+  view: StoryTimelineView = { order: "desc", filter: "all", page: 1 },
+): Promise<StoryDetail | null> {
   const content = await storyContent(storyId, now);
   if (!content) return null;
   const { s, reports, developments, latestReport, firstReportAt } = content;
@@ -186,11 +192,20 @@ export async function loadStoryDetail(storyId: number, now = new Date()): Promis
   // Without a digest or a summary of its own, the story opens with its first development's representative report.
   const origin = developments[developments.length - 1]?.representative;
   const excerpt = !text.digest && !text.summary && origin?.summary ? { text: origin.summary, sourceName: publicSourceName(origin.source_name) } : null;
+  const selectedReports = reports.filter((r) => r.selected);
+  const { order, filter } = view;
+  const matchingReports = filter === "selected" ? selectedReports : reports;
+  const total = matchingReports.length;
+  const pageCount = Math.max(1, Math.ceil(total / TIMELINE_PAGE_SIZE));
+  const page = Math.min(Math.max(1, Math.trunc(view.page) || 1), pageCount);
+  const start = (page - 1) * TIMELINE_PAGE_SIZE;
+  const orderedReports = order === "asc" ? matchingReports.toReversed() : matchingReports;
   return {
     publicId: s.public_id,
     title: s.title,
     status: storyStatusFor(latestAt, now.getTime()),
     reportCount: reports.length,
+    selectedReportCount: selectedReports.length,
     sourceCount: new Set(reports.map((r) => r.source_id)).size,
     firstReportAt: firstReportAt.toISOString(),
     latestAt: latestAt.toISOString(),
@@ -210,7 +225,8 @@ export async function loadStoryDetail(storyId: number, now = new Date()): Promis
     developments: developments.map((d) => ({ factId: d.factId, title: d.title, firstReportAt: d.firstReportAt, reportCount: d.reportCount,
       track: d.track, representative: reportView(d.representative), chain: d.chain.map(reportView) })),
     officialReports: reports.filter((r) => r.role !== "mention" && r.first_party).slice(0, 12).map(reportView),
-    timeline: reports.slice(0, 100).map(reportView),
+    timeline: orderedReports.slice(start, start + TIMELINE_PAGE_SIZE).map(reportView),
+    timelinePage: { order, filter, page, pageCount, total },
     heat: heat.map((h): HeatPoint => ({ hour: h.hour.toISOString(), heat: Number(h.heat), participants: h.participants })),
     related: related.map((r) => ({ publicId: r.public_id, title: r.title, relation: r.relation })),
     topics,

@@ -290,11 +290,28 @@ export interface StoryFactView {
  */
 export const STORY_INDEX_MIN_REPORTS = 2;
 
+export type StoryTimelineOrder = "desc" | "asc";
+export type StoryTimelineFilter = "all" | "selected";
+
+export interface StoryTimelineView {
+  order: StoryTimelineOrder;
+  filter: StoryTimelineFilter;
+  page: number;
+}
+
+export interface StoryTimelinePage extends StoryTimelineView {
+  pageCount: number;
+  /** The number of reports matching the filter across all pages. */
+  total: number;
+}
+
 export interface StoryDetail {
   publicId: string;
   title: string;
   status: "active" | "watching" | "settled";
   reportCount: number;
+  /** The number of selected reports across the entire public story. */
+  selectedReportCount: number;
   sourceCount: number;
   firstReportAt: string | null;
   latestAt: string | null;
@@ -316,7 +333,9 @@ export interface StoryDetail {
   };
   developments: StoryFactView[];
   officialReports: StoryReportView[];
+  /** The requested page of reports in the timeline's order. */
   timeline: StoryReportView[];
+  timelinePage: StoryTimelinePage;
   heat: HeatPoint[];
   related: Array<StoryRef & { relation: "storyline" | "related" }>;
   /** The topics its reports belong to, most reports first. */

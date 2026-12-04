@@ -426,6 +426,46 @@ test("v1 story matches the website's content and fallback ordering", async () =>
     source: { name: r.source.name, firstParty: r.source.firstParty }, publishedAt: r.publishedAt, links: { aihot: `${config.siteUrl}/items/${r.id}` } })));
 });
 
+test("the site story rejects unknown timeline options and defaults invalid pages to one", async () => {
+  const id = await article();
+  await publishArticle(id, released());
+  const publicId = await storyFor(id);
+  const path = `/api/site/stories/${publicId}`;
+
+  for (const [param, value] of [["order", "sideways"], ["filter", "nope"]]) {
+    const res = await get(`${path}?${param}=${value}`);
+    assert.equal(res.status, 400);
+    assert.equal(JSON.parse(res.body).detail, `invalid ${param}`);
+  }
+  for (const page of ["abc", "0", "-3"]) {
+    const res = await get(`${path}?page=${page}`);
+    assert.equal(res.status, 200, res.body);
+    assert.equal(JSON.parse(res.body).timelinePage.page, 1);
+  }
+  const res = await get(`${path}?order=asc&filter=selected&page=99`);
+  assert.equal(res.status, 200, res.body);
+  const { order, filter, page } = JSON.parse(res.body).timelinePage;
+  assert.deepEqual({ order, filter, page }, { order: "asc", filter: "selected", page: 1 });
+  assert.equal((await get(`/api/site/stories/${randomUUID()}?order=sideways`)).status, 404);
+
+  // With a second report the options reach the reports themselves: the order turns the list around, the
+  // filter keeps the selected one.
+  const second = await article();
+  await publishArticle(second, released());
+  const [story] = await sql<{ id: number }[]>`SELECT id FROM stories WHERE public_id = ${publicId}`;
+  const [fact] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title)
+    VALUES (${`timeline-report-${T}`}, ${story!.id}, 'Second report') RETURNING id`;
+  await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${fact!.id}, ${second}, 'report')`;
+  await sql`UPDATE publications SET published_at = now() - interval '2 hours', selected = true WHERE article_id = ${id}`;
+  await sql`UPDATE publications SET published_at = now() - interval '1 hour', selected = false WHERE article_id = ${second}`;
+  const view = async (query: string) => JSON.parse((await get(`${path}${query}`)).body);
+  assert.deepEqual((await view("")).timeline.map((r: { id: string }) => r.id), [second, id]);
+  assert.deepEqual((await view("?order=asc")).timeline.map((r: { id: string }) => r.id), [id, second]);
+  const chosen = await view("?filter=selected&order=asc");
+  assert.deepEqual(chosen.timeline.map((r: { id: string }) => r.id), [id]);
+  assert.deepEqual([chosen.reportCount, chosen.selectedReportCount, chosen.timelinePage.total], [2, 1, 1]);
+});
+
 // An event's public id is kept by search engines and installed clients: once merged, it must lead to the
 // event that took it in, through a relative Location that keeps the reader on the domain they asked.
 test("a merged event's old public id answers 308 to the surviving event", async () => {
@@ -435,6 +475,9 @@ test("a merged event's old public id answers 308 to the surviving event", async 
   const res = await app.inject({ method: "GET", url: `/api/v1/stories/${merged}` });
   assert.equal(res.statusCode, 308, "a merged public id is a permanent redirect, not a 404");
   assert.equal(res.headers.location, `/api/v1/stories/${current}`, "relative Location to the surviving event");
+  const site = await app.inject({ method: "GET", url: `/api/site/stories/${merged}?filter=nope` });
+  assert.equal(site.statusCode, 308);
+  assert.equal(site.headers.location, `/api/site/stories/${current}`);
 });
 
 test('event neighbors disappear when their last readable evidence is withdrawn', async () => {

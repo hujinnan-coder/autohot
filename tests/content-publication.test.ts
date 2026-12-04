@@ -587,3 +587,37 @@ for (const change of ["correction", "withdrawal", "detach", "addition"] as const
     }
   });
 }
+
+test("story timeline orders, filters and paginates all public reports", async () => {
+  const s = await source("timeline-pagination", "T2");
+  const g = await story("有 101 篇报道的事件");
+  const ids: string[] = [];
+  const selectedIds: string[] = [];
+  for (let i = 0; i < 101; i++) {
+    const selected = i % 4 === 0;
+    const id = await report(s, g, { title: `第 ${i + 1} 篇报道`, hours: 301 - i, selected });
+    ids.push(id);
+    if (selected) selectedIds.push(id);
+  }
+
+  const newest = (await loadStoryDetail(g.storyId, now))!;
+  assert.deepEqual(newest.timeline.map((r) => r.id), ids.toReversed().slice(0, 100));
+  assert.deepEqual(newest.timelinePage, { order: "desc", filter: "all", page: 1, pageCount: 2, total: 101 });
+  assert.equal(newest.reportCount, 101);
+  assert.equal(newest.selectedReportCount, selectedIds.length);
+
+  const oldest = (await loadStoryDetail(g.storyId, now, { order: "asc", filter: "all", page: 1 }))!;
+  assert.deepEqual(oldest.timeline.map((r) => r.id), ids.slice(0, 100));
+  const last = (await loadStoryDetail(g.storyId, now, { order: "asc", filter: "all", page: 2 }))!;
+  assert.deepEqual(last.timeline.map((r) => r.id), ids.slice(-1));
+
+  const selected = (await loadStoryDetail(g.storyId, now, { order: "desc", filter: "selected", page: 1 }))!;
+  assert.deepEqual(selected.timeline.map((r) => r.id), selectedIds.toReversed());
+  assert.ok(selected.timeline.every((r) => r.selected));
+  assert.equal(selected.timelinePage.total, selected.selectedReportCount);
+  assert.equal(selected.selectedReportCount, selectedIds.length);
+
+  const clamped = (await loadStoryDetail(g.storyId, now, { order: "asc", filter: "all", page: 99 }))!;
+  assert.equal(clamped.timelinePage.page, clamped.timelinePage.pageCount);
+  assert.deepEqual(clamped.timeline, last.timeline);
+});

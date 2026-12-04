@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { IntentLink } from "../components/ui/IntentLink";
-import { Link, useLoaderData, useLocation } from "react-router";
+import { Link, useLoaderData, useLocation, useNavigate, useNavigation } from "react-router";
 import type { Route } from "./+types/story";
-import { STORY_INDEX_MIN_REPORTS, type StoryDetail, type StoryReportView } from "@aihot/contracts/site";
+import { STORY_INDEX_MIN_REPORTS, type StoryDetail, type StoryReportView, type StoryTimelineFilter, type StoryTimelineOrder, type StoryTimelineView } from "@aihot/contracts/site";
 import { SITE } from "@aihot/site";
 import { linkMentions } from "@aihot/contracts/mentions";
 import { addressRuns } from "@aihot/contracts/addresses";
@@ -16,8 +16,6 @@ import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { byBeijingDay, monthDay, monthDayTime, relativeTime } from "../lib/format";
 import { useCurrentSection } from "../lib/motion";
 import { HeatChart } from "../features/story/HeatChart";
-import { sessionCache } from "../lib/session-cache";
-import { isReload } from "../lib/restore";
 import { Badge, SelectedBadge } from "../components/ui/Badge";
 import { PillTabs } from "../components/ui/Tabs";
 import { Select } from "../components/ui/Controls";
@@ -32,11 +30,30 @@ export const handle: Screen = { home: UP.tab };
 export { pageHeaders as headers } from "../lib/api.server";
 export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 
+function readTimelineView(params: URLSearchParams): StoryTimelineView {
+  const page = Math.trunc(Number(params.get("page")));
+  return {
+    order: params.get("order") === "asc" ? "asc" : "desc",
+    filter: params.get("filter") === "selected" ? "selected" : "all",
+    page: Number.isFinite(page) && page > 0 ? page : 1,
+  };
+}
+
+function timelineSearch({ order, filter, page }: StoryTimelineView): string {
+  const params = new URLSearchParams();
+  if (order !== "desc") params.set("order", order);
+  if (filter !== "all") params.set("filter", filter);
+  if (page !== 1) params.set("page", String(page));
+  return params.size ? `?${params}` : "";
+}
+
 export async function loader({ params, request, context }: Route.LoaderArgs) {
   const share = await loadReaderPreview(context, request, "story", params.publicId);
   if (share) return share;
   const upstream = new Headers();
-  const story = await loadOr404<StoryDetail>(`/api/site/stories/${encodeURIComponent(params.publicId)}`, { responseHeaders: upstream, signal: request.signal, merged: (id) => `/story/${id}` });
+  const search = timelineSearch(readTimelineView(new URL(request.url).searchParams));
+  // An event that was merged sends the reader on with the view of the address that asked for it.
+  const story = await loadOr404<StoryDetail>(`/api/site/stories/${encodeURIComponent(params.publicId)}${search}`, { responseHeaders: upstream, signal: request.signal, merged: (id) => `/story/${id}${search}` });
   return cachedPage(60, { story }, upstream);
 }
 
@@ -147,12 +164,6 @@ function TimelineRow({ r }: { r: StoryReportView }) {
   );
 }
 
-type Filter = "all" | "selected";
-type Order = "desc" | "asc";
-
-// The report filter and shared reading order, per history entry: back from a report restores the view.
-const viewCache = sessionCache<{ savedAt: number; filter: Filter; order: Order }>("aihot:story-view:", 30 * 60 * 1000);
-
 export default function StoryPage() {
   const loaded = useLoaderData<typeof loader>();
   if ("readerPreview" in loaded) return <ReaderPreview preview={loaded.readerPreview} returnTo={loaded.returnTo} />;
@@ -160,35 +171,20 @@ export default function StoryPage() {
 }
 
 function StoryView({ story }: { story: StoryDetail }) {
-  const entry = useLocation().key;
-  const [filter, setFilter] = useState<Filter>(() => viewCache.peek(entry)?.filter ?? "all");
-  const [order, setOrder] = useState<Order>(() => viewCache.peek(entry)?.order ?? "desc");
-  // A document the browser reloaded on back/forward gets the view back after hydration.
-  useEffect(() => {
-    if (viewCache.peek(entry) || isReload()) return;
-    const saved = viewCache.read(entry);
-    if (saved) {
-      setFilter(saved.filter);
-      setOrder(saved.order);
-    }
-  }, [entry]);
-  useEffect(() => {
-    if (filter !== "all" || order !== "desc" || viewCache.peek(entry)) viewCache.set(entry, { savedAt: Date.now(), filter, order });
-  }, [entry, filter, order]);
+  const location = useLocation();
+  const pending = useNavigation().location;
+  const view = readTimelineView(new URLSearchParams(pending?.pathname === location.pathname ? pending.search : location.search));
+  const { order, filter } = view;
+  const navigate = useNavigate();
+  const changeView = (next: StoryTimelineView) => navigate({ search: timelineSearch({ ...next, page: 1 }) }, { preventScrollReset: true });
+  const { timelinePage } = story;
+  const { page, pageCount, total } = timelinePage;
   const status = STATUS[story.status];
   // A settled story nobody watched (history pages) has no heat to explain or chart.
   const observed = story.status !== "settled" || story.heat.length > 0 || story.whyHot.participants48h > 0 || story.whyHot.rank !== null;
   const sections = observed ? [SECTIONS.overview, SECTIONS.reports, SECTIONS.heat] : [SECTIONS.overview, SECTIONS.reports];
   const [reading, goSection] = useCurrentSection(sections);
-  const counts = {
-    all: story.timeline.length,
-    selected: story.timeline.filter((r) => r.selected).length,
-  };
-  const days = useMemo(() => {
-    const list = story.timeline.filter((r) => (filter === "selected" ? r.selected : true));
-    const sorted = [...list].sort((a, b) => (order === "desc" ? Date.parse(b.publishedAt) - Date.parse(a.publishedAt) : Date.parse(a.publishedAt) - Date.parse(b.publishedAt)));
-    return byBeijingDay(sorted, (r) => r.publishedAt);
-  }, [story.timeline, filter, order]);
+  const days = useMemo(() => byBeijingDay(story.timeline, (r) => r.publishedAt), [story.timeline]);
   const developments = useMemo(() => [...story.developments].sort((a, b) =>
     order === "desc" ? Date.parse(b.firstReportAt) - Date.parse(a.firstReportAt) : Date.parse(a.firstReportAt) - Date.parse(b.firstReportAt)
   ), [story.developments, order]);
@@ -296,7 +292,7 @@ function StoryView({ story }: { story: StoryDetail }) {
 
           {(story.developments.length > 1 || story.developments.some((d) => d.chain.length > 0)) && (
             <Panel title="事件进展" sub={`${story.developments.length} 个进展`} className="order-3" right={
-              <Select value={order} onChange={(e) => setOrder(e.target.value as "desc" | "asc")} aria-label="事件进展排序">
+              <Select value={order} onChange={(e) => changeView({ ...view, order: e.target.value as StoryTimelineOrder })} aria-label="事件进展排序">
                 <option value="desc">最新在前</option>
                 <option value="asc">最早在前</option>
               </Select>
@@ -339,7 +335,7 @@ function StoryView({ story }: { story: StoryDetail }) {
             sub="沿着报道，了解事件的不同侧面。"
             className="order-4"
             right={
-              <Select value={order} onChange={(e) => setOrder(e.target.value as "desc" | "asc")} aria-label="报道时间线排序">
+              <Select value={order} onChange={(e) => changeView({ ...view, order: e.target.value as StoryTimelineOrder })} aria-label="报道时间线排序">
                 <option value="desc">最新在前</option>
                 <option value="asc">最早在前</option>
               </Select>
@@ -350,10 +346,10 @@ function StoryView({ story }: { story: StoryDetail }) {
               layoutId="story-report-filter"
               label="报道筛选"
               active={filter}
-              onSelect={(k) => setFilter(k as Filter)}
+              onSelect={(k) => changeView({ ...view, filter: k as StoryTimelineFilter })}
               items={[
-                { key: "all", label: "全部报道", count: counts.all },
-                { key: "selected", label: "精选报道", count: counts.selected },
+                { key: "all", label: "全部报道", count: story.reportCount },
+                { key: "selected", label: "精选报道", count: story.selectedReportCount },
               ]}
             />
             {days.length === 0 ? (
@@ -370,10 +366,22 @@ function StoryView({ story }: { story: StoryDetail }) {
                 </div>
               ))
             )}
-            {story.reportCount > story.timeline.length && (
-              <p className="pt-3 text-center text-[12px] text-ink-4">
-                显示最近 {story.timeline.length} 篇，共 {story.reportCount} 篇报道。
-              </p>
+            {pageCount > 1 && (
+              <nav aria-label="报道翻页" className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 pt-3 text-[12px] text-ink-4">
+                {page > 1 && (
+                  <Link to={{ search: timelineSearch({ ...timelinePage, page: page - 1 }) }} preventScrollReset className="col-start-1 row-start-1 justify-self-start hover:text-accent">
+                    上一页
+                  </Link>
+                )}
+                <span className="col-start-2 row-start-1 text-center">
+                  第 {page} / {pageCount} 页 · 共 {total} 篇{timelinePage.filter === "selected" ? "精选报道" : "报道"}
+                </span>
+                {page < pageCount && (
+                  <Link to={{ search: timelineSearch({ ...timelinePage, page: page + 1 }) }} preventScrollReset className="col-start-3 row-start-1 justify-self-end hover:text-accent">
+                    下一页
+                  </Link>
+                )}
+              </nav>
             )}
           </Panel>
 

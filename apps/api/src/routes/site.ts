@@ -166,7 +166,13 @@ export function registerSite(app: FastifyInstance) {
       return reply.code(308).header("Location", `/api/site/stories/${found.target}`).header("Cache-Control", "public, max-age=300").send({ mergedInto: found.target });
     }
     if (found.kind === "not_found") return sendProblem(req, reply, { status: 404, code: "not_found", detail: "story not found" });
-    const data = await loadStoryDetail(found.storyId);
+    const q = looseQuery(req);
+    const order = q.order ?? "desc";
+    if (order !== "asc" && order !== "desc") throw new BadRequest("invalid order");
+    const filter = q.filter ?? "all";
+    if (filter !== "all" && filter !== "selected") throw new BadRequest("invalid filter");
+    const page = Math.max(Number(q.page) || 1, 1);
+    const data = await loadStoryDetail(found.storyId, undefined, { order, filter, page });
     if (!data) return sendProblem(req, reply, { status: 404, code: "not_found", detail: "story not public" });
     reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
     return sendJsonWithEtag(req, reply, data, { etagPrefix: "story", cacheControl: "public, max-age=60, s-maxage=60" });

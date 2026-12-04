@@ -25,10 +25,13 @@ const items: SiteItemDetail[] = [
 // A minute ago: this year's, unless the test runs in the first minute of one.
 const recent = new Date(Date.now() - 60_000).toISOString();
 const story = (publicId: string, firstReportAt: string | null): StoryDetail => ({
-  publicId, title: "测试事件", status: "settled", reportCount: 61, sourceCount: 20, firstReportAt, latestAt: firstReportAt ?? FIXTURE_AT, digest: null, digestUpdatedAt: null,
+  publicId, title: "测试事件", status: "settled", reportCount: 1, selectedReportCount: 0, sourceCount: 1, firstReportAt, latestAt: firstReportAt ?? FIXTURE_AT, digest: null, digestUpdatedAt: null,
   summary: null, excerpt: null, latest: null, latestReport: null,
   whyHot: { participants48h: 0, newParticipants6h: 0, recentReports24h: 0, observationComplete: true, rank: null },
-  developments: [], officialReports: [], timeline: [], heat: [], related: [], topics: [], mentions: [],
+  developments: [], officialReports: [],
+  timeline: [{ id: `${publicId}-report`, title: "测试事件报道", summary: null, source: { name: "Fixture", firstParty: false }, publishedAt: firstReportAt ?? FIXTURE_AT, selected: false }],
+  timelinePage: { order: "desc", filter: "all", page: 1, pageCount: 1, total: 1 },
+  heat: [], related: [], topics: [], mentions: [],
 });
 const stories = [story("links-this-year", recent), story("links-last-year", "2025-12-30T17:00:00.000Z"), story("links-undated", null)];
 

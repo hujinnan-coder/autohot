@@ -6,13 +6,14 @@ import { Agent, get, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import * as cheerio from "cheerio";
 import { ADMIN } from "@aihot/site";
 import { SIGN_IN_HOME } from "@aihot/contracts/admin";
 import { isPrivatePage } from "@aihot/contracts/http-policy";
-import type { ReportDetail } from "@aihot/contracts/site";
+import type { ReportDetail, StoryDetail, StoryReportView } from "@aihot/contracts/site";
 import { CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
 import { UNSAFE_decodeViaTurboStream } from "react-router";
-import { fakeApi, itemDetail, startWebServer, type WebServer } from "./web-server.ts";
+import { fakeApi, FIXTURE_AT, itemDetail, startWebServer, type WebServer } from "./web-server.ts";
 
 /** A health probe's no-store describes the probe itself, not the page data. */
 const NO_UPSTREAM: Record<string, string> = {
@@ -77,6 +78,12 @@ let itemFreshness = 60;
 let reportDeadline: number;
 let reportFreshness = 60;
 const reportKey = "2026-10-04";
+const storyRequests: string[] = [];
+const storyReports: StoryReportView[] = Array.from({ length: 205 }, (_, i) => ({
+  id: `story-report-${i}`, title: `报道 ${i}`, summary: null, source: { name: "Fixture", firstParty: false },
+  publishedAt: new Date(Date.parse(FIXTURE_AT) - i * 60_000).toISOString(), selected: i < 201,
+}));
+const selectedStoryReports = storyReports.filter((report) => report.selected);
 /** Root metadata answers only after the selected deadline has passed: a slow sibling loader. */
 let metaAfterDeadline = false;
 const apiCookies: Array<string | undefined> = [];
@@ -124,6 +131,24 @@ const api = fakeApi(async (url, res, req) => {
   if (url.pathname === "/api/site/stories/merged") {
     res.statusCode = 308;
     return { mergedInto: "surviving-story" };
+  }
+  if (url.pathname === "/api/site/stories/fixture") {
+    storyRequests.push(req.url!);
+    const order = url.searchParams.get("order") === "asc" ? "asc" : "desc";
+    const filter = url.searchParams.get("filter") === "selected" ? "selected" : "all";
+    const reports = filter === "selected" ? selectedStoryReports : storyReports;
+    const ordered = order === "asc" ? reports.toReversed() : reports;
+    const pageCount = Math.ceil(ordered.length / 100);
+    const page = Math.min(Number(url.searchParams.get("page") ?? 1), pageCount);
+    return {
+      publicId: "fixture", title: "测试事件", status: "settled", reportCount: storyReports.length, selectedReportCount: selectedStoryReports.length,
+      sourceCount: 1, firstReportAt: storyReports.at(-1)!.publishedAt, latestAt: FIXTURE_AT, digest: null, digestUpdatedAt: null,
+      summary: null, excerpt: null, latest: null, latestReport: null,
+      whyHot: { participants48h: 0, newParticipants6h: 0, recentReports24h: 0, observationComplete: true, rank: null },
+      developments: [], officialReports: [],
+      timeline: ordered.slice((page - 1) * 100, page * 100), timelinePage: { order, filter, page, pageCount, total: ordered.length },
+      heat: [], related: [], topics: [], mentions: [],
+    } satisfies StoryDetail;
   }
   if (url.pathname.startsWith("/api/admin/")) {
     res.statusCode = 401;
@@ -308,6 +333,47 @@ httpTest("a page without a loader still answers navigation with an empty result"
   const result = value as Record<string, { data: unknown }>;
   assert.ok("routes/terms" in result, "an already open router must be able to unwrap its requested route");
   assert.equal(result["routes/terms"]!.data, null);
+});
+
+// An event's order, filter and page live in its address: the page asks the api only for values it knows and
+// sends nothing for the defaults, and the pager keeps the view while it moves a page.
+httpTest("story navigation only forwards recognized non-default timeline parameters", async () => {
+  const from = storyRequests.length;
+  for (const query of ["?order=asc&filter=selected&page=2", "?order=sideways&filter=nope&page=abc", "", "?order=desc&filter=all&page=1"]) {
+    const res = await fetch(`${origin}/story/fixture.data${query}`);
+    assert.equal(res.status, 200, query);
+    await res.text();
+  }
+  const asked = storyRequests.slice(from).map((url) => {
+    const { pathname, searchParams } = new URL(url, "http://fixture");
+    return [pathname, [...searchParams].sort()];
+  });
+  assert.deepEqual(asked, [
+    ["/api/site/stories/fixture", [["filter", "selected"], ["order", "asc"], ["page", "2"]]],
+    ["/api/site/stories/fixture", []], ["/api/site/stories/fixture", []], ["/api/site/stories/fixture", []],
+  ]);
+  // An event that was merged sends the reader on with the view of the old address.
+  for (const [query, kept] of [["order=asc&page=2", "?order=asc&page=2"], ["order=sideways&page=abc", ""]]) {
+    const res = await fetch(`${origin}/story/merged?${query}`, { redirect: "manual" });
+    assert.equal(res.status, 308, query);
+    assert.equal(res.headers.get("location"), `/story/surviving-story${kept}`);
+    await res.text();
+  }
+});
+
+httpTest("the story pager links to adjacent report pages and keeps their order and filter", async () => {
+  const res = await fetch(`${origin}/story/fixture?order=asc&filter=selected&page=2`);
+  assert.equal(res.status, 200);
+  const $ = cheerio.load(await res.text());
+  const pager = $('nav[aria-label="报道翻页"]');
+  assert.match(pager.text(), /第 2 \/ 3 页 · 共 201 篇精选报道/);
+  const links = pager.find("a").toArray().map((link) => [$(link).text(), $(link).attr("href")]);
+  assert.deepEqual(links, [
+    ["上一页", "/story/fixture?order=asc&filter=selected"],
+    ["下一页", "/story/fixture?order=asc&filter=selected&page=3"],
+  ]);
+  const tabs = $('[role="tablist"][aria-label="报道筛选"] [role="tab"]');
+  assert.deepEqual(tabs.toArray().map((tab) => $(tab).text()), ["全部报道205", "精选报道201"]);
 });
 
 httpTest("browser caching preserves noindex and private sign-in responses", async () => {
