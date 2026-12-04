@@ -1,6 +1,6 @@
 // Operations alerts. The person reading them is the site owner, not an engineer: each
 // message says what readers see, whether it heals by itself and what, if anything, the owner must do.
-//   now   — readers are affected and it has not healed: sent at once, repeated hourly, recovery reported.
+//   now   — readers are affected and it has not healed: sent at once, repeated every four hours (站长 2026-12-04：重启瞬间的几分钟积压不值得一小时一吵), recovery reported.
 //   today — money at risk or only the owner can act: sent at once, repeated at most daily, recovery reported.
 //   later — other follow-ups: one 09:00 list a day for the agent (the owner's only without one). A source's follow-up is
 //           closed on its own: a fix removes it, and one judged not worth fixing is closed with a reason.
@@ -33,7 +33,7 @@ import { awaitingRelease, costCapMonthSpend, HARD_CAP_REFUSED_KEY, providerAcces
 import { dueMonthly, dueWeekly } from "../reports/compose.ts";
 import { SOURCE_PROBLEMS, sourceHealth } from "../sources/health.ts";
 
-const REPEAT_MS: Record<Exclude<Level, "later">, number> = { now: 3600_000, today: 24 * 3600_000 };
+const REPEAT_MS: Record<Exclude<Level, "later">, number> = { now: 4 * 3600_000, today: 24 * 3600_000 };
 /**
  * How long the agent has a problem before the owner hears of it too: readers affected now, the first hourly
  * reminder; otherwise time to ship a fix and retry it once (10-19..10-21 the agent closed its alerts within 25 minutes).

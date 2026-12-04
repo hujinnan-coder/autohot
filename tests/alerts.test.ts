@@ -1,5 +1,5 @@
 // Ops alerts reach the site's operators: a problem is announced once, repeated no more than its level
-// allows (hourly for reader impact), closed with one recovery message.
+// allows (four-hourly for reader impact), closed with one recovery message.
 import { stub, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, before, test, type TestContext } from "node:test";
@@ -51,7 +51,7 @@ after(async () => {
   await closeDb();
 });
 
-test("an outage is announced once, repeated hourly, and closed with one recovery", async () => {
+test("an outage is announced once, repeated every four hours, and closed with one recovery", async () => {
   process.env.COLLECT_ENABLED = "true";
   process.env.MODEL_CALLS_ENABLED = "true";
   try {
@@ -67,14 +67,16 @@ test("an outage is announced once, repeated hourly, and closed with one recovery
     const finding = (await collectFindings(t0)).find((f) => f.key === "content.process")!;
     assert.match(finding.detail!, /最老的一篇 .* 收进/);
     r = await checkAlerts(t0 + 50 * 60_000);
-    assert.deepEqual(stuck(r.sent), [], "no repeat within the hour");
-    r = await checkAlerts(t0 + 61 * 60_000);
-    assert.deepEqual(stuck(r.sent), ["content.process"], "hourly reminder while it lasts");
+    assert.deepEqual(stuck(r.sent), [], "no repeat within the four hours");
+    r = await checkAlerts(t0 + 3 * 3600_000 + 50 * 60_000);
+    assert.deepEqual(stuck(r.sent), [], "still inside the four-hour window");
+    r = await checkAlerts(t0 + 4 * 3600_000 + 61 * 60_000);
+    assert.deepEqual(stuck(r.sent), ["content.process"], "four-hourly reminder while it lasts");
 
     await sql`UPDATE articles SET processing_state = 'analyzed' WHERE id IN ${sql(stuckIds)}`;
-    r = await checkAlerts(t0 + 70 * 60_000);
+    r = await checkAlerts(t0 + 4 * 3600_000 + 70 * 60_000);
     assert.deepEqual(stuck(r.sent), ["content.process:recovered"]);
-    r = await checkAlerts(t0 + 80 * 60_000);
+    r = await checkAlerts(t0 + 4 * 3600_000 + 80 * 60_000);
     assert.deepEqual(stuck(r.sent), []);
   } finally {
     process.env.COLLECT_ENABLED = "false";
@@ -145,11 +147,11 @@ test("content incidents survive restarts, pauses, aging failures and partial rec
     await sql`UPDATE articles SET discovered_at=${new Date(now - 3600_000)} WHERE id IN ${sql(stuckIds)}`;
     assert.deepEqual(sent(await checkAlerts(now + 4 * 60_000)), [], "requeued failed work is not complete before the two-hour waiting threshold");
     await sql`UPDATE articles SET processing_state='failed',discovered_at=${new Date(now - 2 * 3600_000)} WHERE id IN ${sql(stuckIds)}`;
-    assert.deepEqual(sent(await checkAlerts(now + 2 * 3600_000)), ["content.process"], "unresolved failures do not age out");
+    assert.deepEqual(sent(await checkAlerts(now + 4 * 3600_000 + 60_000)), ["content.process"], "unresolved failures do not age out");
     await sql`UPDATE articles SET processing_state='analyzed' WHERE id IN ${sql(stuckIds.slice(1))}`;
-    assert.deepEqual(sent(await checkAlerts(now + 2 * 3600_000 + 60_000)), [], "one unfinished article still blocks recovery");
+    assert.deepEqual(sent(await checkAlerts(now + 4 * 3600_000 + 3 * 60_000)), [], "one unfinished article still blocks recovery");
     await sql`UPDATE articles SET processing_state='analyzed' WHERE id=${stuckIds[0]!}`;
-    assert.deepEqual(sent(await checkAlerts(now + 2 * 3600_000 + 2 * 60_000)), ["content.process:recovered"]);
+    assert.deepEqual(sent(await checkAlerts(now + 4 * 3600_000 + 4 * 60_000)), ["content.process:recovered"]);
   } finally {
     await sql`DELETE FROM settings WHERE key='heartbeat.worker'`;
     await sql`UPDATE articles SET processing_state='analyzed' WHERE id IN ${sql(stuckIds)}`;
