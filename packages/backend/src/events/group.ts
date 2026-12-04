@@ -45,6 +45,7 @@ import {
 
 const RECALL_MIN_COSINE = 0.6;
 const RECALL_TOP_FACTS = 10;
+const MAX_STORY_SELECTED_FACTS = 3;
 /** A merge with a candidate less similar than this is confirmed by the review model before it is written. */
 const CONFIRM_BELOW_COSINE = 0.85;
 /** Discussion posts are judged only against clear candidates, and attach without a call when nearly identical to a report. */
@@ -402,6 +403,16 @@ export interface GroupOptions {
   regroup?: boolean;
 }
 
+type CardReplacement = { ids: string[]; title: string };
+
+async function publishGroupingTx(tx: Tx, articleId: string, replaces?: CardReplacement): Promise<string[] | undefined> {
+  const shown = await republishTx(tx, articleId);
+  // A report replaces earlier cards only in the commit that shows it.
+  if (!replaces || !shown?.selected || shown.visibility !== "public") return;
+  for (const id of replaces.ids) await retireCardTx(tx, id, replaces.title);
+  return replaces.ids;
+}
+
 export async function groupArticle(articleId: string, opts: GroupOptions = {}): Promise<GroupResult> {
   const input = await sql.begin(async tx => {
     const [current] = await tx<{ revision: number; grouping_status: string; selection_adds_value: boolean | null }[]>`
@@ -418,14 +429,11 @@ export async function groupArticle(articleId: string, opts: GroupOptions = {}): 
   const revision = input.revision;
   try {
     const { replaces, ...result } = await decide(articleId, opts, revision, input.grouping_status !== 'complete' && input.selection_adds_value === null, input.selection_adds_value);
-    await markGrouped(articleId, revision);
-    // An article replaces its author's posts only once it is really shown, in the commit that shows it.
-    await sql.begin(async (tx) => {
-      const shown = await republishTx(tx, articleId);
-      if (!replaces || !shown?.selected || shown.visibility !== "public") return;
-      for (const id of replaces.ids) await retireCardTx(tx, id, replaces.title);
-      result.retired = replaces.ids;
-    });
+    if (result.verdict !== "new-fact-in-story") {
+      await markGrouped(articleId, revision);
+      const retired = await sql.begin(tx => publishGroupingTx(tx, articleId, replaces));
+      if (retired) result.retired = retired;
+    }
     return result;
   } catch (error) {
     // A late failed model call must not undo an editor's completed decision, or a fact already
@@ -444,7 +452,7 @@ export async function groupArticle(articleId: string, opts: GroupOptions = {}): 
 /** An analysis that says the material cannot establish what the current news is: grouping confirms no fact for it. */
 export const unsupportedMaterial = (output: Record<string, any> | null | undefined): boolean => output?.scope === "unknown" && !output.fact;
 
-async function decide(articleId: string, opts: GroupOptions, revision: number, recheckSelection: boolean, addedValue: boolean | null): Promise<GroupResult & { replaces?: { ids: string[]; title: string } }> {
+async function decide(articleId: string, opts: GroupOptions, revision: number, recheckSelection: boolean, addedValue: boolean | null): Promise<GroupResult & { replaces?: CardReplacement }> {
   const [a] = await sql<ArticleRow[]>`
     SELECT a.id, a.revision, a.title, a.url, a.published_at, a.publication_time, a.discovered_at, a.grouped_at, a.body_text, a.x_post, a.backfill,
            s.id AS source_id, s.name AS source_name, s.signal_group_id, (s.tier = 'T1') AS first_party, s.participation_mode
@@ -475,7 +483,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
 
   const reader = a.participation_mode === "editorial" ? await readerOf(articleId) : null;
   const independent = isIndependentSelectedSource(a.source_id);
-  let replaces: { ids: string[]; title: string } | undefined;
+  let replaces: CardReplacement | undefined;
   /**
    * A report about to be shown faces the cards readers already see, before anything is written: a
    * failed call leaves it waiting, not a duplicate out. An article finds the posts it replaces; a post
@@ -714,7 +722,12 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
 
   // Written under the article's row lock after reading the manual state again: a detach or other
   // manual decision made while the model was answering wins (detachFromFact takes the same lock).
+  const addsFactToStory = verdict === "new-fact-in-story";
   const written = await sql.begin(async (tx) => {
+    if (addsFactToStory && replaces) {
+      // Take all article locks before the story lock, in the same order as a story merge.
+      await tx`SELECT id FROM articles WHERE id = ANY(${[articleId, ...replaces.ids]}) ORDER BY id FOR UPDATE`;
+    }
     await lockCurrentRevision(tx, articleId, a.revision);
     const late = await manualDecision(tx, articleId);
     if (late) {
@@ -725,6 +738,14 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     if (storyId !== null) {
       const [current] = await tx`SELECT id FROM stories WHERE id = ${storyId} AND merged_into IS NULL FOR UPDATE`;
       if (!current) throw new Error("Grouping target changed; retry against the current story");
+      if (addsFactToStory && !independent) {
+        const [seats] = await tx<{ n: number }[]>`
+          SELECT count(DISTINCT fact_id)::int AS n FROM publications
+          WHERE story_id = ${storyId} AND selected AND visibility = 'public' AND seat`;
+        if (seats!.n >= MAX_STORY_SELECTED_FACTS) {
+          selection = { addsValue: false, reason: `该事件已有多个角度入选精选（${seats!.n} 条），本篇无独立席位，进事实的报道列表` };
+        }
+      }
     }
     const story = storyId ?? (await createStory(tx, newTitle, observedAt));
     const fact = factId ?? (await createFact(tx, story, newTitle, frame, observedAt));
@@ -746,10 +767,13 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     await recordDecision(tx, articleId, fact, story, verdict, decisionCandidates, receipts[0] ?? null);
     await markGrouped(articleId, a.revision, selection, tx);
     for (const id of receipts) await completeReceipt(tx, id);
-    return { manual: null, factId: fact, storyId: story };
+    // The next grouping under this story's lock must see the seat this decision actually took.
+    const retired = addsFactToStory ? await publishGroupingTx(tx, articleId, replaces) : undefined;
+    return { manual: null, factId: fact, storyId: story, retired };
   });
   if (written.manual) return { verdict: "manual", factId: written.manual.factId };
-  const result: GroupResult & { replaces?: { ids: string[]; title: string } } = { verdict, factId: written.factId!, storyId: written.storyId!, replaces, ...(absorbed === undefined ? {} : { absorbed }) };
+  const result: GroupResult & { replaces?: CardReplacement } = { verdict, factId: written.factId!, storyId: written.storyId!, replaces, ...(absorbed === undefined ? {} : { absorbed }) };
+  if (written.retired) result.retired = written.retired;
 
   // Other stories this report is firmly tied to: one story may have grown two roots. Best effort:
   // the report's own decision is written; a failed comparison is reported in the job's result.
