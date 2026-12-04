@@ -182,7 +182,10 @@ const DEPLOYMENT = [COMPOSE, "deploy/Caddyfile"].filter((file) => existsSync(pat
 const tracked = (pattern: string) => execFileSync("git", ["ls-files", "--", pattern], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
 
 test("the Compose proxy default agrees with the deployment guide", () => {
-  assert.match(readFileSync(path.join(ROOT, COMPOSE), "utf8"), /^\s*TRUST_PROXY:\s*\$\{TRUST_PROXY:-true\}\s*$/m);
+  const compose = readFileSync(path.join(ROOT, COMPOSE), "utf8");
+  // Believing the proxy's X-Forwarded-For is safe by default only while nothing outside the host reaches the web port.
+  assert.match(compose, /^\s*- "\$\{PORT:-127\.0\.0\.1:3000\}:3000"\s*$/m);
+  assert.match(compose, /^\s*TRUST_PROXY:\s*\$\{TRUST_PROXY:-true\}\s*$/m);
   assert.match(readFileSync(path.join(ROOT, "docs/deploy.md"), "utf8"), /\bTRUST_PROXY=true\b/);
 });
 

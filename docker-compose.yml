@@ -113,7 +113,10 @@ services:
       READER_WALL_ENABLED: ${READER_WALL_ENABLED:-false}
       READER_INTERNAL_TOKEN: ${READER_INTERNAL_TOKEN:-}
     ports:
-      - "${PORT:-3000}:3000"
+      # On the host's loopback only, for the Caddy or Nginx on it (PORT names another address or port).
+      # Published on every interface, a visitor could reach the web server directly, and TRUST_PROXY would
+      # then believe the address they name in X-Forwarded-For.
+      - "${PORT:-127.0.0.1:3000}:3000"
     depends_on:
       api:
         condition: service_healthy
