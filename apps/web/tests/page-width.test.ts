@@ -36,6 +36,7 @@ const api = fakeApi((url) => {
       { id: "other-2", title: longTitle, source: { name: "Fixture" }, timelineAt: at, originalUrl: "https://example.org/2" },
     ] };
   }
+  if (path === "/api/site/pool") return { filters: { channel: "all", category: null, tag: null, q: null, tab: "time" }, items: [feedItem({ id: "all-1", title: "全部动态里的一篇" })], page: 1, pageCount: 1, total: 1, todayCount: 0, freshness: at };
   const match = /^\/api\/site\/reports\/(daily|weekly|monthly)\/latest-page$/.exec(path);
   if (match) {
     const kind = match[1] as ReportKind;
@@ -58,6 +59,14 @@ before(async () => {
 });
 after(async () => { await chrome?.close(); await safari?.close(); await web?.stop(); });
 
+/** The page names itself with one heading on every screen: a phone hears it (it takes no room), a desktop sets it above the content. */
+async function oneHeading(page: Page, name: string) {
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toHaveCount(1);
+  await expect(heading).toHaveText(name);
+  await expect(heading).toBeVisible();
+}
+
 /** Each page with what widened it: a report's long lead, and the home list with its reading group open. */
 const PAGES: Array<{ path: string; ready: (page: Page, width: number) => Promise<void> }> = [
   ...["daily", "weekly", "monthly"].map((kind) => ({
@@ -67,6 +76,10 @@ const PAGES: Array<{ path: string; ready: (page: Page, width: number) => Promise
       await expect(page.getByRole("link", { name: "周报", exact: true }).filter({ visible: true })).toBeVisible();
     },
   })),
+  {
+    path: "/all",
+    ready: async (page: Page) => { await oneHeading(page, "全部"); },
+  },
   {
     path: "/items/fit",
     ready: async (page: Page) => {
@@ -82,6 +95,7 @@ const PAGES: Array<{ path: string; ready: (page: Page, width: number) => Promise
   {
     path: "/",
     ready: async (page: Page, width: number) => {
+      await oneHeading(page, "精选");
       // Desktop opens the group in place; phones open it in a sheet.
       if (width < 700) return expect(page.getByRole("link", { name: "代表文章", exact: true })).toBeVisible();
       await page.getByRole("button", { name: "另外 1 家也报道了" }).filter({ visible: true }).click();
