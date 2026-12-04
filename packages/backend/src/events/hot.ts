@@ -185,6 +185,11 @@ export function heatIndex(heat: number): number {
 }
 
 export async function computeHotRanking(at = new Date()): Promise<{ id: number; entries: number }> {
+  // 外文源（tags 含“外文”）的报道沉到次级展示，其独占的事件不上热点榜：不在中国销售且无进入中国
+  // 计划的车型与技术，热点读者用不上（站长 2026-12-04）。有中文源跟进同事件时，中文报道会入选，
+  // foreignOnly 自然解除。
+  const foreignSourceIds = new Set((await sql<{ id: string }[]>`
+    SELECT id FROM sources WHERE tags && ARRAY['外文']::text[]`).map((row) => row.id));
   const behind = behindSources(await sourceClocks(), at.getTime(), true);
   const rows = (await heatRows(at, behind)).filter((r) => Number(r.participants) >= MIN_PARTICIPANTS && Number(r.editorial_participants) >= 1);
   rows.sort((a, b) => Number(b.heat) - Number(a.heat) || (b.latest_at?.getTime() ?? 0) - (a.latest_at?.getTime() ?? 0));
@@ -212,6 +217,8 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
     // A story makes the board only when at least one of its reports is selected: heat from mere
     // overseas echo-chambers (many sources restating one another, none selected) does not qualify.
     if (!reports.some((report) => report.selected)) continue;
+    // 站长 2026-12-04：入选报道全为外文源的事件不上榜（首页时间线已排除外文条目，热点保持同一口径）。
+    if (reports.every((report) => foreignSourceIds.has(report.source_id))) continue;
     // The event is shown under its own title, linked to the fact most sources report: the launch,
     // not the leak or teaser that came first. Between equally reported facts the earlier one stands,
     // so a single high-scoring follow-up cannot take the link.
