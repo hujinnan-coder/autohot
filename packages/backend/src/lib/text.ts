@@ -20,6 +20,18 @@ export function isChineseText(text: string, language?: string | null): boolean {
   return letters < 200 || (text.match(/\p{Script=Han}/gu) ?? []).length / letters >= 0.1;
 }
 
+/**
+ * The language the detector wrote, when a page can say it as `lang`: a plain tag (two or three letters,
+ * with a region at most) that names a language. Not Chinese, which the page already says; not the codes
+ * for none in particular (und, zxx, qaa-qtz).
+ */
+export function pageLanguage(language?: string | null): string | null {
+  if (!language || !/^[a-z]{2,3}(-[A-Za-z0-9]{2,4})?$/.test(language)) return null;
+  const primary = language.split("-")[0]!;
+  if (primary === "zh" || primary === "und" || primary === "zxx" || /^q[a-z]{2}$/.test(primary)) return null;
+  return language;
+}
+
 export function truncate(s: string, max: number, ellipsis = "…"): string {
   const chars = [...s];
   if (chars.length <= max) return s;

@@ -100,7 +100,7 @@ function enhanceCode(root: HTMLElement): () => void {
   };
 }
 
-export function ArticleBody({ html }: { html: string }) {
+export function ArticleBody({ html, lang }: { html: string; lang?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [images, setImages] = useState<LightboxImage[]>([]);
   const [open, setOpen] = useState<number | null>(null);
@@ -150,7 +150,7 @@ export function ArticleBody({ html }: { html: string }) {
   }, [html]);
   return (
     <>
-      <div ref={ref} className="prose" dangerouslySetInnerHTML={{ __html: html }} />
+      <div ref={ref} className="prose" lang={lang} dangerouslySetInnerHTML={{ __html: html }} />
       <Lightbox images={images} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />
     </>
   );

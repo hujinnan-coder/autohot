@@ -4,7 +4,7 @@ import { ITEM_COPY, SITE } from "@aihot/site";
 import { bodyToMarkdown } from "../content/markdown.ts";
 import { withCover, type Cover } from "../content/cover.ts";
 import { sql } from "../db.ts";
-import { isChineseText, stripTagMarkup } from "../lib/text.ts";
+import { isChineseText, pageLanguage, stripTagMarkup } from "../lib/text.ts";
 import { proxyBodyImages } from "../media/imgproxy.ts";
 import { textToHtml } from "../content/sanitize.ts";
 import { xArticleBody } from "../content/posts.ts";
@@ -119,6 +119,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
       storyReportCount: 0,
       hasTranslation: false,
       bodyLanguage: "original",
+      originalLanguage: pageLanguage(row.language),
       mentions: await mentionsIn([summary.summary]),
     };
     return { kind: "found", item, row };
@@ -227,6 +228,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     storyReportCount,
     hasTranslation: reading.hasTranslation,
     bodyLanguage: reading.bodyLanguage,
+    originalLanguage: pageLanguage(row.language),
     mentions: await mentionsIn([summary.summary]),
   };
   return { kind: "found", item, row };

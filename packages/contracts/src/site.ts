@@ -192,6 +192,11 @@ export interface SiteItemDetail extends ItemSummary {
   storyReportCount: number;
   hasTranslation: boolean;
   bodyLanguage: "zh" | "original";
+  /**
+   * The language the original is written in, as its BCP 47 tag, when it is not Chinese and the tag is one
+   * a page can say (lib/text.ts pageLanguage): the text the page shows in it carries it as `lang`.
+   */
+  originalLanguage: string | null;
   /** The pages its summary names (mentions.ts). */
   mentions: MentionTarget[];
 }

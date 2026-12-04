@@ -77,6 +77,44 @@ test("article actions support keyboard navigation and return focus on Escape", a
   }
 });
 
+// A post reads under its author on screen, so readers of headings had none. Text shown in the original's
+// language did not say which one it is, so it was read with Chinese pronunciation.
+test("a post has a heading, and text in the original's language says which one it is", async () => {
+  const translation = { zh: "<p>帖子的中文译文。</p>", original: "<p>The text in English.</p>", zhKind: "translation", complete: true } as const;
+  const post = itemDetail({
+    id: "x-post", title: "帖子的中文标题", channel: "x", originalLanguage: "en", body: translation,
+    x: { authorName: "Fixture Author", handle: "fixture", avatarUrl: null, quoted: null, media: [], article: false },
+  });
+  const essay = itemDetail({ id: "english-essay", title: "英文文章的中文标题", originalTitle: "An English headline", originalLanguage: "en", body: translation });
+  const api = fakeApi((url) => {
+    if (url.pathname === "/api/site/items/x-post") return post;
+    if (url.pathname === "/api/site/items/x-post/original") return { ...post, bodyLanguage: "original" };
+    if (url.pathname === "/api/site/items/english-essay") return essay;
+    if (url.pathname === "/api/site/items/english-essay/original") return { ...essay, bodyLanguage: "original" };
+  });
+  const browser = await chromium.launch({ channel: "chromium" });
+  let web: WebServer | undefined;
+  try {
+    web = await startWebServer(api);
+    const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+    const body = page.locator("article .prose").first();
+    await visit(page, web.origin + "/items/x-post");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("帖子的中文标题");
+    await expect(body).not.toHaveAttribute("lang", /.+/);
+    await visit(page, web.origin + "/items/x-post/original");
+    await expect(body).toHaveAttribute("lang", "en");
+    await visit(page, web.origin + "/items/english-essay");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("英文文章的中文标题");
+    await expect(page.locator("article p[lang='en']")).toHaveText("An English headline");
+    await expect(body).not.toHaveAttribute("lang", /.+/);
+    await visit(page, web.origin + "/items/english-essay/original");
+    await expect(body).toHaveAttribute("lang", "en");
+  } finally {
+    await browser.close();
+    await web?.stop();
+  }
+});
+
 // Safari does not focus a button when it is pressed, so pressing the open menu's trigger takes focus to nothing.
 test("in Safari, pressing the trigger of an open menu closes it", async () => {
   const api = fakeApi((url) => {
