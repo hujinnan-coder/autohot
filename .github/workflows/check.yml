@@ -55,7 +55,10 @@ jobs:
           base="${{ github.event.pull_request.base.sha || github.event.before }}"
           zero="0000000000000000000000000000000000000000"
           if [ -z "$base" ] || [ "$base" = "$zero" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$base" HEAD; then
-            base="$(git rev-parse HEAD~1 2>/dev/null || true)"
+            # No push to start from (the nightly run on the default branch): start two days back rather than one
+            # commit, so that a later commit cannot hide an earlier one's change to a deployed migration.
+            base="$(git rev-list -1 --before='2 days ago' HEAD 2>/dev/null || true)"
+            [ -n "$base" ] || base="$(git rev-parse HEAD~1 2>/dev/null || true)"
           fi
           if [ -n "$base" ]; then node scripts/check-migrations.ts --base "$base"; else echo "no baseline commit; skipped"; fi
       - name: PostgreSQL backup tools
