@@ -157,11 +157,11 @@ function Maker({ maker, contact }: { maker: NonNullable<typeof ABOUT.maker>; con
           ))}
           <p className="text-ink-3">
             它一直在改，改了什么都写在
-            <Link viewTransition to="/changelog" className="text-accent hover:underline">
+            <Link viewTransition to="/changelog" className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent">
               更新日志
             </Link>
             里；有想法、遇到问题，去
-            <Link viewTransition to="/feedback" className="text-accent hover:underline">
+            <Link viewTransition to="/feedback" className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent">
               反馈页
             </Link>
             告诉我。
@@ -264,7 +264,7 @@ export default function AboutPage() {
               </div>
               {s.figure && <div className="mt-4">{s.figure}</div>}
               <p className="mt-3 text-[14px] leading-[1.8] text-ink-3">{s.text}</p>
-              {s.note && <p className="mt-3 text-[12px] text-ink-4">{s.note}</p>}
+              {s.note && <p className="mt-3 text-[12px] text-ink-3">{s.note}</p>}
             </li>
           ))}
         </ol>
@@ -274,7 +274,7 @@ export default function AboutPage() {
 
       <p className="mt-16 well rounded-card px-5 py-4 text-[13px] leading-[1.85] text-ink-3">
         {ABOUT.copyright[0]}
-        <Link viewTransition to="/feedback" className="text-accent hover:underline">
+        <Link viewTransition to="/feedback" className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent">
           反馈页
         </Link>
         {ABOUT.copyright[1]}

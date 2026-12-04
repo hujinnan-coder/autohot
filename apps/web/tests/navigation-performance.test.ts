@@ -288,7 +288,8 @@ test('deep reading returns to its anchor, including folded dates',async()=>{
   try{
     await visit(page,origin+'/?tag=long-reading');
     await expect(page.locator('[data-card-key]')).toHaveCount(180);
-    await page.getByRole('button',{name:'收起10月4日',exact:true}).click();
+    // The day bar's name is the text it shows, then what pressing it does (a voice-control user says the visible text).
+    await page.getByRole('button',{name:/^10月4日.*收起$/}).click();
     await expect(page.locator('[data-card-key]')).toHaveCount(120);
     await page.getByRole('link',{name:'长列表文章 160',exact:true}).scrollIntoViewIfNeeded();
     const before=await page.evaluate(()=>{
@@ -300,6 +301,6 @@ test('deep reading returns to its anchor, including folded dates',async()=>{
     await page.goBack();
     await expect(page.locator('[data-card-key]')).toHaveCount(120);
     await expect.poll(()=>page.locator(`[data-card-key="${before.key}"]`).evaluate((e,top)=>Math.abs(e.getBoundingClientRect().top-top),before.top)).toBeLessThan(2);
-    await expect(page.getByRole('button',{name:'展开10月4日',exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:/^10月4日.*展开$/})).toBeVisible();
   }finally{await context.close();}
 });

@@ -120,7 +120,8 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur lg:hidden">
+        {/* The bar is the page's banner: on a phone, where the sidebar is hidden, it is a landmark of its own. */}
+        <header className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur lg:hidden">
           <div className="flex min-h-11 items-center gap-2 px-4">
             <RingMark className="size-5 text-accent" />
             <span className="text-[14px] font-semibold text-ink">{`${SITE.name} 后台`}</span>
@@ -150,7 +151,7 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
               );
             })}
           </nav>
-        </div>
+        </header>
         <main className="min-w-0 flex-1">
           <Outlet />
         </main>

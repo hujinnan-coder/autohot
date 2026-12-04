@@ -408,7 +408,7 @@ function StoryView({ story }: { story: StoryDetail }) {
           )}
         </div>
 
-        <aside className="order-2 flex min-w-0 flex-col gap-4 lg:gap-5 side:order-none">
+        <aside aria-label="事件热度" className="order-2 flex min-w-0 flex-col gap-4 lg:gap-5 side:order-none">
           {observed && (
             <RailCard title="为什么热">
               <p className="text-[12.5px] leading-[1.75] text-ink-3">
@@ -421,7 +421,7 @@ function StoryView({ story }: { story: StoryDetail }) {
                 {story.whyHot.rank && inNav("/hot") && (
                   <>
                     <span className="mx-1">·</span>
-                    <Link to="/hot" className="text-accent hover:underline">
+                    <Link to="/hot" className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent">
                       热点榜第 {story.whyHot.rank} 名
                     </Link>
                   </>

@@ -12,11 +12,11 @@ export function MentionText({ runs }: { runs: MentionRun[] }) {
         typeof run === "string" ? (
           run
         ) : /^https?:\/\//.test(run.href) ? (
-          <a key={i} href={run.href} target="_blank" rel="noopener noreferrer nofollow" className="text-accent hover:underline">
+          <a key={i} href={run.href} target="_blank" rel="noopener noreferrer nofollow" className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent">
             {run.text}
           </a>
         ) : (
-          <Link key={i} viewTransition to={run.href} className="text-accent hover:underline">
+          <Link key={i} viewTransition to={run.href} className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent">
             {run.text}
           </Link>
         ),

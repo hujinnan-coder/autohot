@@ -40,7 +40,7 @@ export function Card({ title, right, children, className = "", pad = true, scrol
 }
 
 export function Stat({ label, value, hint, tone }: { label: ReactNode; value: ReactNode; hint?: ReactNode; tone?: "ok" | "warn" | "bad" }) {
-  const color = tone === "bad" ? "text-hot" : tone === "warn" ? "text-amber" : tone === "ok" ? "text-ok" : "text-ink";
+  const color = tone === "bad" ? "text-hot" : tone === "warn" ? "text-amber-ink" : tone === "ok" ? "text-ok" : "text-ink";
   return (
     <div className="rounded-panel bg-surface px-4 py-3.5 ring-1 ring-line">
       <div className="text-[12.5px] text-ink-3">{label}</div>
@@ -53,7 +53,7 @@ export function Stat({ label, value, hint, tone }: { label: ReactNode; value: Re
 type Tone = "ok" | "warn" | "bad" | "muted" | "accent" | "info";
 const TONES: Record<Tone, string> = {
   ok: "bg-ok/10 text-ok ring-ok/20",
-  warn: "bg-amber/10 text-amber ring-amber/25",
+  warn: "bg-amber/10 text-amber-ink ring-amber/25",
   bad: "bg-hot-soft text-hot ring-hot/25",
   muted: "bg-bg-sunk text-ink-3 ring-line",
   accent: "bg-accent-soft text-accent ring-accent/20",
@@ -102,14 +102,15 @@ export interface Column<T> {
 export function DataTable<T>({ rows, columns, rowKey, empty = "暂无数据", onRowClick, dense }: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string | number; empty?: ReactNode; onRowClick?: (r: T) => void; dense?: boolean }) {
   const scrollable = useContext(InScrollCard);
   if (!rows.length) return <Empty>{empty}</Empty>;
+  // Focusable either way: a table wider than its card is scrolled from the keyboard too.
   return (
-    <div className={scrollable ? "min-h-0 flex-1 overflow-auto" : "overflow-x-auto"} tabIndex={scrollable ? 0 : undefined}>
+    <div className={scrollable ? "min-h-0 flex-1 overflow-auto" : "overflow-x-auto"} tabIndex={0}>
       <table className="w-full min-w-[640px] border-collapse text-left text-[13px]">
         <thead>
           <tr className="border-b border-line text-[12px] text-ink-3">
             {columns.map((c) => (
               <th key={c.key} className={`whitespace-nowrap px-3 py-2 font-medium ${scrollable ? "sticky top-0 z-10 bg-surface" : ""} ${c.align === "right" ? "text-right" : ""} ${c.className ?? ""}`}>
-                {c.label}
+                {c.label || <span className="sr-only">操作</span>}
               </th>
             ))}
           </tr>

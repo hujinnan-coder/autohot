@@ -534,7 +534,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
           )}
         </Card>
 
-        <Card title="每日消耗（北京日）" right={<span className="num text-[12.5px] text-ink-3">{`${moneyTotals(spent, "合计 ≈")} · ${moneyTotals(dailyAverage, "日均 ≈")} · `}<a className="text-accent" href={csvHref("daily")}>导出 CSV</a></span>} pad={false}>
+        <Card title="每日消耗（北京日）" right={<span className="num text-[12.5px] text-ink-3">{`${moneyTotals(spent, "合计 ≈")} · ${moneyTotals(dailyAverage, "日均 ≈")} · `}<a className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent" href={csvHref("daily")}>导出 CSV</a></span>} pad={false}>
           {activeDays ? (
             <div className="px-4 py-4">
               <div className="flex h-28 items-end gap-1">
@@ -569,7 +569,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
           )}
         </Card>
 
-        <Card title="按模型汇总" right={<a className="text-accent" href={csvHref("models")}>导出 CSV</a>} pad={false}>
+        <Card title="按模型汇总" right={<a className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent" href={csvHref("models")}>导出 CSV</a>} pad={false}>
           {byModel.length ? (
             <DataTable
               dense
@@ -599,7 +599,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
           )}
         </Card>
 
-        <Card title="按用途拆分（同用途的模型相邻，按花费排序）" right={<a className="text-accent" href={csvHref("purposes")}>导出 CSV</a>} pad={false}>
+        <Card title="按用途拆分（同用途的模型相邻，按花费排序）" right={<a className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent" href={csvHref("purposes")}>导出 CSV</a>} pad={false}>
           {byPurpose.length ? (
             <DataTable
               dense
@@ -629,7 +629,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
         </Card>
 
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          <Card title="最贵的内容 Top 10" right={<a className="text-accent" href={csvHref("subjects")}>导出 CSV</a>} pad={false}>
+          <Card title="最贵的内容 Top 10" right={<a className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent" href={csvHref("subjects")}>导出 CSV</a>} pad={false}>
             {c.topSubjects.length ? (
               <DataTable
                 dense
@@ -675,7 +675,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                   <th className="px-3 py-2 text-right font-medium">缓存 ¥/Mtok</th>
                   <th className="px-3 py-2 text-right font-medium">输出 ¥/Mtok</th>
                   <th className="px-3 py-2 text-right font-medium" title="按次计费的服务一次调用最多花多少，硬上限按它预留；按 token 计费的模型留空">单次上界</th>
-                  <th className="px-3" />
+                  <th className="px-3"><span className="sr-only">操作</span></th>
                 </tr>
               </thead>
               <tbody>

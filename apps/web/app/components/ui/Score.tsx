@@ -30,7 +30,7 @@ export function ScoreLabel({ score, compact = false }: { score: number | null; c
       {!compact && (
         <>
           {/* The nudges center the ink, not the line box: the CJK label sits ~1px low and the mono digits ~0.5px high. */}
-          <span className="-translate-y-px text-[11px] font-medium leading-none opacity-80">AI 评分</span>
+          <span className="-translate-y-px text-[11px] font-medium leading-none">AI 评分</span>
           <span className="h-2.5 w-px bg-current opacity-25" aria-hidden="true" />
         </>
       )}

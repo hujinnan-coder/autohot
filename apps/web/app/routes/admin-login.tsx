@@ -33,8 +33,9 @@ export default function AdminLogin() {
   const { returnTo, error, password } = useLoaderData<typeof loader>();
   const message = error ? (ERRORS[error] ?? ERRORS.wrong) : !password ? ERRORS.unset : null;
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-bg px-4">
+    <main className="flex min-h-dvh items-center justify-center bg-bg px-4">
       <div className="w-full max-w-[360px]">
+        <h1 className="sr-only">登录 {SITE.name} 后台</h1>
         <div className="flex items-center justify-center gap-2">
           <Wordmark size={28} className="text-ink" />
           <span className="text-[15px] font-semibold text-ink-3">后台</span>
@@ -68,6 +69,6 @@ export default function AdminLogin() {
           </a>
         </p>
       </div>
-    </div>
+    </main>
   );
 }

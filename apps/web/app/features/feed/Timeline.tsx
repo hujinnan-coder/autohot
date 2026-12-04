@@ -45,9 +45,9 @@ export function DayHeader({ day, today, count, collapsed, onToggle, aside, aside
   const phoneRow = (
     <>
       <span className="text-[14px] font-bold text-ink">{day === today ? "今天" : date}</span>
-      {day === today && <span className="text-[12.5px] text-ink-4">{date}</span>}
-      <span className="text-[12.5px] text-ink-4">{short}</span>
-      <span className="ml-auto flex items-center gap-1 text-[12.5px] text-ink-4">
+      {day === today && <span className="text-[12.5px] text-ink-3">{date}</span>}
+      <span className="text-[12.5px] text-ink-3">{short}</span>
+      <span className="ml-auto flex items-center gap-1 text-[12.5px] text-ink-3">
         {asideOnPhone && aside}
         {count !== null && (
           <span>
@@ -60,10 +60,12 @@ export function DayHeader({ day, today, count, collapsed, onToggle, aside, aside
   );
   return (
     <div className="bleed sticky top-[var(--bar-h)] z-20 bg-daybar lg:mx-0 lg:bg-bg lg:px-0">
-      {/* Phones: a full-width day bar; on the timeline the whole bar folds the day. */}
+      {/* Phones: a full-width day bar; on the timeline the whole bar folds the day. No aria-label: the name keeps
+          the text the bar shows, which is what a voice-control user says. */}
       {onToggle ? (
-        <button type="button" onClick={onToggle} aria-expanded={!collapsed} aria-label={`${collapsed ? "展开" : "收起"}${date}`} className="flex h-11 w-full items-center gap-2 text-left lg:hidden">
+        <button type="button" onClick={onToggle} aria-expanded={!collapsed} className="flex h-11 w-full items-center gap-2 text-left lg:hidden">
           {phoneRow}
+          <span className="sr-only">{collapsed ? "，展开" : "，收起"}</span>
         </button>
       ) : (
         <div className="flex h-9 items-center gap-2 lg:hidden">{phoneRow}</div>

@@ -82,11 +82,12 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
           )}
           <div className="lg:flex lg:items-start lg:gap-4">
             <div className="min-w-0 flex-1">
-              <h3 className={`mt-1.5 line-clamp-2 text-[17px] font-[650] leading-[1.5] lg:mt-2 lg:line-clamp-none lg:leading-[1.55] ${readTone(read, "text-ink")}`}>
+              {/* A card is a section of the list under the page's own heading: level 2, never a skipped level. */}
+              <h2 className={`mt-1.5 line-clamp-2 text-[17px] font-[650] leading-[1.5] lg:mt-2 lg:line-clamp-none lg:leading-[1.55] ${readTone(read, "text-ink")}`}>
                 <IntentLink viewTransition to={`/items/${item.id}`} onClick={open} className="after:absolute after:inset-0 after:content-['']">
                   {item.title}
                 </IntentLink>
-              </h3>
+              </h2>
               {item.summary && <p className="mt-1 line-clamp-2 text-[14.5px] leading-[1.7] text-ink-3 lg:mt-2 lg:line-clamp-3 lg:text-[15px] lg:leading-[1.75]">{shortAddresses(item.summary)}</p>}
             </div>
             {item.channel === "news" && item.cover && (

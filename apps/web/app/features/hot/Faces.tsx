@@ -71,7 +71,6 @@ function FacesButton({ participants, total, names, children }: { participants: H
         title={names}
         aria-expanded={open}
         aria-controls={id}
-        aria-label={`${total} 位参与者，查看名单`}
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -83,6 +82,7 @@ function FacesButton({ participants, total, names, children }: { participants: H
         className="-m-1 flex items-center rounded-full p-1 outline-offset-2"
       >
         {children}
+        <span className="sr-only">{total} 位参与者，查看名单</span>
       </button>
       {open && createPortal(
         <span ref={popup} id={id} role="dialog" aria-label="参与讨论的来源" style={at} className="fixed z-50 max-h-[240px] w-[240px] overflow-y-auto rounded-control border border-line bg-raised p-3 text-[12.5px] leading-relaxed text-ink-2 shadow-[var(--shadow-pop)]">

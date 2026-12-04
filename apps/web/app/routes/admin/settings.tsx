@@ -49,6 +49,8 @@ function QrSlot({ slot, label, src }: { slot: "wechatQr" | "feishuQr"; label: st
   );
 }
 
+const LIMIT_NAMES = { perMinute: "每分钟", perHour: "每小时", perDay: "每天" } as const;
+
 function BudgetRow({ b }: { b: AdminSettings["budgets"][number] }) {
   const { run, pending } = useAdminAction();
   const [v, setV] = useState({ perMinute: b.per_minute, perHour: b.per_hour, perDay: b.per_day });
@@ -59,7 +61,7 @@ function BudgetRow({ b }: { b: AdminSettings["budgets"][number] }) {
       <td className="px-3 py-2 font-mono text-[12.5px]">{b.service}</td>
       {(["perMinute", "perHour", "perDay"] as const).map((k) => (
         <td key={k} className="px-3 py-2">
-          <Input type="number" min={0} className="!w-24 !py-1 text-right" value={v[k]} onChange={(e) => setV({ ...v, [k]: Number(e.target.value) })} />
+          <Input type="number" min={0} aria-label={`${b.service} ${LIMIT_NAMES[k]}上限`} className="!w-24 !py-1 text-right" value={v[k]} onChange={(e) => setV({ ...v, [k]: Number(e.target.value) })} />
         </td>
       ))}
       <td className="num px-3 py-2 text-right text-ink-3">{num(b.used_hour)} / {num(b.used_day)}</td>
@@ -132,7 +134,7 @@ export default function SettingsAdmin({ loaderData: s }: Route.ComponentProps) {
                 <th className="px-3 py-2 font-medium">每小时</th>
                 <th className="px-3 py-2 font-medium">每天</th>
                 <th className="px-3 py-2 text-right font-medium">已用</th>
-                <th />
+                <th className="px-3"><span className="sr-only">操作</span></th>
               </tr>
             </thead>
             <tbody>{s.budgets.map((b) => <BudgetRow key={`${b.service}-${b.updated_at}`} b={b} />)}</tbody>
