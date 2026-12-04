@@ -18,9 +18,10 @@ import { loadSiteStats } from "@aihot/backend/site/stats";
 import { itemAvailability } from "@aihot/backend/publication/availability";
 import { listTopicSummaries, loadTopicPage, topicBrowseLinks } from "@aihot/backend/publication/topics";
 import { registerFeedback } from "./feedback.ts";
+import { limited } from "./ingest.ts";
 import { loadHot, loadStoryDetail, resolveStory } from "@aihot/backend/publication/stories";
 import { listReports, loadReport, reportNavigation, loadReportNavigation, loadReportMonth, type ReportKind } from "@aihot/backend/publication/reports";
-import { looseQuery, QueryError, sendJsonWithEtag, sendProblem } from "../http/respond.ts";
+import { clientIp, looseQuery, QueryError, sendJsonWithEtag, sendProblem } from "../http/respond.ts";
 
 type Handler = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
@@ -67,6 +68,26 @@ export function registerSite(app: FastifyInstance) {
       .then(([data, hot]) => ({ ...data, hot })),
     { waitMs: 1_000, giveUpMs: 10_000, maxAgeMs: 5 * 60_000, onFailure: (error) => app.log.warn({ err: error }, "home timeline read failed") },
   );
+
+  // Browsers post a page's Content-Security-Policy violations here (apps/web/app/lib/csp.ts). Each is one
+  // log line, short and without the page's query: a report is whatever the visitor's browser says it is.
+  app.addContentTypeParser("application/csp-report", { parseAs: "string" }, (_req, body, done) => done(null, body));
+  app.post("/api/site/csp-report", { bodyLimit: 16 * 1024 }, async (req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    if (limited(`csp-report:${clientIp(req)}`, 30)) return reply.code(429).send();
+    const text = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max) : undefined);
+    let report: unknown;
+    try { report = (JSON.parse(String(req.body)) as { "csp-report"?: unknown })["csp-report"]; } catch { report = null; }
+    if (!report || typeof report !== "object") return reply.code(400).send();
+    const r = report as Record<string, unknown>;
+    let page: string | undefined;
+    try { page = text(new URL(String(r["document-uri"])).pathname, 300); } catch { page = undefined; }
+    req.log.warn({
+      directive: text(r["effective-directive"], 60), blocked: text(r["blocked-uri"], 200), page, source: text(r["source-file"], 200),
+      line: Number(r["line-number"]) || undefined, disposition: text(r.disposition, 10), status: Number(r["status-code"]) || undefined,
+    }, "csp.violation");
+    return reply.code(204).send();
+  });
 
   app.get("/api/site/meta", siteHandler(async (req, reply) => {
     return sendJsonWithEtag(req, reply, siteMeta(), { etagPrefix: "meta", cacheControl: "public, max-age=60, s-maxage=60" });

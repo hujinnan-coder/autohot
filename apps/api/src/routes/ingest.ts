@@ -22,7 +22,8 @@ export function authorized(req: FastifyRequest): boolean {
 /** Pushes per client and minute (INGEST_RATE_LIMIT); 0 leaves the limit to a proxy in front. */
 const RATE_LIMIT = Math.max(0, Math.floor(Number(process.env.INGEST_RATE_LIMIT) || 0));
 const windows = new Map<string, number[]>();
-function limited(key: string, perMinute: number): boolean {
+/** Whether this client used up `perMinute` in the process: pushes here, and the policy reports sent to site.ts. */
+export function limited(key: string, perMinute: number): boolean {
   const now = Date.now();
   if (windows.size > 5000) {
     for (const [k, list] of windows) if (!list.some((t) => now - t < 60_000)) windows.delete(k);

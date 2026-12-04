@@ -104,3 +104,40 @@ test("API startup is quiet and an unexpected error retains the request, stack an
     assert.equal(busy[0].status, 503);
   }
 });
+
+test("a Content-Security-Policy report becomes one short log line without the page's query, and one client cannot flood the log", () => {
+  const script = `
+    import assert from "node:assert/strict";
+    import { buildApp } from ${JSON.stringify(new URL("../apps/api/src/app.ts", import.meta.url).href)};
+    const app = await buildApp();
+    const send = (body, ip = "203.0.113.5", type = "application/csp-report") => app.inject({ method: "POST", url: "/api/site/csp-report", headers: { "content-type": type, "x-real-ip": ip }, payload: body });
+    const report = (fields, ip) => send(JSON.stringify({ "csp-report": fields }), ip);
+    const accepted = await report({ "document-uri": "https://example.test/items/abc?q=private-query#top", "effective-directive": "script-src-elem", "blocked-uri": "inline", "source-file": "https://example.test/items/abc", "line-number": 42, disposition: "report", "status-code": 200 });
+    assert.equal(accepted.statusCode, 204);
+    assert.equal(accepted.headers["cache-control"], "no-store");
+    for (const body of ["", "[]", JSON.stringify({}), JSON.stringify({ "csp-report": "inline" }), "{not json"]) assert.equal((await send(body)).statusCode, 400, body);
+    const flood = { "document-uri": "https://example.test/hot", "effective-directive": "img-src", "blocked-uri": "https://ads.example/1.png" };
+    // What is not a report is refused and still counts against the client: thirty a minute are kept in all.
+    for (let i = 0; i < 24; i++) assert.equal((await report(flood)).statusCode, 204, String(i));
+    assert.equal((await report(flood)).statusCode, 429);
+    assert.equal((await report(flood, "203.0.113.6")).statusCode, 204);
+    await app.close();
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 15000,
+    env: { ...process.env, DATABASE_URL: "postgres://127.0.0.1/aihot_logging_test", AIHOT_CREDENTIALS_DIR: "/nonexistent-test-credentials", LOG_LEVEL: "info" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  const violations = result.stdout.trim().split("\n").map((line) => JSON.parse(line)).filter((record) => record.msg === "csp.violation");
+  assert.equal(violations.length, 26, "the first report, twenty-four more and one from another client; the five refused and the rate-limited one are not logged");
+  const first = violations[0];
+  assert.ok(first.reqId && first.method === "POST" && first.path === "/api/site/csp-report");
+  assert.equal(first.level, 40, "a warning, not an error: the site still works while it is only reported");
+  assert.deepEqual({ directive: first.directive, blocked: first.blocked, page: first.page, source: first.source, line: first.line, disposition: first.disposition, status: first.status },
+    { directive: "script-src-elem", blocked: "inline", page: "/items/abc", source: "https://example.test/items/abc", line: 42, disposition: "report", status: 200 });
+  assert.deepEqual(Object.keys(first).filter((key) => !["level", "time", "pid", "hostname", "method", "path", "reqId"].includes(key)).sort(),
+    ["blocked", "directive", "disposition", "line", "msg", "page", "source", "status"], "nothing else from the report is logged");
+  assert.ok(violations.slice(1).every((record) => record.directive === "img-src" && record.page === "/hot" && record.blocked === "https://ads.example/1.png"));
+  assert.ok(!result.stdout.includes("private-query"));
+});

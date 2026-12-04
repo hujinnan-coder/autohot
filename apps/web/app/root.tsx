@@ -16,6 +16,7 @@ import { SearchOverlay } from "./features/search/SearchOverlay";
 import { BackToTop, NavigationProgress } from "./components/shell/Chrome";
 import { buttonClass } from "./components/ui/Controls";
 import { rememberPage, APPEARANCE_BOOT_SCRIPT, useAppearanceSync } from "./lib/local-state";
+import { useNonce } from "./lib/csp";
 import { apiGet, READER_WALL_ENABLED } from "./lib/api.server";
 import { checkedReaderPage, readerWallMiddleware } from "./lib/reader-wall.server";
 import { useHydratedFlag } from "./lib/hydration";
@@ -56,6 +57,7 @@ export const shouldRevalidate: ShouldRevalidateFunction = () => typeof document 
 export function Layout({ children }: { children: React.ReactNode }) {
   const site = useRouteLoaderData<typeof loader>("root");
   const [documentRelease] = useState(site?.release ?? null);
+  const nonce = useNonce();
   return (
     <html lang={SITE.locale} data-reader-wall={site?.reader ? "" : undefined} suppressHydrationWarning>
       <head>
@@ -65,15 +67,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f6" />
         <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#13191c" />
         <meta name="apple-mobile-web-app-title" content={SITE.name} />
-        <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOT_SCRIPT }} />
-        {webModules().map((m) => m.root?.bootScript && <script key={m.name} dangerouslySetInnerHTML={{ __html: m.root.bootScript }} />)}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOT_SCRIPT }} />
+        {webModules().map((m) => m.root?.bootScript && <script key={m.name} nonce={nonce} dangerouslySetInnerHTML={{ __html: m.root.bootScript }} />)}
         <Meta />
         <Links />
       </head>
       <body>
         {children}
         <ScrollRestoration getKey={(location) => location.key} />
-        <Scripts />
+        <Scripts nonce={nonce} />
       </body>
     </html>
   );

@@ -107,6 +107,9 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-true}
       # Set when a CDN fetches this port itself: it sends the same value in X-Origin-Pull, and nothing else is answered.
       ORIGIN_PULL_SECRET: ${ORIGIN_PULL_SECRET:-}
+      # report-only: pages carry their Content-Security-Policy and browsers report violations to the api's
+      # log (csp.violation); enforce: browsers stop what it forbids. Unset: no header (docs/deploy.md).
+      CONTENT_SECURITY_POLICY: ${CONTENT_SECURITY_POLICY:-}
       AIHOT_RELEASE: ${AIHOT_RELEASE:-}
       WEB_HOST: 0.0.0.0
       WEB_PORT: "3000"
