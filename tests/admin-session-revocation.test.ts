@@ -218,3 +218,55 @@ test("the password limit is isolated by the web proxy's single X-Real-IP", { ski
   assert.equal(await passwordAttempt(PASSWORD_A, first, "x-real-ip"), "too-many");
   assert.equal(await passwordAttempt(PASSWORD_A, second, "x-real-ip"), null);
 });
+
+test("through the web server, the sign-in limit counts the address the web decided in each deployment, and only the proxy's HTTPS makes the cookie Secure", { skip: !ADMIN }, async () => {
+  const { startWebServer } = await import("../apps/web/tests/web-server.ts");
+  const signIn = async (origin: string, password: string, headers: Record<string, string>) => {
+    const res = await realFetch(`${origin}/api/auth/password`, { method: "POST", redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded", ...headers }, body: new URLSearchParams({ password, return: "/admin" }).toString() });
+    assert.equal(res.status, 303);
+    const cookie = res.headers.getSetCookie().find((line) => line.startsWith(`${SESSION_COOKIE}=`));
+    return { error: new URL(res.headers.get("location")!, "https://example.test").searchParams.get("error"), cookie };
+  };
+  const deployed = async (env: NodeJS.ProcessEnv) => {
+    const api = Fastify({ logger: false, trustProxy: true });
+    registerAdminAuth(api);
+    await api.ready();
+    const web = await startWebServer(api.server, env);
+    return { origin: web.origin, close: async () => { await api.close(); await web.stop(); } };
+  };
+
+  // No trusted proxy in front: the connection's own address is counted, whatever address the visitor claims.
+  const direct = await deployed({ TRUST_PROXY: "false" });
+  try {
+    const signedIn = await signIn(direct.origin, PASSWORD_A, { "x-forwarded-for": "203.0.113.1" });
+    assert.equal(signedIn.error, null);
+    assert.doesNotMatch(signedIn.cookie ?? "", /;\s*Secure\b/, "a plain-HTTP entry keeps its session cookie");
+    for (let i = 1; i <= 10; i++) assert.equal((await signIn(direct.origin, "wrong", { "x-forwarded-for": `198.51.100.${i}` })).error, "wrong");
+    assert.equal((await signIn(direct.origin, PASSWORD_A, { "x-forwarded-for": "198.51.100.200" })).error, "too-many", "a claimed address is not a fresh allowance");
+  } finally {
+    await direct.close();
+  }
+
+  // Behind the trusted proxy (here the CDN's key): the address it names is counted, never the visitor's own claim.
+  const proxied = await deployed({ TRUST_PROXY: "true", ORIGIN_PULL_SECRET: "pull-key" });
+  try {
+    const denied = await realFetch(`${proxied.origin}/api/health`, { headers: { "x-forwarded-for": "203.0.113.7" } });
+    assert.equal(denied.status, 403, "without the key nothing reaches the api");
+    const through = (visitor: string, password: string, https = false) => signIn(proxied.origin, password,
+      { "x-origin-pull": "pull-key", "x-forwarded-for": `198.51.100.9, ${visitor}`, ...(https ? { "x-forwarded-proto": "https" } : {}) });
+    for (const visitor of ["203.0.113.7", "203.0.113.8"]) {
+      for (let i = 0; i < 6; i++) assert.equal((await through(visitor, "wrong")).error, "wrong");
+    }
+    for (let i = 0; i < 4; i++) assert.equal((await through("203.0.113.7", "wrong")).error, "wrong");
+    assert.equal((await through("203.0.113.7", PASSWORD_A)).error, "too-many");
+    const secure = await through("203.0.113.8", PASSWORD_A, true);
+    assert.equal(secure.error, null);
+    assert.match(secure.cookie ?? "", /;\s*Secure\b/, "the proxy saw HTTPS, so the cookie is Secure");
+    const plain = await through("203.0.113.9", PASSWORD_A);
+    assert.equal(plain.error, null);
+    assert.doesNotMatch(plain.cookie ?? "", /;\s*Secure\b/);
+  } finally {
+    await proxied.close();
+  }
+});

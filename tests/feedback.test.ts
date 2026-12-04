@@ -734,3 +734,41 @@ test("a webhook that refuses keeps the feedback waiting for the sweep", async (t
   feishu.webhookFails = false;
   assert.equal(await forwardFeedbackToFeishu(id), "sent");
 });
+
+test("through the web server, feedback is limited by the address the web decided: the connection's own without a trusted proxy, the proxy's behind one", async t => {
+  disableFeedbackForwarding(t);
+  const { startWebServer } = await import("../apps/web/tests/web-server.ts");
+  const post = async (origin: string, note: number, headers: Record<string, string>) => {
+    const form = new FormData();
+    form.set("content", `首页卡片上的时间和排序对不上（第 ${note} 条）`);
+    const response = await fetch(`${origin}/api/site/feedback`, { method: "POST", headers: { "user-agent": "Firefox", ...headers }, body: form });
+    return { status: response.status, code: response.status === 403 ? null : (await response.json()).code as string | null };
+  };
+  const deployed = async (env: NodeJS.ProcessEnv) => {
+    const api = await buildApp();
+    await api.ready();
+    const web = await startWebServer(api.server, env);
+    return { origin: web.origin, close: async () => { await api.close(); await web.stop(); } };
+  };
+
+  // No trusted proxy in front: a visitor naming a new address with every report still has one allowance.
+  const direct = await deployed({ TRUST_PROXY: "false" });
+  try {
+    for (let i = 1; i <= 3; i++) assert.equal((await post(direct.origin, i, { "x-forwarded-for": `198.51.100.${i}` })).status, 201);
+    assert.deepEqual(await post(direct.origin, 4, { "x-forwarded-for": "198.51.100.200" }), { status: 429, code: "rate_limited" });
+  } finally {
+    await direct.close();
+  }
+
+  // Behind the trusted proxy (here the CDN's key): each visitor it names has an allowance of their own.
+  const proxied = await deployed({ TRUST_PROXY: "true", ORIGIN_PULL_SECRET: "pull-key" });
+  try {
+    const through = (visitor: string, note: number) => post(proxied.origin, note, { "x-origin-pull": "pull-key", "x-forwarded-for": `198.51.100.9, ${visitor}` });
+    for (let i = 1; i <= 3; i++) assert.equal((await through("203.0.113.7", i)).status, 201);
+    assert.deepEqual(await through("203.0.113.7", 4), { status: 429, code: "rate_limited" });
+    assert.equal((await through("203.0.113.8", 1)).status, 201);
+    assert.deepEqual(await post(proxied.origin, 1, { "x-forwarded-for": "203.0.113.9" }), { status: 403, code: null }, "without the key nothing reaches the api");
+  } finally {
+    await proxied.close();
+  }
+});
