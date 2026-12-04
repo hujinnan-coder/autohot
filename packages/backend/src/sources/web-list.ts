@@ -200,7 +200,47 @@ export function fromHtml(html: string, base: string, source: SourceRow): Candida
     seen.add(url);
     out.push(candidate);
   }
+  applyPageDataTimes(out, html, source.config);
   return out;
+}
+
+/**
+ * Page-embedded JSON (Nuxt/SSR) carries the exact publish time while the card DOM renders only a date
+ * (易车作者页：列表卡片是「2026-12-04」，页面数据里是 publishTimestamp）。Entries pair a content URL with
+ * a publishTimestamp through a short window in the decoded text; the URL's tail names the article, the
+ * same tail a candidate's own URL ends with. Turning on `publishedAtPageData` overrides the listing's
+ * date-only time for candidates the map hits; it never invents one for a miss.
+ */
+export function applyPageDataTimes(out: Candidate[], html: string, c: SourceRow["config"]): void {
+  if (c.publishedAtPageData !== true || !out.length) return;
+  // Decode only the escaped runs: a mixed page (raw markup plus URL-encoded JSON blobs) has bare "%"
+  // characters that a whole-string decode would throw on.
+  const text = html.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => { try { return decodeURIComponent(run); } catch { return run; } });
+  const tsRe = /\\?"publishTimestamp\\?":\s*(\d{13})/g;
+  const anchors = [...text.matchAll(tsRe)];
+  if (!anchors.length) return;
+  const urlRe = /\\?"(?:newsUrl|mLinkUrl|contentUrl)\\?":\s*\\?"([^"]{5,160}?\.html?)\\?"/;
+  const map = new Map<string, number>();
+  for (let i = 0; i < anchors.length; i++) {
+    // One entry per timestamp; the entry's own URL follows within the segment, before the next timestamp.
+    const end = i + 1 < anchors.length ? anchors[i + 1]!.index! : Math.min(text.length, anchors[i]!.index! + 60_000);
+    const url = urlRe.exec(text.slice(anchors[i]!.index!, end));
+    if (!url) continue;
+    const tail = url[1]!.replace(/\\/g, "").split("/").pop()!.replace(/\.html?$/, "");
+    if (tail) map.set(tail, Number(anchors[i][1]!));
+  }
+  if (!map.size) return;
+  for (const candidate of out) {
+    const tail = candidate.url.split("/").pop()?.replace(/\.html?$/, "");
+    const ts = tail ? map.get(tail) : undefined;
+    if (ts === undefined) continue;
+    // The listing's own date can be off by hours (date-only fills midnight): page data is the reading of record.
+    const at = new Date(ts);
+    if (candidate.publishedAt?.getTime() !== at.getTime()) {
+      candidate.publishedAt = at;
+      candidate.publicationTime = undefined;
+    }
+  }
 }
 
 /** A changelog heading that is only a date, bare or after a short label: "时间: 2026-09-10", "时间：2024-05-17". */

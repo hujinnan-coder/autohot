@@ -35139,7 +35139,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "publishedAtPageData": true
       },
       "tier": "T1_5",
       "participation_mode": "editorial",

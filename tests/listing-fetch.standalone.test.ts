@@ -91,3 +91,33 @@ test("upstream 500 is retried once, but ordinary missing URLs and access/rate re
     assert.equal(hits, 1, host + path);
   }
 });
+
+test("publishedAtPageData pairs a card's URL with the exact publish time in the page's embedded JSON", async () => {
+  // 易车作者页形态：DOM 卡片只渲染日期（fills midnight），the embedded Nuxt JSON (URL-encoded, its quotes
+  // escaped) carries publishTimestamp per entry, and the page prose has a bare "%" a naive decode throws on.
+  const entry = (path: string, ts: number) => encodeURIComponent(
+    `\\"coverImgs\\":[],\\"publishTimestamp\\":${ts},\\"ts\\":\\"x\\",\\"newsDetail\\":\\"${"z".repeat(400)}\\",\\"publishMode\\":0,\\"newsUrl\\":\\"${path}\\",\\"mLinkUrl\\":\\"https://m.example.com${path}\\"`,
+  );
+  const page = [
+    '<div class="item"><h2 class="title"><a href="https://news.example.com/data/20261204/10115187112.html">One</a></h2>',
+    '<div class="bottom-right"><span>2026-12-04</span></div></div>',
+    '<div class="item"><h2 class="title"><a href="https://news.example.com/data/20261204/21115200959.html">Two</a></h2>',
+    '<div class="bottom-right"><span>2026-12-04</span></div></div>',
+    '<div class="item"><h2 class="title"><a href="https://news.example.com/data/20261204/30115300000.html">Three</a></h2>',
+    '<div class="bottom-right"><span>2026-12-03</span></div></div>',
+    `<script>window.__NUXT__=${entry("/data/20261204/10115187112.html", 1796390739000)};</script>`,
+    `Progress is 100% ready. <script>window.__DATA=${entry("/data/20261204/30115300000.html", 1796304000000)};</script>`,
+  ].join("");
+  mockAgent.get(origin).intercept({ path: "/pagemeta" }).reply(200, page);
+  const items = await fetchWebList(source("web_list", {
+    url: origin + "/pagemeta", parseMode: "html", itemSelector: ".item", linkSelector: "h2.title a", titleSelector: "h2.title a",
+    publishedAtSelector: ".bottom-right span", publishedAtUtcOffset: "+08:00", publishedAtPageData: true,
+    allowUrlPrefixes: ["https://news.example.com/"],
+  }));
+  assert.equal(items.length, 3);
+  assert.deepEqual(items.map((i) => i.publishedAt?.toISOString()), [
+    "2026-12-04T13:25:39.000Z", // 21:25:39 Beijing: page data wins over the midnight the date fills
+    "2026-12-03T16:00:00.000Z", // no pairing data: the listing's date-only reading (midnight Beijing) stays
+    "2026-12-03T13:20:00.000Z", // the second entry's timestamp, on its own merit
+  ]);
+});
