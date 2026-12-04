@@ -83,8 +83,8 @@ export function Menu({ trigger, label, children }: { trigger: ReactNode; label: 
   );
 }
 
-/** How a Menu's entries look; an entry a page draws itself (a form's submit button) wears the same. */
-export const menuItemClass = "flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] text-ink-2 transition-colors hover:bg-bg-sunk hover:text-ink focus-visible:bg-bg-sunk focus-visible:text-ink";
+/** How a Menu's entries look; an entry a page draws itself (a form's submit button) wears the same. On a screen that cannot hover an entry is a touch target, as the trigger is. */
+export const menuItemClass = "flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] text-ink-2 transition-colors touch:min-h-11 hover:bg-bg-sunk hover:text-ink focus-visible:bg-bg-sunk focus-visible:text-ink";
 
 /** One entry of a Menu (a button or a link). */
 export function MenuItem({ icon, children, onSelect, href, download }: { icon?: ReactNode; children: ReactNode; onSelect?: () => void; href?: string; download?: boolean }) {
