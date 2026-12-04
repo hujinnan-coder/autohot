@@ -22,6 +22,7 @@ import { latestHotRanking } from "@aihot/backend/publication/hot";
 import { storyTexts } from "@aihot/backend/publication/story-text";
 import { digestInputsHash, digestReportHash, digestReports } from "@aihot/backend/publication/story-evidence";
 import { proxiedImage, proxiedImageSet } from "@aihot/backend/media/imgproxy";
+import { ENTITIES, entityIdentity, entityNames } from "@aihot/backend/editorial/vocabulary";
 
 const key = `evidence-${tag()}`;
 const now = new Date();
@@ -164,6 +165,24 @@ test("source tier and event ownership are separate; mentions of an entity do not
   assert.equal(holdSeatRepresentative([org, confirmed]), org, "the party involved outranks the fuller account");
   const later = { ...confirmed, timeline_at: new Date(now.getTime() + 3_600_000) };
   assert.equal(holdSeatRepresentative([scoop, later]), later, "a fuller account takes the card from an earlier scoop");
+});
+
+test("an entity answers to each of its names, whatever the case or spacing; a sentence naming it is not a name", () => {
+  // The lookup reads an index built once, because a timeline read asks for every selected report; it answers
+  // as a search through every name of every entity does (that search is repeated here as the reference).
+  const names = new Map(Object.entries(ENTITIES).map(([id, entity]) => [id, [id, ...entityNames(entity)]] as const));
+  const norm = (text: string) => text.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, "");
+  const reference = (name: string) => {
+    const owners = [...names].filter(([, aliases]) => aliases.some((alias) => norm(alias) === norm(name))).map(([id]) => id);
+    return owners.length > 1 ? null : owners[0] ?? null;
+  };
+  for (const [id, aliases] of names) {
+    for (const alias of aliases) assert.equal(entityIdentity(alias), reference(alias), `${id}: ${alias}`);
+    assert.equal(entityIdentity(`  ${aliases[1]!.toUpperCase()}  `), reference(aliases[1]!), "case and spacing do not matter");
+    assert.equal(entityIdentity(`${aliases[1]!} 发新车`), null, "a sentence is not a name");
+  }
+  assert.equal(entityIdentity("  "), null);
+  assert.equal(entityIdentity(null), null);
 });
 
 test("mentions cannot choose a timeline origin, anchor, representative, or a latest-progress link", async () => {

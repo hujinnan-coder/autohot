@@ -34,10 +34,21 @@ export const isRelease = (category: string | null, tags: readonly string[]) => R
 export const entityNames = (e: (typeof ENTITIES)[string]) => [e.name, ...e.aliases, ...(e.orgNames ?? []), ...(e.otherNames ?? [])];
 
 const key = (value: string) => value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, "");
-/** Exact entity/alias only: mentions embedded in a sentence are not ownership. */
+
+/** The entities each normalized name or id stands for. Built once: a timeline read asks for hundreds of rows. */
+const ENTITIES_BY_KEY = new Map<string, Set<string>>();
+for (const [id, entity] of Object.entries(ENTITIES)) {
+  for (const alias of [id, ...entityNames(entity)]) {
+    const normalized = key(alias);
+    const ids = ENTITIES_BY_KEY.get(normalized) ?? new Set<string>();
+    ids.add(id);
+    ENTITIES_BY_KEY.set(normalized, ids);
+  }
+}
+
+/** Exact entity/alias only: mentions embedded in a sentence are not ownership. A name of two entities is neither. */
 export function entityIdentity(value: string | null | undefined): string | null {
   if (!value?.trim()) return null;
-  const normalized = key(value);
-  const matches = Object.entries(ENTITIES).filter(([id, entity]) => [id, ...entityNames(entity)].some((alias) => key(alias) === normalized));
-  return matches.length > 1 ? null : matches[0]?.[0] ?? null;
+  const ids = ENTITIES_BY_KEY.get(key(value));
+  return ids?.size === 1 ? ids.values().next().value! : null;
 }
