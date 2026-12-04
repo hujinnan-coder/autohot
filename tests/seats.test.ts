@@ -306,10 +306,11 @@ test("the press owns the story: a retelling after the press folds, a scoop befor
   await report(MEDIA, rehashFact!.id, { score: 38, selected: false, tag: rehashTag });
   const weiboRehash = await report(WEIBO, rehashFact!.id, { score: 60, selected: true, tag: rehashTag });
   seats = await sql<{ article_id: string; seat: boolean }[]>`SELECT article_id, seat FROM publications WHERE fact_id = ${rehashFact!.id}`;
-  // 三轨道：未过线的报道不进精选、不持卡、也没有卡面权力——微博爆料帖（过线）持卡。
-  assert.equal(seats.find((r) => r.article_id === weiboRehash)?.seat, true, "a below-threshold press report grants no card power");
+  // 未过线的媒体报道同样算「媒体已报过」（站长 12-02 杭州案拍板：盖世 38 分挡得住炒冷饭帖）——
+  // 媒体壳稿没拿到卡面权力，但它是事实上的先报，微博后到的跟报不因媒体没过线而翻红。
+  assert.equal(seats.find((r) => r.article_id === weiboRehash)?.seat, false, "a below-threshold press report still folds a later Weibo retelling");
   timeline = await loadTimeline({ channel: "all", category: null, tag: rehashTag, now: new Date() });
-  assert.deepEqual(timeline.cards.map((c) => c.item.id), [weiboRehash]);
+  assert.deepEqual(timeline.cards.map((c) => c.item.id), []);
 
   // A story the press never touches keeps Weibo seats per source (the scoop case).
   const soloTag = `solo-scoop-${T}`;

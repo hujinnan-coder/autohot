@@ -6,6 +6,7 @@ import { DEPLOYMENT } from "@aihot/site";
 import { sql } from "../db.ts";
 import { cachedByKey } from "../lib/cache.ts";
 import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
+import { seatCandidates } from "./rules.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
 import {
   FEED_ITEM_COLUMNS, ITEM_FROM, categoryCondition, channelCondition, tagCondition, toFeedItemSummary,
@@ -58,7 +59,7 @@ export interface AnchorRow {
   anchor: number;
 }
 
-type GroupMember = RepresentativeRow & { gk: string; sort_at: Date; channel: string; source_id: string };
+type GroupMember = RepresentativeRow & { gk: string; sort_at: Date; channel: string; source_id: string; story_id: number | null };
 
 /**
  * Every report of the selected set with the key of the card it belongs to: its fact's card while it is
@@ -68,7 +69,7 @@ async function selectedMembers(q: TimelineQuery, now: Date) {
   // Every selected report is read here on each cold request, so nothing may cost a scan per row: a
   // per-row EXISTS over publications (a story-level press check nobody read) once took 12 seconds.
   return sql<GroupMember[]>`
-    SELECT p.article_id AS id, p.sort_at, p.timeline_at, p.body_mode, p.score, p.channel, p.source_id,
+    SELECT p.article_id AS id, p.sort_at, p.timeline_at, p.body_mode, p.score, p.channel, p.source_id, f.story_id,
       CASE WHEN p.fact_id IS NOT NULL AND ${ownFactEvidenceCondition()}
         THEN 'f' || p.fact_id::text ELSE 'a' || p.article_id END AS gk,
       ${REPRESENTATIVE_COLUMNS}
@@ -82,20 +83,44 @@ async function selectedMembers(q: TimelineQuery, now: Date) {
       AND NOT (s.tags && ARRAY['外文']::text[]) ${filterSql(q)}`;
 }
 
-/** One row per card before the daily cap, newest first: a fact is dated by the report holding its card, a standalone report by itself. */
-export function groupCards(members: readonly GroupMember[]): AnchorRow[] {
-  const groups = new Map<string, GroupMember[]>();
+/** One row per card before the daily cap, newest first: a fact is dated by the report holding its card, a standalone report by itself.
+ *  Members carry storyPress (the press reported the story earlier than this row): a Weibo row it folds; a row that scooped the press stays. */
+export function groupCards(members: readonly (GroupMember & { storyPress?: boolean })[]): AnchorRow[] {
+  const groups = new Map<string, (GroupMember & { storyPress?: boolean })[]>();
   for (const member of members) groups.set(member.gk, [...(groups.get(member.gk) ?? []), member]);
   return [...groups].flatMap(([gk, groupRows]) => {
     if (!gk.startsWith("f")) return [{ gk, anchor: groupRows[0]!.sort_at.getTime() }];
-    const holder = holdSeatRepresentative(groupRows);
+    const eligible = seatCandidates(groupRows.map((r) => ({ ...r, storyPress: Boolean(r.storyPress) })));
+    const holder = eligible.length ? holdSeatRepresentative(eligible) : null;
     if (!holder) return [];
     return [{ gk, anchor: holder.sort_at.getTime() }];
   }).sort((a, b) => b.anchor - a.anchor || (a.gk < b.gk ? 1 : a.gk > b.gk ? -1 : 0));
 }
 
+/**
+ * The press-reported-earlier mark per member (rules.ts seatCandidates), from one aggregate over the
+ * stories involved: each story's earliest public non-Weibo reading, no per-row EXISTS (a story-level
+ * press check over every row once took 12 seconds of cold home requests).
+ */
+async function attachStoryPress<T extends { story_id: number | null; timeline_at: Date; channel: string }>(members: readonly T[]): Promise<(T & { storyPress: boolean })[]> {
+  const storyIds = [...new Set(members.map((m) => m.story_id).filter((id): id is number => id !== null))];
+  const firstMedia = new Map<number, number>();
+  if (storyIds.length) {
+    const rows = await sql<{ story_id: number; first_at: Date }[]>`
+      SELECT f.story_id, min(p.timeline_at) AS first_at
+      FROM publications p JOIN facts f ON f.id = p.fact_id
+      WHERE f.story_id IN ${sql(storyIds)} AND p.channel <> 'weibo' AND p.visibility = 'public' AND p.eligible
+      GROUP BY f.story_id`;
+    for (const r of rows) firstMedia.set(r.story_id, r.first_at.getTime());
+  }
+  return members.map((m) => ({
+    ...m,
+    storyPress: m.story_id !== null && (firstMedia.get(m.story_id) ?? Infinity) < m.timeline_at.getTime(),
+  }));
+}
+
 async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
-  return capDailyCards(groupCards(await selectedMembers(q, now)));
+  return capDailyCards(groupCards(await attachStoryPress(await selectedMembers(q, now))));
 }
 
 /** Cards of one Beijing day, for the daily check (scripts/selection-health.ts). */
@@ -188,11 +213,11 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const factIds = page.filter((g) => g.gk.startsWith("f")).map((g) => Number(g.gk.slice(1)));
 
   // Read only ranking fields for the whole group; bodies, media and translations are hydrated for this page's representatives.
-  type Member = RepresentativeRow & Pick<ItemRow, "id"> & { fact_id: number; channel: string; source_id: string };
+  type Member = RepresentativeRow & Pick<ItemRow, "id"> & { fact_id: number; channel: string; source_id: string; story_id: number | null };
   const [members, pool] = await Promise.all([
     factIds.length
       ? sql<Member[]>`
-        SELECT p.fact_id, p.article_id AS id, p.body_mode, p.score, p.timeline_at, p.channel, p.source_id, ${REPRESENTATIVE_COLUMNS}
+        SELECT p.fact_id, p.article_id AS id, p.body_mode, p.score, p.timeline_at, p.channel, p.source_id, f.story_id, ${REPRESENTATIVE_COLUMNS}
         FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
         WHERE p.fact_id IN ${sql(factIds)}
           AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()}
@@ -203,6 +228,7 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const factInfo = new Map(
     factIds.length ? (await sql<{ id: number; public_id: string }[]>`SELECT id, public_id FROM facts WHERE id IN ${sql(factIds)}`).map((f) => [f.id, f]) : [],
   );
+  const withPress = await attachStoryPress(members);
 
   const planned: Array<{ key: string; anchorAt: string; id: string; group: GroupInfo | null }> = [];
   for (const g of page) {
@@ -213,7 +239,8 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
     const factId = Number(g.gk.slice(1));
     const candidates = members.filter((m) => m.fact_id === factId);
     if (!candidates.length) continue;
-    const rep = holdSeatRepresentative(candidates);
+    const eligible = seatCandidates(candidates.map((m) => ({ ...m, storyPress: withPress.find((w) => w.id === m.id)?.storyPress ?? false })));
+    const rep = eligible.length ? holdSeatRepresentative(eligible) : null;
     if (!rep) continue;
     const reports = pool.filter((r) => r.fact_id === factId);
     const repSource = reports.find((r) => r.article_id === rep.id)?.source_id;
