@@ -70,6 +70,7 @@
 
 **配置**
 - `TRUST_PROXY`：经反代必须 `true`（否则所有访客共用一个限流键）；裸本机直连保持 `false`。compose 默认 `true`，`.env` 显式值会覆盖。
+- CDN 直接回源到网页端口的部署，`TRUST_PROXY=true` 必须同时有来源限制：安全组限回源网段，或 `ORIGIN_PULL_SECRET`（网页只回应 `X-Origin-Pull` 的值与密钥一致的请求，别名域名的 301 除外；CDN 回源请求头里同时把 `X-Forwarded-For` 设成 `client_ip`）。只删密钥而留着 `true` 等于没有限制：撤密钥或回退到不认密钥的旧版本之前，先把 `TRUST_PROXY` 改回 `false` 并重建网页容器。步骤与核对见 `docs/deploy.md`「Web 端口谁能连」。
 - 新环境变量写进 `.env.example`；改配置字段含义时示例配置同步改。
 
 **工具**

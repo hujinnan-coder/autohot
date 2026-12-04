@@ -105,6 +105,8 @@ services:
       API_BASE_URL: http://api:3001
       SITE_URL: ${SITE_URL:-http://localhost:3000}
       TRUST_PROXY: ${TRUST_PROXY:-true}
+      # Set when a CDN fetches this port itself: it sends the same value in X-Origin-Pull, and nothing else is answered.
+      ORIGIN_PULL_SECRET: ${ORIGIN_PULL_SECRET:-}
       AIHOT_RELEASE: ${AIHOT_RELEASE:-}
       WEB_HOST: 0.0.0.0
       WEB_PORT: "3000"
@@ -117,8 +119,9 @@ services:
         condition: service_healthy
     # The health of the process and of the API behind it, not of one page: rendering the home page reads
     # the whole timeline, so a slow database made a working container report unhealthy.
+    # The probe carries the origin pull key too: with one set, the server answers nothing without it.
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health', { redirect: 'manual' }).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health', { redirect: 'manual', headers: { 'x-origin-pull': process.env.ORIGIN_PULL_SECRET || '' } }).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 3

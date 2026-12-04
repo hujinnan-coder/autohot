@@ -5,6 +5,12 @@ import { SITE } from "@aihot/site";
 
 const at = process.argv.indexOf("--base");
 const base = (at > 0 ? process.argv[at + 1] : process.env.SITE_URL) ?? "http://localhost:3000";
+// A web server that a CDN fetches directly answers only the requests that carry its key (ORIGIN_PULL_SECRET).
+// The key goes to this machine alone, and never through a proxy: anywhere else is reached through the CDN,
+// which adds it there itself, and under Node's environment proxy even a loopback address may be handed to one.
+const LOCAL_BASE = /^https?:\/\/(?:127\.0\.0\.1|\[::1\]|localhost)(?::\d+)?\/?$/i;
+const PULL_HEADERS: Record<string, string> = process.env.ORIGIN_PULL_SECRET && LOCAL_BASE.test(base) && !process.env.NODE_USE_ENV_PROXY
+  ? { "X-Origin-Pull": process.env.ORIGIN_PULL_SECRET } : {};
 
 const PAGES = ["/", "/all", "/hot", "/daily", "/daily/archive", "/topics", "/starred", "/agent", "/about", "/changelog", "/feedback", "/terms", "/privacy", "/more", "/admin/login"];
 const MACHINE: Array<[path: string, type: RegExp]> = [
@@ -27,7 +33,7 @@ const MACHINE: Array<[path: string, type: RegExp]> = [
 let failed = 0;
 async function check(path: string, expect: (res: Response, body: string) => string | null) {
   try {
-    const res = await fetch(base + path, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    const res = await fetch(base + path, { redirect: "manual", headers: PULL_HEADERS, signal: AbortSignal.timeout(30_000) });
     const body = res.headers.get("content-type")?.startsWith("image/") ? "" : await res.text();
     const problem = res.status !== 200 ? `HTTP ${res.status}` : expect(res, body);
     console.log(`${problem ? "✗" : "✓"} ${path}${problem ? `  ${problem}` : ""}`);
@@ -42,15 +48,16 @@ async function check(path: string, expect: (res: Response, body: string) => stri
 const htmlName = SITE.name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 // /daily is the newest issue's way in: with an issue it sends the reader on (301 to /daily/<date>), without
 // one it answers with its empty page. The issue it names is checked in its place.
-const entry = await fetch(`${base}/daily`, { redirect: "manual", signal: AbortSignal.timeout(30_000) }).catch(() => null);
+const entry = await fetch(`${base}/daily`, { redirect: "manual", headers: PULL_HEADERS, signal: AbortSignal.timeout(30_000) }).catch(() => null);
 const newest = entry?.status === 301 ? entry.headers.get("location") : null;
 if (newest?.startsWith("/daily/")) PAGES[PAGES.indexOf("/daily")] = newest;
 for (const path of PAGES) await check(path, (_res, body) => (body.includes(SITE.name) || body.includes(htmlName) ? null : `the page does not name ${SITE.name}`));
 for (const [path, type] of MACHINE) await check(path, (res) => (type.test(res.headers.get("content-type") ?? "") ? null : `content-type ${res.headers.get("content-type")}`));
-// MCP: the handshake answers with the site's server name.
+// MCP: the handshake answers with the site's server name. Not followed: a redirect would carry the key on.
 const mcp = await fetch(`${base}/api/mcp`, {
   method: "POST",
-  headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+  redirect: "manual",
+  headers: { ...PULL_HEADERS, "content-type": "application/json", accept: "application/json, text/event-stream" },
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } } }),
 }).then((r) => r.text()).catch((e) => String(e));
 const mcpOk = mcp.includes(`"name":"${SITE.mcpPrefix}"`);

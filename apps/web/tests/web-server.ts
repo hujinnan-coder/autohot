@@ -70,8 +70,9 @@ export async function startWebServer(api: Server, env: NodeJS.ProcessEnv = {}): 
   api.listen(0, "127.0.0.1");
   await once(api, "listening");
   let logs = "";
+  // A key left in the shell's environment must not close every test's server; a test that needs one names it.
   const web = spawn(process.execPath, [fileURLToPath(new URL("../server.ts", import.meta.url))], {
-    env: { ...process.env, WEB_PORT: "0", SITE_URL: "http://127.0.0.1:0", TRUST_PROXY: "false", API_BASE_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`, ...env },
+    env: { ...process.env, WEB_PORT: "0", SITE_URL: "http://127.0.0.1:0", TRUST_PROXY: "false", ORIGIN_PULL_SECRET: "", API_BASE_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`, ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const exited = new Promise<number | null>((resolve) => web.once("exit", resolve));

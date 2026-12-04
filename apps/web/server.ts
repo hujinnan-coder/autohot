@@ -2,6 +2,7 @@
 // proxied to the api process, so one port serves the whole site; a reverse proxy in front may also send
 // them to the api directly.
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -25,6 +26,14 @@ const HOST = process.env.WEB_HOST || "127.0.0.1";
  * limits (sign-in attempts, feedback).
  */
 const TRUST_PROXY = process.env.TRUST_PROXY === "true";
+/**
+ * A CDN that fetches this port itself is told from everyone else by a key it sends in X-Origin-Pull
+ * (ORIGIN_PULL_SECRET, the same value in the CDN's origin request headers). When the secret is set, a request
+ * without it gets nothing but the alias redirect: 403 for pages, files and the api. Only then is TRUST_PROXY
+ * safe, since every request that names an address in X-Forwarded-For has come through the CDN. Unset, nothing
+ * is checked.
+ */
+const ORIGIN_PULL_SECRET = process.env.ORIGIN_PULL_SECRET ?? "";
 const CLIENT_DIR = path.resolve(import.meta.dirname, "build/client");
 
 const TYPES: Record<string, string> = {
@@ -104,6 +113,13 @@ const server = createServer((req, res) => {
   });
 });
 
+/** Both sides are hashed first, so the comparison's time does not depend on how much of the key was right. */
+function carriesOriginPull(header: string | string[] | undefined): boolean {
+  if (!ORIGIN_PULL_SECRET) return true;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(Array.isArray(header) ? header.join(",") : (header ?? "")), digest(ORIGIN_PULL_SECRET));
+}
+
 function pageUrl(target: string): URL {
   // An origin-form target is a path even when it starts with //, not a new URL authority.
   return new URL(target.startsWith("/") ? `http://web.local${target}` : target, "http://web.local");
@@ -173,8 +189,15 @@ async function handle(req: import("node:http").IncomingMessage, res: import("nod
   const search = qi >= 0 ? raw.slice(qi) : "";
 
   // Under an alias of the site's address (its bare domain, site/site.ts), every path goes to the site's own address first.
+  // Before the key: an alias may point at this machine rather than at the CDN, and this answer reads no address.
   const hop = resolveHostRedirect(String(req.headers["x-forwarded-host"] ?? req.headers.host ?? ""), raw, process.env.SITE_URL);
   if (hop) return redirectResponse(res, hop);
+
+  // With a key set, only the CDN's own requests go on, and nothing else has been read from the request.
+  if (!carriesOriginPull(req.headers["x-origin-pull"])) {
+    res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Expires": "0" });
+    return res.end("Forbidden");
+  }
 
   const decision = resolveRedirect(pathname, search);
   const apiOwned = isApiOwned(pathname);

@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import * as cheerio from "cheerio";
-import { ADMIN } from "@aihot/site";
+import { ADMIN, DEPLOYMENT } from "@aihot/site";
 import { SIGN_IN_HOME } from "@aihot/contracts/admin";
 import { isPrivatePage } from "@aihot/contracts/http-policy";
 import type { ReportDetail, StoryDetail, StoryReportView } from "@aihot/contracts/site";
@@ -421,6 +421,50 @@ test("a signed-in admin is sent past the sign-in page", { skip: !ADMIN && "this 
 httpTest("a visitor cannot name its own address to the api without a trusted proxy in front", async () => {
   const res = await fetch(`${origin}/api/site/echo-client`, { headers: { "X-Forwarded-For": "6.6.6.6", "X-Real-IP": "6.6.6.6" } });
   assert.deepEqual(await res.json(), { forwarded: "127.0.0.1", real: "127.0.0.1" });
+});
+
+// A CDN that fetches the web port itself is told from everyone else by a key it sends (ORIGIN_PULL_SECRET):
+// pages, static files, redirects and the api all stay closed without it, and only then is a proxy trusted.
+test("with an origin pull secret, only the requests that carry it are answered", async () => {
+  const css = readdirSync(new URL("../build/client/assets/", import.meta.url)).find((file) => file.endsWith(".css"));
+  assert.ok(css, "the built site has a stylesheet");
+  const reached: string[] = [];
+  const keyed = await startWebServer(fakeApi((url, _res, req) => {
+    reached.push(url.pathname);
+    if (url.pathname === "/api/site/echo-client") return { forwarded: req.headers["x-forwarded-for"], real: req.headers["x-real-ip"] };
+  }), { ORIGIN_PULL_SECRET: "pull-key", TRUST_PROXY: "true", READER_WALL_ENABLED: "false" });
+  const key = { "X-Origin-Pull": "pull-key" };
+  const send = (path: string, headers: Record<string, string> = {}, method = "GET") =>
+    fetch(`${keyed.origin}${path}`, { headers, method, redirect: "manual" });
+  try {
+    for (const [path, headers, method] of [
+      ["/about", {}, "GET"], ["/api/health", {}, "GET"], [`/assets/${css}`, {}, "GET"], ["/about/", {}, "GET"], ["/api/feedback", {}, "POST"],
+      ["/about", { "X-Origin-Pull": "pull-kez" }, "GET"], ["/api/health", { "X-Origin-Pull": "pull-key, pull-key" }, "GET"],
+    ] as Array<[string, Record<string, string>, string]>) {
+      const res = await send(path, headers, method);
+      assert.equal(res.status, 403, `${method} ${path} with ${JSON.stringify(headers)}`);
+      assert.equal(res.headers.get("Cache-Control"), "no-store", path);
+      await res.text();
+    }
+    assert.deepEqual(reached, [], "none of them reached the api");
+    // An alias of the site's address may point at this machine rather than at the CDN: its way to the site's
+    // own address needs no key.
+    const [alias] = DEPLOYMENT.hostRedirects;
+    if (alias) {
+      const res = await send("/about?q=1", { "x-forwarded-host": alias });
+      assert.equal(res.status, 301);
+      assert.equal(res.headers.get("location"), `${keyed.origin}/about?q=1`);
+      await res.text();
+    }
+    for (const [path, status] of [["/about", 200], ["/api/health", 200], [`/assets/${css}`, 200], ["/about/", 301]] as const) {
+      const res = await send(path, key);
+      assert.equal(res.status, status, path);
+      await res.text();
+    }
+    // Carried, the request came through the proxy: the visitor is the address the proxy added, the last one.
+    const echoed = await send("/api/site/echo-client", { ...key, "X-Forwarded-For": "6.6.6.6, 203.0.113.7" });
+    assert.deepEqual(await echoed.json(), { forwarded: "203.0.113.7", real: "203.0.113.7" });
+  } finally { await keyed.stop(); }
 });
 
 // The real listener must own its ephemeral port; reserving and releasing one before spawn races
