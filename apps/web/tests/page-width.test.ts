@@ -52,6 +52,15 @@ const api = fakeApi((url) => {
     if (match[2] === report.key) return report;
     if (match[2]?.startsWith("navigation/")) return { items: index };
   }
+  if (path === "/api/site/changelog") return {
+    latestVersion: "2026-10-04T09:00",
+    releases: [
+      { date: "2026-10-04", time: "09:00", kind: "更新", title: "十月更新", body: ["- 一条更新"] },
+      { date: "2026-10-04", time: "08:00", kind: "优化", title: "十月优化", body: ["一条优化。"] },
+      { date: "2026-06-01", time: "10:00", kind: "更新", title: "六月更新", body: ["一条更新。"] },
+      { date: "2026-01-15", time: "10:00", kind: "公告", title: "一月公告", body: ["一条公告。"] },
+    ],
+  };
 });
 let web: WebServer;
 let chrome: Browser;
@@ -94,6 +103,19 @@ const PAGES: Array<{ path: string; ready: (page: Page, width: number) => Promise
       await expect(page.getByRole("dialog", { name: "目录" }).getByRole("link", { name: "第4部分" })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog", { name: "目录" })).toBeHidden();
+    },
+  },
+  {
+    path: "/changelog",
+    ready: async (page: Page, width: number) => {
+      await expect(page.getByRole("heading", { name: "更新日志", exact: true }).filter({ visible: true })).toBeVisible();
+      // The side column's two indexes come along as one row below its width.
+      if (width >= 1176) return;
+      await page.getByRole("combobox", { name: "跳到月份" }).selectOption("2026-01-15");
+      await expect(page.locator("#d-2026-01-15")).toBeInViewport();
+      await page.getByRole("group", { name: "按类型看" }).filter({ visible: true }).getByRole("button", { name: /优化/ }).click();
+      await expect(page.getByRole("heading", { name: "十月优化", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "六月更新", exact: true })).toHaveCount(0);
     },
   },
   {

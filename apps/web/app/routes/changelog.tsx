@@ -8,6 +8,8 @@ import { pageReuse } from "../lib/page-reuse";
 import { pageMeta } from "../lib/seo";
 import { setChangelogSeen } from "../lib/local-state";
 import { AsideCard, ReadingLayout } from "../components/ui/Page";
+import { Select } from "../components/ui/Controls";
+import { PillTabs } from "../components/ui/Tabs";
 import { IconChevronRight } from "../components/icons";
 import { Inline, dateHeading } from "../features/changelog/text";
 import { PhoneBar } from "../components/shell/PhoneBar";
@@ -67,11 +69,11 @@ function ReleaseBody({ lines }: { lines: string[] }) {
   );
 }
 
-/** One date's releases in a card; `id` is the jump target of the month index. */
+/** One date's releases in a card; `id` is the jump target of the month index, which takes the focus there. */
 function Day({ date, releases, id }: { date: string; releases: Release[]; id?: string }) {
   const h = dateHeading(date);
   return (
-    <section id={id} className="card scroll-mt-[calc(var(--bar-h)+1.5rem)] px-5 lg:px-7">
+    <section id={id} tabIndex={id ? -1 : undefined} className="card scroll-mt-[calc(var(--bar-h)+1.5rem)] px-5 lg:px-7">
       <h2 className="flex items-baseline gap-3 border-b border-line-soft py-4">
         <time dateTime={date} className="text-[18px] font-bold text-ink">
           {h.label}
@@ -189,6 +191,37 @@ export default function ChangelogPage() {
         <h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">更新日志</h1>
         <p className="mt-1.5 text-[13px] text-ink-3">新功能、调整、下线，都写在这里。</p>
       </header>
+      {/* Below the side column, the two indexes come along as one row: the types as a switch, the months as a jump.
+          On a phone the switch has the row to itself and the jump follows under it. */}
+      <div className="flex flex-wrap items-center gap-2 pb-4 side:hidden">
+        <PillTabs
+          size="xs"
+          layoutId="changelog-kind"
+          label="按类型看"
+          className="min-w-0 max-sm:w-full"
+          active={kind ?? "all"}
+          onSelect={(k) => setKind(k === "all" ? null : (k as Release["kind"]))}
+          items={[{ key: "all", label: "全部", count: data.releases.length }, ...KINDS.map((k) => ({ key: k, label: k, count: data.releases.filter((r) => r.kind === k).length }))]}
+        />
+        <Select
+          aria-label="跳到月份"
+          className="ml-auto w-[8.5em] shrink-0"
+          defaultValue=""
+          onChange={(e) => {
+            const target = e.target.value ? document.getElementById(`d-${e.target.value}`) : null;
+            e.target.value = "";
+            // Where the index on the side takes a click, the jump takes the keyboard: the focus comes along.
+            target?.scrollIntoView();
+            target?.focus({ preventScroll: true });
+          }}
+        >
+          <option value="">跳到月份</option>
+          {[...months.entries()].map(([month, m]) => {
+            const [y, mo] = month.split("-").map(Number) as [number, number];
+            return <option key={month} value={m.first}>{y} 年 {mo} 月（{m.count} 条）</option>;
+          })}
+        </Select>
+      </div>
       <div className="space-y-4">
         {[...groups.entries()].map(([date, releases]) => {
           if (SITE_FEATURE && releases.some((r) => r.feature)) return <FeatureDay key={date} date={date} releases={releases} Drawing={SITE_FEATURE} />;
