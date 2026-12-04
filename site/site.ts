@@ -361,7 +361,7 @@ export const SEO_TITLES = {
   agent: `${withSubject("资讯")} API、MCP 与 RSS：接进你的 Agent`,
   /** 关于页（/about）的完整标题，已含站名。 */
   about: `关于 ${SITE.name}：${SITE.tagline}`,
-  /** 日报、周报、月报的最新一期（/daily、/weekly、/monthly）；date 是这一期的日期：“11月7日”“10月26日—11月1日”“2026年10月”。 */
+  /** 每一期日报、周报、月报页面里给搜索引擎的主标题（报头里隐藏的那一个）；date 是这一期的日期：“11月7日”“10月26日—11月1日”“2026年10月”。 */
   latestReport: (kind: "daily" | "weekly" | "monthly", date: string): string =>
     ({ daily: `${withSubject("日报")}：${subjectAfter("每日", "新闻")}（${date}）`, weekly: `${withSubject("周报")}：一周大事回顾（${date}）`, monthly: `${withSubject("月报")}：${date} 大事回顾` })[kind],
   /** 主题页第一页：公司搜“最新消息”，方向和内容类型搜“最新进展”；updated 是最新一篇精选的日期（“11月7日”），没有时为 null。 */

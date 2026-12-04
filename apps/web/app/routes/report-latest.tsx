@@ -1,15 +1,14 @@
-import { useLoaderData } from "react-router";
+import { redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/report-latest";
-import { REPORT_NAMES, reportDateLabel, type ReportLatestPage } from "@aihot/contracts/site";
-import { REPORTS, SEO_TITLES, subjectAfter, withSubject } from "@aihot/site";
+import { REPORT_NAMES, type ReportLatestPage } from "@aihot/contracts/site";
+import { REPORTS, subjectAfter, withSubject } from "@aihot/site";
 import { cachedPage, loadOr404 } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
-import { pageMeta, reportDescription, reportLd } from "../lib/seo";
+import { pageMeta } from "../lib/seo";
 import { beijingDate } from "@aihot/contracts/time";
 import { EmptyState } from "../components/ui/Page";
 import { ReportLayout } from "../features/report/ReportLayout";
-import { ReportPaper, reportOutline } from "../features/report/ReportPaper";
-import { KIND_PATH, feedLink, kindFromPath } from "../features/report/format";
+import { KIND_PATH, feedLink, kindFromPath, reportPath } from "../features/report/format";
 import type { Screen } from "../components/shell/screens";
 
 export const handle: Screen = { tab: "daily", name: "日报" };
@@ -20,33 +19,28 @@ export async function loader({ request }: Route.LoaderArgs) {
   const kind = kindFromPath(new URL(request.url).pathname);
   const upstream = new Headers();
   const { index, report } = await loadOr404<ReportLatestPage>(`/api/site/reports/${kind}/latest-page`, { responseHeaders: upstream, signal: request.signal });
-  return cachedPage(60, { kind, report, index, today: beijingDate(Date.now()) }, upstream);
+  // An issue has one address, its own: whoever arrives here is sent on to the newest. The answer is never
+  // cached (a page response that is not a 200 carries no-store), so tomorrow it names tomorrow's issue.
+  if (report) throw redirect(reportPath(kind, report.key), 301);
+  // Before the first issue exists the entry stays and says so.
+  return cachedPage(60, { kind, index, today: beijingDate(Date.now()) }, upstream);
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {
   const kind = loaderData?.kind ?? "daily";
-  const report = loaderData?.report;
-  // What this issue says, so a search result shows today's date and news rather than what the page is.
-  const description = (report && reportDescription(report)) ?? `${REPORTS.descriptions[kind]}。`;
-  // One address however it was written (/daily/, a different case): the router matches them all.
-  const path = KIND_PATH[kind];
   return [...pageMeta({
-    title: report ? SEO_TITLES.latestReport(kind, reportDateLabel(kind, report.key)) : withSubject(REPORT_NAMES[kind]),
-    description,
-    path,
+    title: withSubject(REPORT_NAMES[kind]),
+    description: `${REPORTS.descriptions[kind]}。`,
+    path: KIND_PATH[kind],
     image: `/og/pages/${kind}.png`,
-    // The latest issue, described at this page's own address (its canonical).
-    jsonLd: report ? reportLd(report, path, description) : undefined,
   }), feedLink(kind)];
 }
 
 export default function ReportLatestPage() {
-  const { kind, report, index, today } = useLoaderData<typeof loader>();
+  const { kind, index, today } = useLoaderData<typeof loader>();
   return (
-    // Another kind is another paper: a fresh layout, so the outline sheet a reader opened on the daily
-    // does not stay open on the weekly.
-    <ReportLayout key={kind} kind={kind} index={index} current={report?.key ?? null} today={today} outline={report ? reportOutline(report) : []}>
-      {report ? <ReportPaper report={report} index={index} /> : <EmptyState title={subjectAfter("还没有发布", REPORT_NAMES[kind])}>第一期发布后会出现在这里。</EmptyState>}
+    <ReportLayout key={kind} kind={kind} index={index} current={null} today={today} outline={[]}>
+      <EmptyState title={subjectAfter("还没有发布", REPORT_NAMES[kind])}>第一期发布后会出现在这里。</EmptyState>
     </ReportLayout>
   );
 }

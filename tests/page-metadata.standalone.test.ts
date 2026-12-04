@@ -12,8 +12,8 @@
 // - an article names its author and publisher by an id defined only on the home page, so its own page names
 //   neither, or has no publication date when its source gave none; indexable pages keep search results and
 //   Discover from showing their picture large (2026-11-08);
-// - the latest daily's search snippet repeats its lead article's, so two pages read alike; its heading never
-//   says what readers search it by; or /daily/ stands as a page of its own (2026-11-08);
+// - an issue's heading never says what readers search it by, or /daily/ stands as a page of its own
+//   (2026-11-08); the newest issue answers at two addresses, its entry and its own (2026-12-04);
 // - 全部动态's later pages and an event page of a single report compete in search with the pages that stand
 //   for them, the first page and that report's own page, while their links stop being followed (2026-11-09);
 // - a daily whose lead was withdrawn is headed in search by a report its highlights were only filled with (2026-11-09).
@@ -123,7 +123,7 @@ test("an event page stands in search once it gathers more than one report", asyn
 
 // Chinese readers search issues by the date as they write it ("10月4日 AI 新闻"), not by the key.
 for (const [kind, label, date] of [["daily", "日报", "10月4日"], ["weekly", "周报", "9月28日—10月4日"], ["monthly", "月报", "2026年10月"]] as const) {
-  test(`${kind} issue metadata describes its visible lead and the permanent entry names the latest issue's date`, async () => {
+  test(`${kind} issue metadata describes its visible lead`, async () => {
     const r = report(kind);
     const $ = await page(`/${kind}/${r.key}`);
     const title = `${withSubject(label)}｜${date}：${r.lead!.title}`;
@@ -137,12 +137,8 @@ for (const [kind, label, date] of [["daily", "日报", "10月4日"], ["weekly", 
     assert.equal(article.headline, title);
     assert.equal(article.image, `${web.origin}/og/reports/${kind}/${r.key}.png`);
     assert.equal("dateModified" in article, false);
-    const latest = await page(`/${kind}`);
-    assert.equal(latest("title").text(), `${SEO_TITLES.latestReport(kind, date)} · ${SITE.name}`);
-    assert.ok(latest("title").text().includes(date));
-    assert.equal(latest("meta[name=description]").attr("content"), description);
     // The heading says what the page is searched by, as its title does, with the issue's full date.
-    assert.equal(latest("h1#report-start .sr-only").text(), SEO_TITLES.latestReport(kind, dateLine(kind, r.key)));
+    assert.equal($("h1#report-start .sr-only").text(), SEO_TITLES.latestReport(kind, dateLine(kind, r.key)));
   });
 }
 
@@ -153,10 +149,19 @@ test("a daily without a lead is not headed by a report its highlights were only 
   assert.equal(structured($).find((entry) => entry["@type"] === "NewsArticle")!.headline, title);
 });
 
-test("the latest issue is one page however its address is written", async () => {
-  for (const path of ["/daily/", "/weekly/"]) {
-    const $ = await page(path);
-    assert.equal($("link[rel=canonical]").attr("href"), `${web.origin}${path.slice(0, -1)}`, path);
+test("the newest issue has one address, however the way to it is written", async () => {
+  for (const [kind, own] of [["daily", "/daily/2026-10-04"], ["weekly", "/weekly/2026-W40"], ["monthly", "/monthly/2026-10"]] as const) {
+    for (const entry of [`/${kind}`, `/${kind}/`]) {
+      const response = await fetch(`${web.origin}${entry}`);
+      assert.ok(response.redirected, `${entry} is sent on`);
+      assert.equal(response.url, `${web.origin}${own}`, entry);
+    }
+    // Never cached: after the next issue is out, the same entry must name that one.
+    const way = await fetch(`${web.origin}/${kind}`, { redirect: "manual" });
+    assert.equal(way.status, 301, kind);
+    assert.equal(way.headers.get("location"), own);
+    assert.match(way.headers.get("cache-control") ?? "", /no-store/, kind);
+    assert.equal((await page(own))("link[rel=canonical]").attr("href"), `${web.origin}${own}`);
   }
 });
 

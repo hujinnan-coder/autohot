@@ -1,7 +1,9 @@
 // Run after `npm run build -w @aihot/web`. Real production server/router, synthetic HTTP API only.
 // Failure cases: the masthead numbering the newest of 405 issues 400 (the navigation index's length); an
 // issue older than the index losing its number; the calendar marking that issue as not published; the
-// daily archive counting 400 issues beside a masthead that numbers 405.
+// daily archive counting 400 issues beside a masthead that numbers 405; the entry of a kind answering with
+// the newest issue under a second address, or the way from it to the issue kept in a cache past the night
+// the next one comes out.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { ReportDetail, ReportKind, ReportNavigationEntry } from "@aihot/contracts/site";
@@ -17,6 +19,8 @@ const keys = Object.fromEntries(kinds.map((kind) => [kind, Array.from({ length: 
 })])) as Record<ReportKind, string[]>;
 /** The navigation as the api sends it: the newest 400 issues, each with its number in the whole series. */
 const index = (kind: ReportKind): ReportNavigationEntry[] => keys[kind].map((key, i) => ({ key, issueNumber: i + 1, title: `第${i + 1}期` })).reverse().slice(0, 400);
+/** Whether the api has an issue to answer with: a test of the site before its first one puts them away. */
+let published = true;
 function report(kind: ReportKind, key: string): ReportDetail {
   return {
     kind, key, issueNumber: keys[kind].indexOf(key) + 1, title: "测试刊物", generatedAt: "2020-01-02T00:00:00Z",
@@ -31,7 +35,7 @@ const api = fakeApi((url) => {
   if (match) {
     const kind = match[1] as ReportKind;
     const key = match[2]!;
-    if (key === "latest-page") return { index: index(kind), report: report(kind, keys[kind].at(-1)!) };
+    if (key === "latest-page") return { index: published ? index(kind) : [], report: published ? report(kind, keys[kind].at(-1)!) : null };
     if (key.startsWith("navigation/")) return { items: index(kind) };
     if (keys[kind].includes(key)) return report(kind, key);
   }
@@ -82,6 +86,37 @@ test("the daily archive counts every issue, as the masthead numbers them", async
   const response = await fetch(`${web.origin}/daily/archive`);
   assert.equal(response.status, 200, web.logs());
   assert.match(masthead(await response.text()), /共\s*405\s*期/);
+});
+
+test("the newest issue is reached at its own address, and the way there is left out of every cache", async () => {
+  for (const kind of kinds) {
+    const own = `/${kind}/${keys[kind].at(-1)}`;
+    const way = await fetch(`${web.origin}/${kind}`, { redirect: "manual" });
+    assert.equal(way.status, 301, kind);
+    assert.equal(way.headers.get("location"), own);
+    // A cached answer would keep naming today's issue after tomorrow's is out.
+    assert.match(way.headers.get("cache-control") ?? "", /no-store/, kind);
+    const page = await fetch(`${web.origin}/${kind}`);
+    assert.ok(page.redirected, `${kind}: the reader is sent on`);
+    assert.equal(new URL(page.url).pathname, own);
+    const tag = /<link[^>]*rel="canonical"[^>]*>/.exec(await page.text())?.[0];
+    assert.match(tag ?? "", new RegExp(`href="${web.origin}${own}"`), `${kind}: the issue is its own canonical`);
+  }
+});
+
+test("before the first issue, a kind's entry answers with its empty page", async () => {
+  published = false;
+  try {
+    for (const kind of kinds) {
+      const response = await fetch(`${web.origin}/${kind}`, { redirect: "manual" });
+      assert.equal(response.status, 200, `${kind}: ${web.logs()}`);
+      const html = await response.text();
+      assert.match(html, /还没有发布/, kind);
+      assert.match(/<link[^>]*rel="canonical"[^>]*>/.exec(html)?.[0] ?? "", new RegExp(`href="${web.origin}/${kind}"`));
+    }
+  } finally {
+    published = true;
+  }
 });
 
 // On 2 January 2027 the chip for the 31 December issue read "12月31日" and the 1 January issue's "前一日"

@@ -59,8 +59,12 @@ const api=fakeApi((url,res,req)=>{
   if(p==='/api/site/items/reader-fixture')return {...detail,id:'reader-fixture',title:'阅读增强检查',body:{...detail.body,zh:readerBody}};
   if(p==='/api/site/items/reader-fixture/original')return {...detail,id:'reader-fixture',title:'阅读增强检查',body:{...detail.body,zh:null,original:'<p>Original reader text</p>'},bodyLanguage:'original'};
   if(p.startsWith('/api/site/items/long-'))return {...detail,id:p.split('/').at(-1),title:'长列表详情'};
-  const kind=p.match(/^\/api\/site\/reports\/(daily|weekly|monthly)\/latest-page$/)?.[1] as 'daily'|'weekly'|'monthly'|undefined;
-  if(kind){const r=report(kind);return {report:r,index:[{key:r.key,issueNumber:1,title:r.title,count:0}]};}
+  const reports=p.match(/^\/api\/site\/reports\/(daily|weekly|monthly)\/(.+)$/);
+  if(reports){const r=report(reports[1] as 'daily'|'weekly'|'monthly');const nav=[{key:r.key,issueNumber:1,title:r.title,count:0}];
+    // A kind's entry (/daily) sends the reader on: the issue's own address and its navigation are asked for too.
+    if(reports[2]==='latest-page')return {report:r,index:nav};
+    if(reports[2]===r.key)return r;
+    if(reports[2]!.startsWith('navigation/'))return {items:nav};}
 });
 
 before(async()=>{
@@ -137,9 +141,11 @@ test('SSR all-pages and report kinds return offline with their own content',asyn
     await context.setOffline(true);await page.goBack();
     await expect(page.getByRole('link',{name:'全部第 1 页',exact:true})).toBeVisible({timeout:1500});
     await context.setOffline(false);await visit(page,origin+'/daily');
+    await expect(page).toHaveURL(origin+'/daily/2026-10-04');
     await page.locator('#main').getByRole('link',{name:'周报',exact:true}).click();
     await expect(page.locator('#report-start')).toContainText('周报');
-    await context.setOffline(true);await page.locator('#main').getByRole('link',{name:'日报',exact:true}).click();
+    // A kind's entry only sends a reader on, so offline it is the issue's own page that returns.
+    await context.setOffline(true);await page.goBack();
     await expect(page.locator('#report-start')).toContainText('日报',{timeout:1500});
   }finally{await context.close();}
 });

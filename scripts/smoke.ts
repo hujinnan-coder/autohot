@@ -40,6 +40,11 @@ async function check(path: string, expect: (res: Response, body: string) => stri
 
 // Pages write the name as HTML text: a name such as "MyF&B" appears as "MyF&amp;B".
 const htmlName = SITE.name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+// /daily is the newest issue's way in: with an issue it sends the reader on (301 to /daily/<date>), without
+// one it answers with its empty page. The issue it names is checked in its place.
+const entry = await fetch(`${base}/daily`, { redirect: "manual", signal: AbortSignal.timeout(30_000) }).catch(() => null);
+const newest = entry?.status === 301 ? entry.headers.get("location") : null;
+if (newest?.startsWith("/daily/")) PAGES[PAGES.indexOf("/daily")] = newest;
 for (const path of PAGES) await check(path, (_res, body) => (body.includes(SITE.name) || body.includes(htmlName) ? null : `the page does not name ${SITE.name}`));
 for (const [path, type] of MACHINE) await check(path, (res) => (type.test(res.headers.get("content-type") ?? "") ? null : `content-type ${res.headers.get("content-type")}`));
 // MCP: the handshake answers with the site's server name.

@@ -37,7 +37,7 @@ const api = fakeApi((url) => {
     ] };
   }
   if (path === "/api/site/pool") return { filters: { channel: "all", category: null, tag: null, q: null, tab: "time" }, items: [feedItem({ id: "all-1", title: "全部动态里的一篇" })], page: 1, pageCount: 1, total: 1, todayCount: 0, freshness: at };
-  const match = /^\/api\/site\/reports\/(daily|weekly|monthly)\/latest-page$/.exec(path);
+  const match = /^\/api\/site\/reports\/(daily|weekly|monthly)\/(.+)$/.exec(path);
   if (match) {
     const kind = match[1] as ReportKind;
     const report: ReportDetail = {
@@ -46,7 +46,11 @@ const api = fakeApi((url) => {
       highlights: [], sections: [{ label: "动态", summary: null, items: [{ itemId: "fixture", title: "今日头条", summary: longText, sourceName: "Fixture", sourceUrl: "https://example.org/article", sourceIconUrl: null, firstParty: true, publishedAt: null, available: true }] }],
       flashes: [], cover: null, metrics: {}, readingMinutes: 1, prev: null, next: null, mentions: [],
     };
-    return { index: [{ key: report.key, issueNumber: 1 }], report };
+    const index = [{ key: report.key, issueNumber: 1 }];
+    // The entry (/daily) sends the reader on, so the issue's own address and its navigation are asked for too.
+    if (match[2] === "latest-page") return { index, report };
+    if (match[2] === report.key) return report;
+    if (match[2]?.startsWith("navigation/")) return { items: index };
   }
 });
 let web: WebServer;
@@ -96,6 +100,7 @@ const PAGES: Array<{ path: string; ready: (page: Page, width: number) => Promise
     path: "/",
     ready: async (page: Page, width: number) => {
       await oneHeading(page, "精选");
+      // Desktop opens the group in place; phones open it in a sheet.
       // Desktop opens the group in place; phones open it in a sheet.
       if (width < 700) return expect(page.getByRole("link", { name: "代表文章", exact: true })).toBeVisible();
       await page.getByRole("button", { name: "另外 1 家也报道了" }).filter({ visible: true }).click();
