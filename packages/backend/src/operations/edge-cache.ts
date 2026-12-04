@@ -6,7 +6,7 @@ import type { AlertState } from "./alerts.ts";
 // a bad CDN rule froze the homepage for 24 hours before anyone noticed.
 export const EDGE_STALE_AFTER_MS = 10 * 60_000;
 
-export type EdgeReading = { url: string; age: number | null; maxAge: number | null; status: number };
+export type EdgeReading = { url: string; age: number | null; maxAge: number | null };
 
 const EDGE_URLS = [`${config.siteUrl}/`, `${config.siteUrl}/api/site/timeline`];
 const EDGE_ALERT = {
@@ -18,14 +18,20 @@ const EDGE_ALERT = {
   heals: "不会。CDN 会一直给这份旧副本，直到缓存规则改回或手动刷新",
 } as const;
 
-// The first number in the header: a CDN that merges repeated headers writes "720, 0", and an age too
-// large to hold exactly is still an old copy.
-function seconds(raw: string | null | undefined): number | null {
-  const value = Number(/^\s*(\d+)/.exec(raw ?? "")?.[1]);
-  return Number.isFinite(value) ? value : null;
+// A whole number of seconds, the first item when a CDN that merges repeated headers writes "720, 0".
+// Anything else is not a duration.
+function seconds(raw: string): number | null {
+  const first = raw.split(",")[0]!.trim();
+  if (!/^\d+$/.test(first)) return null;
+  const value = Number(first);
+  return Number.isSafeInteger(value) ? value : null;
 }
 
-/** Only a 2xx answer is a copy the CDN may be serving stale; anything else (a redirect included) says nothing. */
+/**
+ * A 200 answer carries the copy being served: `age` is its Age header, null when there is none (nothing is
+ * cached in front of the site). Anything else says nothing: a failed request, another status (a redirect
+ * included), or an Age header that is not a whole number of seconds.
+ */
 export async function edgeAge(
   url: string,
   read: (url: string) => Promise<Response> = (url) => fetch(url, {
@@ -36,9 +42,13 @@ export async function edgeAge(
     const response = await read(url);
     // Only the headers matter. Release the response without waiting for the body.
     void response.body?.cancel().catch(() => {});
-    if (!response.ok) return null;
+    if (response.status !== 200) return null;
+    const header = response.headers.get("Age");
+    const age = header == null ? null : seconds(header);
+    // A header that is there but is not a number of seconds does not read as a missing one.
+    if (header != null && age == null) return null;
     const maxAge = /(?:^|,)\s*max-age\s*=\s*(?:"(\d+)"|(\d+))\s*(?=,|$)/i.exec(response.headers.get("Cache-Control") ?? "");
-    return { url, age: seconds(response.headers.get("Age")), maxAge: seconds(maxAge?.[1] ?? maxAge?.[2]), status: response.status };
+    return { url, age, maxAge: seconds(maxAge?.[1] ?? maxAge?.[2] ?? "") };
   } catch {
     return null;
   }
@@ -46,9 +56,10 @@ export async function edgeAge(
 
 /**
  * One round's verdict. A copy older than `staleAfterMs` at any address opens (or keeps) the incident.
- * An incident already told closes only when every address answered: a request that failed, or a non-2xx
- * answer, says nothing, and a reading that went missing is not a copy that recovered (as with the disk).
- * An address that answers 2xx without an Age header has no CDN in front of it: that is an answer, and
+ * An incident already told closes only when every address answered: a request that failed, or an answer
+ * that is not a 200, says nothing, and a reading that went missing is not a copy that recovered (as with
+ * the disk).
+ * An address that answers 200 without an Age header has no CDN in front of it: that is an answer, and
  * it closes the incident (the CDN was taken out of the site's path).
  */
 export function edgeStaleCheck(readings: Array<EdgeReading | null>, open: AlertState, staleAfterMs = EDGE_STALE_AFTER_MS): Finding[] {

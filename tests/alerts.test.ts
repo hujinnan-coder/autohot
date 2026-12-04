@@ -765,24 +765,28 @@ test("a disk nearly full is the owner's to clear that day; a development machine
   assert.equal(diskCheck({ used: 33.9 * 1024 ** 3, total: 40 * 1024 ** 3 }, told).length, 0, "a reading below the line closes it");
 });
 
-test("edge probes read cache headers from successful responses", async () => {
+test("edge probes read cache headers from a 200 answer", async () => {
   const url = "https://edge.example/";
   assert.deepEqual(await edgeAge(url, async () => new Response(null, {
     headers: { Age: "723", "Cache-Control": "public, max-age=60, s-maxage=60" },
-  })), { url, age: 723, maxAge: 60, status: 200 });
-  assert.equal((await edgeAge(url, async () => new Response()))?.age, null, "no Age header: nothing is cached in front of the site");
+  })), { url, age: 723, maxAge: 60 });
+  assert.deepEqual(await edgeAge(url, async () => new Response()), { url, age: null, maxAge: null }, "no Age header: nothing is cached in front of the site");
   // A CDN that merges repeated headers writes "720, 0".
   assert.equal((await edgeAge(url, async () => new Response(null, { headers: { Age: "720, 0" } })))?.age, 720);
-  assert.equal((await edgeAge(url, async () => new Response(null, { headers: { Age: "abc" } })))?.age, null);
-  assert.equal((await edgeAge(url, async () => new Response(null, { headers: { "Cache-Control": "s-maxage=60" } })))?.maxAge, null);
+  // A header that is there but is not a number of seconds does not read as a missing one.
+  for (const value of ["abc", "720x", "1e3", "9".repeat(400)]) {
+    assert.equal(await edgeAge(url, async () => new Response(null, { headers: { Age: value } })), null, value.slice(0, 12));
+  }
+  assert.equal((await edgeAge(url, async () => new Response(null, { headers: { "Cache-Control": "s-maxage=60" } })))?.maxAge, null, "s-maxage is not max-age");
   assert.equal(await edgeAge(url, async () => { throw new Error("request failed"); }), null);
-  // Only a successful answer is a cached copy: an error page or a redirect says nothing.
-  assert.equal(await edgeAge(url, async () => new Response(null, { status: 502, headers: { Age: "723" } })), null);
-  assert.equal(await edgeAge(url, async () => new Response(null, { status: 302, headers: { Age: "723", Location: "https://edge.example/login" } })), null);
+  // Only a 200 answer is a cached copy: an error page, a redirect or any other status says nothing.
+  for (const status of [502, 302, 204, 206]) {
+    assert.equal(await edgeAge(url, async () => new Response(null, { status, headers: { Age: "723" } })), null, String(status));
+  }
 });
 
 test("an old edge copy is reported once using the oldest reading", () => {
-  const home = { url: "https://edge.example/", age: 700, maxAge: 60, status: 200 };
+  const home = { url: "https://edge.example/", age: 700, maxAge: 60 };
   const timeline = { ...home, url: "https://edge.example/api/site/timeline", age: 90 };
   const [stale] = edgeStaleCheck([home, timeline], {});
   assert.deepEqual([stale?.key, stale?.level, stale?.agentFirst], ["site.stale", "now", true]);
@@ -802,7 +806,7 @@ test("an old edge copy is reported once using the oldest reading", () => {
 
 test("an open edge incident closes only when every address answered", () => {
   const open = { "site.stale": { title: "CDN 上的副本已 11 分钟没换", since: new Date().toISOString() } };
-  const home = { url: "https://edge.example/", age: 8, maxAge: 60, status: 200 };
+  const home = { url: "https://edge.example/", age: 8, maxAge: 60 };
   const timeline = { ...home, url: "https://edge.example/api/site/timeline", age: 5 };
   // One address not answering does not show recovery: the incident stays, without starting another.
   const [kept] = edgeStaleCheck([null, timeline], open);
@@ -823,12 +827,14 @@ test("an open edge incident closes only when every address answered", () => {
 });
 
 test("edge cache age must be above ten minutes", () => {
-  const home = { url: "https://edge.example/", age: 600, maxAge: 60, status: 200 };
+  const home = { url: "https://edge.example/", age: 600, maxAge: 60 };
   assert.deepEqual(edgeStaleCheck([home], {}), []);
   assert.equal(edgeStaleCheck([{ ...home, age: 601 }], {}).length, 1);
 });
 
-test("edge probes send no requests outside production", { skip: isProduction }, async (t) => {
+test("edge probes send no requests outside production", async (t) => {
+  // The tests never run as the production site (setup.ts). Should that stop holding, this fails instead of skipping.
+  assert.equal(isProduction, false);
   const read = t.mock.method(globalThis, "fetch", async () => { throw new Error("unexpected edge request"); });
   assert.deepEqual(await staleEdge(Date.now(), {}), []);
   assert.equal(read.mock.callCount(), 0);
