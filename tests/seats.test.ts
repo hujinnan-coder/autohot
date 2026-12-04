@@ -11,6 +11,9 @@ import { upsertMaterial } from "@aihot/backend/content/materials";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { publishArticle, rebuildPublicationTimeline, type V1ItemPayload } from "@aihot/backend/publication/publish";
 import { channelOf } from "@aihot/backend/publication/rules";
+import { SEAT_COLUMNS, seatDrift, type SeatRow } from "@aihot/backend/publication/seats";
+import { factsWithoutHolder } from "@aihot/backend/operations/selection-health";
+import { installModules } from "@aihot/backend/modules";
 import { ITEM_COPY } from "@aihot/site";
 import { encodeCursor, decodeCursor, queryBinding } from "@aihot/backend/lib/cursor";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
@@ -321,6 +324,45 @@ test("the press owns the story: a retelling after the press folds, a scoop befor
   assert.equal(seats.find((r) => r.article_id === scoop)?.seat, true, "a Weibo scoop the press never covered stays selected");
   timeline = await loadTimeline({ channel: "all", category: null, tag: soloTag, now: new Date() });
   assert.deepEqual(timeline.cards.map((c) => c.item.id), [scoop]);
+});
+
+test("a party account keeps its seat and card after the press, and the seat rule reads no drift where the settling folded", async () => {
+  const party = `weibo-owner-${T}`;
+  const own = `party-press-${T}`;
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode) VALUES (${party}, 'Party account', 'json_list', 'T2', 'editorial')`;
+  installModules([{ name: "test-seats", independentSelectedSources: [party] }]);
+  try {
+    const [story] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, ${`Party-story-${T}`}) RETURNING id`;
+    const [launch] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`party-launch-${T}`}, ${story!.id}, 'Launch') RETURNING id`;
+    const [word] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`party-word-${T}`}, ${story!.id}, 'Word') RETURNING id`;
+    const press = await report(MEDIA, launch!.id, { at: new Date(start - 2 * 3_600_000), tag: own });
+    // Posted an hour after the press, on another fact of the story: an ordinary account would fold here.
+    const post = await report(party, word!.id, { at: new Date(start - 3_600_000), tag: own });
+    assert.equal((await sql`SELECT seat FROM publications WHERE article_id = ${post}`)[0]!.seat, true, "the party's post holds its seat");
+    const timeline = await loadTimeline({ channel: "all", category: null, tag: own, now: new Date() });
+    assert.deepEqual(timeline.cards.map((c) => c.item.id), [post, press], "each fact has its card, the party's word first");
+
+    // The seats the settling wrote are the ones the dry run (scripts/reseat-all.ts) computes, the folded Weibo
+    // posts of the earlier tests included: nothing reads as a drift, and no fact that should hold a seat lacks one.
+    const drift = async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- SEAT_COLUMNS 的 storyPress 联合类型让泛型推导不可赋值
+      const rows = await sql<any[]>`
+        SELECT p.fact_id, ${SEAT_COLUMNS} FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
+        WHERE p.fact_id IS NOT NULL`;
+      const byFact = new Map<number, Array<SeatRow & { fact_id: number; storyPress?: boolean }>>();
+      for (const { fact_id, ...row } of rows) byFact.set(fact_id, [...(byFact.get(fact_id) ?? []), row]);
+      return [...byFact].flatMap(([factId, reports]) => seatDrift(reports).map((report) => `${factId}:${report.article_id}`));
+    };
+    assert.deepEqual(await drift(), []);
+    assert.equal(await factsWithoutHolder(new Date()), 0, "a fact whose only selected reports fold holds no seat by rule");
+    // A seat gone missing is found both ways.
+    await sql`UPDATE publications SET seat = false WHERE article_id = ${post}`;
+    assert.deepEqual(await drift(), [`${word!.id}:${post}`]);
+    assert.equal(await factsWithoutHolder(new Date()), 1);
+    await sql`UPDATE publications SET seat = true WHERE article_id = ${post}`;
+  } finally {
+    installModules([]);
+  }
 });
 
 // Failure cases: JSON-decodable but incomplete/invalid cursors (including a watermark beyond the

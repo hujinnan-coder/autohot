@@ -9,14 +9,13 @@ import { collapseWhitespace, isChineseText } from "../lib/text.ts";
 import type { XPostData } from "../content/materials.ts";
 import { originalPostCopy } from "../content/posts.ts";
 import { itemUrl, readerWeiboLink } from "./links.ts";
-import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
-import { seatCandidates } from "./rules.ts";
+import { SEAT_COLUMNS, seatsOf, type SeatRow } from "./seats.ts";
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { editorialPolicy, emit } from "../modules.ts";
 import {
-  bodyModeOf, channelOf, displayTags, isIndexable, isPoolEligible, isSelectable, isIndependentSelectedSource, latestWeiboBySource, mayRedistribute, publicSourceName, type SourceFacts,
+  bodyModeOf, channelOf, displayTags, isIndexable, isPoolEligible, isSelectable, mayRedistribute, publicSourceName, type SourceFacts,
 } from "./rules.ts";
-import { latestCompositeCondition, ownFactEvidenceCondition } from "./scope.ts";
+import { latestCompositeCondition } from "./scope.ts";
 
 interface ArticleRow {
   id: string;
@@ -177,6 +176,7 @@ async function appendLedger(tx: Tx, articleId: string, op: "upsert" | "remove", 
  * selected report per account also keeps its seat, so launch-day updates from the same account can fold —
  * but once a non-Weibo report of the fact holds the seat, Weibo retellings fold with the rest.
  * Keep each publication's selected position aligned with its own timeline time.
+ * The rule itself is publication/seats.ts, which the dry run and the daily check read too.
  * Returns the ledger change of `self` when this settling made one. Fact membership is unaffected.
  */
 async function settleSeats(tx: Tx, factId: number | null, self: string | null, now: Date): Promise<"upsert" | "remove" | null> {
@@ -184,32 +184,21 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
     if (self) await tx`UPDATE publications SET seat = true WHERE article_id = ${self} AND NOT seat`;
     return null;
   }
-  const members = await tx<Array<Pick<PublicationRow, "article_id" | "score" | "source_id" | "channel" | "timeline_at" | "sort_at" | "selected"> & RepresentativeIdentity
-    & { body_mode: "full" | "summary"; seat: boolean; holds: boolean; story_press: boolean }>>`
-    SELECT p.article_id, p.source_id, p.channel, p.body_mode, p.score, p.timeline_at, p.sort_at, p.selected, p.seat, ${REPRESENTATIVE_COLUMNS},
-      (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds,
-      EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 ON f2.id = p2.fact_id
-              WHERE p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo' AND p2.timeline_at < p.timeline_at
-                AND (p2.fact_id = p.fact_id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id))) AS story_press
+  const members = await tx<Array<SeatRow & { sort_at: Date }>>`
+    SELECT p.sort_at, ${SEAT_COLUMNS}
     FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id WHERE p.fact_id = ${factId}`;
   // 独立源（当事方高管/官方号）参与持卡竞争：当事人帖就是卡面（三轨道最权威轨），
   // 不再「beside 组卡并排」。落选的当事人帖与普通转述一样折进事实。
-  const candidates = members.filter((m) => m.holds).map((m) => ({ ...m, score: m.score === null ? null : Number(m.score), storyPress: m.story_press }));
-  // Fold first (rules.ts seatCandidates: Weibo yields to the press that reported earlier), then the
-  // three-track holder. Without this, a fact whose only holds row is a late Weibo post elects it as
-  // the representative even when the press already owns the story (12-04 李楠说道 FSD 案).
-  const eligible = seatCandidates(candidates);
-  const rep = eligible.length ? holdSeatRepresentative(eligible) : null;
-  const weibo = latestWeiboBySource(members.filter((m) => m.holds && m.channel === "weibo"));
+  // 先折叠（seats.ts cardHolder：微博让给先报的媒体），再选三轨道持卡人。不折叠的话，一个事实唯一的
+  // 持卡行是晚到的微博帖时它会当选，哪怕媒体早已报过这件事（12-04 李楠说道 FSD 案）。
+  const seats = seatsOf(members);
   let own: "upsert" | "remove" | null = null;
-  const sameFactPress = candidates.some((m) => m.channel !== "weibo");
   for (const m of members) {
     const sortAt = m.timeline_at;
     if (sortAt.getTime() !== m.sort_at.getTime()) {
       await tx`UPDATE publications SET sort_at = ${sortAt}, revision = revision + 1, updated_at = now() WHERE article_id = ${m.article_id}`;
     }
-    const seat = !m.holds || m.article_id === rep?.article_id
-      || (m.channel === "weibo" ? weibo.get(m.source_id) === m && (!sameFactPress && !m.story_press && !isIndependentSelectedSource(m.source_id)) : false);
+    const seat = seats.get(m)!;
     if (seat === m.seat) continue;
     await tx`UPDATE publications SET seat = ${seat} WHERE article_id = ${m.article_id}`;
     const change = await syncLedger(tx, m.article_id, now);

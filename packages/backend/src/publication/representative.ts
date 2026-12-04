@@ -22,9 +22,12 @@ export const REPRESENTATIVE_COLUMNS = sql`s.tier AS source_tier, s.config->>'pub
   (SELECT own_fa.fuller_source FROM fact_articles own_fa WHERE own_fa.fact_id = p.fact_id AND own_fa.article_id = p.article_id) AS fuller_source,
   (SELECT own_fa.restates_others FROM fact_articles own_fa WHERE own_fa.fact_id = p.fact_id AND own_fa.article_id = p.article_id) AS restates_others`;
 
-/** The party behind the news itself: an official first-hand source, or the owner the fact is about. */
-function speaksForEvent(row: Partial<RepresentativeIdentity>): boolean {
+/** The party behind the news itself: an official first-hand source, or the owner the fact is about.
+ *  当事人监控清单（tags=高管/官方号的微博源，站长维护）里的帖子也是当事人表态：个人官宣/回应
+ *  与公司官宣同轨（12-04 赵长江案：个人不在公司实体词典，rank 0 判不出，官宣被转发帖压着）。 */
+function speaksForEvent(row: Partial<RepresentativeIdentity> & { source_id?: string | null }): boolean {
   if (row.source_tier === "T1") return true;
+  if (row.source_id && isIndependentSelectedSource(row.source_id)) return true;
   const owner = entityIdentity(row.owner_entity_id);
   const subjects = row.fact_subject?.split(/[,，、;；+＋&＆/]/u).map((subject) => entityIdentity(subject)) ?? [];
   if (!owner || subjects.some((subject) => !subject) || !subjects.includes(owner)) return false;
