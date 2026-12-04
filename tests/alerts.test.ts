@@ -5,10 +5,11 @@ import assert from "node:assert/strict";
 import { after, before, test, type TestContext } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { audit } from "@aihot/backend/audit";
-import { isProduction } from "@aihot/backend/config";
+import { config, isProduction } from "@aihot/backend/config";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
 import { checkAlerts, collectFindings, diskCheck, diskFinding, diskUse, providerStops, sendDigest } from "@aihot/backend/operations/alerts";
+import { edgeAge, edgeStaleCheck, staleEdge } from "@aihot/backend/operations/edge-cache";
 import { CAPABILITIES, invalidateModelCache, modelFor, modelRoute, stepsOnService } from "@aihot/backend/editorial/models";
 import { installModules, serverModules } from "@aihot/backend/modules";
 import { MODELS } from "@aihot/backend/providers/llm";
@@ -762,4 +763,62 @@ test("a disk nearly full is the owner's to clear that day; a development machine
     assert.doesNotMatch(kept!.detail!, /\d%/);
   }
   assert.equal(diskCheck({ used: 33.9 * 1024 ** 3, total: 40 * 1024 ** 3 }, told).length, 0, "a reading below the line closes it");
+});
+
+test("edge probes read cache headers from successful responses", async () => {
+  const url = "https://edge.example/";
+  assert.deepEqual(await edgeAge(url, async () => new Response(null, {
+    headers: { Age: "723", "Cache-Control": "public, max-age=60, s-maxage=60" },
+  })), { url, age: 723, maxAge: 60, status: 200 });
+  assert.equal((await edgeAge(url, async () => new Response()))?.age, null);
+  assert.equal((await edgeAge(url, async () => new Response(null, { headers: { Age: "abc" } })))?.age, null);
+  assert.equal((await edgeAge(url, async () => new Response(null, { headers: { "Cache-Control": "s-maxage=60" } })))?.maxAge, null);
+  assert.equal(await edgeAge(url, async () => { throw new Error("request failed"); }), null);
+  assert.equal(await edgeAge(url, async () => new Response(null, { status: 502, headers: { Age: "723" } })), null);
+});
+
+test("an old edge copy is reported once using the oldest reading", () => {
+  const home = { url: "https://edge.example/", age: 700, maxAge: 60, status: 200 };
+  const timeline = { ...home, url: "https://edge.example/api/site/timeline", age: 90 };
+  const findings = edgeStaleCheck([home, timeline], {});
+  assert.equal(findings.length, 1);
+  const [stale] = findings;
+  assert.deepEqual([stale?.key, stale?.level, stale?.agentFirst], ["site.stale", "now", true]);
+  assert.match(stale!.title, /11 分钟/);
+  assert.ok(stale!.detail!.includes(home.url));
+  assert.match(stale!.detail!, /Age 是 700 秒，源站允许缓存 60 秒/);
+
+  assert.deepEqual(edgeStaleCheck([{ ...home, age: 90 }, timeline], {}), []);
+  assert.deepEqual(edgeStaleCheck([{ ...home, age: null }, { ...timeline, age: null }], {}), []);
+  const partial = edgeStaleCheck([{ ...home, maxAge: null }, null], {});
+  assert.equal(partial.length, 1);
+  assert.ok(partial[0]!.detail!.includes(home.url));
+  assert.match(partial[0]!.detail!, /Age 是 700 秒。/);
+  const olderTimeline = edgeStaleCheck([home, { ...timeline, age: 800 }], {});
+  assert.equal(olderTimeline.length, 1);
+  assert.ok(olderTimeline[0]!.detail!.includes(timeline.url));
+  assert.match(olderTimeline[0]!.detail!, /Age 是 800 秒/);
+});
+
+test("missing edge cache ages keep an open incident but do not start one", () => {
+  const open = { "site.stale": { title: "CDN 上的副本已 11 分钟没换", since: new Date().toISOString() } };
+  const findings = edgeStaleCheck([null, null], open);
+  assert.equal(findings.length, 1);
+  const [kept] = findings;
+  assert.equal(kept?.key, "site.stale");
+  assert.match(kept!.title, /读不到/);
+  assert.ok(kept!.detail!.includes(`${config.siteUrl}/、${config.siteUrl}/api/site/timeline`));
+  assert.deepEqual(edgeStaleCheck([null, null], {}), []);
+});
+
+test("edge cache age must be above ten minutes", () => {
+  const home = { url: "https://edge.example/", age: 600, maxAge: 60, status: 200 };
+  assert.deepEqual(edgeStaleCheck([home], {}), []);
+  assert.equal(edgeStaleCheck([{ ...home, age: 601 }], {}).length, 1);
+});
+
+test("edge probes send no requests outside production", { skip: isProduction }, async (t) => {
+  const read = t.mock.method(globalThis, "fetch", async () => { throw new Error("unexpected edge request"); });
+  assert.deepEqual(await staleEdge(Date.now(), {}), []);
+  assert.equal(read.mock.callCount(), 0);
 });

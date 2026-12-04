@@ -26,6 +26,7 @@ import { duration, formatAlert, formatRecovery, formatReturn, sendAlert, type Fi
 import { stepsOnService } from "../editorial/models.ts";
 import { backupConfigured, KEEP_LOCAL } from "./backup.ts";
 import { dailyAttemptCosts, latestProviderBalances } from "./balances.ts";
+import { staleEdge } from "./edge-cache.ts";
 import { GROUPING_WARN_AFTER_MS, waitingSelectedNews } from "./grouping.ts";
 import { upstreamFindings } from "../media/upstream.ts";
 import { serverModules } from "../modules.ts";
@@ -65,6 +66,7 @@ const CHECKS: Check[] = [
   selectedGrouping,
   contentProcessing,
   dailyReportFindings,
+  staleEdge,
   periodReportFindings,
   // Money, and things only the owner can do
   providerFindings,
@@ -632,7 +634,7 @@ interface AlertEntry {
   handedAt?: string;
   costClosed?: true;
 }
-type AlertState = Record<string, AlertEntry>;
+export type AlertState = Record<string, AlertEntry>;
 
 function undelivered(entry: AlertEntry, now: number): AlertEntry {
   return { ...entry, undeliveredAt: entry.undeliveredAt ?? new Date(now).toISOString() };

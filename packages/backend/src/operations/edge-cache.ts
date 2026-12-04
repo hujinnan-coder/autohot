@@ -1,0 +1,73 @@
+import { config, isProduction } from "../config.ts";
+import type { Finding } from "../notify/feishu.ts";
+import type { AlertState } from "./alerts.ts";
+
+// The origin caches pages for 59–60 seconds. Ten minutes is ten times that. On 2026-12-03/04,
+// a bad CDN rule froze the homepage for 24 hours before anyone noticed.
+export const EDGE_STALE_AFTER_MS = 10 * 60_000;
+
+export type EdgeReading = { url: string; age: number | null; maxAge: number | null; status: number };
+
+const EDGE_URLS = [`${config.siteUrl}/`, `${config.siteUrl}/api/site/timeline`];
+const EDGE_ALERT = {
+  key: "site.stale",
+  level: "now",
+  agentFirst: true,
+  action: "转给 AI 处理",
+  impact: "读者打开首页看到的是旧内容，新收录的要闻和刚更新到站上的改动到不了读者",
+  heals: "不会。CDN 会一直给这份旧副本，直到缓存规则改回或手动刷新",
+} as const;
+
+function seconds(raw: string | null | undefined): number | null {
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+export async function edgeAge(
+  url: string,
+  read: (url: string) => Promise<Response> = (url) => fetch(url, {
+    method: "GET", credentials: "omit", redirect: "manual", signal: AbortSignal.timeout(10_000),
+  }),
+): Promise<EdgeReading | null> {
+  try {
+    const response = await read(url);
+    // Only the headers matter. Release the response without waiting for the body.
+    void response.body?.cancel().catch(() => {});
+    if (!response.ok) return null;
+    const maxAge = /(?:^|,)\s*max-age\s*=\s*(?:"(\d+)"|(\d+))\s*(?=,|$)/i.exec(response.headers.get("Cache-Control") ?? "");
+    return { url, age: seconds(response.headers.get("Age")), maxAge: seconds(maxAge?.[1] ?? maxAge?.[2]), status: response.status };
+  } catch {
+    return null;
+  }
+}
+
+/** Missing readings keep an already open incident visible until a readable age shows recovery. */
+export function edgeStaleCheck(readings: Array<EdgeReading | null>, open: AlertState, staleAfterMs = EDGE_STALE_AFTER_MS): Finding[] {
+  let oldest: EdgeReading | null = null;
+  for (const reading of readings) {
+    if (reading?.age == null) continue;
+    if (oldest?.age == null || reading.age > oldest.age) oldest = reading;
+  }
+  if (oldest?.age == null) {
+    if (!open[EDGE_ALERT.key]) return [];
+    return [{
+      ...EDGE_ALERT,
+      title: "读者看到的站点可能还是旧的（缓存时长读不到）",
+      detail: `这次取不到缓存时长，上次的告警不算解除。探测地址为 ${EDGE_URLS.join("、")}`,
+    }];
+  }
+  if (oldest.age * 1000 <= staleAfterMs) return [];
+  const origin = oldest.maxAge === null ? "" : `，源站允许缓存 ${oldest.maxAge} 秒`;
+  return [{
+    ...EDGE_ALERT,
+    title: `读者看到的是旧的站点：CDN 上的副本已 ${Math.floor(oldest.age / 60)} 分钟没换`,
+    detail: `${oldest.url} 的响应头 Age 是 ${oldest.age} 秒${origin}。多半是 CDN 的缓存规则没有按源站（火山 CDN 的缓存规则应为「遵循源站」）；先在 CDN 刷新这个地址，再核对规则`,
+  }];
+}
+
+/** Production alone: only the production site may sit behind a CDN. */
+export async function staleEdge(_now: number, open: AlertState): Promise<Finding[]> {
+  if (!isProduction) return [];
+  return edgeStaleCheck(await Promise.all(EDGE_URLS.map((url) => edgeAge(url))), open);
+}
