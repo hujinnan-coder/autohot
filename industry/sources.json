@@ -40001,6 +40001,464 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "web-gov-policy-library",
+      "name": "中国政府网·部门文件",
+      "kind": "json_list",
+      "config": {
+        "url": "https://sousuo.www.gov.cn/search-gov/data?t=zhengcelibrary_bm&q=&timetype=timeqb&mintime=&maxtime=&sort=pubtime&sortType=1&searchfield=title&p=1&n=20",
+        "itemsPath": "searchVO.listVO",
+        "titlePaths": [
+          "title"
+        ],
+        "urlTemplate": "{raw:url}",
+        "publishedAtPath": "pubtimeStr",
+        "publishedAtUtcOffset": "+08:00",
+        "summaryPaths": [
+          "summary"
+        ],
+        "allowUrlPrefixes": [
+          "https://www.gov.cn/zhengce/zhengceku/"
+        ],
+        "detail": {
+          "maxFetches": 5
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "participation_mode": "editorial",
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-miit-policy-docs",
+      "name": "工信部·政策文件",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.miit.gov.cn/search-front-server/api/search/info?websiteid=110000000000000&pg=20&p=1&q=&tpl=14&cateid=58&searchfield=title,content&sortFields=%5B%7B%22name%22%3A%22deploytime%22%2C%22type%22%3A%22desc%22%7D%5D",
+        "headers": {
+          "referer": "https://www.miit.gov.cn/search/wjfb.html?websiteid=110000000000000&tpl=14&category=58"
+        },
+        "itemsPath": "data.searchResult.dataResults",
+        "titlePaths": [
+          "data.title"
+        ],
+        "urlTemplate": "https://www.miit.gov.cn{raw:data.url}",
+        "publishedAtPath": "data.cdate",
+        "publishedAtUnit": "epoch_ms",
+        "publishedAtUtcOffset": "+08:00",
+        "externalIdPath": "pkValue",
+        "allowUrlPrefixes": [
+          "https://www.miit.gov.cn/zwgk/zcwj/"
+        ],
+        "detail": {
+          "maxFetches": 5,
+          "titleSelector": "#con_title",
+          "publishedAtSelector": "#con_time",
+          "publishedAtRegex": "20\\d\\d-\\d\\d-\\d\\d( \\d\\d:\\d\\d(:\\d\\d))?"
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "participation_mode": "editorial",
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-miit-consultations",
+      "name": "工信部·意见征集",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.miit.gov.cn/search-front-server/api/search/info?websiteid=110000000000000&pg=20&p=1&q=&tpl=14&cateid=51&searchfield=title,content&sortFields=%5B%7B%22name%22%3A%22deploytime%22%2C%22type%22%3A%22desc%22%7D%5D",
+        "headers": {
+          "referer": "https://www.miit.gov.cn/search/wjfb.html?websiteid=110000000000000&tpl=14&category=51"
+        },
+        "itemsPath": "data.searchResult.dataResults",
+        "titlePaths": [
+          "data.title"
+        ],
+        "urlTemplate": "https://www.miit.gov.cn{raw:data.url}",
+        "publishedAtPath": "data.cdate",
+        "publishedAtUnit": "epoch_ms",
+        "publishedAtUtcOffset": "+08:00",
+        "externalIdPath": "pkValue",
+        "allowUrlPrefixes": [
+          "https://www.miit.gov.cn/gzcy/yjzj/"
+        ],
+        "detail": {
+          "maxFetches": 5,
+          "titleSelector": "#con_title",
+          "publishedAtSelector": "#con_time",
+          "publishedAtRegex": "20\\d\\d-\\d\\d-\\d\\d( \\d\\d:\\d\\d(:\\d\\d))?"
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "participation_mode": "editorial",
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-ndrc-policy",
+      "name": "国家发展改革委·政策文件",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/",
+        "parseMode": "html",
+        "itemSelector": "ul.u-list > li",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "publishedAtSelector": "span",
+        "allowUrlPrefixes": [
+          "https://www.ndrc.gov.cn/xxgk/zcfb/"
+        ],
+        "detail": {
+          "maxFetches": 5
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "participation_mode": "editorial",
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-mof-policy",
+      "name": "财政部·政策发布",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.mof.gov.cn/zhengwuxinxi/zhengcefabu/",
+        "parseMode": "html",
+        "itemSelector": "ul.xwfb_listbox > li",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "publishedAtSelector": "span",
+        "allowUrlPrefixes": [
+          "https://"
+        ],
+        "detail": {
+          "maxFetches": 5
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "participation_mode": "editorial",
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-mofcom-policy",
+      "name": "商务部·政策发布",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.mofcom.gov.cn/zcfb/",
+        "parseMode": "html",
+        "itemSelector": "ul.policy-list > li",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "publishedAtSelector": "span",
+        "allowUrlPrefixes": [
+          "https://www.mofcom.gov.cn/zcfb/"
+        ],
+        "detail": {
+          "maxFetches": 5
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "participation_mode": "editorial",
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-mot-consultations",
+      "name": "交通运输部·意见征集",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.mot.gov.cn/hudong/yijianzhengji/index.html",
+        "parseMode": "html",
+        "itemSelector": "a.news-link",
+        "titleSelector": ".news-title",
+        "publishedAtSelector": ".news-date",
+        "allowUrlPrefixes": [
+          "https://www.mot.gov.cn/hudong/yijianzhengji/"
+        ],
+        "detail": {
+          "maxFetches": 5
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "participation_mode": "editorial",
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-mot-regulations",
+      "name": "交通运输部·规范性文件",
+      "kind": "web_list",
+      "config": {
+        "url": "https://xxgk.mot.gov.cn/xzgfxwj/",
+        "parseMode": "html",
+        "itemSelector": ".rules-list li",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "allowUrlPrefixes": [
+          "https://xxgk.mot.gov.cn/xzgfxwj/"
+        ],
+        "detail": {
+          "maxFetches": 5,
+          "publishedAtRegex": "PubDate\" content=\"(20\\d\\d-\\d\\d-\\d\\d)",
+          "publishedAtAuthoritative": true
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "participation_mode": "editorial",
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-nea-documents",
+      "name": "国家能源局·最新文件",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.nea.gov.cn/policy/ds_40d365c13659452aa06cdb7268d6192e.json",
+        "itemsPath": "datasource",
+        "titlePaths": [
+          "showTitle"
+        ],
+        "urlTemplate": "{raw:publishUrl}",
+        "publishedAtPath": "publishTime",
+        "publishedAtUtcOffset": "+08:00",
+        "allowUrlPrefixes": [
+          "http://www.nea.gov.cn/20",
+          "https://www.nea.gov.cn/20"
+        ],
+        "detail": {
+          "maxFetches": 5
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "participation_mode": "editorial",
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-samr-documents",
+      "name": "市场监管总局·总局文件",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.samr.gov.cn/api-gateway/jpaas-publish-server/front/page/build/unit?parseType=bulidstatic&webId=29e9522dc89d4e088a953d8cede72f4c&tplSetId=5c30fb89ae5e48b9aefe3cdf49853830&pageType=column&tagId=%E5%86%85%E5%AE%B9%E5%8C%BA%E5%9F%9F&editType=null&pageId=5a1c443ecf8c471bb9577ba1ae5d2883",
+        "parseMode": "html",
+        "htmlPath": "data.html",
+        "itemSelector": ".Three_zhnlist_02 > ul",
+        "linkSelector": "li.nav04Left02_content a",
+        "titleSelector": "li.nav04Left02_content a",
+        "publishedAtSelector": "li.nav04Left02_contenttime",
+        "allowUrlPrefixes": [
+          "https://www.samr.gov.cn/zw/"
+        ],
+        "detail": {
+          "maxFetches": 5
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "participation_mode": "editorial",
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-cnipa-announcements",
+      "name": "国家知识产权局·公告公报",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.cnipa.gov.cn/module/web/jpage/dataproxy.jsp?page=1&webid=1&path=https%3A%2F%2Fwww.cnipa.gov.cn%2F&columnid=74&unitid=17035&webname=%E5%9B%BD%E5%AE%B6%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E5%B1%80&permissiontype=0&startrecord=1&endrecord=30&perpage=20",
+        "parseMode": "html",
+        "unwrapCdata": true,
+        "itemSelector": "li",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "publishedAtSelector": "span",
+        "allowUrlPrefixes": [
+          "https://www.cnipa.gov.cn/art/"
+        ],
+        "detail": {
+          "maxFetches": 5
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "participation_mode": "editorial",
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-caam-documents",
+      "name": "中汽协·文件公告",
+      "kind": "web_list",
+      "config": {
+        "url": "http://www.caam.org.cn/chn/5/cate_68/list_1.html",
+        "parseMode": "html",
+        "itemSelector": "li",
+        "linkSelector": "a",
+        "titleSelector": ".cont",
+        "publishedAtSelector": ".time",
+        "allowUrlPrefixes": [
+          "http://www.caam.org.cn/"
+        ],
+        "detail": {
+          "maxFetches": 5
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 60,
+      "tags": [
+        "行业组织",
+        "政策"
+      ],
+      "site_fulltext": false,
+      "participation_mode": "editorial",
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-cpca-policy",
+      "name": "乘联会·一周政策",
+      "kind": "web_list",
+      "config": {
+        "url": "https://r.jina.ai/https://www.cpcaauto.com/news.php?types=meeting&anid=47",
+        "allowUrlPrefixes": [
+          "https://www.cpcaauto.com/newslist.php"
+        ],
+        "detail": {
+          "maxFetches": 10,
+          "publishedAtRegex": "发布时间[：:]\\s*(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})",
+          "publishedAtAuthoritative": true
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "EXCLUDE_MP",
+      "interval_minutes": 120,
+      "tags": [
+        "行业组织",
+        "政策"
+      ],
+      "site_fulltext": false,
+      "participation_mode": "editorial",
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-catarc-consultations",
+      "name": "中汽中心·汽标委征求意见",
+      "kind": "web_list",
+      "config": {
+        "url": "https://r.jina.ai/https://www.catarc.org.cn/bzzxd/zqyj/index.html",
+        "allowUrlPrefixes": [
+          "https://zxd.catarc.org.cn/"
+        ],
+        "detail": {
+          "maxFetches": 10,
+          "publishedAtRegex": "发布日期[：:]\\s*(\\d{4}-\\d{2}-\\d{2})",
+          "publishedAtAuthoritative": true
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "interval_minutes": 120,
+      "tags": [
+        "行业组织",
+        "政策"
+      ],
+      "site_fulltext": false,
+      "participation_mode": "editorial",
+      "syndicate_fulltext": false
     }
   ]
 }
