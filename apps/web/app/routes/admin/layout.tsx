@@ -3,7 +3,9 @@ import { ADMIN, SITE } from "@aihot/site";
 import { Await, data, NavLink, Outlet, useLocation, useNavigation, type ShouldRevalidateFunction } from "react-router";
 import type { Route } from "./+types/layout";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
+import { IconUser } from "../../components/icons";
 import { NavigationProgress } from "../../components/shell/Chrome";
+import { Menu, menuItemClass } from "../../components/ui/Menu";
 import type { AdminMe, AdminNavCounts } from "@aihot/contracts/admin";
 import { Toaster } from "../../features/admin/toast";
 import { adminGet } from "../../lib/admin.server";
@@ -119,10 +121,23 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur lg:hidden">
-          <div className="flex items-center gap-2 px-4 pt-3">
+          <div className="flex min-h-11 items-center gap-2 px-4">
             <RingMark className="size-5 text-accent" />
             <span className="text-[14px] font-semibold text-ink">{`${SITE.name} 后台`}</span>
             {me.dev && <span className="rounded-mark bg-amber/15 px-1.5 text-[11px] font-medium text-amber">开发</span>}
+            {/* Phones have no sidebar: who is signed in, and the way out, sit at the end of the bar. */}
+            <div className="-mr-2 ml-auto">
+              <Menu label="账号" trigger={<IconUser size={18} />}>
+                {() => (
+                  <>
+                    <div className="max-w-[240px] truncate px-3 py-2 text-[12.5px] text-ink-3">{me.name}</div>
+                    <form method="post" action="/api/auth/logout">
+                      <button type="submit" role="menuitem" className={menuItemClass}>退出登录</button>
+                    </form>
+                  </>
+                )}
+              </Menu>
+            </div>
           </div>
           <nav className="scrollbar-none flex gap-1 overflow-x-auto px-3 py-2">
             {flat.map((i) => {
