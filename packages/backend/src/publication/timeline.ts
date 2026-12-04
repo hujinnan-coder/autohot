@@ -5,8 +5,8 @@ import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { DEPLOYMENT } from "@aihot/site";
 import { sql } from "../db.ts";
 import { cachedByKey } from "../lib/cache.ts";
-import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
-import { seatCandidates } from "./rules.ts";
+import { REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
+import { cardHolder } from "./seats.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
 import {
   FEED_ITEM_COLUMNS, ITEM_FROM, categoryCondition, channelCondition, tagCondition, toFeedItemSummary,
@@ -90,8 +90,8 @@ export function groupCards(members: readonly (GroupMember & { storyPress?: boole
   for (const member of members) groups.set(member.gk, [...(groups.get(member.gk) ?? []), member]);
   return [...groups].flatMap(([gk, groupRows]) => {
     if (!gk.startsWith("f")) return [{ gk, anchor: groupRows[0]!.sort_at.getTime() }];
-    const eligible = seatCandidates(groupRows.map((r) => ({ ...r, storyPress: Boolean(r.storyPress) })));
-    const holder = eligible.length ? holdSeatRepresentative(eligible) : null;
+    // The same holder the seats are settled by (publication/seats.ts): a fact whose reports all fold has no card.
+    const holder = cardHolder(groupRows);
     if (!holder) return [];
     return [{ gk, anchor: holder.sort_at.getTime() }];
   }).sort((a, b) => b.anchor - a.anchor || (a.gk < b.gk ? 1 : a.gk > b.gk ? -1 : 0));
@@ -119,8 +119,18 @@ async function attachStoryPress<T extends { story_id: number | null; timeline_at
   }));
 }
 
+/**
+ * The selected set with its cards before the daily cap — the one computation the home page (capped, then
+ * paged) and the daily check (counted per day) share. Skipping the press mark once left the daily check
+ * counting a folded Weibo post as a card the home page never shows.
+ */
+async function selectedCards(q: TimelineQuery, now: Date) {
+  const members = await selectedMembers(q, now);
+  return { members, beforeCap: groupCards(await attachStoryPress(members)) };
+}
+
 async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
-  return capDailyCards(groupCards(await attachStoryPress(await selectedMembers(q, now))));
+  return capDailyCards((await selectedCards(q, now)).beforeCap);
 }
 
 /** Cards of one Beijing day, for the daily check (scripts/selection-health.ts). */
@@ -137,13 +147,12 @@ export interface DayCards {
 }
 
 /**
- * Card counts of the given Beijing days, from the same read and the same cap as the home page without
- * filters. A report folded into a fact's card is a report of its own day and makes no card; the card
- * belongs to the day of the report holding it.
+ * Card counts of the given Beijing days, from the same read, the same cards before the cap and the same cap
+ * as the home page without filters. A report folded into a fact's card is a report of its own day and makes
+ * no card; the card belongs to the day of the report holding it.
  */
 export async function loadDailyCards(now: Date, days: readonly string[]): Promise<DayCards[]> {
-  const members = await selectedMembers({ channel: "all", category: null, tag: null }, now);
-  const beforeCap = groupCards(members);
+  const { members, beforeCap } = await selectedCards({ channel: "all", category: null, tag: null }, now);
   const shown = capDailyCards(beforeCap);
   const on = <T extends { anchor: number }>(rows: readonly T[], day: string) => rows.filter((r) => beijingDate(r.anchor) === day).length;
   return days.map((day) => {
@@ -239,8 +248,7 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
     const factId = Number(g.gk.slice(1));
     const candidates = members.filter((m) => m.fact_id === factId);
     if (!candidates.length) continue;
-    const eligible = seatCandidates(candidates.map((m) => ({ ...m, storyPress: withPress.find((w) => w.id === m.id)?.storyPress ?? false })));
-    const rep = eligible.length ? holdSeatRepresentative(eligible) : null;
+    const rep = cardHolder(candidates.map((m) => ({ ...m, storyPress: withPress.find((w) => w.id === m.id)?.storyPress ?? false })));
     if (!rep) continue;
     const reports = pool.filter((r) => r.fact_id === factId);
     const repSource = reports.find((r) => r.article_id === rep.id)?.source_id;

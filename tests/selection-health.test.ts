@@ -1,11 +1,13 @@
 // 精选健康日检（scripts/selection-health.ts）：每日卡数与首页同一次读取（同一事实只算一张卡、独立报道各算一张、
-// 撤稿后跟随首页、北京日界是半开区间、超配额时 裁剪前 = 展示 + 裁掉）；归组延迟四档互斥且按北京日取昨日；
-// 「近 24 小时」是滚动窗口。
+// 晚于媒体的普通微博帖让席不成卡、当事人帖不让、撤稿后跟随首页、北京日界是半开区间、超配额时 裁剪前 = 展示 + 裁掉）；
+// 无持卡行的事实只数按规则该有席位的；归组延迟四档互斥且按北京日取昨日；「近 24 小时」是滚动窗口。
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { DEPLOYMENT } from "@aihot/site";
 import { closeDb, sql } from "@aihot/backend/db";
+import { installModules } from "@aihot/backend/modules";
 import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { loadDailyCards, loadTimeline } from "@aihot/backend/publication/timeline";
 import { factsWithoutHolder, groupingDelay, partyScores, restatingHolders, selectionHealth, sourceJudgements } from "@aihot/backend/operations/selection-health";
@@ -15,7 +17,7 @@ after(closeDb);
 /** An instant on the Beijing clock, to the minute or to the second. */
 const at = (day: string, time: string) => new Date(Date.parse(`${day}T${time.length === 5 ? `${time}:00` : time}+08:00`));
 
-type Options = { fact?: number; tier?: string; selected?: boolean; visibility?: string; future?: boolean; composite?: boolean; seat?: boolean; score?: number | null };
+type Options = { fact?: number; tier?: string; selected?: boolean; visibility?: string; future?: boolean; composite?: boolean; seat?: boolean; score?: number | null; channel?: string };
 
 /** A report with its publication row; `at` is its own timeline time. */
 async function report(source: string, suffix: string, at: Date, options: Options = {}) {
@@ -28,7 +30,7 @@ async function report(source: string, suffix: string, at: Date, options: Options
   await sql`INSERT INTO publications (article_id, source_id, analysis_id, title, url, discovered_at, timeline_at, sort_at, visible_after,
     selected, eligible, visibility, channel, tags, fact_id, seat)
     VALUES (${id}, ${source}, ${analysis?.id ?? null}, ${id}, ${`https://example.org/${id}`}, ${at}, ${at}, ${at}, ${options.future ? new Date(+at + 86_400_000) : at},
-      ${options.selected ?? true}, true, ${options.visibility ?? 'public'}, 'news', ${[source]}, ${options.fact ?? null}, ${options.seat ?? true})`;
+      ${options.selected ?? true}, true, ${options.visibility ?? 'public'}, ${options.channel ?? 'news'}, ${[source]}, ${options.fact ?? null}, ${options.seat ?? true})`;
   if (options.fact !== undefined) await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${options.fact}, ${id}, 'report')`;
   return id;
 }
@@ -38,8 +40,8 @@ async function source(id: string, tier = "T2") {
   return id;
 }
 
-async function fact(key: string, at: Date) {
-  return (await sql<{ id: number }[]>`INSERT INTO facts (public_id, title, created_at) VALUES (${key}, ${key}, ${at}) RETURNING id`)[0]!.id;
+async function fact(key: string, at: Date, storyId?: number) {
+  return (await sql<{ id: number }[]>`INSERT INTO facts (public_id, title, created_at, story_id) VALUES (${key}, ${key}, ${at}, ${storyId ?? null}) RETURNING id`)[0]!.id;
 }
 
 /** Every card the home page shows for the Beijing days, read page by page without filters. */
@@ -127,6 +129,61 @@ test("withdrawing a holder hands the card to the next report, withdrawing the la
   await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${alone}`;
   assert.deepEqual(await loadDailyCards(now, day), [{ day: "2025-06-10", reports: 0, beforeCap: 0, shown: 0, cut: 0 }]);
   assert.deepEqual(await homeCards(now, day), {});
+});
+
+test("in one story, a Weibo post after the press makes no card in the daily check or on the home page; a scoop and a party account keep theirs", async () => {
+  const cap = DEPLOYMENT.timelineDailyCap;
+  DEPLOYMENT.timelineDailyCap = 0;
+  const T = tag();
+  const media = await source(`health-y-${T}`);
+  const account = await source(`weibo-y-${T}`);
+  const party = await source(`weibo-y-owner-${T}`);
+  installModules([{ name: "test-health", independentSelectedSources: [party] }]);
+  try {
+    const now = at("2025-08-06", "12:00");
+    const day = ["2025-08-05"];
+    const base = await factsWithoutHolder(now);
+    const [story] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, 'Launch') RETURNING id`;
+    const launch = await fact(`health-y-launch-${T}`, at("2025-08-05", "08:00"), story!.id);
+    const followUp = await fact(`health-y-follow-${T}`, at("2025-08-05", "10:00"), story!.id);
+    const scoopFact = await fact(`health-y-scoop-${T}`, at("2025-08-05", "07:00"), story!.id);
+    const partyFact = await fact(`health-y-party-${T}`, at("2025-08-05", "11:00"), story!.id);
+    // One story, four facts. The press reported the launch at 08:00.
+    const press = await report(media, "press", at("2025-08-05", "08:00"), { fact: launch });
+    // A later post of an ordinary account, on another fact of the story, yields to the press: no seat, no card.
+    const late = await report(account, "late", at("2025-08-05", "10:00"), { fact: followUp, channel: "weibo", seat: false });
+    // A post from before the press keeps its seat and its card.
+    const scoop = await report(account, "scoop", at("2025-08-05", "07:00"), { fact: scoopFact, channel: "weibo" });
+    // A party account is never folded by the press, however late it posts.
+    const post = await report(party, "post", at("2025-08-05", "11:00"), { fact: partyFact, channel: "weibo" });
+
+    // Four selected reports of the day and three cards, page by page as the home page returns them: the
+    // folded post is a report and nothing else.
+    assert.deepEqual(await loadDailyCards(now, day), [{ day: "2025-08-05", reports: 4, beforeCap: 3, shown: 3, cut: 0 }]);
+    assert.deepEqual(await homeCards(now, day), { "2025-08-05": [post, press, scoop] });
+    // Under a cap of two the home page keeps the day's newest two cards and puts the scoop's aside.
+    DEPLOYMENT.timelineDailyCap = 2;
+    assert.deepEqual(await loadDailyCards(now, day), [{ day: "2025-08-05", reports: 4, beforeCap: 3, shown: 2, cut: 1 }]);
+    assert.deepEqual(await homeCards(now, day), { "2025-08-05": [post, press] });
+    // The fact without a seated report has none by rule: nothing is missing.
+    assert.equal(await factsWithoutHolder(now), base);
+
+    // The press report withdrawn, the later post is the story's first report again and has its card back.
+    // Its seat still says folded: that is a holder to settle again, and the check says so.
+    await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${press}`;
+    assert.deepEqual(await loadDailyCards(now, day), [{ day: "2025-08-05", reports: 3, beforeCap: 3, shown: 2, cut: 1 }]);
+    assert.deepEqual(await homeCards(now, day), { "2025-08-05": [post, late] });
+    assert.equal(await factsWithoutHolder(now), base + 1, "a post that holds a seat by rule and holds none is reported");
+    await sql`UPDATE publications SET visibility = 'public' WHERE article_id = ${press}`;
+    assert.equal(await factsWithoutHolder(now), base, "folded again, it is not a missing holder");
+
+    // A party account's post holds its seat by rule whatever the press did.
+    await sql`UPDATE publications SET seat = false WHERE article_id = ${post}`;
+    assert.equal(await factsWithoutHolder(now), base + 1);
+  } finally {
+    installModules([]);
+    DEPLOYMENT.timelineDailyCap = cap;
+  }
 });
 
 test("cards and reports change days at Beijing midnight, on half-open days", async () => {

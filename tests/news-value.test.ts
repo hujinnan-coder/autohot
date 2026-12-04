@@ -70,8 +70,8 @@ before(async () => {
     (${sourceId},'News value','rss','T1','editorial','2100-01-01'),
     (${ownArticles},'Owner articles','mp_account','T1_5','editorial','2100-01-01'),
     (${ownPosts},'Owner posts','x_search','T1_5','editorial','2100-01-01')`;
-  // Every grouping recalls through the embeddings stub, a paid request each: more in a minute than the default budget.
-  await sql`UPDATE budgets SET per_minute = 10000, per_hour = 100000, per_day = 1000000 WHERE service = 'dashscope'`;
+  // Repeated grouping and card comparisons exercise the local stubs without hitting production rate limits.
+  await sql`UPDATE budgets SET per_minute = 10000, per_hour = 100000, per_day = 1000000 WHERE service IN ('dashscope', 'deepseek')`;
   installModules([{ name: "test-owner", independentSelectedSources: [ownArticles], independentSelectedEchoes: { [ownPosts]: ownArticles } }]);
 });
 after(async () => { installModules([]); await provider.close(); await embeddings.close(); await stopBoss(); await closeDb(); });
@@ -96,7 +96,7 @@ async function root(text: string, selected = true) {
 /** Released a minute ago: a later reader still sees it as prior coverage when the VM's clock steps back (on the CI VMs by as much as 0.4 s). */
 const releasedMinuteAgo = (id: string) => sql`UPDATE publications SET visible_after = visible_after - interval '1 minute' WHERE article_id = ${id}`;
 async function state(id: string) {
-  return (await sql`SELECT a.selection_adds_value,a.selection_value_reason,a.grouping_status,p.selected,p.eligible,p.fact_id
+  return (await sql`SELECT a.selection_adds_value,a.selection_value_reason,a.grouping_status,p.selected,p.seat,p.eligible,p.fact_id
     FROM articles a JOIN publications p ON p.article_id=a.id WHERE a.id=${id}`)[0]!;
 }
 
@@ -500,6 +500,55 @@ for (const [name, answers, calls] of [
   assert.equal(pairCalls, calls);
   assert.notEqual((await state(later)).fact_id, shown.result.factId);
   assert.equal(await cards([shown.id, later]), 2);
+});
+
+async function storyAtSelectedFactLimit() {
+  sameNewsAhead();
+  otherNews("SAME_STORY");
+  const text = family();
+  const first = await root(text);
+  const storyId = first.result.storyId!;
+  const second = await card(text + "交付进展");
+  const third = await card(text + "渠道进展");
+  assert.deepEqual([second.verdict, second.storyId, third.verdict, third.storyId],
+    ["new-fact-in-story", storyId, "new-fact-in-story", storyId]);
+  assert.equal(new Set([first.result.factId, second.factId, third.factId]).size, 3);
+  for (const id of [first.id, second.id, third.id]) {
+    const row = await state(id);
+    assert.deepEqual([row.selected, row.seat], [true, true]);
+  }
+  return { text, storyId, third };
+}
+
+test("a story with three selected facts keeps a fourth first-party angle as a report, and withdrawal frees one seat", async () => {
+  const { text, storyId, third } = await storyAtSelectedFactLimit();
+  // The default fixture source is T1 and has no independent selection exemption.
+  const fourth = await card(text + "官方补充");
+  assert.deepEqual([fourth.verdict, fourth.storyId], ["new-fact-in-story", storyId]);
+  const row = await state(fourth.id);
+  assert.deepEqual([row.selection_adds_value, row.selected, row.eligible, row.fact_id], [false, false, true, fourth.factId]);
+  assert.match(row.selection_value_reason, /该事件已有多个角度入选精选（3 条）/);
+  const [member] = await sql`SELECT role FROM fact_articles WHERE fact_id = ${fourth.factId!} AND article_id = ${fourth.id}`;
+  assert.equal(member?.role, "primary");
+  const detail = (await loadStoryDetail(storyId))!;
+  assert.ok(detail.timeline.some(report => report.id === fourth.id && !report.selected));
+
+  await setVisibility(third.id, { visibility: "withdrawn", reason: "test", version: 0 }, "test");
+  const replacements = [await report(text + "产线更新"), await report(text + "配置更新")];
+  const grouped = await Promise.all(replacements.map(id => groupArticle(id)));
+  assert.ok(grouped.every(result => result.verdict === "new-fact-in-story" && result.storyId === storyId));
+  const rows = await Promise.all(replacements.map(id => state(id)));
+  assert.equal(rows.filter(row => row.selection_adds_value && row.selected && row.seat).length, 1, "only one concurrent grouping fills the vacancy");
+  assert.equal(rows.filter(row => row.selection_adds_value === false && !row.selected).length, 1);
+  assert.equal((await state(fourth.id)).selected, false, "the earlier rejected angle stays in the story without a seat");
+});
+
+test("an independent source can hold a card for the fourth fact in a story", async () => {
+  const { text, storyId } = await storyAtSelectedFactLimit();
+  const fourth = await card(text + "独立信源的新进展", "single", ownArticles);
+  assert.deepEqual([fourth.verdict, fourth.storyId], ["new-fact-in-story", storyId]);
+  const row = await state(fourth.id);
+  assert.deepEqual([row.selection_adds_value, row.selected, row.seat, row.fact_id], [true, true, true, fourth.factId]);
 });
 
 test("a card over a week away, a card on another topic and a report that will not be selected cost no comparison", async () => {
