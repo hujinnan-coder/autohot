@@ -4,9 +4,9 @@
 // - an inline script of the document is left without the nonce, so enforcement blanks the page;
 // - with the policy enforced the page no longer hydrates, runs nothing before paint, or cannot navigate.
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { after, test, type TestContext } from "node:test";
 import { chromium, webkit, type Browser } from "@playwright/test";
-import { fakeApi, startWebServer, visit, type WebServer } from "./web-server.ts";
+import { fakeApi, firefoxOrSkip, startWebServer, visit, type WebServer } from "./web-server.ts";
 
 const api = () => fakeApi((url) => {
   if (url.pathname === "/api/site/timeline") return { filters: { channel: "all", category: null, tag: null }, cards: [], nextCursor: null, dayCounts: [], hot: null };
@@ -70,13 +70,20 @@ test("report-only: every inline script of the document carries the policy's nonc
   }
 });
 
-for (const [name, launch] of [["chromium", () => chromium.launch({ channel: "chromium" })], ["webkit", () => webkit.launch()]] as const) {
-  test(`enforce (${name}): the page runs its own scripts, hydrates and navigates, and nothing else tries to run`, async () => {
+const ENGINES: Array<[name: string, launch: (t: TestContext) => Promise<Browser | undefined>]> = [
+  ["chromium", async () => chromium.launch({ channel: "chromium" })],
+  ["webkit", async () => webkit.launch()],
+  ["firefox", firefoxOrSkip],
+];
+for (const [name, launch] of ENGINES) {
+  test(`enforce (${name}): the page runs its own scripts, hydrates and navigates, and nothing else tries to run`, async (t) => {
+    const browser = await launch(t);
+    // Where Firefox did not open, the test has been skipped.
+    if (!browser) return;
     const web = await deployed({ CONTENT_SECURITY_POLICY: "enforce" });
     const home = await fetched(web);
     assert.match(home.policy ?? "", NONCE);
     assert.equal(home.reportOnly, null);
-    const browser: Browser = await launch();
     try {
       // A reader's browser, not a headless one: the server streams to it, and the renderer then writes scripts of its own.
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, userAgent: READER_UA });

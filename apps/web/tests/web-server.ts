@@ -6,7 +6,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createInterface } from "node:readline";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
-import type { Page } from "@playwright/test";
+import type { TestContext } from "node:test";
+import { firefox, type Browser, type Page } from "@playwright/test";
 import type { DataRouter } from "react-router";
 import type { FeedItemSummary, SiteItemDetail } from "@aihot/contracts/site";
 
@@ -116,4 +117,20 @@ export async function startWebServer(api: Server, env: NodeJS.ProcessEnv = {}): 
 export async function visit(page: Page, url: string): Promise<void> {
   await page.goto(url);
   await page.waitForFunction(() => (globalThis as { __reactRouterDataRouter?: DataRouter }).__reactRouterDataRouter?.state.initialized);
+}
+
+/**
+ * Firefox for a test, or nothing where this machine cannot open it: the test is then skipped with the reason, because
+ * nothing was checked (on macOS 27.2 none of Playwright's builds opens: 151 takes a core and never answers, 159 exits
+ * with "Could not find profile folder"). A CI run is where Firefox is counted: there one that does not open fails the test.
+ */
+export async function firefoxOrSkip(t: TestContext): Promise<Browser | undefined> {
+  try {
+    // A Firefox that does not open holds a core for good: 15 s is long enough to open, short enough to give up.
+    return await firefox.launch({ timeout: process.env.CI ? 60_000 : 15_000 });
+  } catch (error) {
+    if (process.env.CI) throw error;
+    await t.skip(`Firefox did not open on this machine: ${String((error as Error).message).split("\n")[0]}`);
+    return undefined;
+  }
 }

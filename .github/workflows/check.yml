@@ -78,7 +78,7 @@ jobs:
       - name: Build web
         run: npm run build -w @aihot/web
       - name: Browser test engines
-        run: npx playwright install --with-deps chromium webkit
+        run: npx playwright install --with-deps chromium webkit firefox
       - name: Web tests
         run: npm run test:web
 

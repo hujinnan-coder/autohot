@@ -4,10 +4,10 @@
 //   reached and used from a keyboard;
 // - signing out leaves the session in place, so the admin's pages stay open.
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { after, test, type TestContext } from "node:test";
 import { chromium, webkit, type Browser } from "@playwright/test";
 import { ADMIN } from "@aihot/site";
-import { fakeApi, startWebServer, visit, type WebServer } from "./web-server.ts";
+import { fakeApi, firefoxOrSkip, startWebServer, visit, type WebServer } from "./web-server.ts";
 
 const PASSWORD = "fixture-password";
 const COOKIE = "aihot_admin=fixture";
@@ -60,18 +60,22 @@ const signIn = async (page: import("@playwright/test").Page, password: string, l
   await visit(page, page.url());
 };
 
-const DEVICES = [
-  ["a computer", () => chromium.launch({ channel: "chromium" }), false, "chromium"],
-  ["a phone", () => chromium.launch({ channel: "chromium" }), true, "chromium"],
-  ["a computer, WebKit", () => webkit.launch(), false, "webkit"],
-  ["a phone, WebKit", () => webkit.launch(), true, "webkit"],
-] as const;
+const DEVICES: Array<[device: string, launch: (t: TestContext) => Promise<Browser | undefined>, phone: boolean, engine: "chromium" | "webkit" | "firefox"]> = [
+  ["a computer", async () => chromium.launch({ channel: "chromium" }), false, "chromium"],
+  ["a phone", async () => chromium.launch({ channel: "chromium" }), true, "chromium"],
+  ["a computer, WebKit", async () => webkit.launch(), false, "webkit"],
+  ["a phone, WebKit", async () => webkit.launch(), true, "webkit"],
+  ["a computer, Firefox", firefoxOrSkip, false, "firefox"],
+  ["a phone, Firefox", firefoxOrSkip, true, "firefox"],
+];
 
 for (const [device, launch, phone, engine] of DEVICES) {
-  test(`the admin signs in and back out on ${device}, from the keyboard too`, { skip: !ADMIN && "this site has no admin pages" }, async () => {
+  test(`the admin signs in and back out on ${device}, from the keyboard too`, { skip: !ADMIN && "this site has no admin pages" }, async (t) => {
+    const browser = await launch(t);
+    // Where Firefox did not open, the test has been skipped.
+    if (!browser) return;
     const web = await startWebServer(api());
     servers.push(web);
-    const browser: Browser = await launch();
     try {
       // A phone is a narrow screen that cannot hover: the touch styles (targets of 44 px) follow `hover: none`.
       const context = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true } : { viewport: { width: 1280, height: 900 } });
@@ -101,8 +105,8 @@ for (const [device, launch, phone, engine] of DEVICES) {
           const box = await account.boundingBox();
           assert.ok(box && box.width >= 44 && box.height >= 44, `the account button is a touch target: ${JSON.stringify(box)}`);
         }
-        // Tab reaches it where Tab moves through buttons (Chromium, and browsers whose settings say so);
-        // WebKit's Tab, like Safari's defaults, passes over buttons, so there it takes the focus directly.
+        // Tab reaches it where Tab moves through buttons (Chromium). WebKit's, like Safari's defaults, passes over them
+        // and Firefox's follows the system's keyboard setting, so there they take the focus directly.
         if (engine === "chromium") await tabTo(page, "账号");
         else await account.focus();
         await page.keyboard.press("Enter");

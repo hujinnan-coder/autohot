@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium, webkit, expect, type Browser, type Page } from "@playwright/test";
 import type { ReportDetail, ReportKind } from "@aihot/contracts/site";
-import { FIXTURE_AT as at, fakeApi, feedItem, itemDetail, startWebServer, visit, type WebServer } from "./web-server.ts";
+import { FIXTURE_AT as at, fakeApi, feedItem, firefoxOrSkip, itemDetail, startWebServer, visit, type WebServer } from "./web-server.ts";
 
 const longText = "查看完整说明 https://example.org/announcements/" + "a".repeat(100) + "。";
 const longTitle = "一条很长的标题".repeat(30);
@@ -150,9 +150,12 @@ function pastEdge(width: number): string[] {
   ];
 }
 
-for (const engine of ["Chromium", "WebKit"] as const) test(`${engine}: pages stay within the screen at 320, 393, 466, 626, 669, 711, 744, 780, 790, 805, 861, 941 and 1116 pixels`, async () => {
-  for (const width of [320, 393, 466, 626, 669, 711, 744, 780, 790, 805, 861, 941, 1116]) {
-    const context = await (engine === "Chromium" ? chrome : safari).newContext({ viewport: { width, height: 873 }, isMobile: width < 941, reducedMotion: "reduce" });
+const WIDTHS = [320, 393, 466, 626, 669, 711, 744, 780, 790, 805, 861, 941, 1116];
+const FITS = `pages stay within the screen at ${WIDTHS.slice(0, -1).join(", ")} and ${WIDTHS.at(-1)} pixels`;
+/** Every page at every width on `browser`; `emulatesPhones`: whether a narrow window gets a phone's browser or only its width. */
+async function fits(browser: Browser, emulatesPhones: boolean) {
+  for (const width of WIDTHS) {
+    const context = await browser.newContext({ viewport: { width, height: 873 }, ...(emulatesPhones ? { isMobile: width < 941 } : {}), reducedMotion: "reduce" });
     try {
       const page = await context.newPage();
       for (const { path, ready } of PAGES) {
@@ -162,4 +165,12 @@ for (const engine of ["Chromium", "WebKit"] as const) test(`${engine}: pages sta
       }
     } finally { await context.close(); }
   }
+}
+for (const engine of ["Chromium", "WebKit"] as const) test(`${engine}: ${FITS}`, async () => fits(engine === "Chromium" ? chrome : safari, true));
+// Firefox has no mobile emulation in Playwright: there a phone is only a narrow window.
+test(`Firefox: ${FITS}`, async (t) => {
+  const fox = await firefoxOrSkip(t);
+  // Where Firefox did not open, the test has been skipped.
+  if (!fox) return;
+  try { await fits(fox, false); } finally { await fox.close(); }
 });
