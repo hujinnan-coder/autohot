@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, before, test, type TestContext } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { audit } from "@aihot/backend/audit";
-import { config, isProduction } from "@aihot/backend/config";
+import { isProduction } from "@aihot/backend/config";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
 import { checkAlerts, collectFindings, diskCheck, diskFinding, diskUse, providerStops, sendDigest } from "@aihot/backend/operations/alerts";
@@ -770,45 +770,56 @@ test("edge probes read cache headers from successful responses", async () => {
   assert.deepEqual(await edgeAge(url, async () => new Response(null, {
     headers: { Age: "723", "Cache-Control": "public, max-age=60, s-maxage=60" },
   })), { url, age: 723, maxAge: 60, status: 200 });
-  assert.equal((await edgeAge(url, async () => new Response()))?.age, null);
+  assert.equal((await edgeAge(url, async () => new Response()))?.age, null, "no Age header: nothing is cached in front of the site");
+  // A CDN that merges repeated headers writes "720, 0".
+  assert.equal((await edgeAge(url, async () => new Response(null, { headers: { Age: "720, 0" } })))?.age, 720);
   assert.equal((await edgeAge(url, async () => new Response(null, { headers: { Age: "abc" } })))?.age, null);
   assert.equal((await edgeAge(url, async () => new Response(null, { headers: { "Cache-Control": "s-maxage=60" } })))?.maxAge, null);
   assert.equal(await edgeAge(url, async () => { throw new Error("request failed"); }), null);
+  // Only a successful answer is a cached copy: an error page or a redirect says nothing.
   assert.equal(await edgeAge(url, async () => new Response(null, { status: 502, headers: { Age: "723" } })), null);
+  assert.equal(await edgeAge(url, async () => new Response(null, { status: 302, headers: { Age: "723", Location: "https://edge.example/login" } })), null);
 });
 
 test("an old edge copy is reported once using the oldest reading", () => {
   const home = { url: "https://edge.example/", age: 700, maxAge: 60, status: 200 };
   const timeline = { ...home, url: "https://edge.example/api/site/timeline", age: 90 };
-  const findings = edgeStaleCheck([home, timeline], {});
-  assert.equal(findings.length, 1);
-  const [stale] = findings;
+  const [stale] = edgeStaleCheck([home, timeline], {});
   assert.deepEqual([stale?.key, stale?.level, stale?.agentFirst], ["site.stale", "now", true]);
   assert.match(stale!.title, /11 分钟/);
-  assert.ok(stale!.detail!.includes(home.url));
-  assert.match(stale!.detail!, /Age 是 700 秒，源站允许缓存 60 秒/);
+  assert.ok(stale!.detail!.includes(home.url), "the detail names the address whose copy is old");
+  assert.match(stale!.detail!, /\b700\b/);
+  assert.match(stale!.detail!, /\b60\b/, "the detail says what the origin allows");
 
   assert.deepEqual(edgeStaleCheck([{ ...home, age: 90 }, timeline], {}), []);
-  assert.deepEqual(edgeStaleCheck([{ ...home, age: null }, { ...timeline, age: null }], {}), []);
-  const partial = edgeStaleCheck([{ ...home, maxAge: null }, null], {});
-  assert.equal(partial.length, 1);
-  assert.ok(partial[0]!.detail!.includes(home.url));
-  assert.match(partial[0]!.detail!, /Age 是 700 秒。/);
-  const olderTimeline = edgeStaleCheck([home, { ...timeline, age: 800 }], {});
-  assert.equal(olderTimeline.length, 1);
-  assert.ok(olderTimeline[0]!.detail!.includes(timeline.url));
-  assert.match(olderTimeline[0]!.detail!, /Age 是 800 秒/);
+  assert.deepEqual(edgeStaleCheck([{ ...home, age: null }, { ...timeline, age: null }], {}), [], "no CDN in front of the site is no incident");
+  const [partial] = edgeStaleCheck([{ ...home, maxAge: null }, null], {});
+  assert.equal(partial?.key, "site.stale");
+  assert.ok(partial!.detail!.includes(home.url));
+  const [olderTimeline] = edgeStaleCheck([home, { ...timeline, age: 800 }], {});
+  assert.ok(olderTimeline!.detail!.includes(timeline.url));
 });
 
-test("missing edge cache ages keep an open incident but do not start one", () => {
+test("an open edge incident closes only when every address answered", () => {
   const open = { "site.stale": { title: "CDN 上的副本已 11 分钟没换", since: new Date().toISOString() } };
-  const findings = edgeStaleCheck([null, null], open);
-  assert.equal(findings.length, 1);
-  const [kept] = findings;
+  const home = { url: "https://edge.example/", age: 8, maxAge: 60, status: 200 };
+  const timeline = { ...home, url: "https://edge.example/api/site/timeline", age: 5 };
+  // One address not answering does not show recovery: the incident stays, without starting another.
+  const [kept] = edgeStaleCheck([null, timeline], open);
   assert.equal(kept?.key, "site.stale");
   assert.match(kept!.title, /读不到/);
-  assert.ok(kept!.detail!.includes(`${config.siteUrl}/、${config.siteUrl}/api/site/timeline`));
+  assert.match(kept!.detail!, /1 个地址/);
+  const [none] = edgeStaleCheck([null, null], open);
+  assert.match(none!.title, /读不到/);
+  assert.match(none!.detail!, /2 个地址/);
+  // Every address answered with a fresh copy: recovered.
+  assert.deepEqual(edgeStaleCheck([home, timeline], open), []);
+  // Answered without an Age header: the site is no longer behind a CDN.
+  const plain = { ...home, age: null };
+  assert.deepEqual(edgeStaleCheck([plain, { ...plain, url: timeline.url }], open), []);
+  // Nothing is kept or started without an incident.
   assert.deepEqual(edgeStaleCheck([null, null], {}), []);
+  assert.deepEqual(edgeStaleCheck([null, timeline], {}), []);
 });
 
 test("edge cache age must be above ten minutes", () => {

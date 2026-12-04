@@ -13,6 +13,9 @@ const database = new URL(process.env.DATABASE_URL ?? "postgres://unset/unset").p
 if (!/_(test|ci)$/.test(database)) {
   throw new Error(`Invariant tests write rows: point DATABASE_URL at a throwaway database named *_test or *_ci (got "${database}")`);
 }
+// The tests never run as the production site, whatever the shell exported: production alone reads the
+// server's disk and asks the site's public address, and the tests reach no outside service.
+process.env.NODE_ENV = "test";
 process.env.AIHOT_CREDENTIALS_DIR = "/nonexistent-test-credentials";
 process.env.SESSION_SECRET ??= "test-session-secret-0123456789";
 process.env.IMG_PROXY_SIGN_SECRET ??= "test-img-secret-0123456789";

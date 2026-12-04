@@ -18,12 +18,14 @@ const EDGE_ALERT = {
   heals: "不会。CDN 会一直给这份旧副本，直到缓存规则改回或手动刷新",
 } as const;
 
+// The first number in the header: a CDN that merges repeated headers writes "720, 0", and an age too
+// large to hold exactly is still an old copy.
 function seconds(raw: string | null | undefined): number | null {
-  if (!raw || !/^\d+$/.test(raw)) return null;
-  const value = Number(raw);
-  return Number.isSafeInteger(value) ? value : null;
+  const value = Number(/^\s*(\d+)/.exec(raw ?? "")?.[1]);
+  return Number.isFinite(value) ? value : null;
 }
 
+/** Only a 2xx answer is a copy the CDN may be serving stale; anything else (a redirect included) says nothing. */
 export async function edgeAge(
   url: string,
   read: (url: string) => Promise<Response> = (url) => fetch(url, {
@@ -42,27 +44,34 @@ export async function edgeAge(
   }
 }
 
-/** Missing readings keep an already open incident visible until a readable age shows recovery. */
+/**
+ * One round's verdict. A copy older than `staleAfterMs` at any address opens (or keeps) the incident.
+ * An incident already told closes only when every address answered: a request that failed, or a non-2xx
+ * answer, says nothing, and a reading that went missing is not a copy that recovered (as with the disk).
+ * An address that answers 2xx without an Age header has no CDN in front of it: that is an answer, and
+ * it closes the incident (the CDN was taken out of the site's path).
+ */
 export function edgeStaleCheck(readings: Array<EdgeReading | null>, open: AlertState, staleAfterMs = EDGE_STALE_AFTER_MS): Finding[] {
   let oldest: EdgeReading | null = null;
+  let unanswered = 0;
   for (const reading of readings) {
-    if (reading?.age == null) continue;
-    if (oldest?.age == null || reading.age > oldest.age) oldest = reading;
+    if (!reading) unanswered++;
+    else if (reading.age != null && reading.age > (oldest?.age ?? -1)) oldest = reading;
   }
-  if (oldest?.age == null) {
-    if (!open[EDGE_ALERT.key]) return [];
+  const age = oldest?.age;
+  if (oldest && age != null && age * 1000 > staleAfterMs) {
+    const origin = oldest.maxAge == null ? "" : `，源站允许缓存 ${oldest.maxAge} 秒`;
     return [{
       ...EDGE_ALERT,
-      title: "读者看到的站点可能还是旧的（缓存时长读不到）",
-      detail: `这次取不到缓存时长，上次的告警不算解除。探测地址为 ${EDGE_URLS.join("、")}`,
+      title: `读者看到的是旧的站点：CDN 上的副本已 ${Math.floor(age / 60)} 分钟没换`,
+      detail: `${oldest.url} 的响应头 Age 是 ${age} 秒${origin}。多半是 CDN 的缓存规则没有按源站（火山 CDN 的缓存规则应为「遵循源站」）；先在 CDN 刷新这个地址，再核对规则`,
     }];
   }
-  if (oldest.age * 1000 <= staleAfterMs) return [];
-  const origin = oldest.maxAge === null ? "" : `，源站允许缓存 ${oldest.maxAge} 秒`;
+  if (!unanswered || !open[EDGE_ALERT.key]) return [];
   return [{
     ...EDGE_ALERT,
-    title: `读者看到的是旧的站点：CDN 上的副本已 ${Math.floor(oldest.age / 60)} 分钟没换`,
-    detail: `${oldest.url} 的响应头 Age 是 ${oldest.age} 秒${origin}。多半是 CDN 的缓存规则没有按源站（火山 CDN 的缓存规则应为「遵循源站」）；先在 CDN 刷新这个地址，再核对规则`,
+    title: "读者看到的站点可能还是旧的（缓存时长读不到）",
+    detail: `这次有 ${unanswered} 个地址取不到，不能确认已恢复，上次的告警不算解除。探测地址为 ${EDGE_URLS.join("、")}`,
   }];
 }
 
