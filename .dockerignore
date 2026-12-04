@@ -1,5 +1,6 @@
 node_modules
 apps/web/node_modules
+packages/backend/node_modules
 apps/web/build
 apps/web/.react-router
 .data
@@ -9,3 +10,8 @@ apps/web/.react-router
 .git
 .github
 *.log
+.codex-worker
+.workbuddy
+.zcode
+**/.DS_Store
+**/._*
