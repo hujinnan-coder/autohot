@@ -86,6 +86,8 @@ const storyReports: StoryReportView[] = Array.from({ length: 205 }, (_, i) => ({
 const selectedStoryReports = storyReports.filter((report) => report.selected);
 /** Root metadata answers only after the selected deadline has passed: a slow sibling loader. */
 let metaAfterDeadline = false;
+/** The api covering a failed or slow home timeline read with its previous answer, which no cache may keep. */
+let timelineKept = false;
 const apiCookies: Array<string | undefined> = [];
 const api = fakeApi(async (url, res, req) => {
   apiCookies.push(req.headers.cookie);
@@ -97,8 +99,10 @@ const api = fakeApi(async (url, res, req) => {
   }
   if (url.pathname === "/api/site/timeline") {
     const filters = { channel: "all", category: url.searchParams.get("category"), tag: null };
-    res.setHeader("X-Accel-Expires", `@${deadline}`);
-    res.setHeader("Cache-Control", "public, max-age=30, s-maxage=30");
+    if (!timelineKept) {
+      res.setHeader("X-Accel-Expires", `@${deadline}`);
+      res.setHeader("Cache-Control", "public, max-age=30, s-maxage=30");
+    } else res.setHeader("Cache-Control", "no-store");
     return { filters, cards: [], nextCursor: null, dayCounts: [], hot: null };
   }
   if (url.pathname === "/api/site/hot") return { entries: [] };
@@ -292,6 +296,21 @@ httpTest("browser freshness shares the selected deadline, including slow sibling
   } finally {
     deadline = savedDeadline;
     metaAfterDeadline = false;
+  }
+});
+
+httpTest("a home page built from the timeline's previous answer is kept by no cache", async () => {
+  timelineKept = true;
+  try {
+    for (const pathname of ["/", "/_.data?_routes=routes%2Fhome"]) {
+      const res = await fetch(origin + pathname);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("Cache-Control"), "no-cache", pathname);
+      assert.equal(res.headers.get("X-Accel-Expires"), "0", pathname);
+      await res.text();
+    }
+  } finally {
+    timelineKept = false;
   }
 });
 

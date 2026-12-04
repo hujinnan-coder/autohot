@@ -9,6 +9,7 @@ import { stopBoss } from '@aihot/backend/jobs/queue';
 import { publishArticle } from '@aihot/backend/publication/publish';
 import { upsertMaterial } from '@aihot/backend/content/materials';
 import { buildApp } from '../apps/api/src/app.ts';
+import { standby } from '@aihot/backend/lib/cache';
 
 const app = await buildApp();
 const T = tag();
@@ -102,4 +103,126 @@ test('report, story and hot responses share a one-minute deadline with the pages
     assert.equal(response.headers['cache-control'], 'no-store', url);
     assert.equal(response.headers['x-accel-expires'], undefined, url);
   }
+});
+
+test('the last answer covers a read that fails or is slow for a while; a hung read never holds its key', async (t) => {
+  let answer = 'first';
+  let hold = false;
+  let release: { ok: (value: string) => void; fail: (error: Error) => void } | null = null;
+  const calls: string[] = [];
+  const failures: Error[] = [];
+  const read = standby((key: string) => key, (key: string) => {
+    calls.push(key);
+    if (!hold) return Promise.resolve(answer);
+    return new Promise<string>((resolve, reject) => { release = { ok: resolve, fail: reject }; });
+  }, { waitMs: 30, giveUpMs: 500, maxAgeMs: 300_000, onFailure: (error) => failures.push(error as Error) });
+
+  // Before the first answer there is nothing to fall back on: the reader waits, then gets the error.
+  hold = true;
+  let settled = false;
+  const cold = read('home').finally(() => { settled = true; });
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  assert.equal(settled, false, 'a reader without a previous answer waits for the read');
+  release!.fail(new Error('database down'));
+  await assert.rejects(cold, /database down/);
+  assert.deepEqual(failures.map((e) => e.message), ['database down']);
+
+  hold = false;
+  assert.deepEqual(await read('home'), { value: 'first', stale: false });
+
+  // A slow read: once the reader has waited `waitMs` it takes the last answer, marked stale; readers that overlap share the read.
+  hold = true;
+  const started = calls.length;
+  assert.deepEqual(await read('home'), { value: 'first', stale: true });
+  assert.deepEqual(await read('home'), { value: 'first', stale: true });
+  assert.equal(calls.length, started + 1, 'readers that overlap share the slow read');
+  release!.ok('second');
+  await new Promise((resolve) => setImmediate(resolve));
+  const next = read('home');
+  assert.deepEqual(await next, { value: 'second', stale: true }, 'a slow read that ends well replaces the kept answer');
+
+  // A failed read: the last answer again, at once, and the failure is reported.
+  const failing = read('home');
+  release!.fail(new Error('database down'));
+  assert.deepEqual(await failing, { value: 'second', stale: true });
+  assert.deepEqual(failures.map((e) => e.message), ['database down', 'database down']);
+  hold = false;
+
+  // Past `maxAgeMs` the last answer covers nothing: the reader gets the error again.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 300_001 });
+  hold = true;
+  const aged = read('home');
+  await new Promise((resolve) => setImmediate(resolve));
+  release!.fail(new Error('database down'));
+  await assert.rejects(aged, /database down/);
+  t.mock.timers.reset();
+  assert.deepEqual(failures.map((e) => e.message), ['database down', 'database down', 'database down']);
+  hold = false;
+  assert.deepEqual(await read('home'), { value: 'first', stale: false });
+
+  // A read that never ends counts as failed once `giveUpMs` passes, and no longer holds the key.
+  hold = true;
+  assert.deepEqual(await read('home'), { value: 'first', stale: true });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(failures.at(-1)?.message, 'read gave nothing within 500 ms');
+  hold = false;
+  const hung = calls.length;
+  assert.deepEqual(await read('home'), { value: 'first', stale: false });
+  assert.equal(calls.length, hung + 1, 'the next reader starts a read of its own');
+});
+
+test('the home timeline answers with its previous answer while its read is slow or fails, where no cache keeps it', async () => {
+  const home = async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/site/timeline' });
+    return { status: response.statusCode, cache: String(response.headers['cache-control']), expires: response.headers['x-accel-expires'],
+      warning: response.headers.warning, body: response.body };
+  };
+  // A selected report on the page: the read only reaches the database while there is something to list.
+  const minuteAgo = new Date(Date.now()-60000);
+  const listed = (await upsertMaterial({ sourceId:T, url:`https://example.com/${T}-listed`,title:'Home timeline example',
+    bodyText:'Home timeline example body. '.repeat(50),bodyStatus:'ok',via:'fetch',publishedAt:minuteAgo,discoveredAt:minuteAgo })).articleId;
+  await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,category,title_zh,summary_zh,score,selected)
+    VALUES(${listed},1,'rule','pass','new-car','Home timeline example','Home timeline example summary',90,true)`;
+  await publishArticle(listed,{releasedAt:minuteAgo});
+  const fresh = await home();
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.cache, 'public, max-age=60, s-maxage=60');
+  assert.ok(fresh.body.includes(listed), 'the page lists the report');
+  assert.match(String(fresh.expires), /^@\d+$/);
+
+  // A reader waiting on a lock stands for a database that answers slowly, a terminated one for one that fails.
+  const holder = await sql.reserve();
+  const readers = async (waiting: boolean) => {
+    for (let i = 0; i < 500; i += 1) {
+      const [{ n }] = await sql`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      if (waiting ? n > 0 : n === 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(waiting ? 'no reader reached the lock' : 'a reader is still waiting');
+  };
+  const kept = (answer: Awaited<ReturnType<typeof home>>) => {
+    assert.equal(answer.status, 200);
+    assert.equal(answer.cache, 'no-store');
+    assert.equal(answer.expires, undefined);
+    assert.equal(answer.warning, '110 - "Response is stale"');
+    assert.equal(answer.body, fresh.body, 'the previous answer, as it was');
+  };
+  try {
+    await holder`BEGIN`;
+    await holder`LOCK TABLE publications IN ACCESS EXCLUSIVE MODE`;
+    const slow = home();
+    await readers(true);
+    kept(await slow);
+    const failing = home();
+    await readers(true);
+    await sql`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    kept(await failing);
+  } finally {
+    await holder`ROLLBACK`;
+    holder.release();
+  }
+  const back = await home();
+  assert.equal(back.status, 200);
+  assert.equal(back.cache, 'public, max-age=60, s-maxage=60');
+  assert.equal(back.warning, undefined);
 });

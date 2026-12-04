@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isCategoryKey, isChannelKey, type CategoryKey, type ChannelKey } from "@aihot/contracts/taxonomy";
 import type { ReportIndexResponse, ReportLatestPage, ReportNavigationResponse, SearchSuggestions, SiteContact } from "@aihot/contracts/site";
 import { InvalidCursorError } from "@aihot/backend/lib/cursor";
+import { standby } from "@aihot/backend/lib/cache";
 import { exportMarkdown, loadItemDetail } from "@aihot/backend/publication/detail";
 import { itemUrl } from "@aihot/backend/publication/links";
 import { loadPool, SearchBusyError } from "@aihot/backend/publication/pool";
@@ -58,6 +59,15 @@ export function parseFilters(q: Record<string, string>): FilterParams {
 }
 
 export function registerSite(app: FastifyInstance) {
+  // The home page's answer. A read that fails or is slow is covered by the last one for five minutes (a
+  // withdrawal may then show for that long), answered where no cache keeps it; the read goes on shared.
+  const homeTimeline = standby(
+    (limit: number) => String(limit),
+    (limit: number) => Promise.all([loadTimeline({ channel: "all", category: null, tag: null, cursor: null, limit }), loadHotStrip()])
+      .then(([data, hot]) => ({ ...data, hot })),
+    { waitMs: 1_000, giveUpMs: 10_000, maxAgeMs: 5 * 60_000, onFailure: (error) => app.log.warn({ err: error }, "home timeline read failed") },
+  );
+
   app.get("/api/site/meta", siteHandler(async (req, reply) => {
     return sendJsonWithEtag(req, reply, siteMeta(), { etagPrefix: "meta", cacheControl: "public, max-age=60, s-maxage=60" });
   }));
@@ -67,13 +77,22 @@ export function registerSite(app: FastifyInstance) {
     const filters = parseFilters(q);
     const limit = Math.min(Math.max(Number(q.limit) || 20, 1), 40);
     const unfiltered = filters.channel === "all" && !filters.category && !filters.tag && !q.cursor;
-    const [data, hot] = await Promise.all([
-      loadTimeline({ ...filters, cursor: q.cursor || null, limit }),
-      unfiltered ? loadHotStrip() : null,
-    ]);
+    if (unfiltered) {
+      const served = await homeTimeline(limit);
+      // The kept answer may be up to five minutes old: no cache holds it, and it says so.
+      if (served.stale) {
+        req.log = req.log.child({ reason: "home_timeline_stale" });
+        reply.header("Warning", '110 - "Response is stale"');
+        return sendJsonWithEtag(req, reply, served.value, { etagPrefix: "tl", cacheControl: "no-store" });
+      }
+      // Any cache in front and the home page built from this answer share one absolute deadline.
+      reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
+      return sendJsonWithEtag(req, reply, served.value, { etagPrefix: "tl", cacheControl: "public, max-age=60, s-maxage=60" });
+    }
+    const data = await loadTimeline({ ...filters, cursor: q.cursor || null, limit });
     // Any cache in front and the home page built from this answer share one absolute deadline.
     reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
-    return sendJsonWithEtag(req, reply, { ...data, hot }, { etagPrefix: "tl", cacheControl: "public, max-age=60, s-maxage=60" });
+    return sendJsonWithEtag(req, reply, { ...data, hot: null }, { etagPrefix: "tl", cacheControl: "public, max-age=60, s-maxage=60" });
   }));
 
   app.get("/api/site/pool", siteHandler(async (req, reply) => {

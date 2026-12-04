@@ -3,6 +3,7 @@
 // value is still returned while a single background read replaces it, so no reader waits for a refresh.
 // Past `maxStaleMs` (or before the first read) callers wait for the read. Concurrent readers always
 // share one read, made with the argument of the reader that starts it.
+// `standby`: the last answer each read gave covers a later read that fails or is slow.
 
 /**
  * Callers with the same key that arrive while its read is running wait for that read; nothing is kept
@@ -67,6 +68,47 @@ export function cachedByKey<K, T>(name: (key: K) => string, load: (key: K) => Pr
       entries.set(id, (entry = cached(load, opts)));
     }
     return entry.get(key);
+  };
+}
+
+/** A read's answer, and whether it is the previous one kept back for a read that failed or is slow. */
+export interface Served<T> { value: T; stale: boolean }
+
+/**
+ * Each key's last answer stands in while its read fails or is slower than `waitMs`: for `maxAgeMs` the
+ * caller gets it marked `stale` (and keeps it out of every cache) while the slow read goes on and replaces
+ * it when it ends well. Every failed read is told to `onFailure`. Overlapping callers share one read
+ * (`shared`), and one that gives nothing within `giveUpMs` counts as failed, so a hung read never holds
+ * its key. Without an answer young enough the caller waits for the read and gets its result or its error.
+ */
+export function standby<K, T>(
+  name: (key: K) => string,
+  load: (key: K) => Promise<T>,
+  opts: { waitMs: number; giveUpMs: number; maxAgeMs: number; onFailure: (error: unknown) => void },
+): (key: K) => Promise<Served<T>> {
+  const last = new Map<string, { at: number; value: T }>();
+  const read = shared(name, (key: K) => {
+    let guard: NodeJS.Timeout | undefined;
+    const overdue = new Promise<never>((_, reject) => {
+      guard = setTimeout(() => reject(new Error(`read gave nothing within ${opts.giveUpMs} ms`)), opts.giveUpMs);
+    });
+    return Promise.race([Promise.resolve().then(() => load(key)), overdue])
+      .then((value) => { last.set(name(key), { at: Date.now(), value }); return value; }, (error: unknown) => { opts.onFailure(error); throw error; })
+      .finally(() => clearTimeout(guard));
+  });
+
+  return async (key) => {
+    const kept = last.get(name(key));
+    const young = kept && Date.now() - kept.at <= opts.maxAgeMs ? kept : null;
+    const started = read(key);
+    if (!young) return { value: await started, stale: false };
+    // `undefined` once the caller has waited long enough and the read is still running.
+    let patience: NodeJS.Timeout | undefined;
+    const running = new Promise<undefined>((resolve) => { patience = setTimeout(() => resolve(undefined), opts.waitMs); });
+    const outcome: Promise<{ value: T } | { error: unknown } | undefined> = started.then((value) => ({ value }), (error: unknown) => ({ error }));
+    const first = await Promise.race([outcome, running]).finally(() => clearTimeout(patience));
+    if (first === undefined || "error" in first) return { value: young.value, stale: true };
+    return { value: first.value, stale: false };
   };
 }
 
