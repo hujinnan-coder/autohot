@@ -8,9 +8,11 @@ import { monthDay, weekdayShort } from "../../lib/format.ts";
 export const KINDS: ReportKind[] = ["daily", "weekly", "monthly"];
 export const KIND_PATH: Record<ReportKind, string> = { daily: "/daily", weekly: "/weekly", monthly: "/monthly" };
 
+// The router matches "/Weekly" and "/MONTHLY" too: the kind reads the same of them.
 export function kindFromPath(pathname: string): ReportKind {
-  if (pathname.startsWith("/weekly")) return "weekly";
-  if (pathname.startsWith("/monthly")) return "monthly";
+  const path = pathname.toLowerCase();
+  if (path.startsWith("/weekly")) return "weekly";
+  if (path.startsWith("/monthly")) return "monthly";
   return "daily";
 }
 

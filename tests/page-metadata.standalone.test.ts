@@ -156,7 +156,8 @@ test("a daily without a lead is not headed by a report its highlights were only 
 
 test("the newest issue has one address, however the way to it is written", async () => {
   for (const [kind, own] of [["daily", "/daily/2026-10-04"], ["weekly", "/weekly/2026-W40"], ["monthly", "/monthly/2026-10"]] as const) {
-    for (const entry of [`/${kind}`, `/${kind}/`]) {
+    // The router matches a different case too: it is the same kind, not the daily.
+    for (const entry of [`/${kind}`, `/${kind}/`, `/${kind.toUpperCase()}`]) {
       const response = await fetch(`${web.origin}${entry}`);
       assert.ok(response.redirected, `${entry} is sent on`);
       assert.equal(response.url, `${web.origin}${own}`, entry);
