@@ -16,7 +16,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "中国车市"
+        "中国车市",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -36,7 +37,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "中国新能源"
+        "中国新能源",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -76,7 +78,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "电动车"
+        "电动车",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -96,7 +99,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "电动车"
+        "电动车",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -116,7 +120,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "电动车"
+        "电动车",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -157,7 +162,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "产业"
+        "产业",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -177,7 +183,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "财经"
+        "财经",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -197,7 +204,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "科技"
+        "科技",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -217,7 +225,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "科技"
+        "科技",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -270,7 +279,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "AI"
+        "AI",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -290,7 +300,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "AI"
+        "AI",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -310,7 +321,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "AI"
+        "AI",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -329,7 +341,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 60,
       "tags": [
-        "媒体"
+        "媒体",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -1485,7 +1498,8 @@
       "interval_minutes": 120,
       "tags": [
         "媒体",
-        "财经"
+        "财经",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -4891,7 +4905,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "媒体"
+        "媒体",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -5128,7 +5143,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "高管"
+        "高管",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
@@ -7219,7 +7235,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -8979,7 +8996,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -9947,7 +9965,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -13291,7 +13310,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -13545,7 +13565,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "分析师"
+        "分析师",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -13817,7 +13838,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "分析师"
+        "分析师",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -14548,7 +14570,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "高管"
+        "高管",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -14735,7 +14758,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "高管"
+        "高管",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -14752,7 +14776,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "分析师"
+        "分析师",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -14786,7 +14811,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "分析师"
+        "分析师",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -14803,7 +14829,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "高管"
+        "高管",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -16388,7 +16415,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -17136,7 +17164,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -17180,7 +17209,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -17400,7 +17430,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -18016,7 +18047,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -18544,7 +18576,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -20216,7 +20249,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -25012,7 +25046,8 @@
       "interval_minutes": 60,
       "tags": [
         "微博",
-        "车评人"
+        "车评人",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -27168,7 +27203,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -28048,7 +28084,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -28136,7 +28173,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -29368,7 +29406,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -30424,7 +30463,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -30952,7 +30992,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -32800,7 +32841,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -33108,7 +33150,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -33592,7 +33635,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -34032,7 +34076,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -34428,7 +34473,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -34604,7 +34650,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -35046,7 +35093,8 @@
       "interval_minutes": 60,
       "tags": [
         "媒体",
-        "电动车"
+        "电动车",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -35350,7 +35398,8 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": [
-        "高管"
+        "高管",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -35848,7 +35897,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
@@ -37828,7 +37878,8 @@
       "interval_minutes": 60,
       "tags": [
         "车评人",
-        "微博"
+        "微博",
+        "外文"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
