@@ -372,8 +372,10 @@ httpTest("the story pager links to adjacent report pages and keeps their order a
     ["上一页", "/story/fixture?order=asc&filter=selected"],
     ["下一页", "/story/fixture?order=asc&filter=selected&page=3"],
   ]);
-  const tabs = $('[role="tablist"][aria-label="报道筛选"] [role="tab"]');
-  assert.deepEqual(tabs.toArray().map((tab) => $(tab).text()), ["全部报道205", "精选报道201"]);
+  // The filter is a switch: a group of pressed buttons, not tabs, for it swaps no panels.
+  const filter = $('[role="group"][aria-label="报道筛选"] button');
+  assert.deepEqual(filter.toArray().map((tab) => [$(tab).text(), $(tab).attr("aria-pressed")]), [["全部报道205", "false"], ["精选报道201", "true"]]);
+  assert.equal($('[role="tablist"]').length, 0, "the page names no tabs");
 });
 
 httpTest("browser caching preserves noindex and private sign-in responses", async () => {

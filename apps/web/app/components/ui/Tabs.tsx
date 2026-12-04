@@ -62,6 +62,10 @@ const SIZES = {
  * option. Boards, categories, sources, report kinds, page sections and language all use it, so every
  * switch looks and moves the same. Scrolls sideways when it runs out of room; `fill` spreads the
  * options evenly across the available width.
+ *
+ * As links it is navigation; otherwise it chooses one view of the page's content, which assistive
+ * technology is told as pressed buttons in a named group. It is not a tablist: no panel is shown or
+ * hidden by id, and the tab roles would promise arrow keys and panel relations the control does not have.
  */
 export function PillTabs({
   items, active, onSelect, layoutId, size = "md", label, fill = false, className = "",
@@ -83,7 +87,7 @@ export function PillTabs({
       <Track
         data-pill-track=""
         aria-label={label}
-        role={links ? undefined : "tablist"}
+        role={links ? undefined : "group"}
         className={`${fill ? "grid w-full" : "inline-flex w-max"} gap-0.5 rounded-full bg-well p-0.5 lg:p-[3px] ring-1 ring-inset ring-line-soft`}
         style={fill ? { gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` } : undefined}
       >
@@ -105,7 +109,7 @@ export function PillTabs({
               {inner}
             </TabLink>
           ) : (
-            <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => onSelect?.(t.key)} className={cls}>
+            <button key={t.key} type="button" aria-pressed={on} onClick={() => onSelect?.(t.key)} className={cls}>
               {inner}
             </button>
           );
