@@ -330,8 +330,8 @@ async function neighbors(kind: ReportKind, key: string): Promise<{ prev: string 
   return { prev: row?.prev ?? null, next: row?.next ?? null };
 }
 
-/** Whether each report an issue cites is still public: its entries, what is listed under them, its flashes. */
-function issueAvailability(c: Record<string, any>): Promise<Map<string, Availability>> {
+/** The issue's entries, what is listed under them, its flashes and additional highlights. */
+function issueItemIds(c: Record<string, any>): string[] {
   const entries: Array<Record<string, any>> = [
     ...(c.sections ?? []).flatMap((s: any) => s.items ?? []),
     ...(c.flashes ?? []),
@@ -339,7 +339,11 @@ function issueAvailability(c: Record<string, any>): Promise<Map<string, Availabi
     ...(c.picks ?? []),
   ];
   const rawItems = [...entries, ...entries.flatMap((e) => e.related ?? [])];
-  return availability([...new Set(rawItems.map((i) => i.itemId).filter(Boolean))]);
+  return rawItems.map((i) => i.itemId).filter(Boolean);
+}
+
+function issueAvailability(c: Record<string, any>): Promise<Map<string, Availability>> {
+  return availability([...new Set(issueItemIds(c))]);
 }
 
 /**
@@ -429,8 +433,9 @@ export async function firstDaily(itemId: string): Promise<{ key: string; lead: b
     SELECT key, content FROM reports
     WHERE kind = 'daily' AND jsonb_path_exists(content, 'strict $.**.itemId ? (@ == $id)', jsonb_build_object('id', ${itemId}::text))
     ORDER BY key`;
+  const avail = await availability([...new Set(issues.flatMap(({ content }) => issueItemIds(content)))]);
   for (const { key, content } of issues) {
-    const shown = issueAsShown("daily", content, await issueAvailability(content));
+    const shown = issueAsShown("daily", content, avail);
     const listed = [...shown.all.flatMap((e) => [e, ...(e.related ?? [])]), ...shown.flashes, ...shown.highlights];
     if (listed.some((c) => c.itemId === itemId && c.available)) return { key, lead: shown.leadItemId === itemId };
   }

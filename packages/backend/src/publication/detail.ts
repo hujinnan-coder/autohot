@@ -88,7 +88,16 @@ function readingBody(
  * Withdrawn items (including low-relevance items withdrawn by projection) and hot_signal items return 404.
  */
 export async function loadItemDetail(id: string, language: "zh" | "original" = "zh", now = new Date()): Promise<DetailResult> {
-  const row = await loadRow(id, now);
+  const rowRead = loadRow(id, now);
+  const relatedRead = sql<StoryRef[]>`
+    SELECT DISTINCT st.public_id::text AS "publicId", st.title
+    FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id JOIN stories st ON st.id = f.story_id
+    WHERE fa.article_id = ${id} AND fa.role <> 'mention' AND st.merged_into IS NULL
+    ORDER BY "publicId" LIMIT 6`;
+  const publicReads = Promise.all([relatedRead, firstDaily(id)]);
+  // Missing and summary-only pages can return before these reads settle.
+  void publicReads.catch(() => {});
+  const row = await rowRead;
   if (!row || !hasItemPage({ visibility: row.visibility, sourceMode: row.source_mode })) return { kind: "not_found" };
 
   const summary = toItemSummary(row);
@@ -125,11 +134,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     return { kind: "found", item, row };
   }
 
-  const related = await sql<StoryRef[]>`
-    SELECT DISTINCT st.public_id::text AS "publicId", st.title
-    FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id JOIN stories st ON st.id = f.story_id
-    WHERE fa.article_id = ${id} AND fa.role <> 'mention' AND st.merged_into IS NULL
-    ORDER BY "publicId" LIMIT 6`;
+  const [related, daily] = await publicReads;
 
   let x: SiteItemDetail["x"] = null;
   let reading: Pick<SiteItemDetail, "body" | "outline" | "hasTranslation" | "bodyLanguage"> = { body: null, outline: [], hasTranslation: false, bodyLanguage: "original" };
@@ -170,43 +175,36 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
       (html) => withOutline(proxyBodyImages(withCover(html, row.cover, row.body_html))));
   }
 
-  let group: SiteItemDetail["group"] = null;
-  if (row.fact_id) {
-    const [g] = await sql<{ public_id: string; reports: number; sources: number }[]>`
+  const [[g], [storyId], holders] = await Promise.all([
+    row.fact_id ? sql<{ public_id: string; reports: number; sources: number }[]>`
       SELECT f.public_id, count(p.article_id) AS reports, count(DISTINCT p.source_id) AS sources
       FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
       WHERE f.id = ${row.fact_id} AND ${evidenceCondition()} AND ${listedCondition(now)}
-      GROUP BY f.public_id`;
-    if (g) {
-      group = {
-        factId: g.public_id,
-        reportCount: Number(g.reports),
-        additionalSourceCount: Math.max(0, Number(g.sources) - 1),
-      };
-    }
-  }
+      GROUP BY f.public_id` : [],
+    row.story_public_id ? sql<{ id: number }[]>`SELECT id FROM stories WHERE public_id = ${row.story_public_id} AND merged_into IS NULL` : [],
+    seatHolders([row], now),
+  ]);
+  const group = g ? {
+    factId: g.public_id,
+    reportCount: Number(g.reports),
+    additionalSourceCount: Math.max(0, Number(g.sources) - 1),
+  } : null;
 
   // 同事件的其他报道跨 fact 列出（读者从一篇进来就能看到事件的全媒体覆盖，中文媒体常在不同 fact），
   // 精选优先、新在前；事件页拿全部，这里最多 8 条。
-  let storyReports: SiteItemDetail["storyReports"] = [];
-  let storyReportCount = 0;
-  if (row.story_public_id) {
-    const [storyId] = await sql<{ id: number }[]>`SELECT id FROM stories WHERE public_id = ${row.story_public_id} AND merged_into IS NULL`;
-    if (storyId) {
-      const others = await sql<{ id: string; title: string; source_name: string; selected: boolean; at: Date }[]>`
+  const others = storyId
+    ? await sql<{ id: string; title: string; source_name: string; selected: boolean; at: Date }[]>`
         SELECT DISTINCT p.article_id AS id, p.title, s.name AS source_name, p.selected, coalesce(p.published_at, p.discovered_at) AS at
         FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
         WHERE f.story_id = ${storyId.id} AND p.article_id <> ${id} AND ${evidenceCondition()} AND ${listedCondition(now)}
-        ORDER BY p.selected DESC, at DESC, p.article_id`;
-      storyReportCount = others.length;
-      storyReports = others.slice(0, 8).map(r => ({
-        id: r.id, title: r.title, sourceName: r.source_name, selected: r.selected, timelineAt: r.at.toISOString(),
-      }));
-    }
-  }
+        ORDER BY p.selected DESC, at DESC, p.article_id`
+    : [];
+  const storyReports = others.slice(0, 8).map(r => ({
+    id: r.id, title: r.title, sourceName: r.source_name, selected: r.selected, timelineAt: r.at.toISOString(),
+  }));
 
   // The reason goes with the seat; a report yielding it points to the one holding it.
-  const sameEvent = (await seatHolders([row], now)).get(row.id) ?? null;
+  const sameEvent = holders.get(row.id) ?? null;
   const item: SiteItemDetail = {
     ...summary,
     x,
@@ -219,13 +217,13 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     relatedStories: related,
     topics: topicLinks(row.topics),
     tagTopics: tagTopics(summary.tags),
-    daily: await firstDaily(id),
+    daily,
     indexable: row.indexable,
     googleNoindex: row.indexable && (row.thin || row.event_page),
     markdownAvailable: markdownAvailable(row),
     group,
     storyReports,
-    storyReportCount,
+    storyReportCount: others.length,
     hasTranslation: reading.hasTranslation,
     bodyLanguage: reading.bodyLanguage,
     originalLanguage: pageLanguage(row.language),

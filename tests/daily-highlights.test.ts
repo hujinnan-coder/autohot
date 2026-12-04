@@ -220,3 +220,26 @@ test("the highlights never keep a selection out of the next issue, and never sho
   assert.ok(c.sections.flatMap((s) => s.items).some((i) => i.itemId === official), "shown only as a highlight the day before");
   assert.deepEqual(c.picks?.map((p) => p.itemId), [fresh], "an event the week's highlights showed is not shown again");
 });
+
+test("firstDaily skips citations the earlier issues no longer list and recognizes the displayed lead", async () => {
+  const first = "2021-07-13";
+  const second = "2021-07-14";
+  const third = "2021-07-15";
+  const parent = await report("后来撤回的条目", hoursBefore(first, 5), 90, true);
+  const unselected = await report("第二期未入选的报道", hoursBefore(second, 5), 75, false);
+  const lead = await report("第三期头条", hoursBefore(third, 5), 92, true);
+  for (const id of [parent, unselected, lead]) await fact([id]);
+  for (const day of [first, second, third]) await composeDaily(day);
+  const citation = (await content(third)).sections.flatMap((s) => s.items).find((i) => i.itemId === lead);
+  assert.ok(citation);
+
+  // The first issue only cites the report under a withdrawn entry; the second saves it as an unlisted pick.
+  const sections = [{ label: "要闻", items: [{ itemId: parent, title: "后来撤回的条目", related: [citation] }] }];
+  await sql`UPDATE reports SET content = content || ${sql.json({ sections })} WHERE kind = 'daily' AND key = ${first}`;
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${parent}`;
+  await sql`UPDATE reports SET content = content || ${sql.json({ picks: [citation], highlights: [] })} WHERE kind = 'daily' AND key = ${second}`;
+
+  const daily = await firstDaily(lead);
+  assert.equal(daily?.key, third);
+  assert.equal(daily?.lead, true);
+});

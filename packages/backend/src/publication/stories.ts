@@ -96,18 +96,23 @@ function reportView(r: ReportRow): StoryReportView {
 }
 
 /** The story's reports newest first, its developments, and its latest and first non-mention reports. */
-async function storyContent(storyId: number, now: Date) {
+async function storyContent(storyId: number, now: Date, otherReadFinished?: Promise<void>) {
   const [s] = await sql<{ public_id: string; title: string }[]>`SELECT public_id::text, title FROM stories WHERE id = ${storyId}`;
   if (!s) return null;
-  const reports = await storyReports(storyId, now);
+  await otherReadFinished;
+  const reportsRead = storyReports(storyId, now);
+  const factsRead = sql<{ id: number; public_id: string; title: string }[]>`
+    SELECT id, public_id, title FROM facts WHERE story_id = ${storyId}`;
+  // An empty report list returns before the facts are needed.
+  void factsRead.catch(() => {});
+  const reports = await reportsRead;
   if (reports.length === 0) return null;
   reports.sort((a, b) => b.at.getTime() - a.at.getTime() || a.id.localeCompare(b.id));
 
   const primaryReports = reports.filter((r) => r.role !== "mention");
   const byFact = new Map<number, ReportRow[]>();
   for (const r of primaryReports) byFact.set(r.fact_id, [...(byFact.get(r.fact_id) ?? []), r]);
-  const facts = await sql<{ id: number; public_id: string; title: string }[]>`
-    SELECT id, public_id, title FROM facts WHERE story_id = ${storyId}`;
+  const facts = await factsRead;
   const developments = facts
     .filter((f) => byFact.has(f.id))
     .map((f) => {
@@ -164,27 +169,41 @@ export async function loadStoryDetail(
   now = new Date(),
   view: StoryTimelineView = { order: "desc", filter: "all", page: 1 },
 ): Promise<StoryDetail | null> {
-  const content = await storyContent(storyId, now);
-  if (!content) return null;
-  const { s, reports, developments, latestReport, firstReportAt } = content;
-  const [why] = await sql<{ p48: number; p6: number; r24: number }[]>`
+  const whyRead = sql<{ p48: number; p6: number; r24: number }[]>`
     WITH cs AS (SELECT * FROM ${currentSignals()} c WHERE story_id = ${storyId} AND observed_at <= ${now})
     SELECT count(DISTINCT participant_key) FILTER (WHERE observed_at > ${now}::timestamptz - interval '48 hours') AS p48,
            count(DISTINCT participant_key) FILTER (WHERE observed_at > ${now}::timestamptz - interval '6 hours'
              AND participant_key NOT IN (SELECT participant_key FROM cs x WHERE x.observed_at <= ${now}::timestamptz - interval '6 hours')) AS p6,
            count(*) FILTER (WHERE kind = 'editorial' AND observed_at > ${now}::timestamptz - interval '24 hours') AS r24
     FROM cs`;
-  const ranking = await latestHotRanking();
-  const entry = ranking?.entries.find((e) => e.storyId === storyId) ?? null;
-  // Only hours observed in full are drawn (the chart leaves a gap otherwise), over one comparable group.
-  const heat = await heatSeries(storyId, now);
   // Complete when none of the sources behind the last 48 hours' participants is behind on collection.
-  const behind = behindSources(await sourceClocks(), now.getTime(), true);
-  const [partial] = behind.length
-    ? await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM ${currentSignals()} cs WHERE story_id = ${storyId} AND source_id = ANY(${behind}::text[])
+  const partialRead = sourceClocks().then((clocks) => {
+    const behind = behindSources(clocks, now.getTime(), true);
+    return behind.length
+      ? sql<{ n: number }[]>`SELECT count(*)::int AS n FROM ${currentSignals()} cs WHERE story_id = ${storyId} AND source_id = ANY(${behind}::text[])
                                   AND observed_at > ${now}::timestamptz - interval '48 hours' AND observed_at <= ${now}`
-    : [{ n: 0 }];
-  const [related, topics, texts] = await Promise.all([relatedStories(storyId, now), topicsOfStory(storyId, now), storyTexts([storyId], now)]);
+      : [{ n: 0 }];
+  });
+  const reads = [
+    whyRead,
+    latestHotRanking(),
+    // Only hours observed in full are drawn (the chart leaves a gap otherwise), over one comparable group.
+    heatSeries(storyId, now),
+    partialRead,
+    relatedStories(storyId, now),
+    topicsOfStory(storyId, now),
+    storyTexts([storyId], now),
+  ] as const;
+  const otherReads = Promise.all(reads);
+  // A story without public content can return before these reads settle.
+  void otherReads.catch(() => {});
+  // The story row starts alongside seven reads. Its two follow-ups need one of those reads to finish.
+  const otherReadFinished = Promise.race(reads).then(() => {}, () => {});
+  const content = await storyContent(storyId, now, otherReadFinished);
+  if (!content) return null;
+  const { s, reports, developments, latestReport, firstReportAt } = content;
+  const [[why], ranking, heat, [partial], related, topics, texts] = await otherReads;
+  const entry = ranking?.entries.find((e) => e.storyId === storyId) ?? null;
   const text = texts.get(storyId)!;
   // Historical stories without listed evidence retain their latest readable report.
   const latest = text.latest ?? latestReport;
