@@ -51,6 +51,15 @@
         "feedUrl": "https://www.ithome.com/rss/",
         "_aihot": {
           "initialBackfillLimit": 8
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "IT早报"
+          ],
+          "dropMarkers": [
+            "IT晚报",
+            "IT日报"
+          ]
         }
       },
       "tier": "T2",
@@ -40458,6 +40467,2690 @@
       ],
       "site_fulltext": false,
       "participation_mode": "editorial",
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1882934071",
+      "name": "托马斯电火车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1882934071"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2245894771",
+      "name": "蔚来余东明",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2245894771"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7883130603",
+      "name": "比亚迪王朝路天",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7883130603"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7909008288",
+      "name": "赛力斯康波",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7909008288"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7841262120",
+      "name": "长城炮保哥",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7841262120"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2047735024",
+      "name": "比亚迪何志奇",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2047735024"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7902080403",
+      "name": "方程豹熊甜波",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7902080403"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1915347140",
+      "name": "比亚迪海洋张卓",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1915347140"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7961361901",
+      "name": "吉超超有材",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7961361901"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1085536624",
+      "name": "XP-WilLiaM郑荣卿",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1085536624"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7902110866",
+      "name": "仰望汽车胡晓庆",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7902110866"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1679013335",
+      "name": "李斌",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1679013335"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7990049885",
+      "name": "增程强哥",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7990049885"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6934904193",
+      "name": "邵景峰_上汽设计",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6934904193"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1705212365",
+      "name": "单爱富William",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1705212365"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7968023662",
+      "name": "东哥聊聊车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7968023662"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7992085799",
+      "name": "神龙汽车余岳峰",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7992085799"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1915631251",
+      "name": "赵长江Pro",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1915631251"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7740678459",
+      "name": "乔心昱",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7740678459"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1087385463",
+      "name": "李肖爽",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1087385463"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2455476364",
+      "name": "XP-何小鹏",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2455476364"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2070182667",
+      "name": "魏建军",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2070182667"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1261412894",
+      "name": "长安汽车米梦冬",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1261412894"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2631528431",
+      "name": "极氪赵春林",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2631528431"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7870009678",
+      "name": "岚图李博晓",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7870009678"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-8374450716",
+      "name": "中国长安汽车赵非",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "8374450716"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-3158576864",
+      "name": "老Tango",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "3158576864"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1904328862",
+      "name": "比亚迪李云飞",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1904328862"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1130738561",
+      "name": "我想我是海阿杜",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1130738561"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2151574834",
+      "name": "嘉禾车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2151574834"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5777800092",
+      "name": "吴会肖",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5777800092"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6995454758",
+      "name": "加电的沈斐",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6995454758"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7929218006",
+      "name": "比亚迪王朝赵炳根",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7929218006"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1661028834",
+      "name": "Auto米黎明",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1661028834"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1040331325",
+      "name": "中国长安汽车朱华荣",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1040331325"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6405869568",
+      "name": "东风日产王骞",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6405869568"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7704198387",
+      "name": "赵德力",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7704198387"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1928374301",
+      "name": "罗博士懂点电池",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1928374301"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7863687999",
+      "name": "中国长安汽车谭本宏",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7863687999"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-9123861444",
+      "name": "车控万事屋栾掌柜",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "9123861444"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2105511073",
+      "name": "大通森哥",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2105511073"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7848714574",
+      "name": "魏牌赵永坡_Bert",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7848714574"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-9087591604",
+      "name": "猛士汽车万良渝",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "9087591604"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7899305885",
+      "name": "陈卓_阿维塔",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7899305885"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1892653244",
+      "name": "卢伟冰",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1892653244"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7935653316",
+      "name": "Miss_xiao001",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7935653316"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7929588012",
+      "name": "吉利汽车范峻毅",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7929588012"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7926427432",
+      "name": "东风日产孙豪",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7926427432"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1092220835",
+      "name": "布莱恩罗昊_Brian",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1092220835"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1401579593",
+      "name": "文飞-神行者",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1401579593"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7834442951",
+      "name": "李昕旸",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7834442951"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7682675972",
+      "name": "智界郭锐博士",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7682675972"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1862459915",
+      "name": "余凯_地平线民工",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1862459915"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2181179477",
+      "name": "XP-Jacky",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2181179477"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7802450527",
+      "name": "零跑超哥",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7802450527"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7907175097",
+      "name": "吉利穆军",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7907175097"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6277775185",
+      "name": "GWM李飞",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6277775185"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2986959960",
+      "name": "阿维塔-张志鸿",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2986959960"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1871299764",
+      "name": "刘杰-理想",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1871299764"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2001356571",
+      "name": "Grace陶琳-Tesla",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2001356571"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1243861097",
+      "name": "李想",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=20&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1243861097"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
       "syndicate_fulltext": false
     }
   ]
