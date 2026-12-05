@@ -341,6 +341,8 @@ Automotive News（403）、BYDOTA（超时）。站长 2026-11-20 确认：连�
 
 ## 17. 精选卡面规则（三轨道，2026-12-02 定稿）
 
+- **当事人轨的跨主体校验（12-05 余岳峰案）**：神龙汽车高管微博「神龙汽车余岳峰」62 分转述特斯拉 FSD 推送（发帖晚于 Electrek 等媒体 14 小时、无增量），借当事人清单成员身份无条件进 rank0 轨持卡上首页——12-04 修复 speakForEvent 时加的「清单成员即当事人」捷径没有校验事件主体。修法：`vocabulary.ts` 新增 `subjectMismatch`（事件主体可解析且源名不含其任何别名、config 的归属实体也不指向它 → 判负），落到 `speaksForEvent`、`holdSeatRepresentative` 的 party 过滤、`seatCandidates` 的豁免折叠三处；主体不可解析（奕境/启境等词典外品牌、人名）或任一匹配维持当事人（赵长江案语义）。清单成员的归属厂牌补 `sources.owner_entity_id` **列**（不是 config 键——seed 白名单拒收 config 键，误放曾致 setup 失败、api/worker/web 503 约 7 分钟，12-05 已恢复并在 `3e72d92` 说明；seed 条目顶层字段才写入该列）。18 个纯人名当事人源已配（李想=li-auto、李斌/加电的沈斐/马磊=nio、卢伟冰/王晓雁/李肖爽=xiaomi、赵长江Pro=gwm、贝瑞德=volkswagen、XP-×6=xpeng、MG陈萃=mg、靳玉志=huawei、大通森哥=maxus）；余下 30 余个拿不准的未配（多为低频源，讲自家事且品牌在词典时会掉出当事人轨，卡面让给媒体——发现某源官宣帖持卡异常就补它的 owner_entity_id）。修复后 FSD 事件（fact 7509）卡面 Electrek（fuller 轨），余岳峰帖退为成员；62 个 fact 随 `reseat-all --apply` 重结算。**被无增量回写埋掉的 8 条过线媒体**（太平洋 82、Eletric Vehicles 78、时代周报 78、Teslarati 75 等非首发的过线报道，`restore-first-reports.ts` 的「fact 最早」口径覆盖不到）按同逻辑定向恢复——该回写 bug 的根因（新稿无增量判定翻早先成员）仍未修，大事件每天都会重新产生冤案，待专项。
+
 从业者打开首页，看到的每条报道 = 这件事最该看的那篇，同一事件只出一张卡。卡面按三轨道择优更替：
 
 1. **最权威**：当事方亲自发布或确认（车企高管/官方号微博、官方一手源）
