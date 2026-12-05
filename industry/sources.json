@@ -8886,8 +8886,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        },
-        "owner_entity_id": "huawei"
+        }
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -8897,7 +8896,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "huawei"
     },
     {
       "id": "weibo-7718295796",
@@ -16551,8 +16551,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        },
-        "owner_entity_id": "xpeng"
+        }
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -16562,7 +16561,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "xpeng"
     },
     {
       "id": "weibo-2667835001",
@@ -19065,8 +19065,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        },
-        "owner_entity_id": "volkswagen"
+        }
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -19076,7 +19075,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "volkswagen"
     },
     {
       "id": "weibo-3699994400",
@@ -20034,8 +20034,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        },
-        "owner_entity_id": "xpeng"
+        }
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -20045,7 +20044,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "xpeng"
     },
     {
       "id": "weibo-5379135469",
@@ -20167,8 +20167,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        },
-        "owner_entity_id": "mg"
+        }
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -20178,7 +20177,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "mg"
     },
     {
       "id": "weibo-5527513884",
@@ -20300,8 +20300,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        },
-        "owner_entity_id": "nio"
+        }
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -20311,7 +20310,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "nio"
     },
     {
       "id": "weibo-7722044681",
@@ -22546,8 +22546,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        },
-        "owner_entity_id": "xpeng"
+        }
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -22557,7 +22556,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "xpeng"
     },
     {
       "id": "weibo-1855928290",
@@ -31134,8 +31134,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        },
-        "owner_entity_id": "xpeng"
+        }
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -31145,7 +31144,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "xpeng"
     },
     {
       "id": "weibo-7994820439",
@@ -32543,8 +32543,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        },
-        "owner_entity_id": "xiaomi"
+        }
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -32554,7 +32553,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "xiaomi"
     },
     {
       "id": "weibo-1236107591",
@@ -40919,8 +40919,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        },
-        "owner_entity_id": "xpeng"
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -40930,7 +40929,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "xpeng"
     },
     {
       "id": "weibo-7902110866",
@@ -41008,8 +41008,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        },
-        "owner_entity_id": "nio"
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -41019,7 +41018,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "nio"
     },
     {
       "id": "weibo-7990049885",
@@ -41273,8 +41273,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        },
-        "owner_entity_id": "gwm"
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -41284,7 +41283,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "gwm"
     },
     {
       "id": "weibo-7740678459",
@@ -41362,8 +41362,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        },
-        "owner_entity_id": "xiaomi"
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -41373,7 +41372,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "xiaomi"
     },
     {
       "id": "weibo-2455476364",
@@ -41891,8 +41891,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        },
-        "owner_entity_id": "nio"
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -41902,7 +41901,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "nio"
     },
     {
       "id": "weibo-7929218006",
@@ -42288,8 +42288,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        },
-        "owner_entity_id": "maxus"
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -42299,7 +42298,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "maxus"
     },
     {
       "id": "weibo-7848714574",
@@ -42465,8 +42465,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        },
-        "owner_entity_id": "xiaomi"
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -42476,7 +42475,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "xiaomi"
     },
     {
       "id": "weibo-7935653316",
@@ -42862,8 +42862,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        },
-        "owner_entity_id": "xpeng"
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -42873,7 +42872,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "xpeng"
     },
     {
       "id": "weibo-7802450527",
@@ -43171,8 +43171,7 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        },
-        "owner_entity_id": "li-auto"
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -43182,7 +43181,8 @@
         "微博"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "owner_entity_id": "li-auto"
     }
   ]
 }
