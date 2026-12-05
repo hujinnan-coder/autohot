@@ -5300,6 +5300,11 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 8
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "融资周报"
+          ]
         }
       },
       "tier": "T1_5",
