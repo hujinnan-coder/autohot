@@ -8886,7 +8886,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        }
+        },
+        "owner_entity_id": "huawei"
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -16550,7 +16551,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        }
+        },
+        "owner_entity_id": "xpeng"
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -19063,7 +19065,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        }
+        },
+        "owner_entity_id": "volkswagen"
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -20031,7 +20034,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        }
+        },
+        "owner_entity_id": "xpeng"
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -20163,7 +20167,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        }
+        },
+        "owner_entity_id": "mg"
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -20295,7 +20300,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        }
+        },
+        "owner_entity_id": "nio"
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -22540,7 +22546,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        }
+        },
+        "owner_entity_id": "xpeng"
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -31127,7 +31134,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        }
+        },
+        "owner_entity_id": "xpeng"
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -32535,7 +32543,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 5
-        }
+        },
+        "owner_entity_id": "xiaomi"
       },
       "tier": "T1_5",
       "participation_mode": "editorial",
@@ -40910,7 +40919,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "owner_entity_id": "xpeng"
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -40998,7 +41008,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "owner_entity_id": "nio"
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -41262,7 +41273,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "owner_entity_id": "gwm"
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -41350,7 +41362,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "owner_entity_id": "xiaomi"
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -41878,7 +41891,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "owner_entity_id": "nio"
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -42274,7 +42288,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "owner_entity_id": "maxus"
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -42450,7 +42465,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "owner_entity_id": "xiaomi"
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -42846,7 +42862,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "owner_entity_id": "xpeng"
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -43154,7 +43171,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "owner_entity_id": "li-auto"
       },
       "tier": "T2",
       "participation_mode": "editorial",

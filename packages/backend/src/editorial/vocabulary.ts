@@ -52,3 +52,18 @@ export function entityIdentity(value: string | null | undefined): string | null 
   const ids = ENTITIES_BY_KEY.get(key(value));
   return ids?.size === 1 ? ids.values().next().value! : null;
 }
+
+/**
+ * 清单成员的跨主体判定：事件主体可解析、源名不含其任何别名、config 的归属实体也不指向它时，该源不算
+ * 这次发生的当事人（12-05 余岳峰案：神龙汽车高管转述特斯拉 FSD 推送，不得借当事人轨持卡，压过更早的
+ * 媒体稿）。主体不可解析（奕境、启境这类词典外品牌）或源名/owner 任一匹配 → false，维持当事人
+ * （12-04 赵长江案：当事人监控清单即站长认定的当事人表态；纯人名源靠 config.owner_entity_id 归属）。
+ */
+export function subjectMismatch(row: { fact_subject?: string | null; source_name?: string | null; owner_entity_id?: string | null }): boolean {
+  const subjectId = entityIdentity(row.fact_subject ?? null);
+  if (!subjectId) return false;
+  const sourceName = row.source_name ?? "";
+  const entity = ENTITIES[subjectId];
+  if (sourceName && entity && entityNames(entity).some((alias) => sourceName.includes(alias))) return false;
+  return entityIdentity(row.owner_entity_id ?? null) !== subjectId;
+}

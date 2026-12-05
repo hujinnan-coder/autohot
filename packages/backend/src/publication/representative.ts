@@ -1,7 +1,7 @@
 // A source's T1 label and its authority to speak for an event are separate inputs. The seat goes to
 // the party involved first, then to a trusted outlet, then to whoever reported first (站长 2026-11-29).
 import { sql } from "../db.ts";
-import { entityIdentity } from "../editorial/vocabulary.ts";
+import { entityIdentity, subjectMismatch } from "../editorial/vocabulary.ts";
 import { SELECTION } from "@aihot/industry/selection";
 import { isIndependentSelectedSource } from "./rules.ts";
 
@@ -10,6 +10,7 @@ export interface RepresentativeIdentity {
   publisher_role: string | null;
   owner_entity_id: string | null;
   fact_subject: string | null;
+  source_name?: string | null;
   /** The report carries sources the fact's earlier reports lacked (fact_articles.fuller_source). */
   fuller_source?: boolean | null;
   /** The report only passes on other parties' sources (fact_articles.restates_others). */
@@ -18,16 +19,18 @@ export interface RepresentativeIdentity {
 
 /** Joins: `p` publications, `s` sources, `f` the report's own fact (its membership row is read in a subquery). */
 export const REPRESENTATIVE_COLUMNS = sql`s.tier AS source_tier, s.config->>'publisherRole' AS publisher_role,
-  s.owner_entity_id, f.subject AS fact_subject,
+  s.owner_entity_id, s.name AS source_name, f.subject AS fact_subject,
   (SELECT own_fa.fuller_source FROM fact_articles own_fa WHERE own_fa.fact_id = p.fact_id AND own_fa.article_id = p.article_id) AS fuller_source,
   (SELECT own_fa.restates_others FROM fact_articles own_fa WHERE own_fa.fact_id = p.fact_id AND own_fa.article_id = p.article_id) AS restates_others`;
 
 /** The party behind the news itself: an official first-hand source, or the owner the fact is about.
  *  当事人监控清单（tags=高管/官方号的微博源，站长维护）里的帖子也是当事人表态：个人官宣/回应
- *  与公司官宣同轨（12-04 赵长江案：个人不在公司实体词典，rank 0 判不出，官宣被转发帖压着）。 */
+ *  与公司官宣同轨（12-04 赵长江案：个人不在公司实体词典，rank 0 判不出，官宣被转发帖压着）。
+ *  清单成员要过跨主体校验（vocabulary 的 subjectMismatch）：神龙高管讲特斯拉 FSD（12-05 余岳峰案，
+ *  蹭流量帖）不算特斯拉事件的当事人——主体可判且源名/owner 都不指向它时判负。 */
 function speaksForEvent(row: Partial<RepresentativeIdentity> & { source_id?: string | null }): boolean {
   if (row.source_tier === "T1") return true;
-  if (row.source_id && isIndependentSelectedSource(row.source_id)) return true;
+  if (row.source_id && isIndependentSelectedSource(row.source_id) && !subjectMismatch(row)) return true;
   const owner = entityIdentity(row.owner_entity_id);
   const subjects = row.fact_subject?.split(/[,，、;；+＋&＆/]/u).map((subject) => entityIdentity(subject)) ?? [];
   if (!owner || subjects.some((subject) => !subject) || !subjects.includes(owner)) return false;
@@ -58,8 +61,9 @@ export const speaksWithAuthority = (row: Partial<RepresentativeIdentity> & { sou
 export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): T | null {
   if (rows.length === 0) return null;
   const byTime = (a: T, b: T) => a.timeline_at.getTime() - b.timeline_at.getTime();
-  // 当事人 = 官方一手源、owner 匹配的发言者，以及高管/官方号微博（独立源清单，站长 12-01 起的 102 个）。
-  const party = rows.filter((r) => representativePriority(r) === 0 || isIndependentSelectedSource(r.source_id!)).sort(byTime)[0];
+  // 当事人 = 官方一手源、owner 匹配的发言者，以及高管/官方号微博（独立源清单，站长 12-01 起的 102 个；
+  // 跨主体的清单成员不算——12-05 余岳峰案，subjectMismatch 判负后落到媒体轨）。
+  const party = rows.filter((r) => representativePriority(r) === 0 || (isIndependentSelectedSource(r.source_id!) && !subjectMismatch(r))).sort(byTime)[0];
   if (party) return party;
   const fuller = rows.filter((r) => r.fuller_source).sort((a, b) => b.timeline_at.getTime() - a.timeline_at.getTime())[0];
   if (fuller) return fuller;
