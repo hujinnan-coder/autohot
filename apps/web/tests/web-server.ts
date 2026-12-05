@@ -2,9 +2,12 @@
 // a synthetic api, for tests that read pages over HTTP or in a browser; and that api with its reports.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { mkdirSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createInterface } from "node:readline";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestContext } from "node:test";
 import { firefox, type Browser, type Page } from "@playwright/test";
@@ -119,15 +122,20 @@ export async function visit(page: Page, url: string): Promise<void> {
   await page.waitForFunction(() => (globalThis as { __reactRouterDataRouter?: DataRouter }).__reactRouterDataRouter?.state.initialized);
 }
 
+const FIREFOX_HOME = path.join(tmpdir(), "aihot-firefox-home");
+
 /**
  * Firefox for a test, or nothing where this machine cannot open it: the test is then skipped with the reason, because
- * nothing was checked (on macOS 27.2 none of Playwright's builds opens: 151 takes a core and never answers, 159 exits
- * with "Could not find profile folder"). A CI run is where Firefox is counted: there one that does not open fails the test.
+ * nothing was checked. A CI run is where Firefox is counted: there one that does not open fails the test.
+ * The browser runs with a home of its own: on macOS 27 it is refused the one it reads a visitor's Firefox profile from,
+ * and then exits at once ("Could not find profile folder") or never answers. The system fills that home with the
+ * standard folders and keeps them from being deleted, so every launch shares one home instead of leaving one behind.
  */
 export async function firefoxOrSkip(t: TestContext): Promise<Browser | undefined> {
   try {
+    mkdirSync(FIREFOX_HOME, { recursive: true });
     // A Firefox that does not open holds a core for good: 15 s is long enough to open, short enough to give up.
-    return await firefox.launch({ timeout: process.env.CI ? 60_000 : 15_000 });
+    return await firefox.launch({ timeout: process.env.CI ? 60_000 : 15_000, env: { ...process.env, CFFIXED_USER_HOME: FIREFOX_HOME } });
   } catch (error) {
     if (process.env.CI) throw error;
     await t.skip(`Firefox did not open on this machine: ${String((error as Error).message).split("\n")[0]}`);
