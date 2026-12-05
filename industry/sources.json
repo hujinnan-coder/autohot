@@ -5231,6 +5231,14 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 8
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "汽车早报"
+          ],
+          "dropMarkers": [
+            "汽车晚报"
+          ]
         }
       },
       "tier": "T2",
