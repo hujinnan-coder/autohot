@@ -187,6 +187,46 @@ test("a story ranks only when one of its reports is selected", async () => {
   void rankedSome; void rankedNone; void hot;
 });
 
+// 外文源独占的事件：有报道讲国内就上榜，不讲国内的不上榜；有不带「外文」标签的源报道过也上榜。
+test("a story reported only by sources tagged 外文 ranks when a report is about China or an untagged source reported it", async () => {
+  const at = new Date(Date.now() - 60_000);
+  const add = async (key: string, storyId: number, opts: { foreign?: boolean; selected?: boolean; title?: string; entity?: string } = {}) => {
+    const srcId = `${T}-${key}`;
+    const id = `${T}-${key}`;
+    await sql`INSERT INTO sources (id,name,kind,tier,tags,participation_mode,created_at,next_fetch_at)
+      VALUES (${srcId},${srcId},'rss','T2',${opts.foreign ? ["外文"] : []},'editorial','2099-01-01','2100-01-01')`;
+    const [f] = await sql<{ id: number }[]>`INSERT INTO facts(public_id,story_id,title) VALUES (${id},${storyId},${key}) RETURNING id`;
+    const title = opts.title ?? key;
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
+      VALUES (${id},${srcId},${id},${`https://example.org/${id}`},${title},${at},${at})`;
+    await sql`INSERT INTO fact_articles(fact_id,article_id,role) VALUES (${f!.id},${id},'report')`;
+    await sql`INSERT INTO publications(article_id,source_id,title,url,timeline_at,discovered_at,sort_at,body_mode,eligible,selected,channel,story_id,fact_id,score,visible_after,tags)
+      VALUES (${id},${srcId},${title},${`https://example.org/${id}`},${at},${at},${at},'summary',true,${opts.selected ?? false},'news',${storyId},${f!.id},${opts.selected ? 60 : 30},${opts.selected ? at : null},${opts.entity ? [`entity:${opts.entity}`] : []})`;
+    await sql`INSERT INTO story_signals(story_id,article_id,participant_key,source_id,kind,observed_at)
+      VALUES (${storyId},${id},${`source:${srcId}`},${srcId},'editorial',${at})`;
+  };
+  const aboutChina = await story();
+  const abroad = await story();
+  const covered = await story();
+  for (const [sid, key, opts] of [
+    [aboutChina, "cn-a", { foreign: true, selected: true, title: "特斯拉 FSD 即将进入中国" }],
+    [aboutChina, "cn-b", { foreign: true }],
+    [abroad, "abroad-a", { foreign: true, selected: true, title: "特斯拉 Cybercab 在迈阿密开放乘坐" }],
+    [abroad, "abroad-b", { foreign: true }],
+    [covered, "cov-a", { foreign: true, selected: true, title: "福特将关闭科隆工厂" }],
+    [covered, "cov-b", { foreign: true }],
+    [covered, "cov-zh", { title: "福特科隆工厂将停产" }],
+  ] as const) await add(key, sid, opts);
+  await computeHotRanking();
+  const board = await sql<{ entries: Array<{ "story_id": number }> }[]>`
+    SELECT entries FROM hot_rankings WHERE computed_at = (SELECT max(computed_at) FROM hot_rankings)`;
+  const ids = board[0]!.entries.map((e) => (e as Record<string, unknown>)["storyId"] as number);
+  assert.ok(ids.includes(aboutChina), `the story about China missing from ${JSON.stringify(ids)}`);
+  assert.ok(ids.includes(covered), `the story a Chinese source reported missing from ${JSON.stringify(ids)}`);
+  assert.ok(!ids.includes(abroad), `the story abroad should not rank: ${JSON.stringify(ids)}`);
+  await sql`DELETE FROM hot_rankings WHERE computed_at = (SELECT max(computed_at) FROM hot_rankings)`;
+});
+
 test("hourly snapshots are idempotent and repair an incomplete hour after collection catches up", async () => {
   const s = await story();
   const src = await source("snapshot");

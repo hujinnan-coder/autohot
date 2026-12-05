@@ -2,10 +2,11 @@
 // Each participant counts once per window (repeat collection does not add heat), decays with a
 // 24-hour half-life, and the source time (not collection time) places evidence in the window.
 import { COMMUNITY_FEEDS } from "@aihot/site";
+import { FOREIGN_SOURCE_TAG } from "@aihot/industry/home";
 import { sql, type Db } from "../db.ts";
 import { dedupByProduct } from "../publication/product.ts";
 import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "../publication/representative.ts";
-import { evidenceCondition, listedCondition } from "../publication/scope.ts";
+import { evidenceCondition, homeRelevantCondition, listedCondition } from "../publication/scope.ts";
 
 /** One entry of a stored ranking; the public read layer (publication/hot.ts) re-checks it before showing it. */
 export interface HotEntry {
@@ -185,11 +186,11 @@ export function heatIndex(heat: number): number {
 }
 
 export async function computeHotRanking(at = new Date()): Promise<{ id: number; entries: number }> {
-  // 外文源（tags 含“外文”）的报道沉到次级展示，其独占的事件不上热点榜：不在中国销售且无进入中国
-  // 计划的车型与技术，热点读者用不上（站长 2026-12-04）。有中文源跟进同事件时，中文报道会入选，
-  // foreignOnly 自然解除。
+  // 外文源（tags 含“外文”）的报道沉到次级展示，与首页同一口径（scope.ts homeEligibleCondition）：不在中国销售
+  // 且无进入中国计划的车型与技术，热点读者用不上（站长 2026-12-04）；讲国内的外文报道（如 FSD 入华）
+  // 照常上榜（站长 2026-12-05）。
   const foreignSourceIds = new Set((await sql<{ id: string }[]>`
-    SELECT id FROM sources WHERE tags && ARRAY['外文']::text[]`).map((row) => row.id));
+    SELECT id FROM sources WHERE tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[]`).map((row) => row.id));
   const behind = behindSources(await sourceClocks(), at.getTime(), true);
   const rows = (await heatRows(at, behind)).filter((r) => Number(r.participants) >= MIN_PARTICIPANTS && Number(r.editorial_participants) >= 1);
   rows.sort((a, b) => Number(b.heat) - Number(a.heat) || (b.latest_at?.getTime() ?? 0) - (a.latest_at?.getTime() ?? 0));
@@ -206,9 +207,9 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
   const entries: HotEntry[] = [];
   for (const { row: r } of ranked) {
     if (entries.length >= 10) break;
-    const reports = await sql<Array<RepresentativeIdentity & { id: string; url: string; title: string; source_id: string; source_name: string; selected: boolean; score: number | null; at: Date; timeline_at: Date; body_mode: "full" | "summary"; fact_id: number }>>`
+    const reports = await sql<Array<RepresentativeIdentity & { id: string; url: string; title: string; source_id: string; source_name: string; selected: boolean; score: number | null; at: Date; timeline_at: Date; body_mode: "full" | "summary"; fact_id: number; home_relevant: boolean }>>`
       SELECT DISTINCT ON (p.article_id) p.article_id AS id, p.url, p.title, s.id AS source_id, s.name AS source_name, p.selected, p.score, p.timeline_at, p.body_mode,
-             f.id AS fact_id, ${REPRESENTATIVE_COLUMNS}, coalesce(p.published_at, p.discovered_at) AS at
+             f.id AS fact_id, ${REPRESENTATIVE_COLUMNS}, coalesce(p.published_at, p.discovered_at) AS at, ${homeRelevantCondition()} AS home_relevant
       FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
       JOIN sources s ON s.id = p.source_id
       WHERE f.story_id = ${r.story_id} AND ${evidenceCondition()} AND ${listedCondition(at)}
@@ -217,8 +218,8 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
     // A story makes the board only when at least one of its reports is selected: heat from mere
     // overseas echo-chambers (many sources restating one another, none selected) does not qualify.
     if (!reports.some((report) => report.selected)) continue;
-    // 站长 2026-12-04：入选报道全为外文源的事件不上榜（首页时间线已排除外文条目，热点保持同一口径）。
-    if (reports.every((report) => foreignSourceIds.has(report.source_id))) continue;
+    // 事件的报道全是外文源、且没有一篇讲国内的不上榜；有中文源跟进或外文报道讲了国内，照常上榜。
+    if (reports.every((report) => foreignSourceIds.has(report.source_id) && !report.home_relevant)) continue;
     // The event is shown under its own title, linked to the fact most sources report: the launch,
     // not the leak or teaser that came first. Between equally reported facts the earlier one stands,
     // so a single high-scoring follow-up cannot take the link.

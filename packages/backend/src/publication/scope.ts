@@ -3,6 +3,7 @@
 // evidence, `fact_articles fa`); no other module spells visibility, the release time or the composite
 // rule in SQL, and grouping takes the composite rule from here too. What a publication holds is
 // derived once, at publish time, by publish.ts and rules.ts.
+import { FOREIGN_SOURCE_TAG, HOME_ENTITY_TAGS, HOME_TERMS_PATTERN } from "@aihot/industry/home";
 import { SELECTION } from "@aihot/industry/selection";
 import { sql } from "../db.ts";
 
@@ -30,6 +31,22 @@ export function browsedCondition(now: Date) {
 /** Story reports include older editorial material outside the pool, but never withdrawn or not yet released content. */
 export function storyReportCondition(now: Date) {
   return sql`p.visibility = 'public' AND s.participation_mode = 'editorial' AND ${releasedCondition(now)}`;
+}
+
+/** 这条报道讲的是国内：主体里有国内的车企或机构，或中文标题、摘要与英文原标题里出现相关词（名单见 industry/home.ts）。 */
+export function homeRelevantCondition() {
+  return sql`(p.tags && ${[...HOME_ENTITY_TAGS]}::text[]
+    OR lower(p.title || ' ' || coalesce(p.summary, '') || ' ' || coalesce(p.original_title, '')) ~ ${HOME_TERMS_PATTERN})`;
+}
+
+/**
+ * 这条报道（与它的 `sources s` 一起读）可以上首页时间线与热点榜。带「外文」标签的源只在报道讲国内、或同一事实
+ * 另有不带标签的源报道过（`coveredFactIds`，由 timeline.ts 查出）时才上，其余沉到次级展示；别的源不受影响。
+ * 不是外文源的报道不讲国内也照常上首页，所以这里只判外文源，不用它筛精选。
+ */
+export function homeEligibleCondition(coveredFactIds: readonly number[]) {
+  return sql`CASE WHEN s.tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[]
+    THEN ${homeRelevantCondition()} OR p.fact_id = ANY(${[...coveredFactIds]}::bigint[]) ELSE true END`;
 }
 
 /** Selected set as the website shows it (home timeline, reading groups, topics): every selected report. */

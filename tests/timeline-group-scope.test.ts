@@ -1,6 +1,7 @@
 // Failure cases: a composite taking a card of its own or folding into a fact; a mention folding into a fact; stale fact membership still folding;
 // a future/withdrawn/unselected report affecting the representative time; filters choosing a representative outside their
-// own set; a later report moving a fact; equal-time standalone cards changing cursor order.
+// own set; a later report moving a fact; equal-time standalone cards changing cursor order; a report of a source tagged
+// 外文 taking a home card without being about China or reported by an untagged source, or one about China kept off.
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -61,4 +62,48 @@ test("timeline grouping preserves evidence scope and filter-local anchors", asyn
     cursor = page.nextCursor;
   } while (cursor);
   assert.equal(JSON.stringify(paged), JSON.stringify(full.cards));
+});
+
+test("the home timeline keeps a foreign source's reports about China and those of a fact an untagged source reported", async () => {
+  const prefix = `timeline-home-${tag()}`;
+  const at = new Date("2026-01-02T00:00:00Z");
+  const now = new Date(+at + 100_000);
+  const zh = `${prefix}-zh`;
+  const foreign = `${prefix}-foreign`;
+  await sql`INSERT INTO sources (id, name, kind, tier) VALUES (${zh}, ${zh}, 'rss', 'T1')`;
+  await sql`INSERT INTO sources (id, name, kind, tier, tags) VALUES (${foreign}, ${foreign}, 'rss', 'T2', ${["外文"]})`;
+  const fact = async (name: string) => (await sql<{ id: number }[]>`INSERT INTO facts (public_id, title) VALUES (${`${prefix}-${name}`}, ${prefix}) RETURNING id`)[0]!.id;
+  const coveredFact = await fact("covered");
+  const uncoveredFact = await fact("uncovered");
+  const add = async (suffix: string, sourceId: string, seconds: number, options: { fact?: number; title?: string; summary?: string | null; entity?: string; selected?: boolean } = {}) => {
+    const id = `${prefix}-${suffix}`;
+    const time = new Date(+at + seconds * 1000);
+    await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at)
+      VALUES (${id}, ${sourceId}, ${id}, ${`https://example.org/${id}`}, ${id}, ${time}, ${time})`;
+    const [analysis] = await sql<{ id: number }[]>`INSERT INTO analyses (article_id, input_revision, origin, output)
+      VALUES (${id}, 1, 'rule', ${sql.json({ scope: "single" })}) RETURNING id`;
+    await sql`INSERT INTO publications (article_id, source_id, analysis_id, title, summary, url, discovered_at, timeline_at, sort_at, visible_after,
+      selected, eligible, visibility, channel, tags, fact_id)
+      VALUES (${id}, ${sourceId}, ${analysis!.id}, ${options.title ?? id}, ${options.summary ?? null}, ${`https://example.org/${id}`}, ${time}, ${time}, ${time}, ${time},
+        ${options.selected ?? true}, true, 'public', 'news', ${[prefix, ...(options.entity ? [`entity:${options.entity}`] : [])]}, ${options.fact ?? null})`;
+    if (options.fact) await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${options.fact}, ${id}, 'report')`;
+    return id;
+  };
+  const aboutChina = await add("about-china", foreign, 10, { title: "特斯拉 FSD 即将进入中国" });
+  const inSummary = await add("in-summary", foreign, 15, { title: "Tesla expands its driver-assist rollout", summary: "特斯拉在华推送辅助驾驶功能，一次性收费 6.4 万元" });
+  const bySubject = await add("by-subject", foreign, 20, { title: "第 10000 辆车交付", entity: "xpeng" });
+  await add("abroad", foreign, 30, { title: "特斯拉 Cybercab 在迈阿密开放乘坐" });
+  const holder = await add("holder", foreign, 40, { fact: coveredFact, title: "特斯拉董事长否认合并协议已达成" });
+  // The Chinese report is folded under the foreign one that holds the card; the card still stands.
+  await add("zh-report", zh, 5, { fact: coveredFact, title: "特斯拉董事长称合并尚未达成协议", selected: false });
+  await add("uncovered", foreign, 50, { fact: uncoveredFact, title: "福特将关闭科隆工厂" });
+  await add("everyday-words", foreign, 60, { title: "理想情况下激光雷达与远程升级解放了深蓝色仰望星空地平线" });
+
+  const expected = [`f${coveredFact}`, `a${bySubject}`, `a${inSummary}`, `a${aboutChina}`];
+  const filters = { channel: "all" as const, category: null, tag: prefix };
+  const given = await loadTimeline({ ...filters, now });
+  assert.deepEqual(given.cards.map((card) => card.key), expected);
+  assert.deepEqual(given.cards[0]!.group!.memberIds, [holder]);
+  // The home page's own clock reads through the five-second caches and shows the same cards.
+  assert.deepEqual((await loadTimeline(filters)).cards.map((card) => card.key), expected);
 });

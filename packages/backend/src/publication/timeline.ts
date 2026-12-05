@@ -2,9 +2,10 @@
 // keep their own cards. Each ordinary fact is dated by its representative's timeline time.
 import type { GroupInfo, TimelineCard, TimelineFilters, TimelineResponse } from "@aihot/contracts/site";
 import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
+import { FOREIGN_SOURCE_TAG } from "@aihot/industry/home";
 import { DEPLOYMENT } from "@aihot/site";
 import { sql } from "../db.ts";
-import { cachedByKey } from "../lib/cache.ts";
+import { cached, cachedByKey } from "../lib/cache.ts";
 import { REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
 import { cardHolder } from "./seats.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
@@ -12,7 +13,7 @@ import {
   FEED_ITEM_COLUMNS, ITEM_FROM, categoryCondition, channelCondition, tagCondition, toFeedItemSummary,
   type ItemRow,
 } from "./items.ts";
-import { compositeCondition, evidenceCondition, listedCondition, ownFactEvidenceCondition, selectedCondition } from "./scope.ts";
+import { compositeCondition, evidenceCondition, homeEligibleCondition, listedCondition, ownFactEvidenceCondition, selectedCondition, storyReportCondition } from "./scope.ts";
 
 export interface TimelineQuery extends TimelineFilters {
   cursor?: string | null;
@@ -53,6 +54,21 @@ async function groupPool(q: TimelineQuery, now: Date, factIds: number[]) {
  */
 const groupedAnchors = cachedByKey(binding, (q: TimelineQuery) => queryGroupedAnchors(q, new Date()), { freshMs: 5000, maxStaleMs: 5000, maxKeys: 50 });
 
+/**
+ * 入选的外文源报道所在的事实里，另有不带「外文」标签的源报道过的。这些事实上的外文稿照样上首页
+ * （scope.ts homeEligibleCondition）：先处理的外文稿持了卡、后来的中文稿折叠在它下面时，卡不跟着消失。
+ * 和卡片序列一样留五秒；给了时钟的读取（测试、回放）现查。
+ */
+async function loadHomeCoveredFacts(now: Date) {
+  return (await sql<{ fact_id: number }[]>`
+    SELECT DISTINCT p.fact_id FROM publications p JOIN sources s ON s.id = p.source_id
+    WHERE p.fact_id IN (SELECT p2.fact_id FROM publications p2 JOIN sources s2 ON s2.id = p2.source_id
+      WHERE p2.selected AND p2.fact_id IS NOT NULL AND (s2.tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[]))
+      AND NOT (s.tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[]) AND ${storyReportCondition(now)}`).map((row) => row.fact_id);
+}
+const homeCoveredFacts = cached((now: Date) => loadHomeCoveredFacts(now), { freshMs: 5000, maxStaleMs: 5000 });
+const coveredFactsAt = (q: TimelineQuery, now: Date) => (q.now ? loadHomeCoveredFacts(now) : homeCoveredFacts.get(now));
+
 /** A card of the selected timeline: its key and anchor time. */
 export interface AnchorRow {
   gk: string;
@@ -65,7 +81,7 @@ type GroupMember = RepresentativeRow & { gk: string; sort_at: Date; channel: str
  * Every report of the selected set with the key of the card it belongs to: its fact's card while it is
  * still evidence of that fact, otherwise a card of its own.
  */
-async function selectedMembers(q: TimelineQuery, now: Date) {
+async function selectedMembers(q: TimelineQuery, now: Date, coveredFactIds: readonly number[]) {
   // Every selected report is read here on each cold request, so nothing may cost a scan per row: a
   // per-row EXISTS over publications (a story-level press check nobody read) once took 12 seconds.
   return sql<GroupMember[]>`
@@ -77,10 +93,10 @@ async function selectedMembers(q: TimelineQuery, now: Date) {
     -- A composite (multi-topic) analysis has no fact of its own; its lead topic's own card is
     -- on the same screen, so the retelling card would sit right next to it. It still shows on
     -- fact pages (mention), the browse stream and feeds; only its own home-timeline card folds.
-    -- 外文源（tags 含“外文”）报道同样公开、同样进事件页与全部动态，但首页时间线只出中文：
-    -- 同一事件的中文报道（IT之家/盖世等）已经在卡上，英文原文沉到次级展示（站长 2026-12-01）。
+    -- 外文源的报道照常公开、进事件页与全部动态，上首页要讲国内或同一事实有中文源报道过
+    -- （scope.ts homeEligibleCondition）；只在海外卖的车、海外本地市场的新闻沉到次级展示（站长 2026-12-05）。
     WHERE ${selectedCondition(now)} AND NOT ${compositeCondition()}
-      AND NOT (s.tags && ARRAY['外文']::text[]) ${filterSql(q)}`;
+      AND ${homeEligibleCondition(coveredFactIds)} ${filterSql(q)}`;
 }
 
 /** One row per card before the daily cap, newest first: a fact is dated by the report holding its card, a standalone report by itself.
@@ -124,13 +140,13 @@ async function attachStoryPress<T extends { story_id: number | null; timeline_at
  * paged) and the daily check (counted per day) share. Skipping the press mark once left the daily check
  * counting a folded Weibo post as a card the home page never shows.
  */
-async function selectedCards(q: TimelineQuery, now: Date) {
-  const members = await selectedMembers(q, now);
+async function selectedCards(q: TimelineQuery, now: Date, coveredFactIds: readonly number[]) {
+  const members = await selectedMembers(q, now, coveredFactIds);
   return { members, beforeCap: groupCards(await attachStoryPress(members)) };
 }
 
 async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
-  return capDailyCards((await selectedCards(q, now)).beforeCap);
+  return capDailyCards((await selectedCards(q, now, await coveredFactsAt(q, now))).beforeCap);
 }
 
 /** Cards of one Beijing day, for the daily check (scripts/selection-health.ts). */
@@ -152,7 +168,7 @@ export interface DayCards {
  * no card; the card belongs to the day of the report holding it.
  */
 export async function loadDailyCards(now: Date, days: readonly string[]): Promise<DayCards[]> {
-  const { members, beforeCap } = await selectedCards({ channel: "all", category: null, tag: null }, now);
+  const { members, beforeCap } = await selectedCards({ channel: "all", category: null, tag: null }, now, await loadHomeCoveredFacts(now));
   const shown = capDailyCards(beforeCap);
   const on = <T extends { anchor: number }>(rows: readonly T[], day: string) => rows.filter((r) => beijingDate(r.anchor) === day).length;
   return days.map((day) => {
@@ -230,7 +246,7 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
         FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
         WHERE p.fact_id IN ${sql(factIds)}
           AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()}
-          AND NOT (s.tags && ARRAY['外文']::text[]) ${filterSql(q)}`
+          AND ${homeEligibleCondition(await coveredFactsAt(q, now))} ${filterSql(q)}`
       : Promise.resolve([] as Member[]),
     groupPool(q, now, factIds),
   ]);
