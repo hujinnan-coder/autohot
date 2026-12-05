@@ -128,7 +128,7 @@ async function paginationAcrossMidnight() {
   assert.deepEqual([empty.cards, empty.dayCounts, empty.nextCursor], [[], {}, null]);
 }
 
-test("the daily card cap keeps only the day's leading cards and leaves other days whole", async () => {
+test("the daily card cap keeps the day's highest-scoring cards, ties going to the newer, and leaves other days whole", async () => {
   const cap = DEPLOYMENT.timelineDailyCap;
   DEPLOYMENT.timelineDailyCap = 3;
   try {
@@ -136,29 +136,38 @@ test("the daily card cap keeps only the day's leading cards and leaves other day
     const source = `daily-cap-${T}`;
     const now = new Date("2024-03-02T00:00:00Z");
     await sql`INSERT INTO sources(id,name,kind,tier) VALUES(${source},'Daily cap','rss','T1')`;
-    const add = async (index: string, at: number) => {
+    const add = async (index: string, at: number, score: number | null) => {
       const id = `${T}-cap-${index}`;
       const date = new Date(at);
       await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
         VALUES(${id},${source},${id},'https://example.test/cap',${id},${date},${date})`;
-      await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,sort_at,eligible,selected,visible_after,visibility,tags)
-        VALUES(${id},${id},${source},'news','https://example.test/cap',${date},${date},${date},true,true,${date},'public',${[T]})`;
+      await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,sort_at,eligible,selected,visible_after,visibility,tags,score)
+        VALUES(${id},${id},${source},'news','https://example.test/cap',${date},${date},${date},true,true,${date},'public',${[T]},${score})`;
     };
     const busy = beijingMidnight("2024-02-29").getTime();
-    // Six leading cards on the busy day, two more much later that day; three cards the day after.
-    const anchors = [0, 1, 2, 3, 4, 5, 100, 101].map(offset => busy + offset * 1000)
-      .concat([busy + 86_400_000 + 1_000, busy + 86_400_000 + 2_000, busy + 86_400_000 + 3_000]);
-    for (let i = 0; i < anchors.length; i++) await add(String(i), anchors[i]!);
-
-    const data = await loadTimeline({ channel: "all", category: null, tag: T, now, limit: 20 });
-    const byDay = Object.groupBy(data.cards, card => beijingDate(card.anchorAt));
+    // Eight cards on the busy day, oldest first: 75, 58, 58, 66, 52, 47, then two of 61 as the day's last.
+    // Three cards the day after, without scores.
+    const scored = [75, 58, 58, 66, 52, 47, 61, 61];
+    for (const [i, offset] of [0, 1, 2, 3, 4, 5, 100, 101].entries()) await add(String(i), busy + offset * 1000, scored[i]!);
+    for (const offset of [1, 2, 3]) await add(`next-${offset}`, busy + 86_400_000 + offset * 1000, null);
+    const page = async () => {
+      const data = await loadTimeline({ channel: "all", category: null, tag: T, now, limit: 20 });
+      const byDay = Object.groupBy(data.cards, card => beijingDate(card.anchorAt));
+      return { data, byDay, name: (card: { item: { id: string } }) => card.item.id.slice(`${T}-cap-`.length) };
+    };
+    const { data, byDay, name } = await page();
     assert.deepEqual(Object.entries(byDay).map(([day, cards]) => [day, cards!.length]).sort(),
       [["2024-02-29", 3], ["2024-03-01", 3]]);
     // The day count names the kept cards, not the discarded ones.
     assert.deepEqual(data.dayCounts, { "2024-02-29": 3, "2024-03-01": 3 });
-    // The busy day's newest three are the ones kept, the older five are not on the page.
-    assert.deepEqual(byDay["2024-02-29"]!.map(card => new Date(card.anchorAt).getTime()),
-      [busy + 101_000, busy + 100_000, busy + 5_000]);
+    // The 75 and the 66 stay although they are the day's oldest cards, and of the two 61s the newer one does;
+    // the 58s, the 52 and the 47 go. The page still runs newest first.
+    assert.deepEqual(byDay["2024-02-29"]!.map(card => [name(card), new Date(card.anchorAt).getTime() - busy]),
+      [["7", 101_000], ["3", 3_000], ["0", 0]]);
+    assert.deepEqual(byDay["2024-03-01"]!.map(card => name(card)), ["next-3", "next-2", "next-1"]);
+    // A report selected without a score is an editor's pick: it stays ahead of every scored card.
+    await sql`UPDATE publications SET score = NULL WHERE article_id = ${`${T}-cap-5`}`;
+    assert.deepEqual((await page()).byDay["2024-02-29"]!.map(name), ["5", "3", "0"]);
   } finally {
     DEPLOYMENT.timelineDailyCap = cap;
   }

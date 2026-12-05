@@ -28,9 +28,9 @@ async function report(source: string, suffix: string, at: Date, options: Options
     ? (await sql<{ id: number }[]>`INSERT INTO analyses (article_id, input_revision, origin, output) VALUES (${id}, 1, 'rule', ${sql.json({ scope: "composite" })}) RETURNING id`)[0]!
     : null;
   await sql`INSERT INTO publications (article_id, source_id, analysis_id, title, url, discovered_at, timeline_at, sort_at, visible_after,
-    selected, eligible, visibility, channel, tags, fact_id, seat)
+    selected, eligible, visibility, channel, tags, fact_id, seat, score)
     VALUES (${id}, ${source}, ${analysis?.id ?? null}, ${id}, ${`https://example.org/${id}`}, ${at}, ${at}, ${at}, ${options.future ? new Date(+at + 86_400_000) : at},
-      ${options.selected ?? true}, true, ${options.visibility ?? 'public'}, ${options.channel ?? 'news'}, ${[source]}, ${options.fact ?? null}, ${options.seat ?? true})`;
+      ${options.selected ?? true}, true, ${options.visibility ?? 'public'}, ${options.channel ?? 'news'}, ${[source]}, ${options.fact ?? null}, ${options.seat ?? true}, ${options.score ?? null})`;
   if (options.fact !== undefined) await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${options.fact}, ${id}, 'report')`;
   return id;
 }
@@ -71,12 +71,13 @@ test("daily card counts count a fact once and standalone reports as cards, and m
     const a = await source(`health-a-${T}`);
     const now = at("2025-05-06", "12:00");
     const f = await fact(`health-a-${T}`, at("2025-05-05", "08:00"));
-    // Four reports of one fact make one card, dated by the report holding it (the earliest here).
+    // Four reports of one fact make one card, dated by the report holding it (the earliest here, scoring 46);
+    // the card is ranked by its best report, the 70 of 09:00.
     const folded: string[] = [];
-    for (const [i, time] of ["08:00", "09:00", "10:00", "11:00"].entries()) folded.push(await report(a, `f${i}`, at("2025-05-05", time), { fact: f }));
+    for (const [i, time] of ["08:00", "09:00", "10:00", "11:00"].entries()) folded.push(await report(a, `f${i}`, at("2025-05-05", time), { fact: f, score: [46, 70, 58, 61][i]! }));
     // Four standalone reports make four cards.
     const alone: string[] = [];
-    for (const [i, time] of ["12:00", "13:00", "14:00", "15:00"].entries()) alone.push(await report(a, `s${i}`, at("2025-05-05", time)));
+    for (const [i, time] of ["12:00", "13:00", "14:00", "15:00"].entries()) alone.push(await report(a, `s${i}`, at("2025-05-05", time), { score: [62, 55, 58, 52][i]! }));
     // Not in the selected set the home page reads: unselected, withdrawn, not released yet, a composite retelling.
     await report(a, "unselected", at("2025-05-05", "12:30"), { selected: false });
     await report(a, 'withdrawn', at("2025-05-05", "12:40"), { visibility: 'withdrawn' });
@@ -92,11 +93,13 @@ test("daily card counts count a fact once and standalone reports as cards, and m
       { day: "2025-05-05", reports: 8, beforeCap: 5, shown: 3, cut: 2 },
       { day: "2025-05-06", reports: 0, beforeCap: 0, shown: 0, cut: 0 },
     ]);
-    // The home page shows the day's newest three: the cap put aside the fact's card and the 12:00 report.
+    // The home page keeps the day's three highest-scoring cards and still runs newest first: the fact's card by
+    // the 70 of its 09:00 report although the report holding it scores 46, then the 62 and the 58. The 55 and
+    // the 52 are cut, the newest card of the day among them.
     const home = await homeCards(now, days);
-    assert.deepEqual(home["2025-05-05"], alone.slice(1).reverse());
+    assert.deepEqual(home["2025-05-05"], [alone[2], alone[0], folded[0]]);
     assert.deepEqual(home["2025-05-04"], [eve]);
-    assert.ok(!home["2025-05-05"]!.some((id) => folded.includes(id) || id === alone[0]), "the fact's card and the 12:00 report are the ones cut");
+    assert.ok(!home["2025-05-05"]!.some((id) => id === alone[1] || id === alone[3]), "the 13:00 and 15:00 reports are the ones cut");
     for (const c of counts) assert.equal(c.beforeCap, c.shown + c.cut);
   } finally {
     DEPLOYMENT.timelineDailyCap = cap;
@@ -161,7 +164,8 @@ test("in one story, a Weibo post after the press makes no card in the daily chec
     // folded post is a report and nothing else.
     assert.deepEqual(await loadDailyCards(now, day), [{ day: "2025-08-05", reports: 4, beforeCap: 3, shown: 3, cut: 0 }]);
     assert.deepEqual(await homeCards(now, day), { "2025-08-05": [post, press, scoop] });
-    // Under a cap of two the home page keeps the day's newest two cards and puts the scoop's aside.
+    // Under a cap of two the home page keeps the day's newest two cards (none has a score here: equal, so the
+    // newer win) and puts the scoop's aside.
     DEPLOYMENT.timelineDailyCap = 2;
     assert.deepEqual(await loadDailyCards(now, day), [{ day: "2025-08-05", reports: 4, beforeCap: 3, shown: 2, cut: 1 }]);
     assert.deepEqual(await homeCards(now, day), { "2025-08-05": [post, press] });
@@ -218,7 +222,8 @@ test("cards and reports change days at Beijing midnight, on half-open days", asy
       { day: "2025-07-02", reports: 1, beforeCap: 1, shown: 1, cut: 0 },
     ]);
     // Once the official report is released it takes the card to 2 July; the report of 23:30 stays a
-    // report of 1 July. The cap of one keeps the fact's card and puts aside the report of 00:00:00.
+    // report of 1 July. The cap of one keeps the fact's card (the newer of two without scores) and puts
+    // aside the report of 00:00:00.
     const health = await selectionHealth(at("2025-07-02", "09:00"));
     assert.deepEqual([health.yesterday, health.today, health.cap], ["2025-07-01", "2025-07-02", 1]);
     assert.deepEqual(health.dailyCards, [

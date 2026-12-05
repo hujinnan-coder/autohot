@@ -69,10 +69,17 @@ async function loadHomeCoveredFacts(now: Date) {
 const homeCoveredFacts = cached((now: Date) => loadHomeCoveredFacts(now), { freshMs: 5000, maxStaleMs: 5000 });
 const coveredFactsAt = (q: TimelineQuery, now: Date) => (q.now ? loadHomeCoveredFacts(now) : homeCoveredFacts.get(now));
 
-/** A card of the selected timeline: its key and anchor time. */
+/** A card of the selected timeline: its key, anchor time and the score the daily cap keeps it by. */
 export interface AnchorRow {
   gk: string;
   anchor: number;
+  /**
+   * The highest score among the card's selected reports (a standalone report's own). The holder is picked by
+   * the three tracks, not by score, and can be the lowest-scored of them: on a full day a card is kept by the
+   * importance any of its reports was given. Null when a report has no score (an editor's pick): such a card
+   * is never cut.
+   */
+  score: number | null;
 }
 
 type GroupMember = RepresentativeRow & { gk: string; sort_at: Date; channel: string; source_id: string; story_id: number | null };
@@ -105,11 +112,12 @@ export function groupCards(members: readonly (GroupMember & { storyPress?: boole
   const groups = new Map<string, (GroupMember & { storyPress?: boolean })[]>();
   for (const member of members) groups.set(member.gk, [...(groups.get(member.gk) ?? []), member]);
   return [...groups].flatMap(([gk, groupRows]) => {
-    if (!gk.startsWith("f")) return [{ gk, anchor: groupRows[0]!.sort_at.getTime() }];
+    const score = groupRows.some((r) => r.score === null) ? null : Math.max(...groupRows.map((r) => r.score!));
+    if (!gk.startsWith("f")) return [{ gk, anchor: groupRows[0]!.sort_at.getTime(), score }];
     // The same holder the seats are settled by (publication/seats.ts): a fact whose reports all fold has no card.
     const holder = cardHolder(groupRows);
     if (!holder) return [];
-    return [{ gk, anchor: holder.sort_at.getTime() }];
+    return [{ gk, anchor: holder.sort_at.getTime(), score }];
   }).sort((a, b) => b.anchor - a.anchor || (a.gk < b.gk ? 1 : a.gk > b.gk ? -1 : 0));
 }
 
@@ -179,21 +187,28 @@ export async function loadDailyCards(now: Date, days: readonly string[]): Promis
 }
 
 /**
- * 每个北京日最多 DEPLOYMENT.timelineDailyCap 张卡（rows 已按 anchor 降序，保留每天最靠前的）：
- * 门槛之下的报道大量过线时，同一天的卡远超读者读完的量，其余报道仍公开，折在各自事件页里。
+ * 每个北京日最多 DEPLOYMENT.timelineDailyCap 张卡：超出的日子留分高的，同分留新的（站长 2026-12-05：高分替低分；
+ * 此前留最新的，满额的日子到半夜只剩当天最后几小时）。页面仍按时间倒序。门槛之下的报道大量过线时，
+ * 同一天的卡远超读者读完的量，其余报道仍公开，折在各自事件页里。
  * 精选页的天数计数与游标分页都读裁剪后的序列。
  */
-function capDailyCards(rows: { gk: string; anchor: number }[]): { gk: string; anchor: number }[] {
+function capDailyCards(rows: AnchorRow[]): AnchorRow[] {
   const cap = DEPLOYMENT.timelineDailyCap;
   if (!cap || rows.length <= cap) return rows;
-  const seen = new Map<string, number>();
-  return rows.filter((r) => {
+  const byDay = new Map<string, AnchorRow[]>();
+  for (const r of rows) {
     const day = beijingDate(new Date(r.anchor));
-    const n = seen.get(day) ?? 0;
-    if (n >= cap) return false;
-    seen.set(day, n + 1);
-    return true;
-  });
+    byDay.set(day, [...(byDay.get(day) ?? []), r]);
+  }
+  // 没有分数的报道是编辑放进来的，排在所有有分的前面，不裁。
+  const rank = (r: AnchorRow) => r.score ?? Infinity;
+  const cut = new Set<string>();
+  for (const dayRows of byDay.values()) {
+    if (dayRows.length <= cap) continue;
+    dayRows.sort((a, b) => rank(b) - rank(a) || b.anchor - a.anchor || (a.gk < b.gk ? 1 : a.gk > b.gk ? -1 : 0));
+    for (const r of dayRows.slice(cap)) cut.add(r.gk);
+  }
+  return rows.filter((r) => !cut.has(r.gk));
 }
 
 /** Counts requested Beijing days over anchors already sorted newest first. */
