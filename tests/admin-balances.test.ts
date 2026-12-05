@@ -139,6 +139,13 @@ test("balance runway combines shared credentials and averages across Beijing day
     });
     process.env[account] = `${fixture}-shared-key`;
   }
+  // DeepSeek's off-peak discount follows the address its models are given, so the test says the same thing with or without one set.
+  const previousAddress = process.env.DEEPSEEK_BASE_URL;
+  t.after(() => {
+    if (previousAddress === undefined) delete process.env.DEEPSEEK_BASE_URL;
+    else process.env.DEEPSEEK_BASE_URL = previousAddress;
+  });
+  process.env.DEEPSEEK_BASE_URL = "https://api.deepseek.com";
   const model = `${fixture}-model`;
   t.after(async () => {
     await sql`DELETE FROM receipts WHERE purpose = ${fixture}`;
@@ -164,8 +171,9 @@ test("balance runway combines shared credentials and averages across Beijing day
       (${deepseek!.id}, 2, 'deepseek', ${model}, 'received', '{"prompt_tokens":1000000}', NULL, NULL, NULL, ${next})`;
 
   const { runway } = await costsOverview(7);
+  // Noon in Beijing is off-peak for DeepSeek (its peak hours are 9–12 and 14–18 on workdays), so its unpriced tokens count at half: 2 + 3 + 1 over two days.
   assert.deepEqual(runway.filter((row) => row.accounts.some((account) => accounts.includes(account))), [
-    { accounts, currency: "CNY", balance: 23, dailySpend: 4.5, daysLeft: 5 },
+    { accounts, currency: "CNY", balance: 23, dailySpend: 3, daysLeft: 7 },
   ]);
   const sharesKey = (row: { accounts: string[] }) => row.accounts.includes("DEEPSEEK_API_KEY");
   assert.deepEqual((await balanceRunway(1)).find(sharesKey), {
