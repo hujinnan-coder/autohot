@@ -6,6 +6,7 @@ import { sql, closeDb } from "../packages/backend/src/db.ts";
 import { republishTx } from "../packages/backend/src/publication/publish.ts";
 import { installModules } from "../packages/backend/src/modules.ts";
 import { SERVER_MODULES } from "@aihot/site/modules/server";
+import { BEIJING_TIMEZONE, beijingIso } from "@aihot/contracts/time";
 import { guardedFetch } from "../packages/backend/src/lib/http-fetch.ts";
 
 const sourceId = process.argv[2]!;
@@ -49,7 +50,7 @@ console.log(`page data entries: ${map.size}`);
 const stuck = await sql<{ id: string; url: string; title: string; published_at: Date }[]>`
   SELECT a.id, a.url, a.title, a.published_at FROM articles a
   WHERE a.source_id = ${sourceId} AND a.published_at IS NOT NULL
-    AND (a.published_at AT TIME ZONE 'Asia/Shanghai')::time = '00:00:00'
+    AND (a.published_at AT TIME ZONE ${BEIJING_TIMEZONE})::time = '00:00:00'
     AND a.published_at > now() - interval '3 days'
   ORDER BY a.published_at`;
 console.log(`candidates: ${stuck.length}`);
@@ -61,7 +62,7 @@ for (const a of stuck) {
   const ts = map.get(tail);
   if (ts === undefined) { missed += 1; console.log(`  miss ${a.id} ${a.title.slice(0, 30)}`); continue; }
   const at = new Date(ts);
-  const beijing = new Date(ts + 8 * 3600_000).toISOString().replace("T", " ").slice(0, 19);
+  const beijing = beijingIso(at).slice(0, 19).replace("T", " ");
   if (apply) {
     await sql`UPDATE articles SET published_at = ${at}, timeline_at = ${at}, publication_time = ${beijing}, updated_at = now() WHERE id = ${a.id}`;
     await sql.begin((tx) => republishTx(tx, a.id));
