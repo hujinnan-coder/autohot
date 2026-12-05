@@ -42,15 +42,19 @@ export async function grayGet<T>(request: Request, path: string): Promise<T> {
   return get<T>(request, path, true);
 }
 
-/** The signed-in admin page reader; everyone else gets the site's 404. */
+/**
+ * The signed-in admin page reader. A signed-out visitor is sent to the sign-in page and comes back to the
+ * page asked for, as from the engine's own admin pages: after signing out of a module's back office its
+ * address asks for the password again instead of pretending the page is gone. Everyone else gets the site's 404.
+ */
 export function adminPageAccess(request: Request): Promise<{ name: string }> {
-  return get(request, "/api/admin/page-access", true);
+  return get(request, "/api/admin/page-access", false);
 }
 
-/** Read-only admin page data, hidden from everyone else. */
+/** Read-only admin page data, hidden from everyone but admins. */
 export async function adminPageGet<T>(request: Request, path: string): Promise<T> {
   await adminPageAccess(request);
-  return get<T>(request, path, true);
+  return get<T>(request, path, false);
 }
 
 /** Whether this request already carries an admin session (or the development stand-in). */

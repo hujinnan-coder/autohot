@@ -7,6 +7,7 @@ import { DEPLOYMENT } from "@aihot/site";
 import { one, sql } from "../db.ts";
 import { loadDailyCards, type DayCards } from "../publication/timeline.ts";
 import { selectedCondition } from "../publication/scope.ts";
+import { SEAT_COLUMNS, seatsOf, type SeatRow } from "../publication/seats.ts";
 
 const DAY_MS = 86_400_000;
 /** A party post's score: at or over PASS_SCORE it clears every tier's line; NEAR_MISS_FLOOR to PASS_SCORE is the band to review. */
@@ -50,17 +51,28 @@ export async function groupingDelay(day: string): Promise<GroupingDelay> {
 }
 
 /**
- * Facts with a selected public report but no report holding the seat (the materialised card holder the
- * feeds read). The home page always finds a holder among a fact's reports, so anything but 0 is drift:
- * scripts/reseat-all.ts --apply settles the seats again.
+ * Facts with a selected public report that by the current rule (publication/seats.ts seatsOf, the one
+ * publish.ts settles by) holds a seat, but none of their reports does: the materialised card holder the
+ * feeds read has gone missing. A fact whose only selected reports are Weibo posts yielding to the press
+ * holds no seat by rule and is not counted — nothing re-settles it. scripts/reseat-all.ts reads the same
+ * rule, so what this reports is part of its dry run, and `--apply` does settle the seats again.
  */
 export async function factsWithoutHolder(now: Date): Promise<number> {
-  return one(await sql<{ facts: number }[]>`
-    SELECT count(*) AS facts FROM (
+  const rows = await sql<(SeatRow & { fact_id: number })[]>`
+    WITH seatless AS (
       SELECT p.fact_id FROM publications p
       WHERE ${selectedCondition(now)} AND p.fact_id IS NOT NULL
-      GROUP BY p.fact_id HAVING count(*) FILTER (WHERE p.seat) = 0
-    ) t`).facts;
+      GROUP BY p.fact_id HAVING count(*) FILTER (WHERE p.seat) = 0)
+    SELECT p.fact_id, ${SEAT_COLUMNS}
+    FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
+    WHERE p.fact_id IN (SELECT fact_id FROM seatless)`;
+  const byFact = new Map<number, SeatRow[]>();
+  for (const { fact_id, ...row } of rows) byFact.set(fact_id, [...(byFact.get(fact_id) ?? []), row]);
+  let lost = 0;
+  for (const reports of byFact.values()) {
+    if ([...seatsOf(reports)].some(([report, seat]) => report.holds && seat)) lost += 1;
+  }
+  return lost;
 }
 
 export interface SourceJudgements {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { IncomingMessage, Server, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { test } from "node:test";
+import { chromium, expect, webkit, type BrowserType } from "@playwright/test";
 import { fakeApi, FIXTURE_AT, itemDetail, startWebServer } from "./web-server.ts";
 
 const INTERNAL = "test-only-reader-internal-token-123456";
@@ -105,6 +106,13 @@ async function checkOpenWall(read: ReadPage, calls: ReturnType<typeof fixture>["
       assert.doesNotMatch(html, /不显示的样例信源|不显示的第三条样例|正文机密标记/);
     }
     if (path.startsWith("/register")) assert.match(html, /AB-CDEF-GHJK/);
+    // The application points to the formal pages, each with its version, before anything is sent: above the first button.
+    if (path.startsWith("/apply")) {
+      const notice = html.indexOf('href="/privacy"');
+      assert.ok(notice !== -1 && html.indexOf('href="/terms"') > notice, "both formal pages are linked");
+      assert.match(html.slice(notice, html.indexOf("发送验证码")), /fixture-privacy[\s\S]*fixture-terms/);
+      assert.ok(html.indexOf("发送验证码") > notice, "the notice comes before the first submit");
+    }
     if (path.startsWith("/join") || path.startsWith("/apply") || path.startsWith("/register") || path === "/login") {
       assert.equal(result.headers.get("X-Robots-Tag"), "noindex, nofollow");
     }
@@ -210,4 +218,117 @@ test("reader wall production HTTP and closed-wall cache behavior", async t => {
   const article = await fetch(publicWeb.origin + "/items/a");
   assert.match(await article.text(), /正文机密标记/);
   assert.ok(closed.calls.every(call => call.token === null && call.path !== "/api/reader/session"));
+});
+
+// A phone (393 wide) is offered the formal pages before it leaves an address or a card, registers with the
+// optional tracking off, and finds the way out of the modules' back office, which has no sidebar there.
+// Chromium and WebKit both: what is checked is the keyboard path, not how a tap target looks.
+test("on a phone the formal pages come first, tracking stays optional, and the module back office can be left", async t => {
+  const writes: Array<{ path: string; body: unknown }> = [];
+  // The fixture keeps no session of its own: the sign-out is what closes the back office.
+  let adminGone = false;
+  const api = fakeApi(async (url, res, req) => {
+    const path = url.pathname;
+    if (req.method === "POST") {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const text = Buffer.concat(chunks).toString("utf8");
+      writes.push({ path, body: text ? JSON.parse(text) : null });
+      if (path === "/api/auth/logout") { adminGone = true; res.statusCode = 303; res.setHeader("Location", "/"); return res.end(); }
+      if (path === "/api/reader/otp/send") { res.statusCode = 204; return res.end(); }
+      if (path === "/api/reader/otp/verify") return { ticket: "t".repeat(43), expiresAt: FIXTURE_AT };
+      if (path === "/api/reader/register") { res.statusCode = 201; return { status: "active", child_invites: [] }; }
+      return undefined;
+    }
+    if (adminGone && (path === "/api/admin/page-access" || path === "/api/admin/me")) { res.statusCode = 401; return res.end(JSON.stringify({ code: "unauthorized" })); }
+    if (path === "/api/reader/session") return { loggedIn: false, status: null, nickname: null, needsProfile: false, terms_version: "fixture-terms", privacy_version: "fixture-privacy" };
+    if (path === "/api/reader/invite/check") return { valid: true, bound_email: false };
+    if (path === "/api/admin/page-access") return { name: "站长" };
+    // The api's sign-in entrance: a signed-out visitor goes on to the back office's password page.
+    if (path === "/api/auth/login" && req.method === "GET") { res.statusCode = 302; res.setHeader("Location", `/admin/login?${url.searchParams.toString()}`); return res.end(); }
+    if (path === "/api/admin/me") return { csrf: "fixture-csrf" };
+    if (path.startsWith("/api/admin/reader-applications")) return { applications: [] };
+    return undefined;
+  });
+  const web = await startWebServer(api, { READER_WALL_ENABLED: "true", READER_INTERNAL_TOKEN: INTERNAL });
+  t.after(() => web.stop());
+  for (const engine of [chromium, webkit]) {
+    adminGone = false;
+    const browser = await engine.launch(engine === chromium ? { channel: "chromium" } : {});
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
+    const verify = async () => {
+      await page.locator('input[name="email"]').fill("reader@example.org");
+      await page.getByRole("button", { name: "发送验证码" }).click();
+      await page.locator('input[name="code"]').fill("123456");
+      await page.getByRole("button", { name: "验证邮箱" }).click();
+    };
+
+    // The application: the address step and the card step each offer both formal pages, with their versions, above their button.
+    await page.goto(`${web.origin}/apply`);
+    const offered = async (button: string) => {
+      const formal = page.locator('form a[href="/privacy"], form a[href="/terms"]');
+      await expect(formal).toHaveCount(2);
+      assert.match(await page.locator("form").innerText(), /fixture-privacy[\s\S]*fixture-terms/);
+      const bottoms = await formal.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().bottom));
+      const submit = (await page.getByRole("button", { name: button }).boundingBox())!;
+      assert.ok(bottoms.every((bottom) => bottom <= submit.y), `${button} sits below the notice`);
+    };
+    await offered("发送验证码");
+    // The entry opens the formal page itself, beside the form; nothing typed is lost.
+    const [privacy] = await Promise.all([page.context().waitForEvent("page"), page.locator('form a[href="/privacy"]').click()]);
+    await privacy.waitForLoadState("domcontentloaded");
+    assert.equal(new URL(privacy.url()).pathname, "/privacy");
+    await privacy.close();
+    await verify();
+    await expect(page.getByRole("button", { name: "提交名片" })).toBeVisible();
+    await offered("提交名片");
+
+    // The registration names the version it records; tracking is off unless chosen, and off it registers.
+    await page.goto(`${web.origin}/register?code=AB-CDEF-GHJK`);
+    await page.getByRole("button", { name: "继续" }).click();
+    await verify();
+    await expect(page.getByRole("button", { name: "入座" })).toBeVisible();
+    assert.match(await page.locator("fieldset").innerText(), /《使用规则》（fixture-terms 版）[\s\S]*《隐私说明》（fixture-privacy 版）/);
+    assert.equal(await page.locator('input[name="tracking"]').isChecked(), false);
+    for (const [name, value] of [["name", "读者"], ["company", "公司"], ["job_title", "职位"], ["wechat", "联系人"]]) {
+      await page.locator(`input[name="${name}"]`).fill(value!);
+    }
+    await page.locator('input[name="terms"]').check();
+    await page.locator('input[name="privacy"]').check();
+    const beforeRegistration = writes.length;
+    await page.getByRole("button", { name: "入座" }).click();
+    const registration = () => writes.slice(beforeRegistration).find((write) => write.path === "/api/reader/register")?.body as Record<string, unknown> | undefined;
+    await expect.poll(registration).toBeTruthy();
+    assert.deepEqual([registration()!.terms_version, registration()!.privacy_version, registration()!.tracking_consent], ["fixture-terms", "fixture-privacy", false]);
+    // The page then goes on to where the visitor was headed (the wall asks this signed-out fixture to sign in): that
+    // navigation must land before the next one is asked for, or in WebKit it lands on top of it.
+    await page.waitForURL((url) => new URL(url).pathname !== "/register", { waitUntil: "load" });
+
+    // The modules' back office on a phone: the account button at the end of the bar is the way out, by keyboard too.
+    await page.goto(`${web.origin}/admin/reader-applications`);
+    await expect(page.getByRole("heading", { name: "申请审批" })).toBeVisible();
+    const account = page.getByRole("button", { name: "账号" });
+    await expect(account).toBeVisible();
+
+    // A desktop window reads the sidebar instead: the name and the same way out sit in its footer.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator("aside").getByRole("button", { name: "退出登录" })).toBeVisible();
+    await expect(account).toBeHidden();
+    await page.setViewportSize({ width: 393, height: 852 });
+
+    await account.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "退出登录" })).toBeFocused();
+    const beforeSignOut = writes.length;
+    await page.keyboard.press("Enter");
+    // The plain form posts and the browser leaves the back office (the wall then asks the anonymous visitor to sign in).
+    await page.waitForURL((url) => new URL(url).pathname !== "/admin/reader-applications", { waitUntil: "load" });
+    assert.deepEqual(writes.slice(beforeSignOut).map((write) => [write.path, write.body]), [["/api/auth/logout", null]]);
+    // The page asked for is closed now: its address asks for the password again, and says where it will return.
+    await page.goto(`${web.origin}/admin/reader-applications`);
+    await expect(page.locator("#password")).toBeVisible();
+    assert.equal(new URL(page.url()).searchParams.get("return"), "/admin/reader-applications");
+    await browser.close();
+  }
 });

@@ -3,11 +3,10 @@ import { ADMIN, SITE } from "@aihot/site";
 import { Await, data, NavLink, Outlet, useLocation, useNavigation, type ShouldRevalidateFunction } from "react-router";
 import type { Route } from "./+types/layout";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
-import { IconUser } from "../../components/icons";
 import { NavigationProgress } from "../../components/shell/Chrome";
-import { Menu, menuItemClass } from "../../components/ui/Menu";
 import type { AdminMe, AdminNavCounts } from "@aihot/contracts/admin";
 import { Toaster } from "../../features/admin/toast";
+import { AccountMenu, SignOutForm } from "../../features/admin/AccountMenu";
 import { adminGet } from "../../lib/admin.server";
 
 interface AdminNavEntry {
@@ -114,9 +113,7 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
             <span className="truncate">{me.name}</span>
             {me.dev && <span className="rounded-mark bg-amber/15 px-1.5 text-[11px] font-medium text-amber">开发</span>}
           </div>
-          <form method="post" action="/api/auth/logout" className="mt-1.5">
-            <button type="submit" className="text-ink-4 hover:text-ink-2">退出登录</button>
-          </form>
+          <SignOutForm className="mt-1.5" buttonClassName="text-ink-4 hover:text-ink-2" />
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
@@ -128,16 +125,7 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
             {me.dev && <span className="rounded-mark bg-amber/15 px-1.5 text-[11px] font-medium text-amber">开发</span>}
             {/* Phones have no sidebar: who is signed in, and the way out, sit at the end of the bar. */}
             <div className="-mr-2 ml-auto">
-              <Menu label="账号" trigger={<IconUser size={18} />}>
-                {() => (
-                  <>
-                    <div className="max-w-[240px] truncate px-3 py-2 text-[12.5px] text-ink-3">{me.name}</div>
-                    <form method="post" action="/api/auth/logout">
-                      <button type="submit" role="menuitem" className={menuItemClass}>退出登录</button>
-                    </form>
-                  </>
-                )}
-              </Menu>
+              <AccountMenu name={me.name} />
             </div>
           </div>
           <nav className="scrollbar-none flex gap-1 overflow-x-auto px-3 py-2">

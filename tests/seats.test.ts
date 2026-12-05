@@ -332,6 +332,8 @@ test("a party account keeps its seat and card after the press, and the seat rule
   await sql`INSERT INTO sources (id, name, kind, tier, participation_mode) VALUES (${party}, 'Party account', 'json_list', 'T2', 'editorial')`;
   installModules([{ name: "test-seats", independentSelectedSources: [party] }]);
   try {
+    // Counted against what the database copy already held: rows other runs left in the template are not this file's.
+    const holderlessBefore = await factsWithoutHolder(new Date());
     const [story] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, ${`Party-story-${T}`}) RETURNING id`;
     const [launch] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`party-launch-${T}`}, ${story!.id}, 'Launch') RETURNING id`;
     const [word] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`party-word-${T}`}, ${story!.id}, 'Word') RETURNING id`;
@@ -344,21 +346,22 @@ test("a party account keeps its seat and card after the press, and the seat rule
 
     // The seats the settling wrote are the ones the dry run (scripts/reseat-all.ts) computes, the folded Weibo
     // posts of the earlier tests included: nothing reads as a drift, and no fact that should hold a seat lacks one.
+    const mine = [MEDIA, OFFICIAL, WEIBO, WEIBO_PAGE, X, party];
     const drift = async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- SEAT_COLUMNS 的 storyPress 联合类型让泛型推导不可赋值
       const rows = await sql<any[]>`
         SELECT p.fact_id, ${SEAT_COLUMNS} FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
-        WHERE p.fact_id IS NOT NULL`;
+        WHERE p.fact_id IS NOT NULL AND p.source_id IN ${sql(mine)}`;
       const byFact = new Map<number, Array<SeatRow & { fact_id: number; storyPress?: boolean }>>();
       for (const { fact_id, ...row } of rows) byFact.set(fact_id, [...(byFact.get(fact_id) ?? []), row]);
       return [...byFact].flatMap(([factId, reports]) => seatDrift(reports).map((report) => `${factId}:${report.article_id}`));
     };
     assert.deepEqual(await drift(), []);
-    assert.equal(await factsWithoutHolder(new Date()), 0, "a fact whose only selected reports fold holds no seat by rule");
+    assert.equal(await factsWithoutHolder(new Date()), holderlessBefore, "a fact whose only selected reports fold holds no seat by rule");
     // A seat gone missing is found both ways.
     await sql`UPDATE publications SET seat = false WHERE article_id = ${post}`;
     assert.deepEqual(await drift(), [`${word!.id}:${post}`]);
-    assert.equal(await factsWithoutHolder(new Date()), 1);
+    assert.equal(await factsWithoutHolder(new Date()), holderlessBefore + 1);
     await sql`UPDATE publications SET seat = true WHERE article_id = ${post}`;
   } finally {
     installModules([]);

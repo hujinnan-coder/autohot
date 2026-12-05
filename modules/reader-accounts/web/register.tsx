@@ -5,16 +5,11 @@ import type { Screen } from "@aihot/web/components/shell/screens";
 import { buttonClass } from "@aihot/web/components/ui/Controls";
 import { apiGet } from "@aihot/web/lib/api.server";
 import { readerReturn } from "@aihot/web/lib/reader-wall";
-import { EmailStep, errorCode, Field, noteReaderSession, Notice, ProfileFields, profileFrom, readerError, readerMeta, ReaderPage, readerRequest, ReferrerField, textLink, useReaderAction, withReturn } from "./components.tsx";
+import { type ConsentVersions, EmailStep, errorCode, Field, noteReaderSession, Notice, ProfileFields, profileFrom, readerError, readerMeta, ReaderPage, readerRequest, ReferrerField, textLink, useReaderAction, withReturn } from "./components.tsx";
 
 export { headers } from "./components.tsx";
 export const handle: Screen = { name: "凭邀请码入座", standalone: true };
 export const meta = () => readerMeta("凭邀请码入座");
-
-interface ConsentVersions {
-  terms_version: string;
-  privacy_version: string;
-}
 
 const invalidInvite = "这枚邀请码已经失效，它只有三天有效期。向发码的人再要一枚，或者留一张名片。";
 
@@ -77,12 +72,13 @@ function Registration({ code, returnTo, initialVersions }: { code: string; retur
         <form method="post" onSubmit={register} className="card space-y-4 p-5 lg:p-6">
           <ProfileFields />
           <ReferrerField />
+          {/* Each page is named with the version this registration records, the one the page itself states. */}
           <fieldset key={`${versions.terms_version}/${versions.privacy_version}`} className="space-y-3 border-t border-line pt-4 text-[13px] leading-relaxed text-ink-2">
             <label className="flex items-start gap-2"><input type="checkbox" name="terms" required className="mt-1 accent-accent" />
-              <span>我已阅读并同意<Link to="/terms" target="_blank" rel="noopener noreferrer" className={textLink}>《{POLICY.terms.name}》</Link></span>
+              <span>我已阅读并同意<Link to="/terms" target="_blank" rel="noopener noreferrer" className={textLink}>《{POLICY.terms.name}》</Link>（{versions.terms_version} 版）</span>
             </label>
             <label className="flex items-start gap-2"><input type="checkbox" name="privacy" required className="mt-1 accent-accent" />
-              <span>我已阅读并同意<Link to="/privacy" target="_blank" rel="noopener noreferrer" className={textLink}>《隐私说明》</Link></span>
+              <span>我已阅读并同意<Link to="/privacy" target="_blank" rel="noopener noreferrer" className={textLink}>《隐私说明》</Link>（{versions.privacy_version} 版）</span>
             </label>
             <label className="flex items-start gap-2"><input type="checkbox" name="tracking" className="mt-1 accent-accent" />
               <span>允许记录我的浏览行为，用来定制早晚报，也让我们知道大家关心什么（随时可以在「我的」里关闭、导出或清空；不勾选也能正常使用）</span>

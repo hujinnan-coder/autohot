@@ -1,11 +1,21 @@
 import { useState, type FormEvent } from "react";
+import { useLoaderData, type LoaderFunctionArgs } from "react-router";
 import type { Screen } from "@aihot/web/components/shell/screens";
 import { buttonClass } from "@aihot/web/components/ui/Controls";
-import { EmailStep, errorCode, inputClass, Notice, ProfileFields, profileFrom, readerError, readerMeta, ReaderPage, readerRequest, ReferrerField, useReaderAction } from "./components.tsx";
+import { apiGet } from "@aihot/web/lib/api.server";
+import { type ConsentVersions, EmailStep, errorCode, inputClass, Notice, PolicyLinks, ProfileFields, profileFrom, readerError, readerMeta, ReaderPage, readerRequest, ReferrerField, useReaderAction } from "./components.tsx";
 
 export { headers } from "./components.tsx";
 export const handle: Screen = { name: "留一张名片", standalone: true };
 export const meta = () => readerMeta("留一张名片");
+
+/** The versions of the formal pages the notice points to: the same read a registration records its consent from. */
+export async function loader({ request }: LoaderFunctionArgs) {
+  const { terms_version, privacy_version } = await apiGet<ConsentVersions>("/api/reader/session", {
+    headers: { cookie: request.headers.get("cookie") ?? "" }, signal: request.signal,
+  });
+  return { versions: { terms_version, privacy_version } };
+}
 
 // 开通邮件通道后改为 true。
 const MAIL_LIVE = false;
@@ -15,10 +25,13 @@ const successCopy = MAIL_LIVE
 const duplicateCopy = "这个邮箱的名片已经在案头了，不必再递一张。";
 
 export default function ApplyPage() {
+  const { versions } = useLoaderData<typeof loader>();
   const [verified, setVerified] = useState<{ email: string; ticket: string } | null>(null);
   const [done, setDone] = useState(false);
   const [email, setEmail] = useState("");
   const { busy, message, run } = useReaderAction();
+  // The formal pages come before anything is left here: the address first, then the card.
+  const notice = <>提交前请先阅读<PolicyLinks versions={versions} />。</>;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -39,12 +52,13 @@ export default function ApplyPage() {
           </label>
           <ReferrerField />
           <Notice>{message}</Notice>
+          <p className="text-[13px] leading-relaxed text-ink-3">{notice}</p>
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={busy} className={buttonClass("primary", "lg")}>提交名片</button>
             <button type="button" disabled={busy} className={buttonClass()} onClick={() => setVerified(null)}>重新验证邮箱</button>
           </div>
         </form>
-      ) : <EmailStep application initialEmail={email} complete={async (address, code) => {
+      ) : <EmailStep application initialEmail={email} notice={notice} complete={async (address, code) => {
         const { ticket } = await readerRequest<{ ticket: string }>("/otp/verify", "POST", { email: address, code });
         setEmail(address);
         setVerified({ email: address, ticket });

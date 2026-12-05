@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { Link } from "react-router";
 import { READER_PAGE_HEADERS, type ReaderPreview } from "@aihot/contracts/reader";
-import { SITE } from "@aihot/site";
+import { POLICY, SITE } from "@aihot/site";
 import { Wordmark } from "@aihot/site/brand/Logo.tsx";
 import { buttonClass } from "@aihot/web/components/ui/Controls";
 import { fullDateTime } from "@aihot/web/lib/format";
@@ -14,6 +14,26 @@ export const PENDING = "名片已收下，等待确认";
 export const inputClass = "mt-2 min-h-11 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-[16px] text-ink outline-none focus:border-accent lg:text-[14px]";
 export const textLink = "font-medium text-accent-ink underline underline-offset-4 dark:text-accent";
 export const withReturn = (path: string, returnTo: string) => `${path}?${new URLSearchParams({ return: returnTo })}`;
+
+/** The versions of the two formal pages (/terms, /privacy): what a registration records its consent against. */
+export interface ConsentVersions {
+  terms_version: string;
+  privacy_version: string;
+}
+
+/**
+ * The formal pages, each with the version the reader is held to — read before leaving personal data, never a draft.
+ * The links open beside the form, so what was typed is still there when the reader comes back.
+ */
+export function PolicyLinks({ versions }: { versions: ConsentVersions }) {
+  return (
+    <>
+      <Link to="/privacy" target="_blank" rel="noopener noreferrer" className={textLink}>《隐私说明》</Link>（{versions.privacy_version} 版）
+      {" 与 "}
+      <Link to="/terms" target="_blank" rel="noopener noreferrer" className={textLink}>《{POLICY.terms.name}》</Link>（{versions.terms_version} 版）
+    </>
+  );
+}
 
 // The browser can discard an expired cookie before the server sees it. The tab only keeps
 // enough information to show the relogin message, and never uses it to grant access.
@@ -116,13 +136,15 @@ export function useReaderAction() {
   return { busy, message, run };
 }
 
-export function EmailStep({ complete, bound = false, application = false, button = "验证邮箱", initialEmail = "", errorMessage = readerError }: {
+export function EmailStep({ complete, bound = false, application = false, button = "验证邮箱", initialEmail = "", errorMessage = readerError, notice }: {
   complete: (email: string, code: string) => Promise<void>;
   bound?: boolean;
   application?: boolean;
   button?: string;
   initialEmail?: string;
   errorMessage?: (error: unknown) => string;
+  /** Read before the first submit (the application: the formal pages); placed above the buttons. */
+  notice?: ReactNode;
 }) {
   const [email, setEmail] = useState(initialEmail);
   const [challenge, setChallenge] = useState(0);
@@ -149,6 +171,7 @@ export function EmailStep({ complete, bound = false, application = false, button
       {bound && <p className="text-[13px] text-ink-3">此邀请码绑定了邮箱</p>}
       {sent && <Field key={challenge} label="验证码" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />}
       <Notice>{message}</Notice>
+      {notice && <div className="text-[13px] leading-relaxed text-ink-3">{notice}</div>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={buttonClass("primary", "lg")} disabled={busy}>{sent ? button : "发送验证码"}</button>
         {sent && (

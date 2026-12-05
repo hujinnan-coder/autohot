@@ -1,11 +1,13 @@
 // The back office's shell for the modules' admin pages (ModulePage.admin): its own sidebar, listing those pages by
-// their nav names, instead of the site's. Only the admins a site module names get past its loader; everyone else
-// gets the site's 404. The engine's own admin pages keep their layout (layout.tsx).
+// their nav names, instead of the site's. Only the admins a site module names get past its loader; a signed-out
+// visitor is sent to the sign-in page and everyone else gets the site's 404. The engine's own admin pages keep
+// their layout (layout.tsx); both sign out the same way.
 import { data, Link, NavLink, Outlet, useNavigation } from "react-router";
 import { SITE } from "@aihot/site";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
 import { MODULES } from "@aihot/site/modules";
 import { NavigationProgress } from "../../components/shell/Chrome";
+import { AccountMenu, SignOutForm } from "../../features/admin/AccountMenu";
 import { adminPageAccess, GRAY_HEADERS } from "../../lib/admin.server";
 
 /** The sidebar: every admin page without parameters in its address, in the order the site lists its modules. */
@@ -44,6 +46,7 @@ export default function ModuleAdminLayout({ loaderData }: { loaderData: { name: 
         </nav>
         <div className="mt-3 border-t border-line px-2 pt-3 text-[12.5px]">
           <div className="truncate text-ink-3">{loaderData.name}</div>
+          <SignOutForm className="mt-1.5" buttonClassName="text-ink-4 hover:text-ink-2" />
           <Link to="/" className="mt-1.5 inline-block text-ink-4 transition-colors hover:text-ink-2">{back}</Link>
         </div>
       </aside>
@@ -52,6 +55,8 @@ export default function ModuleAdminLayout({ loaderData }: { loaderData: { name: 
           <div className="flex items-center gap-2 pl-4 pr-2">
             {brand}
             <Link to="/" className="ml-auto inline-flex min-h-11 items-center px-2 text-[13px] text-ink-3">{back}</Link>
+            {/* Phones have no sidebar: the account button at the end of the bar is the way out. */}
+            <AccountMenu name={loaderData.name} />
           </div>
           {NAV.length > 1 && (
             <nav className="scrollbar-none flex gap-1 overflow-x-auto px-3 pb-2">
