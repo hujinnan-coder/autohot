@@ -353,8 +353,8 @@ function spokenTime(time: string): string {
  * 日期一律是这一期、这一页内容的日期，不是今天的日期。换行业时把里面的说法一起换掉。
  */
 export const SEO_TITLES = {
-  /** 热点榜（/hot）。 */
-  hot: `${withSubject("热点榜")}：今日热门事件排行`,
+  /** 热点（/hot）。 */
+  hot: "热点：今日热门事件排行",
   /** 全部动态（/all），不含搜索和筛选结果。 */
   all: `${subjectAfter("最新", "动态")}：实时更新`,
   /** Agent 接入页（/agent）。 */
