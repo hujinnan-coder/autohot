@@ -27,6 +27,30 @@ type Handler = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
 class BadRequest extends Error {}
 
+// The kinds of browser a Content-Security-Policy report is worth telling apart: a crawler's, then one embedded in an
+// app (before the engine it shares with other apps' and with desktop browsers'), then by engine. Coarse on purpose, and
+// read off names every such browser puts in its user agent: a report says what kind of visitor saw a violation, not who.
+const REPORT_BROWSERS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/bot|spider|crawl|slurp|scan|headless|preview/i, "bot"],
+  [/MicroMessenger/, "wechat"],
+  [/Lark|Feishu/i, "feishu"],
+  [/DingTalk/i, "dingtalk"],
+  [/QQBrowser|MQQBrowser/i, "qq"],
+  [/baiduboxapp|BIDUBrowser/i, "baidu"],
+  [/UCBrowser/i, "uc"],
+  [/Quark/i, "quark"],
+  [/Weibo/i, "weibo"],
+  [/Edg\//, "edge"],
+  [/Firefox\/|FxiOS\//, "firefox"],
+  [/Chrome\/|CriOS\//, "chrome"],
+  [/Safari\//, "safari"],
+];
+const REPORT_SYSTEMS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/iPhone|iPad|iPod/, "ios"], [/Android/, "android"], [/Mac OS X/, "macos"], [/Windows/, "windows"], [/Linux/, "linux"],
+];
+function reportBrowser(userAgent = ""): string { return REPORT_BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1] ?? "other"; }
+function reportSystem(userAgent = ""): string { return REPORT_SYSTEMS.find(([pattern]) => pattern.test(userAgent))?.[1] ?? "other"; }
+
 export function siteHandler(fn: Handler): Handler {
   return async (req, reply) => {
     try {
@@ -70,7 +94,9 @@ export function registerSite(app: FastifyInstance) {
   );
 
   // Browsers post a page's Content-Security-Policy violations here (apps/web/app/lib/csp.ts). Each is one
-  // log line, short and without the page's query: a report is whatever the visitor's browser says it is.
+  // log line, short and without the page's query: a report is whatever the visitor's browser says it is. It names the
+  // host the page came from and the kind of browser that sent it, never the user agent itself: a page served by another
+  // host, or an app's built-in browser, is where a violation the site's own pages never make comes from.
   app.addContentTypeParser("application/csp-report", { parseAs: "string" }, (_req, body, done) => done(null, body));
   app.post("/api/site/csp-report", { bodyLimit: 16 * 1024 }, async (req, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -81,9 +107,12 @@ export function registerSite(app: FastifyInstance) {
     if (!report || typeof report !== "object") return reply.code(400).send();
     const r = report as Record<string, unknown>;
     let page: string | undefined;
-    try { page = text(new URL(String(r["document-uri"])).pathname, 300); } catch { page = undefined; }
+    let host: string | undefined;
+    try { const document = new URL(String(r["document-uri"])); page = text(document.pathname, 300); host = text(document.hostname, 200); } catch { page = undefined; }
+    const userAgent = String(req.headers["user-agent"] ?? "");
     req.log.warn({
-      directive: text(r["effective-directive"], 60), blocked: text(r["blocked-uri"], 200), page, source: text(r["source-file"], 200),
+      directive: text(r["effective-directive"], 60), blocked: text(r["blocked-uri"], 200), page, host,
+      browser: reportBrowser(userAgent), os: reportSystem(userAgent), source: text(r["source-file"], 200),
       line: Number(r["line-number"]) || undefined, disposition: text(r.disposition, 10), status: Number(r["status-code"]) || undefined,
     }, "csp.violation");
     return reply.code(204).send();

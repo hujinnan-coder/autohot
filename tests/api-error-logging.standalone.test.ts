@@ -134,10 +134,40 @@ test("a Content-Security-Policy report becomes one short log line without the pa
   const first = violations[0];
   assert.ok(first.reqId && first.method === "POST" && first.path === "/api/site/csp-report");
   assert.equal(first.level, 40, "a warning, not an error: the site still works while it is only reported");
-  assert.deepEqual({ directive: first.directive, blocked: first.blocked, page: first.page, source: first.source, line: first.line, disposition: first.disposition, status: first.status },
-    { directive: "script-src-elem", blocked: "inline", page: "/items/abc", source: "https://example.test/items/abc", line: 42, disposition: "report", status: 200 });
+  assert.deepEqual({ directive: first.directive, blocked: first.blocked, page: first.page, host: first.host, browser: first.browser, os: first.os, source: first.source, line: first.line, disposition: first.disposition, status: first.status },
+    { directive: "script-src-elem", blocked: "inline", page: "/items/abc", host: "example.test", browser: "other", os: "other", source: "https://example.test/items/abc", line: 42, disposition: "report", status: 200 });
   assert.deepEqual(Object.keys(first).filter((key) => !["level", "time", "pid", "hostname", "method", "path", "reqId"].includes(key)).sort(),
-    ["blocked", "directive", "disposition", "line", "msg", "page", "source", "status"], "nothing else from the report is logged");
+    ["blocked", "browser", "directive", "disposition", "host", "line", "msg", "os", "page", "source", "status"], "nothing else from the report or the request is logged");
   assert.ok(violations.slice(1).every((record) => record.directive === "img-src" && record.page === "/hot" && record.blocked === "https://ads.example/1.png"));
   assert.ok(!result.stdout.includes("private-query"));
+});
+
+test("a Content-Security-Policy report names the page's host and the kind of browser that sent it, never the user agent", () => {
+  const script = `
+    import assert from "node:assert/strict";
+    import { buildApp } from ${JSON.stringify(new URL("../apps/api/src/app.ts", import.meta.url).href)};
+    const app = await buildApp();
+    const send = (ip, userAgent, documentUri) => app.inject({ method: "POST", url: "/api/site/csp-report",
+      headers: { "content-type": "application/csp-report", "x-real-ip": ip, "user-agent": userAgent },
+      payload: JSON.stringify({ "csp-report": { "document-uri": documentUri, "effective-directive": "script-src", "blocked-uri": "eval", "line-number": 85 } }) });
+    // A page carried by a translator's host in an app's built-in browser, then in a desktop app's, a crawler's on the site's own page, and a report with no page.
+    assert.equal((await send("203.0.113.7", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.44(0x18002c2f) NetType/WIFI Language/zh_CN", "https://www-autohot-tech.translate.goog/?_x_tr_sl=auto")).statusCode, 204);
+    assert.equal((await send("203.0.113.8", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 Lark/7.20.0 LarkLocale/zh_CN", "https://www.autohot.tech/hot")).statusCode, 204);
+    assert.equal((await send("203.0.113.9", "Mozilla/5.0 (compatible; Bytespider; spider-feedback@example.com)", "https://www.autohot.tech/story/abc?page=2")).statusCode, 204);
+    assert.equal((await send("203.0.113.10", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", "")).statusCode, 204);
+    await app.close();
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 15000,
+    env: { ...process.env, DATABASE_URL: "postgres://127.0.0.1/aihot_logging_test", AIHOT_CREDENTIALS_DIR: "/nonexistent-test-credentials", LOG_LEVEL: "info" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const records = result.stdout.trim().split("\n").map((line) => JSON.parse(line)).filter((record) => record.msg === "csp.violation");
+  assert.deepEqual(records.map((record) => [record.host, record.page, record.browser, record.os]), [
+    ["www-autohot-tech.translate.goog", "/", "wechat", "ios"],
+    ["www.autohot.tech", "/hot", "feishu", "android"],
+    ["www.autohot.tech", "/story/abc", "bot", "other"],
+    [undefined, undefined, "safari", "macos"],
+  ]);
+  for (const part of ["MicroMessenger", "Bytespider", "spider-feedback", "AppleWebKit", "_x_tr_sl"]) assert.ok(!result.stdout.includes(part), part);
 });
