@@ -118,6 +118,9 @@ function rejectionDetail(body: string): { code: string; message: string } {
 // https://github.com/anomalyco/opencode/blob/8c173a8f3805d8e749d44311054b07e37a1b2ce1/packages/ai/src/provider-error.ts (GoUsageLimitError).
 /** Account or spending refusals, shared by live requests and their saved alert evidence. */
 export function providerAccessRefused(service: string, error: string): boolean {
+  // Dajiala answers 200 and reports in a code of its own: 20001 is its balance used up (providers/dajiala.ts), which
+  // every later request meets until the account is topped up. Its other codes are about one account or article.
+  if (service === "dajiala" && /^dajiala \S+ code 20001(?::|$)/.test(error)) return true;
   const http = /(?:^| )HTTP (\d{3})(?:: ?| )([\s\S]*)$/.exec(error);
   if (!http) return false;
   const status = Number(http[1]);
