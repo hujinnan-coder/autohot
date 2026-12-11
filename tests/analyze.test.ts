@@ -255,6 +255,17 @@ test("the prefilter's BLOCK stops everything; UNKNOWN with material goes on like
   assert.deepEqual(calls("BARE"), []);
 });
 
+test("a weibo post whose real link is still the profile placeholder scores but does not enter 精选; a resolved link does", async () => {
+  // weibopage 补链只解首屏约 10 帖：挂着博主主页兜底链接的条目读者点不开，不能进精选。
+  const pendingId = await article("PENDINGW", { url: `https://m.weibo.cn/u/1744309167?weibo_post=abc${T}#` });
+  const pending = await analyzeArticle(pendingId);
+  assert.equal(pending!.output!.selected, false, "分数照打，兜底链接挡精选");
+  assert.notEqual(pending!.output!.score, null);
+  const resolvedId = await article("RESOLVEDW", { url: "https://m.weibo.cn/status/5374938321257005" });
+  const resolved = await analyzeArticle(resolvedId);
+  assert.equal(resolved!.output!.selected, true, "补链后按分数照常精选");
+});
+
 test("a feed summary alone: the article page is fetched first, then the whole article is judged", async () => {
   const id = await article("THIN", { bodyText: null, bodyStatus: "pending", excerpt: `THIN: a short feed summary (${T}).` });
   // The queue sends it to extraction although its source does not ask for full text (the sweep does
