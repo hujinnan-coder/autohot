@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
-import { detachFromFact, requestRegroup } from "@aihot/backend/events/corrections";
+import { detachFromFact, moveToFact, requestRegroup } from "@aihot/backend/events/corrections";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { consolidate, linkRelatedStories, liveStory } from "@aihot/backend/events/consolidate";
 import { groupArticle } from "@aihot/backend/events/group";
@@ -138,6 +138,39 @@ test("merging facts moves reports, roles, heat and attached posts, and an emptie
   for (const id of [moved, post]) assert.equal((await sql`SELECT 1 FROM story_signals WHERE story_id = ${into.story} AND article_id = ${id}`).length, 1, "heat follows");
   const [decision] = await sql<{ fact_id: number; story_id: number }[]>`SELECT fact_id, story_id FROM grouping_decisions WHERE article_id = ${post}`;
   assert.deepEqual([Number(decision!.fact_id), Number(decision!.story_id)], [into.fact, into.story], "recall finds the post's fact through its decision");
+});
+
+test("what the judge found about a report's sources moves with it when its fact merges, and adds to what the surviving fact held", async () => {
+  const into = await newFact();
+  const from = await newFact();
+  await member(into.fact, "primary");
+  const moved = await member(from.fact);
+  const upgraded = await member(from.fact);
+  await sql`UPDATE fact_articles SET fuller_source = true, restates_others = true WHERE fact_id = ${from.fact} AND article_id = ${moved}`;
+  await sql`UPDATE fact_articles SET fuller_source = true WHERE fact_id = ${from.fact} AND article_id = ${upgraded}`;
+  await sql`INSERT INTO fact_articles (fact_id, article_id, role, restates_others) VALUES (${into.fact}, ${upgraded}, 'mention', true)`;
+  assert.deepEqual(await mergeFactInto(from.fact, into.fact, "test", "grouping"), { moved: 2 });
+  const rows = await sql`SELECT article_id, role, fuller_source, restates_others FROM fact_articles WHERE fact_id = ${into.fact} AND article_id IN (${moved}, ${upgraded})`;
+  assert.deepEqual(rows.map((r) => [r.article_id, r.role, r.fuller_source, r.restates_others]).sort(),
+    [[moved, "report", true, true], [upgraded, "report", true, true]].sort(), "a moved report keeps its findings; one the surviving fact only mentioned arrives as a report with both sides' findings");
+  assert.equal((await sql`SELECT 1 FROM fact_articles WHERE fact_id = ${from.fact}`).length, 0);
+});
+
+test("an editor placing a report in a fact keeps what the judge found about its sources, the same fact included", async () => {
+  const into = await newFact();
+  const from = await newFact();
+  await member(into.fact, "primary");
+  const placed = await member(from.fact);
+  await sql`UPDATE fact_articles SET fuller_source = true WHERE article_id = ${placed}`;
+  // The target fact only mentioned the report, and had found it restating.
+  await sql`INSERT INTO fact_articles (fact_id, article_id, role, restates_others) VALUES (${into.fact}, ${placed}, 'mention', true)`;
+  const publicId = async (id: number) => (await sql<{ public_id: string }[]>`SELECT public_id FROM facts WHERE id = ${id}`)[0]!.public_id;
+  const rows = async () => (await sql`SELECT fact_id, manual, role, fuller_source, restates_others FROM fact_articles WHERE article_id = ${placed}`)
+    .map((r) => [Number(r.fact_id), r.manual, r.role, r.fuller_source, r.restates_others]);
+  await moveToFact(placed, await publicId(into.fact), "test", "test-editor");
+  assert.deepEqual(await rows(), [[into.fact, true, "report", true, true]], "the placement carries the findings from each row the report had");
+  await moveToFact(placed, await publicId(into.fact), "test", "test-editor");
+  assert.deepEqual(await rows(), [[into.fact, true, "report", true, true]], "placing it in the same fact again does not reset them");
 });
 
 test("a post regrouped elsewhere stays where it went when its old fact merges", async () => {

@@ -56,15 +56,18 @@ export async function moveToFact(id: string, factPublicId: string, reason: strin
     const [target] = await tx<{ id: number; story_id: number }[]>`
       SELECT f.id, f.story_id FROM facts f JOIN stories st ON st.id = f.story_id WHERE f.public_id = ${factPublicId} AND st.merged_into IS NULL`;
     if (!target) throw new Conflict("目标事实不存在，或它所在的事件已被合并");
-    const removed = await tx<{ fact_id: number; evidence: string | null }[]>`
-      DELETE FROM fact_articles WHERE article_id = ${id} AND (role IN ('primary', 'report') OR fact_id = ${target.id}) RETURNING fact_id, evidence`;
+    const removed = await tx<{ fact_id: number; evidence: string | null; fuller_source: boolean; restates_others: boolean }[]>`
+      DELETE FROM fact_articles WHERE article_id = ${id} AND (role IN ('primary', 'report') OR fact_id = ${target.id})
+      RETURNING fact_id, evidence, fuller_source, restates_others`;
     const facts = removed.map((r) => Number(r.fact_id)).filter((factId) => factId !== Number(target.id));
     const stories = facts.length
       ? (await tx<{ story_id: number }[]>`SELECT DISTINCT story_id FROM facts WHERE id = ANY(${facts}) AND story_id IS NOT NULL AND story_id <> ${target.story_id}`).map((r) => Number(r.story_id))
       : [];
     await tx`DELETE FROM grouping_overrides WHERE article_id = ${id}`;
-    await tx`INSERT INTO fact_articles (fact_id, article_id, role, evidence, manual, created_at)
-             VALUES (${target.id}, ${id}, 'report', ${removed.find((r) => r.evidence)?.evidence ?? null}, true, ${article.at})`;
+    // What the judge found about the report's sources is the report's own: it survives the editor's placement.
+    await tx`INSERT INTO fact_articles (fact_id, article_id, role, evidence, fuller_source, restates_others, manual, created_at)
+             VALUES (${target.id}, ${id}, 'report', ${removed.find((r) => r.evidence)?.evidence ?? null},
+                     ${removed.some((r) => r.fuller_source)}, ${removed.some((r) => r.restates_others)}, true, ${article.at})`;
     await tx`DELETE FROM story_signals WHERE article_id = ${id} AND story_id <> ${target.story_id}`;
     const [source] = await tx<{ id: string; signal_group_id: string | null }[]>`SELECT id, signal_group_id FROM sources WHERE id = ${article.source_id}`;
     await recordSignal(tx, target.story_id, id, source!, "editorial", article.at);

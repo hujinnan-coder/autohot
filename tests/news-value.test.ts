@@ -16,6 +16,10 @@
 // call lets the duplicate out; a report an editor took out still merges facts; the owner's post and
 // article show twice, or the post goes while the article is not shown; an independent source loses
 // its card; a revision brings back a report that stayed out.
+// A report the judge calls a retelling takes no card when it arrives, from its own fact's card or
+// another fact's, on a revision too, whatever its outlet; judged fuller and restating it is read as
+// retelling. Its findings stay on its membership row when it folds or its fact merges; a revision's
+// ruling carries the retelling finding only.
 import { embeddingsStub, stub, stubEmbedding, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -99,6 +103,8 @@ async function state(id: string) {
   return (await sql`SELECT a.selection_adds_value,a.selection_value_reason,a.grouping_status,p.selected,p.seat,p.eligible,p.fact_id
     FROM articles a JOIN publications p ON p.article_id=a.id WHERE a.id=${id}`)[0]!;
 }
+/** The judge's findings kept on a report's membership row. */
+const flags = (id: string) => sql`SELECT fuller_source, restates_others FROM fact_articles WHERE article_id = ${id}`;
 
 test("value output is required and boolean, never a silent approval", () => {
   const base = { query: "fact", decisions: [] };
@@ -176,6 +182,15 @@ test("a report with surer sources takes the card of the news it confirms; a mere
   assert.equal((await state(scoop.id)).fact_id, scoop.result.factId, "the scoop stays in the event as the first report");
   assert.equal(await cards([fuller, scoop.id]), 1, "one card for the news, the fuller one");
 
+  // 既判「更全」又判「转述」的稿子按转述读（站长 2026-12-02：转述他人信源的永远不换卡；12-08 一篇 50 分的微博稿
+  // 占过同事实四篇 58–60 分精选的卡）。换卡那一刻读到的是模型的两个判定，折叠后两个判定都留在它的成员行上。
+  selection = { addsValue: true, reason: "综合已有报道并补充了后续进展", fullerSource: true, restatesOthers: true };
+  const retelling = await report(text + "综合转述", "single", true, press);
+  const result2 = await groupArticle(retelling);
+  assert.deepEqual([result2.factId, result2.retired], [scoop.result.factId, undefined], "judged fuller and restating, it takes no card");
+  assert.deepEqual([(await state(retelling)).selected, await seatOf(fuller), (await state(fuller)).selected], [false, true, true], "it folds; the fuller account keeps the card");
+  assert.deepEqual((await flags(retelling))[0], { fuller_source: true, restates_others: true }, "both findings stay on its membership row");
+
   // 完整三连更替（站长小米例）：爆料 → 求证 → 当事方官宣，官宣最终持卡。
   const partySource = `${sourceId}-party-${tag()}`;
   await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${partySource},'Party','rss','T1','editorial','2100-01-01')`;
@@ -194,6 +209,155 @@ test("a report with surer sources takes the card of the news it confirms; a mere
   const [only] = detail.developments;
   assert.deepEqual([only!.track, only!.representative.id], ["party", announce], "the announcement holds the card (most-authority track)");
   assert.deepEqual(only!.chain.map((r) => [r.id, r.source.name]), [[scoop.id, "Press"], [fuller, "Press"]], "the route: the first report, then the fuller confirmation; the retelling added nothing and is left out");
+});
+
+test("a listed outlet the judge calls a retelling takes no card from the first report; its own account still does", async () => {
+  const text = family();
+  const press = `${sourceId}-press-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${press},'Press','rss','T2','editorial','2100-01-01'),
+    ('web-autohome-original','Listed outlet','rss','T2','editorial','2100-01-01') ON CONFLICT (id) DO NOTHING`;
+  const first = await report(text, "single", true, press);
+  const opened = await groupArticle(first);
+  assert.equal(opened.verdict, "new-story");
+  await releasedMinuteAgo(first);
+  relation = "SAME_OCCURRENCE";
+  selection = { addsValue: true, reason: "据首报综合", restatesOthers: true };
+  const retell = await report(text + "转述", "single", true, "web-autohome-original");
+  const result = await groupArticle(retell);
+  assert.deepEqual([result.factId, result.retired], [opened.factId, undefined], "a retelling takes no card, whatever its outlet");
+  assert.deepEqual([(await state(retell)).selected, (await state(first)).selected], [false, true], "the first report keeps the card");
+  assert.deepEqual((await flags(retell))[0], { fuller_source: false, restates_others: true }, "the finding stays on its membership row");
+  // 名单里的权威媒体自己的稿子压过普通来源的首报（站长 11-29：当事人 > 权威媒体 > 发布早）。
+  selection = { addsValue: true, reason: "向当事方求证得到确认" };
+  const own = await report(text + "求证", "single", true, "web-autohome-original");
+  const later = await groupArticle(own);
+  assert.deepEqual([later.factId, later.retired, (await state(own)).selected], [opened.factId, [first], true], "the outlet's own account takes the card");
+});
+
+test("a revised report the judge calls a retelling takes no card through its outlet's authority; once found, the finding stays with it", async () => {
+  const text = family();
+  const press = `${sourceId}-press-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${press},'Press','rss','T2','editorial','2100-01-01'),
+    ('web-autohome-original','Listed outlet','rss','T2','editorial','2100-01-01') ON CONFLICT (id) DO NOTHING`;
+  const first = await report(text, "single", true, press);
+  const opened = await groupArticle(first);
+  await releasedMinuteAgo(first);
+  relation = "SAME_OCCURRENCE";
+  selection = { addsValue: true, reason: "明确的新结果" };
+  // The outlet's report first stays under the selection threshold: it joins the fact under the first report's
+  // card without facing it, so with no finding about its sources. Its revision below passes and is judged.
+  const id = await report(text + "报道", "single", false, "web-autohome-original");
+  const joined = await groupArticle(id);
+  assert.deepEqual([joined.verdict, joined.factId, (await state(id)).selected, (await state(id)).fact_id, (await state(first)).selected],
+    ["same-fact", opened.factId, false, opened.factId, true], "fixture: the report sits in the fact under the first report's card");
+  const [article] = await sql`SELECT url, published_at FROM articles WHERE id = ${id}`;
+  for (const [revision, restates] of [[2, true], [3, false]] as const) {
+    const revised = text + (restates ? "补充了细节的转述" : "向当事方求证得到确认");
+    await upsertMaterial({ sourceId: "web-autohome-original", url: article!.url, title: revised, bodyText: revised,
+      bodyStatus: "ok", via: "fetch", publishedAt: article!.published_at });
+    await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,title_zh,summary_zh,category,score,selected,output)
+      VALUES(${id},${revision},'rule','pass',${revised},${revised},'tech',80,true,
+        ${sql.json({ scope: "single", fact: { title: revised, subject: text, action: "介绍", object: text } })})`;
+    selection = { addsValue: true, reason: restates ? "仍是转述" : "向当事方求证得到确认", restatesOthers: restates };
+    relation = "UNRELATED"; // The new value judgement cannot move its established identity.
+    const result = await groupArticle(id);
+    assert.deepEqual([result.verdict, result.factId], ["kept", opened.factId]);
+    assert.deepEqual([(await state(id)).selected, (await state(first)).selected], [false, true],
+      restates ? "a retelling takes no card" : "called a retelling once, it stays one (判过一次就保留)");
+    assert.deepEqual((await flags(id))[0], { fuller_source: false, restates_others: true }, "the finding is kept on its membership row");
+  }
+});
+
+test("a revision the judge calls fuller takes no card either: it keeps its fact and can only stay out", async () => {
+  const text = family();
+  const press = `${sourceId}-press-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${press},'Press','rss','T2','editorial','2100-01-01')`;
+  const first = await report(text, "single", true, press);
+  const opened = await groupArticle(first);
+  await releasedMinuteAgo(first);
+  relation = "SAME_OCCURRENCE";
+  selection = { addsValue: true, reason: "明确的新结果" };
+  // Under the selection threshold at first, as the report above: in the fact, not facing its card.
+  const id = await report(text + "报道", "single", false, press);
+  assert.equal((await groupArticle(id)).verdict, "same-fact");
+  const [article] = await sql`SELECT url, published_at FROM articles WHERE id = ${id}`;
+  const revised = text + "补充了独家细节";
+  await upsertMaterial({ sourceId: press, url: article!.url, title: revised, bodyText: revised, bodyStatus: "ok", via: "fetch", publishedAt: article!.published_at });
+  await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,title_zh,summary_zh,category,score,selected,output)
+    VALUES(${id},2,'rule','pass',${revised},${revised},'tech',80,true,
+      ${sql.json({ scope: "single", fact: { title: revised, subject: text, action: "介绍", object: text } })})`;
+  // The seat is not settled by a fuller-source claim alone (a late Weibo revision would win here and still
+  // fold there), so the revision's ruling reads no such claim — as before this finding was carried at all.
+  selection = { addsValue: true, reason: "补充了此前报道没有的信源", fullerSource: true };
+  relation = "UNRELATED";
+  const result = await groupArticle(id);
+  assert.deepEqual([result.verdict, result.factId, result.retired], ["kept", opened.factId, undefined]);
+  assert.deepEqual([(await state(id)).selected, (await state(first)).selected], [false, true], "the first report keeps the card");
+  assert.deepEqual((await flags(id))[0], { fuller_source: false, restates_others: false }, "no finding is written to the membership row");
+});
+
+/** A report's revision in words unlike its fact's other reports: grouping recalls no fact of its own. */
+async function reviseElsewhere(id: string, source: string, text: string) {
+  const [article] = await sql`SELECT url, published_at FROM articles WHERE id = ${id}`;
+  await upsertMaterial({ sourceId: source, url: article!.url, title: text, bodyText: text, bodyStatus: "ok", via: "fetch", publishedAt: article!.published_at });
+  await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,title_zh,summary_zh,category,score,selected,output)
+    VALUES(${id},2,'rule','pass',${text},${text},'tech',80,true,
+      ${sql.json({ scope: "single", fact: { title: text, subject: text, action: "介绍", object: text } })})`;
+}
+const unrecalledOwnFact = async (id: string, factId: number | null | undefined) => {
+  const [decision] = await sql<{ candidates: { id: number }[] }[]>`SELECT candidates FROM grouping_decisions WHERE article_id = ${id} AND verdict = 'kept' ORDER BY id DESC LIMIT 1`;
+  assert.equal(decision!.candidates.some((c) => c.id === factId), false, "fixture: the revision recalled no fact of its own");
+};
+
+test("a revision reads the retelling finding its membership row holds, though it recalled no fact of its own: its own fact's card", async () => {
+  const a = family(), c = family();
+  const press = `${sourceId}-press-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${press},'Press','rss','T2','editorial','2100-01-01'),
+    ('web-autohome-original','Listed outlet','rss','T2','editorial','2100-01-01') ON CONFLICT (id) DO NOTHING`;
+  relation = "SAME_OCCURRENCE";
+  selection = { addsValue: true, reason: "明确的新结果" };
+  const first = await report(a, "single", true, press);
+  const opened = await groupArticle(first);
+  await releasedMinuteAgo(first);
+  // Under the selection threshold at first, and judged a retelling: in the fact, the finding on its row.
+  selection = { addsValue: true, reason: "综合已有报道", restatesOthers: true };
+  const id = await report(a + "报道", "single", false, "web-autohome-original");
+  assert.equal((await groupArticle(id)).factId, opened.factId);
+  assert.deepEqual((await flags(id))[0], { fuller_source: false, restates_others: true }, "fixture: the finding is on its membership row");
+  // A selected report in words like the revision's: the judge is asked, and finds it unrelated.
+  relation = "SAME_STORY";
+  selection = { addsValue: true, reason: "明确的新结果" };
+  await root(c);
+  await reviseElsewhere(id, "web-autohome-original", c + "向当事方求证得到确认");
+  // By its outlet's authority alone it would take the card; the standing finding keeps it out.
+  relation = "UNRELATED";
+  selection = { addsValue: true, reason: "向当事方求证得到确认" };
+  const result = await groupArticle(id);
+  await unrecalledOwnFact(id, opened.factId);
+  assert.deepEqual([result.verdict, result.factId, result.retired], ["kept", opened.factId, undefined], "it takes no card");
+  assert.deepEqual([(await state(id)).selected, (await state(first)).selected], [false, true], "the first report keeps the card");
+});
+
+test("a revision judged fuller takes no card either, though it recalled no fact of its own", async () => {
+  const a = family(), c = family();
+  const press = `${sourceId}-press-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${press},'Press','rss','T2','editorial','2100-01-01')`;
+  relation = "SAME_OCCURRENCE";
+  selection = { addsValue: true, reason: "明确的新结果" };
+  const first = await report(a, "single", true, press);
+  const opened = await groupArticle(first);
+  await releasedMinuteAgo(first);
+  const id = await report(a + "报道", "single", false, press);
+  assert.equal((await groupArticle(id)).factId, opened.factId);
+  relation = "SAME_STORY";
+  await root(c);
+  await reviseElsewhere(id, press, c + "补充了独家细节");
+  relation = "UNRELATED";
+  selection = { addsValue: true, reason: "补充了此前报道没有的信源", fullerSource: true };
+  const result = await groupArticle(id);
+  await unrecalledOwnFact(id, opened.factId);
+  assert.deepEqual([result.verdict, result.factId, result.retired], ["kept", opened.factId, undefined], "it takes no card");
+  assert.deepEqual([(await state(id)).selected, (await state(first)).selected], [false, true], "the first report keeps the card");
 });
 
 for (const sameUrl of [false, true]) test(`a ${sameUrl ? "same-url" : "same-fact"} copy cannot revive a low-increment fact without new value`, async () => {
@@ -521,6 +685,47 @@ test("a report the judge calls a development of the fact's first report joins th
   assert.deepEqual([decision!.verdict, decision!.fact_id], ["same-card", shown.result.factId]);
 });
 
+test("a report judged fuller and restating folds under the card of another fact; an account that is no retelling takes it", async () => {
+  sameNewsAhead();
+  const text = family();
+  const shown = await root(text);
+  selection = { addsValue: true, reason: "综合已有报道", fullerSource: true, restatesOthers: true };
+  const retelling = await report(text + "综合");
+  const result = await groupArticle(retelling);
+  assert.deepEqual([result.verdict, result.factId, result.retired], ["same-card", shown.result.factId, undefined], "it takes no card from the other fact");
+  assert.deepEqual([(await state(retelling)).selected, (await state(shown.id)).selected, (await state(shown.id)).seat], [false, true, true],
+    "it joins the card's fact and stays out of 精选; the card stays where it was");
+  assert.deepEqual((await flags(retelling))[0], { fuller_source: true, restates_others: true }, "both findings stay on its membership row");
+  selection = { addsValue: true, reason: "向当事方求证得到确认", fullerSource: true };
+  const fuller = await report(text + "求证");
+  const later = await groupArticle(fuller);
+  assert.deepEqual([later.retired, (await state(fuller)).selected, (await state(shown.id)).selected], [[shown.id], true, false], "a fuller account that is no retelling takes the card");
+});
+
+test("a press report judged a retelling folds under an ordinary Weibo card and stays out: the post keeps it", async () => {
+  sameNewsAhead();
+  const text = family();
+  const weibo = `weibo-${sourceId}-${tag()}`, press = `${sourceId}-press-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES
+    (${weibo},'Weibo account','json_list','T2','editorial','2100-01-01'), (${press},'Press','rss','T2','editorial','2100-01-01')`;
+  const post = await report(text, "single", true, weibo);
+  const opened = await groupArticle(post);
+  await releasedMinuteAgo(post);
+  // A candidate here would be seated by the press-folds-Weibo rule (站长 12-01); a retelling is no candidate.
+  selection = { addsValue: true, reason: "据微博综合", fullerSource: true, restatesOthers: true };
+  const retelling = await report(text + "综合", "single", true, press);
+  const result = await groupArticle(retelling);
+  assert.deepEqual([result.verdict, result.factId, result.retired], ["same-card", opened.factId, undefined]);
+  assert.deepEqual([(await state(retelling)).selected, (await state(post)).selected, (await state(post)).seat], [false, true, true],
+    "it joins the post's fact and stays out of 精选; the post keeps its card");
+  assert.deepEqual((await flags(retelling))[0], { fuller_source: true, restates_others: true }, "both findings stay on its membership row");
+  assert.equal(await cards([post, retelling]), 1, "one card for the news, the post's");
+  selection = { addsValue: true, reason: "向当事方求证得到确认", fullerSource: true };
+  const fuller = await report(text + "求证", "single", true, press);
+  const later = await groupArticle(fuller);
+  assert.deepEqual([later.retired, (await state(fuller)).selected, (await state(post)).selected], [[post], true, false], "a fuller account that is no retelling takes the card");
+});
+
 test("a report joining a fact without a card brings that fact into the fact holding the card", async () => {
   sameNewsAhead();
   const text = family();
@@ -528,13 +733,18 @@ test("a report joining a fact without a card brings that fact into the fact hold
   const quiet = await report(text + "未入选", "single", false);
   const split = await groupArticle(quiet);
   assert.notEqual(split.factId, shown.result.factId, "fixture: a second fact of the story, without a card");
+  await sql`UPDATE fact_articles SET fuller_source = true WHERE article_id = ${quiet}`;
   sameOccurrenceTitle = text + "未入选";
   const id = await report(text + "再报道");
+  selection = { addsValue: true, reason: "多了几个细节", restatesOthers: true };
   const result = await groupArticle(id);
   assert.deepEqual([result.verdict, result.factId, result.absorbed], ["same-card", shown.result.factId, { from: split.factId, moved: 1 }]);
   assert.equal((await state(quiet)).fact_id, shown.result.factId, "the split fact's other report moved too");
   assert.equal((await sql`SELECT 1 FROM fact_articles WHERE fact_id = ${split.factId!}`).length, 0);
   assert.equal(await cards([shown.id, id]), 1);
+  // 判定跟着成员行走：并入时原成员的判定不丢，折进来的报道自己的判定也留下。
+  const findings = await sql`SELECT article_id, fuller_source, restates_others FROM fact_articles WHERE fact_id = ${shown.result.factId!} AND article_id IN (${quiet}, ${id})`;
+  assert.deepEqual(findings.map((f) => [f.article_id, f.fuller_source, f.restates_others]).sort(), [[id, false, true], [quiet, true, false]].sort());
 });
 
 for (const [name, answers, calls] of [

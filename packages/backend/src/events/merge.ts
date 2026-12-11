@@ -81,14 +81,21 @@ export async function mergeFactInto(fromId: number, intoId: number, reason: stri
     const [placed] = await tx`SELECT 1 FROM fact_articles WHERE fact_id = ${fromId} AND manual LIMIT 1`;
     if (placed) return null;
     const [primary] = await tx`SELECT 1 FROM fact_articles WHERE fact_id = ${intoId} AND role = 'primary' LIMIT 1`;
-    // A report mentioned by the surviving fact becomes its report; a fact keeps one primary.
+    // A report mentioned by the surviving fact becomes its report; a fact keeps one primary. What the judge
+    // found about a report's sources moves with it, and adds to what the surviving fact already held.
     const moved = await tx<{ article_id: string; role: string }[]>`
-      WITH gone AS (DELETE FROM fact_articles WHERE fact_id = ${fromId} AND article_id = ANY(${ids}) RETURNING article_id, role, evidence, created_at),
+      WITH gone AS (DELETE FROM fact_articles WHERE fact_id = ${fromId} AND article_id = ANY(${ids}) RETURNING article_id, role, evidence, fuller_source, restates_others, created_at),
       arrived AS (
-        INSERT INTO fact_articles (fact_id, article_id, role, evidence, created_at)
-        SELECT ${intoId}, article_id, CASE WHEN role = 'primary' AND ${!!primary} THEN 'report' ELSE role END, evidence, created_at FROM gone
-        ON CONFLICT (fact_id, article_id) DO UPDATE SET role = EXCLUDED.role, evidence = coalesce(fact_articles.evidence, EXCLUDED.evidence)
-        WHERE fact_articles.role = 'mention' AND EXCLUDED.role <> 'mention')
+        INSERT INTO fact_articles (fact_id, article_id, role, evidence, fuller_source, restates_others, created_at)
+        SELECT ${intoId}, article_id, CASE WHEN role = 'primary' AND ${!!primary} THEN 'report' ELSE role END, evidence, fuller_source, restates_others, created_at FROM gone
+        ON CONFLICT (fact_id, article_id) DO UPDATE SET
+          role = CASE WHEN fact_articles.role = 'mention' AND EXCLUDED.role <> 'mention' THEN EXCLUDED.role ELSE fact_articles.role END,
+          evidence = CASE WHEN fact_articles.role = 'mention' AND EXCLUDED.role <> 'mention' THEN coalesce(fact_articles.evidence, EXCLUDED.evidence) ELSE fact_articles.evidence END,
+          fuller_source = fact_articles.fuller_source OR EXCLUDED.fuller_source,
+          restates_others = fact_articles.restates_others OR EXCLUDED.restates_others
+        WHERE (fact_articles.role = 'mention' AND EXCLUDED.role <> 'mention')
+           OR (NOT fact_articles.fuller_source AND EXCLUDED.fuller_source)
+           OR (NOT fact_articles.restates_others AND EXCLUDED.restates_others))
       SELECT article_id, role FROM gone`;
     // Editorial grouping decisions for the moved reports also move to the surviving fact so
     // related-story evidence stays anchored to the live fact_articles row.

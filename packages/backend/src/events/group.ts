@@ -317,13 +317,13 @@ async function manualDecision(db: Db, articleId: string): Promise<{ factId: numb
   return standalone ? { factId: undefined } : null;
 }
 
-/** The automatic membership a report already has (a revision keeps it). */
-async function currentMembership(articleId: string): Promise<{ factId: number; storyId: number } | null> {
-  const [row] = await sql<{ fact_id: number; story_id: number }[]>`
-    SELECT fa.fact_id, f.story_id FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id JOIN stories st ON st.id = f.story_id
+/** The automatic membership a report already has (a revision keeps it), with the standing finding that it restates others. */
+async function currentMembership(articleId: string): Promise<{ factId: number; storyId: number; restates: boolean } | null> {
+  const [row] = await sql<{ fact_id: number; story_id: number; restates_others: boolean }[]>`
+    SELECT fa.fact_id, f.story_id, fa.restates_others FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id JOIN stories st ON st.id = f.story_id
     WHERE fa.article_id = ${articleId} AND fa.role IN ('primary', 'report') AND st.merged_into IS NULL
     ORDER BY (fa.role = 'primary') DESC, fa.created_at LIMIT 1`;
-  return row ? { factId: Number(row.fact_id), storyId: Number(row.story_id) } : null;
+  return row ? { factId: Number(row.fact_id), storyId: Number(row.story_id), restates: row.restates_others === true } : null;
 }
 
 /**
@@ -454,6 +454,11 @@ export async function groupArticle(articleId: string, opts: GroupOptions = {}): 
 /** An analysis that says the material cannot establish what the current news is: grouping confirms no fact for it. */
 export const unsupportedMaterial = (output: Record<string, any> | null | undefined): boolean => output?.scope === "unknown" && !output.fact;
 
+/** What the judge found about a report's sources stays with its value judgement through every later ruling on the same fact. */
+const findings = (s: SelectionValue): Pick<SelectionValue, "fullerSource" | "restatesOthers"> => ({
+  ...(s.fullerSource ? { fullerSource: true } : {}), ...(s.restatesOthers ? { restatesOthers: true } : {}),
+});
+
 async function decide(articleId: string, opts: GroupOptions, revision: number, recheckSelection: boolean, addedValue: boolean | null): Promise<GroupResult & { replaces?: CardReplacement }> {
   const [a] = await sql<ArticleRow[]>`
     SELECT a.id, a.revision, a.title, a.url, a.published_at, a.publication_time, a.discovered_at, a.grouped_at, a.body_text, a.x_post, a.backfill,
@@ -502,7 +507,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
       return { selection: { addsValue: true, reason: "当事方发布或确认，这是信源本身" } };
     }
     const article = await ownArticleOnCard(reader, ownFact);
-    if (article) return { selection: { addsValue: false, reason: alreadyOnCard(article.title) } };
+    if (article) return { selection: { addsValue: false, reason: alreadyOnCard(article.title), ...findings(selection) } };
     const seated = ownFact ? await factCard(ownFact) : null;
     if (seated) {
       // One ruling for who holds the card: the new report and the seated one go through the same
@@ -517,8 +522,10 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
           (SELECT subject FROM facts WHERE id = ${ownFact}) AS fact_subject
         FROM publications p JOIN sources s ON s.id = p.source_id WHERE p.article_id = ${reader.articleId}`;
       if (mine) {
+        // Both of the judge's findings go into the ruling: a report it calls fuller and restating is read
+        // there as restating and takes no card (站长 2026-12-02：转述他人信源的永远不换卡).
         const mineRow = { ...mine, article_id: reader.articleId, source_id: reader.sourceId, timeline_at: reader.at,
-          body_mode: "full" as const, score: null, fuller_source: selection.fullerSource === true, restates_others: false };
+          body_mode: "full" as const, score: null, fuller_source: selection.fullerSource === true, restates_others: selection.restatesOthers === true };
         // 同一篇的修订版（same-url）直接替换旧版——版本更新，不是轨道竞争。
         if (verdict === "same-url") {
           replaces = { ids: [seated.article_id], title: reader.view.title };
@@ -530,17 +537,19 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
           return { selection };
         }
       }
-      return { selection: { addsValue: false, reason: `同一新闻已有卡，本篇无新信源、非当事方，折叠进事实（卡：${seated.article_id}）` } };
+      return { selection: { addsValue: false, reason: `同一新闻已有卡，本篇无新信源、非当事方，折叠进事实（卡：${seated.article_id}）`, ...findings(selection) } };
     }
     const card = await seenOnCard(reader, ownFact);
     if (!card) return { selection };
-    if (selection.fullerSource) {
+    // Another fact's card is some other report's: new sources may retire it, a retelling may not, whatever
+    // brought the report here (a same-url copy included — its exemption is for its own stale copy above).
+    if (selection.fullerSource && !selection.restatesOthers) {
       replaces = { ids: [card.article_id], title: reader.view.title };
       // No `into`: the report joins the fact on its own relation below, and the card it out-sources
       // retires once this one is shown. Folding here would mark it a plain candidate of that card.
       return { selection };
     }
-    return { selection: { addsValue: false, reason: alreadyOnCard(card.title) }, into: card };
+    return { selection: { addsValue: false, reason: alreadyOnCard(card.title), ...findings(selection) }, into: card };
   };
 
   // History founds no event and adds no heat (isHistorical); a regroup takes it out of any it joined.
@@ -638,16 +647,31 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     return late ? { verdict: "manual", factId: late.factId } : { verdict: "roundup", replaces };
   }
   if (kept) {
-    // A sibling already selected for this same fact still permits representative replacement.
-    if (cands.some(c => c.factId === kept.factId && c.selected)) selection = { addsValue: true, reason: "同一新闻的代表报道候选" };
+    // A sibling already selected for this same fact still permits representative replacement. Of the judge's
+    // findings only the retelling one is carried — what the membership row holds and what it says now
+    // (判过一次就保留) — since that is the one the seat settles by with certainty: a fuller-source claim
+    // read here would let a late Weibo revision win the card and still fold when the seats are settled,
+    // its fact left without one. It counts whether or not the revision recalled its own fact.
+    const restates = kept.restates || selection.restatesOthers === true;
+    selection = cands.some((c) => c.factId === kept.factId && c.selected)
+      ? { addsValue: true, reason: "同一新闻的代表报道候选" }
+      : { addsValue: selection.addsValue, reason: selection.reason };
+    if (restates) selection = { ...selection, restatesOthers: true };
     // A revision keeps its fact, so it does not fold: it faces the cards again and can only stay out.
     selection = (await faceCards(selection, kept.factId)).selection;
     const late = await sql.begin(async tx => {
       await lockCurrentRevision(tx, articleId, a.revision);
       const manual = await manualDecision(tx, articleId);
       await markGrouped(articleId, a.revision, manual ? { addsValue: true, reason: "人工确认的归属" } : selection, tx);
-      if (!manual) await recordDecision(tx, articleId, kept.factId, kept.storyId, "kept",
-        cands.map(c => ({ id: c.factId, score: c.score, ...verdicts.get(c.factId) })), receipts[0] ?? null);
+      if (!manual) {
+        await recordDecision(tx, articleId, kept.factId, kept.storyId, "kept",
+          cands.map((c) => ({ id: c.factId, score: c.score, ...verdicts.get(c.factId) })), receipts[0] ?? null);
+        // What this judgement found about the report's sources is added to the membership row, so the seat
+        // is settled by what the ruling read. By article, not by fact: the row may have moved to another
+        // fact while the model was answering (a story merge, an editor's placement).
+        if (selection.restatesOthers) await tx`UPDATE fact_articles SET restates_others = true
+          WHERE article_id = ${articleId} AND role IN ('primary', 'report')`;
+      }
       await syncArticleEventCopyTx(tx, articleId);
       for (const receiptId of receipts) await completeReceipt(tx, receiptId);
       return manual;
@@ -702,9 +726,10 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
   // Only a fact already shown in selected has a representative slot to replace. A duplicate of
   // an unselected fact must retain the value judgement, including a prior low-increment rejection.
   if ((verdict === "same-fact" || verdict === "same-url") && (selectedSameUrl || cands.some(c => c.factId === factId && c.selected))) {
-    // The judge's fuller-source finding survives: it decides below whether the new report takes the card.
+    // The judge's fuller-source finding survives: it decides below whether the new report takes the card, and
+    // so does a finding that it restates others.
     // A same-url report is the same story's own revision — it always may take the card from the stale copy.
-    selection = { addsValue: true, reason: "同一新闻的代表报道候选",
+    selection = { addsValue: true, reason: "同一新闻的代表报道候选", ...findings(selection),
       ...(selection.fullerSource || verdict === "same-url" ? { fullerSource: true } : {}) };
   }
 
@@ -723,7 +748,10 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     factId = card.fact_id;
     storyId = card.story_id;
     verdict = "same-card";
-    selection = { addsValue: true, reason: "同一新闻的代表报道候选" };
+    // A report judged a retelling joins the card's fact and stays out of 精选, as one folded under its own
+    // fact's card does: a candidate here is still settled by the seat rule, which folds an ordinary Weibo
+    // card under any press report of its fact (站长 2026-12-02：转述他人信源的永远不换卡).
+    selection = selection.restatesOthers ? faced.selection : { addsValue: true, reason: "同一新闻的代表报道候选", ...findings(selection) };
     decisionCandidates.push({ id: card.fact_id, score: Math.round(card.score * 1000) / 1000, relation: "SAME_OCCURRENCE", confidence: 1 });
   } else selection = faced.selection;
 
