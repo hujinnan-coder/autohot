@@ -488,20 +488,27 @@ test("a Dajiala balance refusal alerts like an HTTP 402; its other codes do not"
 
 // Seed only adds: a source retired or switched off in the manifest keeps collecting until its row is changed by
 // hand. The day's comparison is kept with the runs, so this no longer waits for an operator's machine to be awake.
-test("sources the database and the manifest disagree about are reported from the day's comparison", async () => {
+test("sources the database and the manifest disagree about are reported until a later comparison comes back clean", async () => {
   const mine = tag();
-  const record = (problems: Array<{ kind: string; id: string; name: string | null }>, ago: string) => sql`
+  const record = (detail: Record<string, unknown>, ago: string) => sql`
     INSERT INTO job_runs (job, status, started_at, finished_at, detail)
-    VALUES ('ops.source-drift', 'ok', now() - ${ago}::interval, now() - ${ago}::interval, ${sql.json({ tag: mine, manifest: 3, database: 3, problems })})`;
-  const reported = async () => (await collectFindings()).find(f => f.key === "sources.drift");
+    VALUES ('ops.source-drift', 'ok', now() - ${ago}::interval, now() - ${ago}::interval, ${sql.json({ tag: mine, manifest: 3, database: 3, ...detail } as never)})`;
+  const drift = (findings: Awaited<ReturnType<typeof collectFindings>>) => findings.find(f => f.key === "sources.drift");
+  const problems = [{ kind: "dbOnManifestOff", id: `web-${mine}`, name: "清单已停用的信源" }];
+  // The clock moves a day ahead below, and a round rewrites the alert settings: they go back as they were found.
+  const settings = await sql<{ key: string; value: unknown }[]>`SELECT key, value FROM settings WHERE key IN ('alerts.state', 'alerts.returns')`;
+  // What a run that broke off left would be read as the latest comparison.
+  await sql`DELETE FROM job_runs WHERE job = 'ops.source-drift'`;
   try {
-    // The comparison itself: both ways, and a module's readers (kind external) live in the database alone.
+    // The comparison itself: both ways; a module's readers (kind external) live in the database alone unless
+    // the manifest lists them; of two entries with one id the first is read, as seed does.
     assert.deepEqual(sourceDriftOf(
       [
         { id: "rss-a", name: "甲", kind: "rss", enabled: true },
         { id: "web-retired", name: "乙", kind: "web_list", enabled: true },
         { id: "rss-off", name: "丙", kind: "rss", enabled: false },
         { id: "weibopage-1", name: "丁", kind: "external", enabled: true },
+        { id: "ext-gone", name: "庚", kind: "external", enabled: true },
         { id: "rss-gone", name: "己", kind: "rss", enabled: true },
       ],
       [
@@ -509,25 +516,45 @@ test("sources the database and the manifest disagree about are reported from the
         { id: "rss-off", name: "丙", enabled: true },
         { id: "rss-new", name: "戊", enabled: true },
         { id: "rss-gone", name: "己", enabled: false },
+        { id: "ext-gone", name: "庚", enabled: false },
+        { id: "rss-off", name: "丙的重复条目", enabled: false },
       ]),
-      { manifest: 4, database: 5, problems: [
+      { manifest: 5, database: 6, problems: [
         { kind: "dbOnManifestMissing", id: "web-retired", name: "乙" },
+        { kind: "dbOnManifestOff", id: "ext-gone", name: "庚" },
         { kind: "dbOnManifestOff", id: "rss-gone", name: "己" },
         { kind: "manifestOnDbMissing", id: "rss-new", name: "戊" },
         { kind: "manifestOnDbOff", id: "rss-off", name: "丙" },
       ] });
-    await record([], "1 hour");
-    assert.equal(await reported(), undefined, "agreement is nothing to report");
-    await record([{ kind: "dbOnManifestOff", id: `web-${mine}`, name: "清单已停用的信源" }], "30 minutes");
-    const finding = await reported();
-    assert.ok(finding, "a retired source still enabled in the database is reported");
-    assert.equal(finding!.level, "today");
-    assert.equal(finding!.owner, true, "which side is the latest decision is the owner's to say");
-    assert.match(finding!.detail ?? "", /清单已停用、数据库还开着：清单已停用的信源/);
-    await sql`DELETE FROM job_runs WHERE job = 'ops.source-drift' AND detail->>'tag' = ${mine} AND detail->'problems'->0 IS NOT NULL`;
-    await record([{ kind: "manifestOnDbMissing", id: `rss-${mine}`, name: "没入库的信源" }], "27 hours");
-    assert.equal(await reported(), undefined, "a comparison older than a day reports nothing");
-  } finally { await sql`DELETE FROM job_runs WHERE job = 'ops.source-drift' AND detail->>'tag' = ${mine}`; }
+    assert.equal(drift(await collectFindings()), undefined, "no comparison yet is nothing to report");
+    await record({ problems: [] }, "2 hours");
+    assert.equal(drift(await collectFindings()), undefined, "agreement is nothing to report");
+    await record({ problems }, "90 minutes");
+    const found = drift(await collectFindings());
+    assert.ok(found, "a retired source still enabled in the database is reported");
+    assert.equal(found.level, "today");
+    assert.equal(found.owner, true, "which side is the latest decision is the owner's to say");
+    assert.match(found.action ?? "", /清单已停用、数据库还开着：清单已停用的信源/, "the message names the source");
+    const now = Date.now();
+    assert.ok((await checkAlerts(now)).sent.includes("sources.drift"));
+    assert.ok(messages.some(m => /清单已停用、数据库还开着：清单已停用的信源/.test(m)), "the owner is told which source");
+    // A day went by without a comparison: that is not the drift gone, and the owner hears that none ran.
+    const nextDay = await checkAlerts(now + 27 * 3600_000);
+    assert.ok(!nextDay.sent.includes("sources.drift:recovered"), "a missed day does not read as a recovery");
+    assert.match(drift(await collectFindings(now + 27 * 3600_000))!.action ?? "", /之后没有跑成/);
+    // Nor is a later record that says nothing (another version's, a damaged one).
+    await record({}, "1 hour");
+    await record({ problems: "damaged" }, "30 minutes");
+    assert.ok(drift(await collectFindings()), "a record without a result is not a clean comparison");
+    await record({ problems: [null, ...problems] }, "20 minutes");
+    assert.match(drift(await collectFindings())!.action ?? "", /清单已停用的信源/, "an entry that says nothing is skipped, and the round goes on");
+    await record({ problems: [] }, "0 minutes");
+    assert.ok((await checkAlerts(now + 27 * 3600_000 + 60_000)).sent.includes("sources.drift:recovered"), "a clean comparison closes it");
+  } finally {
+    await sql`DELETE FROM job_runs WHERE job = 'ops.source-drift'`;
+    await sql`DELETE FROM settings WHERE key IN ('alerts.state', 'alerts.returns')`;
+    for (const row of settings) await sql`INSERT INTO settings (key, value, updated_by) VALUES (${row.key}, ${sql.json(row.value as never)}, 'alerts')`;
+  }
 });
 
 const MISSING_PRICES = "cost.prices.missing";

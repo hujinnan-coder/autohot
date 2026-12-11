@@ -310,14 +310,22 @@ const DRIFT_WORDS: Record<string, string> = {
   manifestOnDbOff: "清单启用、数据库里停着",
 };
 
-/** Sources the database and the manifest disagree about, from the day's comparison (ops.source-drift). */
+/** Sources the database and the manifest disagree about, from the latest comparison that says (ops.source-drift). */
 async function sourceDrift(now: number): Promise<Finding[]> {
-  const [run] = await sql<{ started_at: Date; problems: { kind: string; id: string; name: string | null }[] }[]>`
+  // A comparison's result is its `problems` array. A record without one (another version's, a damaged one)
+  // says nothing: job_runs.detail has no shape to rely on, and one bad record must not end this round's alerts.
+  const [run] = await sql<{ started_at: Date; problems: unknown }[]>`
     SELECT started_at, detail->'problems' AS problems FROM job_runs
-    WHERE job = 'ops.source-drift' AND status = 'ok' AND finished_at > ${new Date(now - 26 * 3600_000)}
+    WHERE job = 'ops.source-drift' AND status = 'ok' AND jsonb_typeof(detail->'problems') = 'array'
     ORDER BY started_at DESC LIMIT 1`;
-  const problems = run?.problems ?? [];
+  const listed = (p: unknown): p is { kind: string; id?: string; name?: string | null } => !!p && typeof p === "object" && typeof (p as { kind?: unknown }).kind === "string";
+  const problems: Array<{ kind: string; id?: string; name?: string | null }> = Array.isArray(run?.problems) ? run.problems.filter(listed) : [];
   if (!problems.length) return [];
+  const all = problems.map((p) => `${DRIFT_WORDS[p.kind] ?? p.kind}：${p.name ?? p.id ?? ""}`);
+  // A day without a comparison (the worker down, the manifest unreadable) proves nothing: what the last one
+  // found stays open until a later one comes back clean. job_runs keeps 30 days; past that the alert lapses.
+  const quiet = now - run!.started_at.getTime();
+  const stale = quiet >= DAY_MS ? `最近一次比对是 ${duration(quiet)} 前，之后没有跑成，先看定时任务 ops.source-drift 为什么没跑` : "";
   return [{
     key: "sources.drift",
     level: "today",
@@ -325,8 +333,8 @@ async function sourceDrift(now: number): Promise<Finding[]> {
     title: `信源清单和数据库对不上（${problems.length} 处）`,
     impact: "该停的信源还在采、该启的还没采，清单上的决定没有生效",
     heals: "不会，改完数据库里对应的行才恢复",
-    action: "按「撤信源与改已入库源」的办法改数据库里的信源行：清单只记账，数据库才生效",
-    detail: `${problems.slice(0, 12).map((p) => `${DRIFT_WORDS[p.kind] ?? p.kind}：${p.name ?? p.id}`).join("；")}${problems.length > 12 ? `；共 ${problems.length} 处` : ""}`,
+    action: `按「撤信源与改已入库源」的办法改数据库里的信源行（清单只记账，数据库才生效）：${all.slice(0, 12).join("；")}${all.length > 12 ? `；共 ${all.length} 处` : ""}${stale ? `。${stale}` : ""}`,
+    detail: `${stale ? `${stale}。` : ""}${all.join("；")}`,
     since: run!.started_at,
   }];
 }

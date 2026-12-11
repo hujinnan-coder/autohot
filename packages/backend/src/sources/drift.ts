@@ -18,23 +18,25 @@ export interface DriftSide {
 }
 
 export function sourceDriftOf(database: readonly DriftSide[], manifest: readonly DriftSide[]): SourceDrift {
-  // Readers a module keeps for an outside site (kind external) live in the database alone: not drift.
-  const rows = new Map(database.filter((row) => row.kind !== "external").map((row) => [row.id, row]));
-  const entries = new Map(manifest.map((entry) => [entry.id, entry]));
+  const rows = new Map(database.map((row) => [row.id, row]));
+  // Read as seed reads it: of two entries with one id, the first is the one.
+  const entries = new Map<string, DriftSide>();
+  for (const entry of manifest) if (!entries.has(entry.id)) entries.set(entry.id, entry);
   const problems: SourceDrift["problems"] = [];
   const of = (kind: DriftKind, id: string) => ({ kind, id, name: rows.get(id)?.name ?? entries.get(id)?.name ?? null });
   for (const [id, row] of rows) {
     const entry = entries.get(id);
     if (!entry) {
-      if (row.enabled) problems.push(of("dbOnManifestMissing", id));
+      // Readers a module keeps for an outside site (kind external) live in the database alone: not drift.
+      if (row.enabled && row.kind !== "external") problems.push(of("dbOnManifestMissing", id));
     } else if (row.enabled && !entry.enabled) problems.push(of("dbOnManifestOff", id));
   }
-  for (const entry of manifest) {
+  for (const entry of entries.values()) {
     if (!entry.enabled) continue;
     const row = rows.get(entry.id);
     if (!row) problems.push(of("manifestOnDbMissing", entry.id));
     else if (!row.enabled) problems.push(of("manifestOnDbOff", entry.id));
   }
   problems.sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
-  return { manifest: manifest.length, database: database.length, problems };
+  return { manifest: entries.size, database: database.length, problems };
 }
