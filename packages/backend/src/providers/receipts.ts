@@ -121,6 +121,11 @@ export function providerAccessRefused(service: string, error: string): boolean {
   // Dajiala answers 200 and reports in a code of its own: 20001 is its balance used up (providers/dajiala.ts), which
   // every later request meets until the account is topped up. Its other codes are about one account or article.
   if (service === "dajiala" && /^dajiala \S+ code 20001(?::|$)/.test(error)) return true;
+  return httpAccessRefused(service, error);
+}
+
+/** The refusals a provider states in its HTTP status. */
+function httpAccessRefused(service: string, error: string): boolean {
   const http = /(?:^| )HTTP (\d{3})(?:: ?| )([\s\S]*)$/.exec(error);
   if (!http) return false;
   const status = Number(http[1]);
@@ -141,15 +146,17 @@ export function providerAccessRefused(service: string, error: string): boolean {
 /**
  * A refusal that every later request would meet too: the account cannot pay or the plan is spent.
  * A 401/403 can be about one resource (a private post), and a 429 can be a TPM/RPM throttle, so neither
- * stops anything; the alert layer still reports them.
+ * stops anything; the alert layer still reports them. Only the line assertAccepted writes is read here
+ * (`<service> HTTP <status>: …`): Dajiala's code of its own is reported (providerAccessRefused), and its
+ * text may quote another's status.
  */
 export function providerSpendingRefused(service: string, error: string): boolean {
-  const http = /(?:^| )HTTP (\d{3})(?:: ?| )([\s\S]*)$/.exec(error);
+  const http = /^\S+ HTTP (\d{3})(?:: ?| )([\s\S]*)$/.exec(error);
   if (!http) return false;
   const status = Number(http[1]);
   if (status === 402) return true;
   if (status !== 429) return false;
-  return providerAccessRefused(service, error);
+  return httpAccessRefused(service, error);
 }
 
 /**

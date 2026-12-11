@@ -13,7 +13,7 @@ import { edgeAge, edgeStaleCheck, staleEdge } from "@aihot/backend/operations/ed
 import { CAPABILITIES, invalidateModelCache, modelFor, modelRoute, stepsOnService } from "@aihot/backend/editorial/models";
 import { installModules, serverModules } from "@aihot/backend/modules";
 import { MODELS } from "@aihot/backend/providers/llm";
-import { assertAccepted, paidRequest, providerAccessRefused } from "@aihot/backend/providers/receipts";
+import { assertAccepted, paidRequest, providerAccessRefused, providerSpendingRefused } from "@aihot/backend/providers/receipts";
 import { READER_WORDING } from "@aihot/industry/wording";
 import { resolveDelivery } from "@aihot/backend/notify/deliver";
 import { runsOverview } from "@aihot/backend/admin/runs";
@@ -459,22 +459,31 @@ test("a refused provider stays open without a newer successful call", async () =
 // Dajiala answers 200 and reports in a code of its own: its balance running out (20001) is cleared only by a
 // top-up. Until 2026-12-11 the alert read the HTTP status alone, and an afternoon of it raised nothing.
 test("a Dajiala balance refusal alerts like an HTTP 402; its other codes do not", async () => {
-  const [gone]=await sql<{id:number}[]>`INSERT INTO receipts(logical_key,service,purpose,status) VALUES('lifecycle-dajiala-gone','dajiala','mp_history','failed') RETURNING id`;
-  const [balance]=await sql<{id:number}[]>`INSERT INTO receipts(logical_key,service,purpose,status) VALUES('lifecycle-dajiala-balance','dajiala','mp_history','failed') RETURNING id`;
+  const keys = ["lifecycle-dajiala-gone", "lifecycle-dajiala-balance"];
+  const clean = () => sql`DELETE FROM receipts WHERE logical_key = ANY(${keys}::text[])`;
   try {
+    // What a run that broke off half way left, in the copy of the database this file has to itself.
+    await clean();
+    await sql`DELETE FROM receipt_attempts WHERE service = 'dajiala' AND status = 'failed'`;
+    const [gone] = await sql<{ id: number }[]>`INSERT INTO receipts(logical_key,service,purpose,status) VALUES(${keys[0]!},'dajiala','mp_history','failed') RETURNING id`;
+    const [balance] = await sql<{ id: number }[]>`INSERT INTO receipts(logical_key,service,purpose,status) VALUES(${keys[1]!},'dajiala','mp_history','failed') RETURNING id`;
+    const refused = async () => (await collectFindings()).some(f => f.key === "provider.refused.dajiala");
     assert.equal(providerAccessRefused("deepseek", "dajiala post_history code 20001: 金额不足，请充值"), false, "the code is Dajiala's alone");
-    // Rows another run left behind are not this file's: the first look only counts when nobody else reported the service.
-    const foreign = (await collectFindings()).some(f => f.key === "provider.refused.dajiala");
+    // Reporting the service is one thing, holding calls back another: the stop reads the status line of an
+    // HTTP answer alone, not a status that Dajiala's text quotes.
+    assert.equal(providerSpendingRefused("dajiala", "dajiala post_history code 20001: 上游 HTTP 402: denied"), false, "Dajiala's balance code stops nothing");
+    assert.equal(providerSpendingRefused("dajiala", "dajiala post_history code 20001: 上游 HTTP 429: rate limited"), false);
+    assert.equal(providerSpendingRefused("deepseek", "deepseek HTTP 402 insufficient balance"), true);
     await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status,error) VALUES(${gone!.id},1,'dajiala','failed','dajiala post_history code 104: 原始id不存在')`;
-    if (!foreign) assert.equal((await collectFindings()).some(f => f.key === "provider.refused.dajiala"), false, "one account gone is not the service refusing us");
+    assert.equal(await refused(), false, "one account gone is not the service refusing us");
     await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status,error) VALUES(${balance!.id},1,'dajiala','failed','dajiala post_history code 20001: 金额不足，请充值')`;
     const finding = (await collectFindings()).find(f => f.key === "provider.refused.dajiala");
     assert.ok(finding, "the balance running out is reported");
     assert.equal(finding!.owner, true, "only the owner can top up");
     assert.match(finding!.detail ?? "", /金额不足/);
     await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status) VALUES(${balance!.id},2,'dajiala','received')`;
-    if (!foreign) assert.equal((await collectFindings()).some(f => f.key === "provider.refused.dajiala"), false, "a call that went through after the top-up clears it");
-  } finally { await sql`DELETE FROM receipts WHERE id = ANY(${[gone!.id, balance!.id]}::int[])`; }
+    assert.equal(await refused(), false, "a call that went through after the top-up clears it");
+  } finally { await clean(); }
 });
 
 // Seed only adds: a source retired or switched off in the manifest keeps collecting until its row is changed by
