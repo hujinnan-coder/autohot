@@ -17,6 +17,7 @@ import { assertAccepted, paidRequest, providerAccessRefused } from "@aihot/backe
 import { READER_WORDING } from "@aihot/industry/wording";
 import { resolveDelivery } from "@aihot/backend/notify/deliver";
 import { runsOverview } from "@aihot/backend/admin/runs";
+import { sourceDriftOf } from "@aihot/backend/sources/drift";
 import { addDays, beijingAt } from "@aihot/contracts/time";
 
 process.env.COLLECT_ENABLED = "false";
@@ -476,6 +477,49 @@ test("a Dajiala balance refusal alerts like an HTTP 402; its other codes do not"
   } finally { await sql`DELETE FROM receipts WHERE id = ANY(${[gone!.id, balance!.id]}::int[])`; }
 });
 
+// Seed only adds: a source retired or switched off in the manifest keeps collecting until its row is changed by
+// hand. The day's comparison is kept with the runs, so this no longer waits for an operator's machine to be awake.
+test("sources the database and the manifest disagree about are reported from the day's comparison", async () => {
+  const mine = tag();
+  const record = (problems: Array<{ kind: string; id: string; name: string | null }>, ago: string) => sql`
+    INSERT INTO job_runs (job, status, started_at, finished_at, detail)
+    VALUES ('ops.source-drift', 'ok', now() - ${ago}::interval, now() - ${ago}::interval, ${sql.json({ tag: mine, manifest: 3, database: 3, problems })})`;
+  const reported = async () => (await collectFindings()).find(f => f.key === "sources.drift");
+  try {
+    // The comparison itself: both ways, and a module's readers (kind external) live in the database alone.
+    assert.deepEqual(sourceDriftOf(
+      [
+        { id: "rss-a", name: "甲", kind: "rss", enabled: true },
+        { id: "web-retired", name: "乙", kind: "web_list", enabled: true },
+        { id: "rss-off", name: "丙", kind: "rss", enabled: false },
+        { id: "weibopage-1", name: "丁", kind: "external", enabled: true },
+        { id: "rss-gone", name: "己", kind: "rss", enabled: true },
+      ],
+      [
+        { id: "rss-a", name: "甲", enabled: true },
+        { id: "rss-off", name: "丙", enabled: true },
+        { id: "rss-new", name: "戊", enabled: true },
+        { id: "rss-gone", name: "己", enabled: false },
+      ]),
+      { manifest: 4, database: 5, problems: [
+        { kind: "dbOnManifestMissing", id: "web-retired", name: "乙" },
+        { kind: "dbOnManifestOff", id: "rss-gone", name: "己" },
+        { kind: "manifestOnDbMissing", id: "rss-new", name: "戊" },
+        { kind: "manifestOnDbOff", id: "rss-off", name: "丙" },
+      ] });
+    await record([], "1 hour");
+    assert.equal(await reported(), undefined, "agreement is nothing to report");
+    await record([{ kind: "dbOnManifestOff", id: `web-${mine}`, name: "清单已停用的信源" }], "30 minutes");
+    const finding = await reported();
+    assert.ok(finding, "a retired source still enabled in the database is reported");
+    assert.equal(finding!.level, "today");
+    assert.equal(finding!.owner, true, "which side is the latest decision is the owner's to say");
+    assert.match(finding!.detail ?? "", /清单已停用、数据库还开着：清单已停用的信源/);
+    await sql`DELETE FROM job_runs WHERE job = 'ops.source-drift' AND detail->>'tag' = ${mine} AND detail->'problems'->0 IS NOT NULL`;
+    await record([{ kind: "manifestOnDbMissing", id: `rss-${mine}`, name: "没入库的信源" }], "27 hours");
+    assert.equal(await reported(), undefined, "a comparison older than a day reports nothing");
+  } finally { await sql`DELETE FROM job_runs WHERE job = 'ops.source-drift' AND detail->>'tag' = ${mine}`; }
+});
 
 const MISSING_PRICES = "cost.prices.missing";
 const PRICE_TEST_SERVICE = "test-cost-prices";

@@ -22,6 +22,8 @@ import { recoverStaleWork } from "@aihot/backend/operations/recover";
 import { forwardPendingFeedback } from "@aihot/backend/operations/feedback";
 import { backupConfigured, runBackup } from "@aihot/backend/operations/backup";
 import { sourceHealthWeekly } from "@aihot/backend/operations/reports";
+import { selectionHealth } from "@aihot/backend/operations/selection-health";
+import { checkSourceDrift } from "@aihot/backend/operations/source-drift";
 
 const collecting = process.env.COLLECT_ENABLED === "true";
 
@@ -51,6 +53,11 @@ const ENGINE_SCHEDULES: Scheduled[] = [
   { name: "ops.alerts", cron: "*/10 * * * *", run: () => checkAlerts() },
   // One message with other follow-ups and their actual impact (nothing when there are none).
   { name: "ops.digest", cron: "0 9 * * *", missed: "once", run: () => sendDigest() },
+  // The day's selection check, kept with the runs: 2026-12-07 to 12-11 went without one because the machine
+  // that ran it was asleep each morning. What the checks read of an operator's judgment stays with them.
+  { name: "ops.selection-health", cron: "10 9 * * *", missed: "once", run: async () => selectionHealth(new Date()) },
+  // The database's sources against the manifest; ops.alerts reports what it finds.
+  { name: "ops.source-drift", cron: "30 9 * * *", missed: "once", run: checkSourceDrift },
   // Feedback that did not reach the internal Feishu chat when it was sent (off with FEISHU_INTERNAL_ENABLED).
   { name: "feedback.forward", cron: "*/10 * * * *", run: () => forwardPendingFeedback() },
   ...(backupConfigured() ? [{ name: "ops.backup", cron: "10 4 * * *", missed: "once" as const, run: () => runBackup() }] : []),

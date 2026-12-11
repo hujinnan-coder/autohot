@@ -74,6 +74,7 @@ const CHECKS: Check[] = [
   refusedDeliveries,
   backupAge,
   interruptedRuns,
+  sourceDrift,
   diskSpace,
   upstreamFindings,
   moduleAlerts,
@@ -299,6 +300,34 @@ async function interruptedRuns(now: number): Promise<Finding[]> {
     action: "转给 AI 处理",
     detail: `过去 24 小时退出 ${r.exits} 次；中断的任务：${work}。多为内存不足：看容器的内存上限和退出码`,
     since: r.first ?? undefined,
+  }];
+}
+
+const DRIFT_WORDS: Record<string, string> = {
+  dbOnManifestMissing: "数据库开着、清单里没有",
+  dbOnManifestOff: "清单已停用、数据库还开着",
+  manifestOnDbMissing: "清单启用、数据库里没有",
+  manifestOnDbOff: "清单启用、数据库里停着",
+};
+
+/** Sources the database and the manifest disagree about, from the day's comparison (ops.source-drift). */
+async function sourceDrift(now: number): Promise<Finding[]> {
+  const [run] = await sql<{ started_at: Date; problems: { kind: string; id: string; name: string | null }[] }[]>`
+    SELECT started_at, detail->'problems' AS problems FROM job_runs
+    WHERE job = 'ops.source-drift' AND status = 'ok' AND finished_at > ${new Date(now - 26 * 3600_000)}
+    ORDER BY started_at DESC LIMIT 1`;
+  const problems = run?.problems ?? [];
+  if (!problems.length) return [];
+  return [{
+    key: "sources.drift",
+    level: "today",
+    owner: true,
+    title: `信源清单和数据库对不上（${problems.length} 处）`,
+    impact: "该停的信源还在采、该启的还没采，清单上的决定没有生效",
+    heals: "不会，改完数据库里对应的行才恢复",
+    action: "按「撤信源与改已入库源」的办法改数据库里的信源行：清单只记账，数据库才生效",
+    detail: `${problems.slice(0, 12).map((p) => `${DRIFT_WORDS[p.kind] ?? p.kind}：${p.name ?? p.id}`).join("；")}${problems.length > 12 ? `；共 ${problems.length} 处` : ""}`,
+    since: run!.started_at,
   }];
 }
 
