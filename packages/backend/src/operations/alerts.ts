@@ -25,7 +25,7 @@ import { agentConfigured, agentTransportFindings, flushAgentEvents, handoffs, wa
 import { duration, formatAlert, formatRecovery, formatReturn, sendAlert, type Finding, type Level } from "../notify/feishu.ts";
 import { stepsOnService } from "../editorial/models.ts";
 import { backupConfigured, KEEP_LOCAL } from "./backup.ts";
-import { dailyAttemptCosts, latestProviderBalances } from "./balances.ts";
+import { balanceRunway, balancesEnabled, dailyAttemptCosts, latestProviderBalances } from "./balances.ts";
 import { staleEdge } from "./edge-cache.ts";
 import { GROUPING_WARN_AFTER_MS, waitingSelectedNews } from "./grouping.ts";
 import { upstreamFindings } from "../media/upstream.ts";
@@ -70,6 +70,7 @@ const CHECKS: Check[] = [
   periodReportFindings,
   // Money, and things only the owner can do
   providerFindings,
+  providerRunwayFindings,
   jinaMonthlyCost,
   refusedDeliveries,
   backupAge,
@@ -552,6 +553,32 @@ async function providerFindings(now: number, open: AlertState): Promise<Finding[
     });
   }
   return out;
+}
+
+const RUNWAY_PREFIX = "provider.runway.";
+const runwayLabel = (accounts: readonly string[]) =>
+  accounts.some((account) => account.includes("MIMO")) ? "Mimo" : "DeepSeek";
+
+/** Balance runway from the provider-balance snapshots (ops.balances, PROVIDER_BALANCE_ENABLED): warn
+ * two days before a prepaid account runs dry, so a top-up has time to happen before calls start
+ * failing (12-11: DeepSeek hit zero balance at night; scoring and grouping stood still for 8.5 hours
+ * until a manual top-up — the refusal alert only fires once the money is already gone). */
+async function providerRunwayFindings(): Promise<Finding[]> {
+  if (!balancesEnabled()) return [];
+  const runway = await balanceRunway(7);
+  return runway.filter((entry) => entry.daysLeft !== null && entry.daysLeft <= 2).map((entry) => {
+    const name = runwayLabel(entry.accounts);
+    return {
+      key: `${RUNWAY_PREFIX}${entry.accounts.join(",")}`,
+      level: "today" as const,
+      owner: true as const,
+      title: `${name} 余额预计 ${entry.daysLeft} 天内用完，记得充值`,
+      impact: `余额用完后评分与归组停摆，网站不再更新（余额 ${entry.balance} ${entry.currency}，近 7 天日均 ${entry.dailySpend !== null ? Math.round(entry.dailySpend * 100) / 100 : "?"} ${entry.currency}）`,
+      heals: "充值后自动恢复；恢复前已有的调用失败也会自动接续",
+      action: `去 ${providerConsole(name === "Mimo" ? "mimo" : "deepseek")} 充值；充完让 AI 核实调用已恢复`,
+      detail: `账户 ${entry.accounts.join("、")}`,
+    };
+  });
 }
 
 /** Jina charges recorded since the start of the Beijing calendar month. */

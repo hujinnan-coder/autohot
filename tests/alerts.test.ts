@@ -941,3 +941,32 @@ test("edge probes send no requests outside production", async (t) => {
   assert.deepEqual(await staleEdge(Date.now(), {}), []);
   assert.equal(read.mock.callCount(), 0);
 });
+
+test("provider runway warns two days before a prepaid balance runs dry", async () => {
+  const balanceFlag = process.env.PROVIDER_BALANCE_ENABLED;
+  process.env.PROVIDER_BALANCE_ENABLED = "true";
+  const prefix = `runway-${T}`;
+  const [receipt] = await sql`INSERT INTO receipts (logical_key, service, purpose, status, created_at)
+    VALUES (${prefix}, 'deepseek', 'score_article', 'completed', now() - interval '2 days') RETURNING id`;
+  // Three active days over the last week at 30 CNY a day; the snapshot leaves 50.
+  for (const [attempt, daysAgo] of [[1, 1], [2, 3], [3, 5]] as const) {
+    await sql`INSERT INTO receipt_attempts (receipt_id, service, attempt, status, origin, started_at, cost, cost_basis, currency)
+      VALUES (${receipt!.id}, 'deepseek', ${attempt}, 'received', 'live', now() - ${daysAgo} * interval '1 day', 30, 'actual', 'CNY')`;
+  }
+  await sql`INSERT INTO provider_balances (service, account, currency, balance, granted, topped_up, is_available, raw)
+    VALUES ('deepseek', 'DEEPSEEK_API_KEY', 'CNY', 50, NULL, NULL, true, '{}'::jsonb)`;
+  try {
+    const warned = (await collectFindings()).find((f) => f.key.startsWith("provider.runway."));
+    assert.ok(warned, "50 CNY at 30 a day leaves a single day of runway");
+    assert.match(warned!.title, /1 天内/);
+    assert.ok(warned!.title.includes("DeepSeek"));
+    // A comfortable balance does not warn.
+    await sql`UPDATE provider_balances SET balance = 5000 WHERE account = 'DEEPSEEK_API_KEY'`;
+    assert.equal((await collectFindings()).some((f) => f.key.startsWith("provider.runway.")), false);
+  } finally {
+    if (balanceFlag === undefined) delete process.env.PROVIDER_BALANCE_ENABLED; else process.env.PROVIDER_BALANCE_ENABLED = balanceFlag;
+    await sql`DELETE FROM provider_balances WHERE account = 'DEEPSEEK_API_KEY'`;
+    await sql`DELETE FROM receipt_attempts WHERE receipt_id = ${receipt!.id}`;
+    await sql`DELETE FROM receipts WHERE id = ${receipt!.id}`;
+  }
+});
