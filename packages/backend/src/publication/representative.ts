@@ -43,7 +43,9 @@ function speaksForEvent(row: Partial<RepresentativeIdentity> & { source_id?: str
  */
 export function representativePriority(row: Partial<RepresentativeIdentity> & { source_id?: string | null }): number {
   if (speaksForEvent(row)) return 0;
-  if (row.fuller_source) return 1;
+  // A report judged both fuller and restating is read as restating (2026-12-08: a 50-point Weibo post took a
+  // card from four 58–60 point reports): the flags are kept across regroupings, so both can be set.
+  if (row.fuller_source && !row.restates_others) return 1;
   // A trusted outlet passing on someone else's sources speaks with that source's authority, not its own.
   if (row.source_id && !row.restates_others && (SELECTION.authoritySources as readonly string[]).includes(row.source_id)) return 2;
   return 3;
@@ -65,7 +67,7 @@ export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): 
   // 跨主体的清单成员不算——12-05 余岳峰案，subjectMismatch 判负后落到媒体轨）。
   const party = rows.filter((r) => representativePriority(r) === 0 || (isIndependentSelectedSource(r.source_id!) && !subjectMismatch(r))).sort(byTime)[0];
   if (party) return party;
-  const fuller = rows.filter((r) => r.fuller_source).sort((a, b) => b.timeline_at.getTime() - a.timeline_at.getTime())[0];
+  const fuller = rows.filter((r) => representativePriority(r) === 1).sort((a, b) => b.timeline_at.getTime() - a.timeline_at.getTime())[0];
   if (fuller) return fuller;
   // 权威媒体的原创稿（非转述）压过普通来源的首报（站长 11-29：当事人 > 权威媒体 > 发布早）。
   const authority = rows.filter((r) => representativePriority(r) === 2).sort(byTime)[0];

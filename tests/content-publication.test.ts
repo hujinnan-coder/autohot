@@ -165,6 +165,9 @@ test("source tier and event ownership are separate; mentions of an entity do not
   assert.equal(holdSeatRepresentative([org, confirmed]), org, "the party involved outranks the fuller account");
   const later = { ...confirmed, timeline_at: new Date(now.getTime() + 3_600_000) };
   assert.equal(holdSeatRepresentative([scoop, later]), later, "a fuller account takes the card from an earlier scoop");
+  const retelling = { ...later, restates_others: true };
+  assert.equal(rank(retelling), 3, "judged both fuller and restating, it is read as restating");
+  assert.equal(holdSeatRepresentative([scoop, retelling]), scoop, "so it does not take the card from the earlier report (2026-12-08: a 50-point post over four 58–60 point reports)");
 });
 
 test("an entity answers to each of its names, whatever the case or spacing; a sentence naming it is not a name", () => {
