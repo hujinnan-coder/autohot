@@ -6,6 +6,7 @@ import { groupingPriority, settleNonEditorial } from "./content.ts";
 import { enqueue, ensureQueue, QUEUES, work } from "./queue.ts";
 import { sql } from "../db.ts";
 import { isHistorical, newsCondition } from "../content/materials.ts";
+import { storyTexts } from "../publication/story-text.ts";
 
 export async function registerEventJobs(boss: PgBoss) {
   // Serial on purpose: two reports of the same new fact must not both create it.
@@ -14,12 +15,38 @@ export async function registerEventJobs(boss: PgBoss) {
     // A discussion post comes here straight from collection: record it first (settleNonEditorial).
     if (signalOnly && !(await settleNonEditorial(articleId)).group) return { verdict: "skipped" };
     const result = await groupArticle(articleId, { signalOnly, regroup });
-    if (result.storyId && !result.verdict.startsWith("signal")) {
-      await enqueue(QUEUES.digest, { storyId: result.storyId }, { singletonKey: `story:${result.storyId}`, startAfter: 60 });
-    }
+    if (result.storyId && !result.verdict.startsWith("signal")) await enqueueDigest(result.storyId, regroup);
     return result;
   });
   await work(boss, QUEUES.digest, { localConcurrency: 3, pollingIntervalSeconds: 5 }, ({ storyId }) => composeStoryDigest(storyId));
+}
+
+/**
+ * Reports arriving in a burst cost one rewrite. While a story's digest still stands — the reports it
+ * was written from all remain public evidence, so readers keep seeing it (publication/story-text.ts)
+ * — the rewrite grouping asks for waits this long after the last one. A story's first digest, one
+ * whose evidence went away, and an editor's regroup are written as before.
+ */
+export const DIGEST_DEBOUNCE_SECONDS = 30 * 60;
+
+/** Seconds until the rewrite of a story whose digest still stands is due; 0 when it is due now. */
+export async function digestDebounceSeconds(storyId: number, now = new Date()): Promise<number> {
+  const text = (await storyTexts([storyId], now)).get(storyId);
+  if (!text?.digest || !text.digestUpdatedAt) return 0;
+  const age = (now.getTime() - text.digestUpdatedAt.getTime()) / 1000;
+  return Math.min(DIGEST_DEBOUNCE_SECONDS, Math.max(0, DIGEST_DEBOUNCE_SECONDS - age));
+}
+
+/** The digest rewrite grouping asks for: at once when `immediate` (a regroup), otherwise held back while the story's digest still stands. */
+export async function enqueueDigest(storyId: number, immediate?: boolean): Promise<string | null> {
+  const wait = immediate ? 0 : await digestDebounceSeconds(storyId);
+  // The rewrites grouping asks for keep a key of their own. The queue holds one waiting job per key: under
+  // the key an editor's change (rewrite, correction, withdrawal) is sent with, a burst of reports would
+  // leave one job waiting half an hour and hold that change behind it.
+  return enqueue(QUEUES.digest, { storyId }, {
+    singletonKey: immediate ? `story:${storyId}` : `story:${storyId}:later`,
+    startAfter: immediate ? 60 : Math.max(60, wait),
+  });
 }
 
 /**

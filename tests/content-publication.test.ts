@@ -16,8 +16,9 @@ import { byReportTime, composeStoryDigest, digestSelection, DIGEST_PROMPT_VERSIO
 import { chatJson } from "@aihot/backend/providers/llm";
 import { computeHotRanking } from "@aihot/backend/events/hot";
 import { detachFromFact, moveToFact, rewriteStoryDigest } from "@aihot/backend/events/corrections";
+import { enqueueDigest } from "@aihot/backend/jobs/events";
 import { overrideFields, setVisibility } from "@aihot/backend/admin/content";
-import { stopBoss } from "@aihot/backend/jobs/queue";
+import { enqueue, QUEUES, stopBoss } from "@aihot/backend/jobs/queue";
 import { latestHotRanking } from "@aihot/backend/publication/hot";
 import { storyTexts } from "@aihot/backend/publication/story-text";
 import { digestInputsHash, digestReportHash, digestReports } from "@aihot/backend/publication/story-evidence";
@@ -268,6 +269,75 @@ test("website and machine stories choose the same latest development and archive
     assert.equal(api.reportCount, 2);
     await sql`UPDATE publications SET eligible = false WHERE article_id = ${news}`;
   }
+});
+
+// A burst of reports costs one rewrite. Only a digest that still stands — readers keep seeing it —
+// holds the next rewrite back; the first digest, one that lost its evidence and a regroup are written at once.
+test("the rewrite grouping asks for waits only while the story's digest still stands", async () => {
+  const s = await source("digest-debounce", "T1");
+  const g = await story();
+  const main = await report(s, g, { title: "事件原始报道", hours: 3 });
+  const key = `story:${g.storyId}`;
+  /** Minutes, by the database's clock, until each of the story's waiting rewrites is due. */
+  const waiting = async () => (await sql<{ minutes: number }[]>`
+    SELECT extract(epoch FROM start_after - now()) / 60 AS minutes FROM pgboss.job
+    WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(g.storyId)} AND state = 'created' ORDER BY start_after`).map((j) => j.minutes);
+  /** What the worker owes the story a minute from now: [the rewrites then due, the model calls running them took]. */
+  const runDue = async () => {
+    await sql`UPDATE pgboss.job SET start_after = now() WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(g.storyId)}
+      AND state = 'created' AND start_after <= now() + interval '70 seconds'`;
+    const due = await sql<{ story_id: string }[]>`DELETE FROM pgboss.job WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(g.storyId)}
+      AND state = 'created' AND start_after <= now() RETURNING data->>'storyId' AS story_id`;
+    const calls = provider.hits();
+    for (const row of due) await composeStoryDigest(Number(row.story_id));
+    return [due.length, due.length ? provider.hits() - calls : 0] as const;
+  };
+  /** The story has exactly one waiting rewrite, due within the minute. */
+  const atOnce = async (why: string) => {
+    const [minutes, extra] = await waiting();
+    assert.ok(minutes > -1 && minutes <= 1.5 && extra === undefined, `${why}: due in ${minutes} minutes`);
+  };
+
+  await enqueueDigest(g.storyId);
+  await atOnce("a story's first digest is written at once");
+  assert.deepEqual(await runDue(), [1, 1]);
+  assert.ok((await storyTexts([g.storyId], now)).get(g.storyId)!.digest, "the digest stands: its report is still public evidence");
+
+  await report(s, g, { title: "事件补充报道", hours: 1 });
+  await enqueueDigest(g.storyId);
+  const [minutes] = await waiting();
+  assert.ok(minutes! > 29 && minutes <= 30, `a digest written just now holds the next rewrite back for half an hour, not ${minutes} minutes`);
+  await enqueueDigest(g.storyId);
+  assert.equal((await waiting()).length, 1, "a second report of the same story adds no second waiting rewrite");
+  assert.deepEqual(await runDue(), [0, 0], "nothing is due yet: the burst has cost no rewrite");
+
+  assert.ok(await enqueue(QUEUES.digest, { storyId: g.storyId }, { singletonKey: key }), "an editor's own change to the story is not held behind it");
+  assert.deepEqual(await runDue(), [1, 1], "the editor's rewrite runs now");
+  await sql`UPDATE pgboss.job SET start_after = now() WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(g.storyId)} AND state = 'created'`;
+  assert.deepEqual(await runDue(), [1, 0], "the rewrite that was held back then finds the digest already current and costs no call");
+
+  await report(s, g, { title: "临近半小时结束时的报道", hours: 1 });
+  await sql`UPDATE stories SET digest_updated_at = now() - interval '29.5 minutes' WHERE id = ${g.storyId}`;
+  await enqueueDigest(g.storyId);
+  await atOnce("a report arriving as the half hour runs out is written within the minute");
+  await enqueueDigest(g.storyId);
+  assert.equal((await waiting()).length, 1, "reports of one story leave one waiting rewrite, whichever side of the minute they fall on");
+  assert.deepEqual(await runDue(), [1, 1]);
+
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${main}`;
+  assert.equal((await storyTexts([g.storyId], now)).get(g.storyId)!.digest, null, "the digest lost the evidence it was written from");
+  await enqueueDigest(g.storyId);
+  await atOnce("a digest that lost its evidence is written again at once");
+  assert.deepEqual(await runDue(), [1, 1]);
+  await sql`UPDATE publications SET visibility = 'public' WHERE article_id = ${main}`;
+
+  await sql`UPDATE stories SET digest_updated_at = now() - interval '31 minutes' WHERE id = ${g.storyId}`;
+  await enqueueDigest(g.storyId);
+  await atOnce("so is one whose last rewrite was half an hour ago");
+  await sql`DELETE FROM pgboss.job WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(g.storyId)} AND state = 'created'`;
+  await sql`UPDATE stories SET digest_updated_at = now() WHERE id = ${g.storyId}`;
+  await enqueueDigest(g.storyId, true);
+  await atOnce("and one an editor asked for by regrouping, whatever the digest's age");
 });
 
 test("digest input excludes mentions and preserves scoped conditions", async () => {
