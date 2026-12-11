@@ -36,7 +36,7 @@ import { alreadyOnCard, echoesOnCard, factCard, foldsUnder, ownArticleOnCard, re
 import { consolidate, liveStory, type Consolidation } from "./consolidate.ts";
 import { HEAT_WINDOW_HOURS } from "./hot.ts";
 import { mergeFactInto, mergeStoryInto } from "./merge.ts";
-import { bestPerFact, candidateViews, cosine32, RECALL_DAYS, recallFacts, recallFactsByPosts, recallSelectedBackground, relatedPosts, vectorsFor, type Recalled, type CardRow } from "./recall.ts";
+import { bestPerFact, candidateViews, cosine32, judgedCandidates, RECALL_DAYS, recallFacts, recallFactsByPosts, recallSelectedBackground, relatedPosts, vectorsFor, type Recalled, type CardRow } from "./recall.ts";
 import {
   BATCH_SYSTEM, BATCH_PROMPT_VERSION, BatchSchema, PAIR_SYSTEM, PairSchema, RELATE_PROMPT_VERSION, SIGNAL_SYSTEM, SignalSchema, TIE_MIN_CONFIDENCE,
   batchUser, completeDecisions, firmlyTied, pairUser, reportText, sameOccurrence, signalTarget, signalText, storyForDevelopment, verdictsByFact,
@@ -45,6 +45,8 @@ import {
 
 const RECALL_MIN_COSINE = 0.6;
 const RECALL_TOP_FACTS = 10;
+/** A recalled fact this unlike the report (by cosine) is not judged against it: hardly any such candidate turns out to match, and each costs the judge a reading. */
+const CANDIDATE_MIN_COSINE = 0.63;
 const MAX_STORY_SELECTED_FACTS = 3;
 /** A merge with a candidate less similar than this is confirmed by the review model before it is written. */
 const CONFIRM_BELOW_COSINE = 0.85;
@@ -589,9 +591,14 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
   const selectedSameUrl = sameUrl && !composite && !kept && (await candidateViews([{
     factId: sameUrl.fact_id, storyId: sameUrl.story_id, factTitle: sameUrl.fact_title, score: 1,
   }]))[0]?.selected === true;
-  const cands = selectedSameUrl ? [] : await candidateViews(await recallFacts(articleId,
-    reportText(title, an.summary_zh), RECALL_MIN_COSINE, RECALL_TOP_FACTS, [...referenced, ...(sameUrl ? [sameUrl] : [])]));
-  const reading = selectedSameUrl ? [] : await recallSelectedBackground(articleId, reportText(title, an.summary_zh), RECALL_MIN_COSINE, cands.map(c => c.factId));
+  const text = reportText(title, an.summary_zh);
+  // Every fact recalled at the recall floor keeps its place in front of the reading context, as before; only
+  // the more similar ones are judged. One left out here must not return as coverage the report is measured against.
+  const views = await candidateViews(selectedSameUrl ? [] : await recallFacts(articleId,
+    text, RECALL_MIN_COSINE, RECALL_TOP_FACTS, [...referenced, ...(sameUrl ? [sameUrl] : [])]));
+  // A revision keeps its fact, and that fact's selected report is what lets the revision take its card.
+  const cands = judgedCandidates(views, CANDIDATE_MIN_COSINE, kept ? [kept.factId] : []);
+  const reading = selectedSameUrl ? [] : await recallSelectedBackground(articleId, text, RECALL_MIN_COSINE, views.map((c) => c.factId));
   let verdicts = new Map<number, Verdict>();
   let selection = NO_SELECTED_COVERAGE;
   const receipts: number[] = [];

@@ -16,7 +16,7 @@
 // call lets the duplicate out; a report an editor took out still merges facts; the owner's post and
 // article show twice, or the post goes while the article is not shown; an independent source loses
 // its card; a revision brings back a report that stayed out.
-import { embeddingsStub, stub, tag } from "./setup.ts";
+import { embeddingsStub, stub, stubEmbedding, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -24,7 +24,7 @@ import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { groupArticle } from "@aihot/backend/events/group";
 import { candidateViews } from "@aihot/backend/events/recall";
-import { BatchSchema } from "@aihot/backend/events/relate";
+import { BatchSchema, reportText } from "@aihot/backend/events/relate";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { loadStoryDetail } from "@aihot/backend/publication/stories";
@@ -396,6 +396,57 @@ test("a selected fact still among the candidates is not repeated as reading cont
   const batch = users.findLast(u => u.startsWith(`【新报道】\n标题：${text}再次介绍`))!;
   assert.match(batch, /【候选 C1】/);
   assert.doesNotMatch(batch, /阅读背景/);
+});
+
+/**
+ * A text only slightly like `of`: close enough to be recalled, not close enough to be judged against.
+ * Sought with the stub's own vectors, whose hashing moves a text's cosine a little.
+ */
+function slightlyLike(of: string) {
+  const fresh = Array.from({ length: 40 }, (_, i) => String.fromCharCode(0x8000 + i)).join("");
+  const cosine = (a: string, b: string) => {
+    const [x, y] = [stubEmbedding(a), stubEmbedding(b)];
+    return x.reduce((sum, v, i) => sum + v * y[i]!, 0) / Math.sqrt(x.reduce((s, v) => s + v * v, 0) * y.reduce((s, v) => s + v * v, 0));
+  };
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  return range(12, 22).flatMap((share) => range(6, 18).map((n) => of.slice(0, share) + fresh.slice(0, n)))
+    .find((candidate) => { const c = cosine(reportText(of, of), reportText(candidate, candidate)); return c >= 0.605 && c < 0.625; });
+}
+
+test("a fact only slightly like the report is neither judged nor reading context", async () => {
+  const text = family();
+  const launch = await root(text + "首发");
+  relation = "SAME_OCCURRENCE";
+  selection = { addsValue: true, reason: "same fact" };
+  const later = text + "首发另一来源";
+  assert.equal((await groupArticle(await report(later))).factId, launch.result.factId);
+  await age(launch.id, 20);
+  const near = slightlyLike(later);
+  assert.ok(near, "a report only slightly like the earlier one of that fact");
+  const id = await report(near);
+  const calls = provider.hits();
+  assert.equal((await groupArticle(id)).verdict, "new-story");
+  assert.equal(provider.hits(), calls, "not judged against the fact, and the fact's launch is not reading context either");
+});
+
+test("a revision is judged against the fact it keeps however unlike the fact's selected report", async () => {
+  const text = family();
+  const launch = await root(text + "首发");
+  relation = "SAME_OCCURRENCE";
+  selection = { addsValue: true, reason: "same fact" };
+  const id = await report(text + "首发另一来源");
+  assert.equal((await groupArticle(id)).factId, launch.result.factId);
+  const near = slightlyLike(text + "首发");
+  assert.ok(near, "wording only slightly like the fact's selected report");
+  const [row] = await sql`SELECT url, published_at FROM articles WHERE id = ${id}`;
+  await upsertMaterial({ sourceId, url: row!.url, title: near, bodyText: near, bodyStatus: "ok", via: "fetch", publishedAt: row!.published_at });
+  await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,title_zh,summary_zh,category,score,selected,output)
+    VALUES(${id},2,'rule','pass',${near},${near},'tech',80,true,${sql.json({ scope: "single", fact: { title: near, subject: text, action: "发布", object: text } })})`;
+  selection = { addsValue: false, reason: "仅措辞变化" };
+  const prompts = users.length;
+  assert.equal((await groupArticle(id)).verdict, "kept");
+  const batch = users.slice(prompts).find((user) => user.startsWith(`【新报道】\n标题：${near}`));
+  assert.match(batch ?? "", /【候选 C1】（该事实已有 2 篇报道；事实标题：[^\n]*首发）/, "the fact the revision keeps is put to the judge");
 });
 
 test("unselected candidates are not prior selected coverage", async () => {

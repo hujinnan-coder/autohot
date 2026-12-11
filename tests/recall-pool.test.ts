@@ -6,11 +6,17 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
-import { recallFacts } from "@aihot/backend/events/recall";
+import { judgedCandidates, recallFacts } from "@aihot/backend/events/recall";
 
 const T = `recall-${tag()}`;
 const title = `${T}新车上市全新版本详细说明`;
 after(closeDb);
+
+// This file runs without an embedding service: recall scores shared character pairs, on its own scale.
+test("without an embedding service every recalled fact is judged, whatever the cosine floor", () => {
+  const slight = { factId: 1, storyId: 1, factTitle: title, score: 0.3 }, close = { ...slight, factId: 2, score: 0.9 };
+  assert.deepEqual(judgedCandidates([slight, close], 0.63), [slight, close]);
+});
 
 test("recall preserves window, live-story, membership and latest-analysis evidence", async () => {
   await sql`INSERT INTO sources (id, name, kind, tier, participation_mode)

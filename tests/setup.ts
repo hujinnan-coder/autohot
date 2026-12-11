@@ -17,6 +17,10 @@ if (!/_(test|ci)$/.test(database)) {
 // server's disk and asks the site's public address, and the tests reach no outside service.
 process.env.NODE_ENV = "test";
 process.env.AIHOT_CREDENTIALS_DIR = "/nonexistent-test-credentials";
+// No embeddings unless a test file installs the stub (embeddingsStub below) or names its own key: one left
+// in the shell would reach the real service, and files written without vectors score by shared word pairs.
+delete process.env.EMBEDDING_API_KEY;
+delete process.env.DASHSCOPE_API_KEY;
 process.env.SESSION_SECRET ??= "test-session-secret-0123456789";
 process.env.IMG_PROXY_SIGN_SECRET ??= "test-img-secret-0123456789";
 process.env.FEISHU_CONTENT_PUSH_ENABLED = "false";
@@ -72,19 +76,20 @@ export async function stub(answer: (hit: number, req: { url: string; body: strin
   return { url: `http://127.0.0.1:${port}`, hits: () => hits, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
 }
 
+/** The stub's vector of a text: the pairs of adjacent characters it contains, hashed into the model's 1,024 dimensions. */
+export function stubEmbedding(text: string) {
+  const out = Array<number>(1024).fill(0);
+  const chars = [...text.replace(/\s+/g, "")];
+  for (let i = 0; i + 1 < chars.length; i++) out[createHash("sha256").update(chars[i]! + chars[i + 1]!).digest().readUInt16BE(0) % 1024] = 1;
+  return out;
+}
+
 /**
  * The embeddings provider as a stub of its own (DASHSCOPE_BASE_URL), so chat stubs count only their
- * calls. A text's vector marks the pairs of adjacent characters it contains, hashed into the model's
- * 1,024 dimensions: texts that share wording come out close, texts that share none do not.
+ * calls. Texts that share wording come out close, texts that share none do not.
  */
 export async function embeddingsStub() {
-  const vector = (text: string) => {
-    const out = Array<number>(1024).fill(0);
-    const chars = [...text.replace(/\s+/g, "")];
-    for (let i = 0; i + 1 < chars.length; i++) out[createHash("sha256").update(chars[i]! + chars[i + 1]!).digest().readUInt16BE(0) % 1024] = 1;
-    return out;
-  };
-  const server = await stub((_hit, req) => ({ data: (JSON.parse(req.body).input as string[]).map((text, index) => ({ index, embedding: vector(text) })) }));
+  const server = await stub((_hit, req) => ({ data: (JSON.parse(req.body).input as string[]).map((text, index) => ({ index, embedding: stubEmbedding(text) })) }));
   process.env.DASHSCOPE_BASE_URL = `${server.url}/v1`;
   process.env.DASHSCOPE_API_KEY = "test-key";
   return server;

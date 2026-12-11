@@ -207,6 +207,16 @@ export async function recallFacts(queryId: string, queryText: string, minScore: 
   return bestPerFact([...scoredRows(pool, scores), ...boost.map((r) => toRecalled(r, 1))], top);
 }
 
+/**
+ * The recalled facts a report is judged against. `minCosine` floors cosine only: without an embedding
+ * service recall scores shared bigrams on its own scale, and every fact it recalled is judged. The facts
+ * in `always` are judged whatever their similarity.
+ */
+export function judgedCandidates<T extends Recalled>(views: T[], minCosine: number, always: number[] = []): T[] {
+  if (!embeddingsAvailable()) return views;
+  return views.filter((r) => r.score >= minCosine || always.includes(r.factId));
+}
+
 /** The facts the discussion posts attached within the last `hours` point to; the closest post of each fact counts. */
 export async function recallFactsByPosts(queryId: string, queryText: string, minScore: number, hours: number): Promise<Recalled[]> {
   const pool = (await attachedPostsPool(hours)).filter((r) => r.article_id !== queryId);
