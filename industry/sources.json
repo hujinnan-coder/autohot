@@ -2675,7 +2675,8 @@
         "深度报道"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "web-chedongxi",
