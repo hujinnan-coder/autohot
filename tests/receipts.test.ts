@@ -781,6 +781,50 @@ test("only a request the provider turned away costs nothing: a 5xx, a timeout an
   }
 });
 
+test("a request the call vouches was not done is not billed: a vouched-for 500 and 503 give the reservation back, the same answers without the word keep it", async () => {
+  const T = tag();
+  const s = `cap-reader-${T}`;
+  const named = { service: "jina", purpose: "invariant_test", identity: { t: T }, costBound: PER_REQUEST };
+  await price({ service: s, perRequest: 0.3 });
+  await setCap({ monthlyCNY: 1000 });
+  await clearCapSpend();
+  try {
+    // What assertAccepted raises for a call that vouches, and for one that does not.
+    const refused = (status: number, body: string, unbilled: boolean) => {
+      try { assertAccepted(s, status, body, unbilled); } catch (error) { return error as ProviderRejectedError; }
+      throw new Error("expected a refusal");
+    };
+    const cases: Array<[ProviderRejectedError, number | null]> = [
+      [refused(503, "upstream connect error or disconnect/reset before headers", true), 0],
+      [refused(500, "server error", true), 0],
+      [refused(429, "rate limited", false), 0],
+      // Not vouched for: the same statuses, or a read cut off after it ran, may have been billed.
+      [refused(503, "upstream connect error", false), null],
+      [refused(504, "gateway timeout", false), null],
+      [refused(502, "bad gateway", false), null],
+      [new ProviderRejectedError("stub finish_reason=content_filter: content_filter", 200, false, false), null],
+    ];
+    for (const [error, settled] of cases) {
+      const request = { service: s, purpose: "invariant_test", identity: { t: T, message: `${error.message} ${error.unbilled}` }, costBound: PER_REQUEST };
+      await assert.rejects(paidRequest(request, async () => { throw error; }), ProviderRejectedError);
+      assert.deepEqual(await attemptsOf(logicalKeyFor(request)), [{ reserved_cny: 0.3, settled_cny: settled, status: "failed" }], error.message);
+    }
+    // The service's name is not the word: a call to jina that nobody vouched for keeps its reservation too.
+    await price({ service: "jina", perRequest: 0.3 });
+    await assert.rejects(paidRequest(named, async () => { throw new ProviderRejectedError("jina HTTP 503: upstream connect error or disconnect/reset before headers", 503, true); }), ProviderRejectedError);
+    assert.deepEqual(await attemptsOf(logicalKeyFor(named)), [{ reserved_cny: 0.3, settled_cny: null, status: "failed" }]);
+
+    // The three released gave ¥0.90 back; the other five hold ¥1.50 until someone finds they were not billed.
+    assert.deepEqual(await spend(), [0, 1.5]);
+  } finally {
+    // Its receipt is under the service's own name, out of clearCapSpend's reach.
+    await sql`DELETE FROM receipts WHERE logical_key = ${logicalKeyFor(named)}`;
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(s, "jina");
+  }
+});
+
 test("a token-priced settlement never exceeds the reservation, and stands at it when the answer cannot be priced whole", async () => {
   const T = tag();
   const s = `cap-settle-${T}`;

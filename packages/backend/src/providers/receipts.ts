@@ -11,7 +11,9 @@
 //    on one allowance per Beijing calendar month. Before sending, the request reserves the most it can cost
 //    by what is known then; the receipt settles it to what it did cost, never above the reservation. A
 //    request the provider turned away (a 4xx answer) releases its reservation; any other failure or an
-//    unknown outcome keeps it, since it may have been billed. An answer already received is reused without
+//    unknown outcome keeps it, since it may have been billed — unless the call vouches that the service
+//    states it was not (a read Reader's platform fails), and then it is released like a turned-away one.
+//    An answer already received is reused without
 //    reserving or charging again. A request admitted while no cap was set and answered under one is
 //    accounted for when its answer arrives.
 import { addDays, beijingDate, beijingMidnight, monthRange } from "@aihot/contracts/time";
@@ -51,11 +53,14 @@ export class ProviderRejectedError extends Error {
   readonly status: number | null;
   readonly retryable: boolean;
   readonly accessRefused: boolean;
-  constructor(message: string, status: number | null, retryable: boolean, accessRefused = false) {
+  /** The call vouches that the service states a request it answered this way was not done and is not charged for. */
+  readonly unbilled: boolean;
+  constructor(message: string, status: number | null, retryable: boolean, accessRefused = false, unbilled = false) {
     super(message);
     this.status = status;
     this.retryable = retryable;
     this.accessRefused = accessRefused;
+    this.unbilled = unbilled;
   }
 }
 
@@ -168,15 +173,16 @@ export function providerContentRefused(error: unknown): boolean {
     && /contentFilter|"1301"|DataInspectionFailed|data_inspection_failed|content_filter|Content Exists Risk/i.test((error as Error).message);
 }
 
-/** A temporary rate limit can pass; account/spending refusals need access restored first. */
-export function assertAccepted(service: string, status: number, body: string): void {
+/** A temporary rate limit can pass; account/spending refusals need access restored first. `unbilled` is the caller's
+ * word that the service states a request answered this way is not charged for; the reservation is then released. */
+export function assertAccepted(service: string, status: number, body: string, unbilled = false): void {
   if (status >= 200 && status < 300) return;
   const { code, message } = rejectionDetail(body);
   // Keep the structured code before truncating verbose text, so saved evidence classifies the same way.
   const detail = code ? JSON.stringify({ code, message: message.slice(0, 500) }) : body.slice(0, 500);
   const error = `${service} HTTP ${status}: ${detail}`;
   const accessRefused = providerAccessRefused(service, error);
-  throw new ProviderRejectedError(error, status, status >= 500 || (status === 429 && !accessRefused), accessRefused);
+  throw new ProviderRejectedError(error, status, status >= 500 || (status === 429 && !accessRefused), accessRefused, unbilled);
 }
 
 export interface CallOutcome {
@@ -666,10 +672,11 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
     // account/spending refusal (not a throttle or a private resource) also stops new calls to the service.
     const spendingRefused = error instanceof ProviderRejectedError && providerSpendingRefused(req.service, error.message);
     const status = error instanceof ProviderRejectedError ? "failed" : "unknown";
-    // A request that never reached the provider, or got a 4xx answer, was not done and so not billed.
-    // A 5xx, a timeout answer, or an answer cut off by the provider's filter may have been.
+    // A request that never reached the provider, or got a 4xx answer, was not done and so not billed, and so
+    // is one the call vouches the service states it did not do (a read Reader's platform fails). A 5xx, a
+    // timeout answer, or an answer cut off by the provider's filter may have been.
     const turnedAway = error instanceof ProviderRejectedError
-      && (error.status === null || (error.status >= 400 && error.status < 500 && error.status !== 408));
+      && (error.unbilled || error.status === null || (error.status >= 400 && error.status < 500 && error.status !== 408));
     // "unknown": the request may have reached the provider (timeout, reset): do not re-send automatically.
     const message = (error instanceof ProviderRejectedError ? error.message : String(error)).slice(0, 2000);
     await sql.begin(async (tx) => {

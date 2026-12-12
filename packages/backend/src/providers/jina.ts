@@ -14,6 +14,28 @@ export const JINA_PREFIX = "https://r.jina.ai/";
 const CONTENT = "\nMarkdown Content:\n";
 
 /**
+ * The failures of the platform Reader runs on, each saying the application never answered: its gateway's 503
+ * (no response headers from the application) and the generic 500 page of the application platform.
+ */
+const PLATFORM_FAILURE = new Map<number, RegExp>([
+  [503, /^upstream connect error or disconnect\/reset before headers/],
+  [500, /^<html><head>\s*<meta http-equiv="content-type" content="text\/html;charset=utf-8">\s*<title>500 Server Error<\/title>/],
+]);
+
+/**
+ * Whether a failed read is known not to have been charged. Only an answer of Reader's own platform, received
+ * from Reader itself, says so. Reader bills the tokens of what a request returns and states that a failed
+ * request is not charged (jina.ai/reader), and its code sets a charge only once a page is formatted and its
+ * answer is on its way. Behind a relay nobody can tell which hop failed; an error the application composed
+ * itself (an error in JSON, "internal server error") may follow a charge; a 502, a 504 or a 408 may be a
+ * relay's view of a read that did run. All of those keep the reservation. What this cannot tell apart is
+ * a read that had just finished and reported its use when its answer was lost: that one is released too,
+ * for the price of one read.
+ */
+const readerNotBilled = (direct: boolean, status: number, body: string) =>
+  direct && (PLATFORM_FAILURE.get(status)?.test(body) ?? false);
+
+/**
  * Reads a page through Jina: `raw` is the whole answer, `markdown` the page after its header lines.
  * The receipt key is the target URL plus the day, so a same-day retry of an article's body or detail
  * reuses it. A listing is read afresh on every fetch (`perRead`): with the day key every later fetch saw
@@ -36,7 +58,8 @@ export async function jinaRead(
   },
 ): Promise<{ markdown: string; raw: string; receiptId: number }> {
   const key = credential("collectors", "JINA_API_KEY");
-  const base = (credential("collectors", "JINA_BASE_URL") ?? "https://r.jina.ai").replace(/\/$/, "");
+  const relay = credential("collectors", "JINA_BASE_URL");
+  const base = (relay ?? "https://r.jina.ai").replace(/\/$/, "");
   // A listing whose freshness matters (xAI news) caps how old Jina's cached rendering may be.
   const tolerance: Record<string, string> = Number.isInteger(opts.cacheToleranceSeconds) && opts.cacheToleranceSeconds! >= 0 ? { "x-cache-tolerance": String(opts.cacheToleranceSeconds) } : {};
   const remove: Record<string, string> = opts.removeSelector ? { "x-remove-selector": opts.removeSelector } : {};
@@ -56,7 +79,7 @@ export async function jinaRead(
         maxBytes: 6 * 1024 * 1024,
       });
       const text = res.text();
-      assertAccepted("jina", res.status, text);
+      assertAccepted("jina", res.status, text, readerNotBilled(relay === null, res.status, text));
       // Billed in tokens; estimated at about ¥0.36 per million. Without the usage header nothing is guessed.
       const tokens = Number(res.headers.get("x-usage-tokens")) || null;
       const cost = tokens ? { amount: (tokens / 1e6) * 0.36, currency: "CNY", basis: "estimated" as const } : null;

@@ -7,11 +7,13 @@ import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, test } from "node:test";
+import { getGlobalDispatcher, MockAgent, setGlobalDispatcher } from "undici";
 import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { autoReleaseUnknownReceipts } from "@aihot/backend/operations/recover";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { jinaRead } from "@aihot/backend/providers/jina";
+import { ProviderRejectedError } from "@aihot/backend/providers/receipts";
 import { collectSource } from "@aihot/backend/sources/collect";
 import { previewStoredSource } from "@aihot/backend/admin/sources";
 
@@ -21,6 +23,8 @@ const SOURCE = `test-jina-listing-${T}`;
 // Jina, answered here: in "drop" mode the connection closes after the request arrived, so whether it
 // was billed is unknown.
 let mode: "drop" | "page" = "drop";
+// An error page in place of a page, the way the Reader's own platform or a relay in front of it answers.
+let refusal: { status: number; body: string } | null = null;
 let hits = 0;
 const authorizations: (string | undefined)[] = [];
 const jina = http.createServer((req, res) => {
@@ -40,6 +44,10 @@ const jina = http.createServer((req, res) => {
     return void res.end(`<html><body><article><a href="/blog/rendered-${T}"><time datetime="2026-09-23">September 23, 2026</time><h2>Rendered ${T}</h2></a></article></body></html>`);
   }
   hits += 1;
+  if (refusal) {
+    res.writeHead(refusal.status, { "content-type": "text/plain" });
+    return void res.end(refusal.body);
+  }
   if (mode === "drop") return void req.socket.destroy();
   res.writeHead(200, { "content-type": "text/plain" });
   res.end(`Title: News\nURL Source: https://example.org/news/\n\nMarkdown Content:\n# [Post ${hits} ${T}](https://example.org/news/post-${hits}-${T})\n`);
@@ -198,3 +206,56 @@ test("Jina sends authorization only when an API key is configured", async () => 
   assert.deepEqual(receipt, { status: "received", cost: null, cost_basis: null });
 });
 
+// The two answers the platform Reader runs on gives when the application never answered, as production has them.
+const GATEWAY_503 = "upstream connect error or disconnect/reset before headers. reset reason: connection termination";
+const PLATFORM_500 = '<html><head>\n<meta http-equiv="content-type" content="text/html;charset=utf-8">\n<title>500 Server Error</title>\n</head>\n<body text=#000000 bgcolor=#ffffff>\n<h1>Error: Server Error</h1>\n<h2>The server encountered an error and could not complete your request.<p>Please try again in 30 seconds.</h2>\n</body></html>';
+// What is not vouched for: an error the application composed itself may follow a charge, and any other status.
+const NOT_VOUCHED: Array<[number, string]> = [
+  [500, JSON.stringify({ code: 500, message: `Target returned <title>500 Server Error</title>` })],
+  [500, `readers note: ${PLATFORM_500}`],
+  [500, "internal server error"],
+  [503, "Service Unavailable"],
+  [504, "upstream request timeout"],
+  [502, "Bad Gateway"],
+  [408, "Request Timeout"],
+];
+
+const failedRead = (name: string, status: number, unbilled: boolean) => assert.rejects(
+  jinaRead(`https://example.org/news/${name}`, { purpose: "invariant_test", subject: `test:${T}`, perRead: true }),
+  (error: unknown) => error instanceof ProviderRejectedError && error.status === status && error.unbilled === unbilled,
+  `HTTP ${status}, known not to be billed: ${unbilled}`,
+);
+
+test("a read Reader's own platform fails, asked of Reader itself, carries that it was not billed: its gateway's 503 and its generic 500 page", async () => {
+  // Asked of Reader itself: no configured address, and its address answered here without the network.
+  const configured = process.env.JINA_BASE_URL;
+  const previous = getGlobalDispatcher();
+  const reader = new MockAgent();
+  reader.disableNetConnect();
+  delete process.env.JINA_BASE_URL;
+  setGlobalDispatcher(reader);
+  try {
+    const cases: Array<[number, string, boolean]> = [[503, GATEWAY_503, true], [500, PLATFORM_500, true]];
+    for (const [status, body] of NOT_VOUCHED) cases.push([status, body, false]);
+    for (const [i, [status, body, unbilled]] of cases.entries()) {
+      reader.get("https://r.jina.ai").intercept({ method: "GET", path: `/https://example.org/news/direct-${i}-${T}` }).reply(status, body);
+      await failedRead(`direct-${i}-${T}`, status, unbilled);
+    }
+  } finally {
+    setGlobalDispatcher(previous);
+    reader.close();
+    if (configured !== undefined) process.env.JINA_BASE_URL = configured;
+  }
+});
+
+test("the same answers from a configured address carry nothing: behind a relay nobody can tell which hop failed", async () => {
+  try {
+    const relayed: Array<[number, string]> = [[503, GATEWAY_503], [500, PLATFORM_500], ...NOT_VOUCHED];
+    for (const [i, [status, body]] of relayed.entries()) {
+      refusal = { status, body };
+      await failedRead(`relayed-${i}-${T}`, status, false);
+    }
+  } finally {
+    refusal = null;
+  }
+});
