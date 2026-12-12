@@ -24,6 +24,8 @@ const GoldRow = z.object({
     sourceTier: nullableString.transform((value) => value ?? undefined),
     firstParty: z.boolean().optional(),
     language: nullableString,
+    // The source's tags as the collector stores them: the scoring input's account class is derived from them.
+    tags: z.array(z.string()).optional(),
   }),
   samplingContext: SamplingContext.optional(),
   gold: z.object({ decision: z.enum(GOLD_DECISIONS) }),
