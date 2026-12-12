@@ -226,6 +226,11 @@ test("the back office reads the day: the range, each page by its own title, wher
   assert.deepEqual(range.top.map((t) => [t.label, t.pv, t.key]), [["首页", 2, "/"], ["特斯拉 FSD 监督版国内分批推送", 2, `/items/${ITEM}`], ["关于", 1, "/about"], ["全部动态", 1, "/all"], ["热点", 1, "/hot"]]);
   assert.deepEqual(range.sources.map((r) => [r.label, r.sessions]), [["直接访问", 1], ["搜索引擎", 1], ["社交与内容平台", 1]]);
   assert.deepEqual(range.search.map((r) => [r.label, r.pv]), [["特斯拉 FSD", 1]]);
+  // Where the range's readers are, as their addresses were read: most readers first, each day's readers summed; two
+  // browsers on one address are two readers in one place, and a place not known reads as unknown.
+  assert.deepEqual(range.places.regions.map((r) => [r.label, r.uv]), [["江苏省", 2], ["California", 1], ["北京市", 1]]);
+  assert.deepEqual(range.places.cities.map((r) => [r.label, r.uv]), [["南京市", 2], ["未知", 1], ["北京市", 1]]);
+  assert.deepEqual(range.places.networks.map((r) => [r.label, r.uv]), [["未知", 2], ["Google", 1], ["移动", 1]]);
 
   const all = await pages(DAY, null, NOW);
   assert.deepEqual(all.types.map((t) => [t.label, t.pv, t.uv]), [["首页", 2, 2], ["条目", 2, 1], ["关于", 1, 1], ["热点", 1, 1], ["全部动态", 1, 1]], "a type's readers are its own: one reader of two items is one");

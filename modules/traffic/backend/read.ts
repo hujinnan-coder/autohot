@@ -47,8 +47,8 @@ async function dayCount(day: string, dims: readonly string[]): Promise<Map<strin
 /** One day, one thing counted: its rows, most page views first. */
 const dayRows = async (day: string, dim: string): Promise<TrafficRow[]> => (await dayCount(day, [dim])).get(dim) ?? [];
 
-/** A range's most read, most come from or most searched: each day's counts summed, so its readers are an upper bound. */
-async function rangeRows(from: string, to: string, dim: string, by: "pv" | "sessions"): Promise<Counted[]> {
+/** A range's most read, most come from, most searched or most read from: each day's counts summed, so its readers are an upper bound. */
+async function rangeRows(from: string, to: string, dim: string, by: "pv" | "uv" | "sessions"): Promise<Counted[]> {
   return sql<Counted[]>`
     SELECT key, sum(pv)::int AS pv, sum(uv)::int AS uv, sum(sessions)::int AS sessions, 0::int AS bounced, 0::float8 AS duration_ms,
            coalesce(sum(dwell_ms), 0)::float8 AS dwell_ms, 0::int AS dwell_n, coalesce(sum(outbound), 0)::int AS outbound
@@ -103,11 +103,12 @@ export async function overview(days: number, now = new Date()): Promise<TrafficO
   const to = beijingDate(now);
   const from = addDays(to, -(days - 1));
   const updated = await fresh(to, now);
-  const [current, previous, opens, first, hourRows, minutes, five, fifteen, read, came, searched] = await Promise.all([
+  const [current, previous, opens, first, hourRows, minutes, five, fifteen, read, came, searched, regions, cities, networks] = await Promise.all([
     daySeries(from, to), daySeries(addDays(from, -days), addDays(from, -1)),
     sql<{ key: string; pv: number }[]>`SELECT key, sum(pv)::int AS pv FROM analytics_daily WHERE dim = 'nav' AND day >= ${from} AND day <= ${to} GROUP BY key`,
     firstDay(), dayRows(to, "hour"), recentMinutes(60, now), activeReaders(5, now), activeReaders(15, now),
     rangeRows(from, to, "page", "pv"), rangeRows(from, to, "ref", "sessions"), rangeRows(from, to, "search", "pv"),
+    rangeRows(from, to, "region", "uv"), rangeRows(from, to, "city", "uv"), rangeRows(from, to, "isp", "uv"),
   ]);
   const open = (kind: number) => opens.find((r) => r.key === String(kind))?.pv ?? 0;
   return {
@@ -124,6 +125,7 @@ export async function overview(days: number, now = new Date()): Promise<TrafficO
     top: await named(read.map(row)),
     sources: labeled(came.map(row), REF_LABELS),
     search: searched.map(row),
+    places: { regions: labeled(regions.map(row), {}), cities: labeled(cities.map(row), {}), networks: labeled(networks.map(row), {}) },
     firstDay: first,
     updated: beijingTime(updated),
     now: now.toISOString(),
