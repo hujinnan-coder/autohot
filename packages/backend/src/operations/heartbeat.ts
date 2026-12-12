@@ -37,10 +37,12 @@ export function startHeartbeat(role: string, extra?: Record<string, unknown>): N
 }
 
 export async function markStop(role: string, clean: boolean): Promise<void> {
-  // A last beat already in flight could overwrite the marker even after its timer was cleared.
+  // A last beat already in flight could overwrite the marker even after its timer was cleared. The row is
+  // also only ours while it still carries this process's startedAt: when a replacement process already
+  // beats, the process it replaced must not mark the replacement as cleanly stopped.
   await pendingBeats.get(role);
   await sql`UPDATE settings SET value = value || ${sql.json({ clean, stoppedAt: new Date().toISOString() })}
-    WHERE key = ${`heartbeat.${role}`}`;
+    WHERE key = ${`heartbeat.${role}`} AND value->>'startedAt' = ${startedAt}`;
 }
 
 export async function noteUncleanExit(role: string): Promise<void> {

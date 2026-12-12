@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { beijingAt } from "@aihot/contracts/time";
 import { closeDb, sql } from "@aihot/backend/db";
-import { noteUncleanExit } from "@aihot/backend/operations/heartbeat";
+import { markStop, noteUncleanExit, startHeartbeat } from "@aihot/backend/operations/heartbeat";
 import { checkApiHeartbeat, checkWorkerHeartbeat } from "@aihot/backend/operations/watch";
 import { sendAlert } from "@aihot/backend/notify/feishu";
 
@@ -176,6 +176,44 @@ test("a restart counts only unclean version two heartbeats and resets the count 
   await sql`UPDATE settings SET value = value || ${sql.json({ at: new Date(Date.now() - 61 * 60_000).toISOString() })} WHERE key = ${key}`;
   await noteUncleanExit(role);
   assert.equal((await record())?.n, 1);
+});
+
+test("a disabled channel cannot consume a transition, and a delayed round cannot fake a recovery", async () => {
+  await heartbeat(true);
+  process.env.FEISHU_INTERNAL_ENABLED = "false";
+  await checkWorkerHeartbeat(DAYTIME);
+  assert.equal(await watchdog("worker"), undefined, "disabled: nothing is stored, so a later check can still tell it");
+  process.env.FEISHU_INTERNAL_ENABLED = "true";
+  await checkWorkerHeartbeat(DAYTIME);
+  assert.equal((await watchdog("worker"))?.state, "down");
+  assert.equal(attempts.length, 1);
+  // The heartbeat comes back for a while and the process dies again. A round that sampled its moment five
+  // minutes after the down alert waits on the lock while an older round, sampled a minute before it, goes
+  // first: the older one is judged at the newer moment, so the revived-looking heartbeat reads as stale.
+  await heartbeat(true, "worker", DAYTIME + 30 * 60_000); // stamped 31 minutes before DAYTIME
+  await checkWorkerHeartbeat(DAYTIME + 5 * 60_000);
+  assert.equal(attempts.length, 1);
+  assert.equal((await watchdog("worker"))?.state, "down");
+  await checkWorkerHeartbeat(DAYTIME - 60_000);
+  assert.equal(attempts.length, 1, "no false recovery from the delayed round");
+  assert.equal((await watchdog("worker"))?.state, "down");
+});
+
+test("markStop only marks the heartbeat row of the process that wrote it", async () => {
+  const timer = startHeartbeat("probe");
+  clearInterval(timer);
+  try {
+    await markStop("probe", true);
+    const [own] = await sql<{ value: { clean?: boolean } }[]>`SELECT value FROM settings WHERE key = 'heartbeat.probe'`;
+    assert.equal(own?.value.clean, true, "its own row is marked");
+    // A replacement process has beaten over it: the row no longer carries this process's startedAt.
+    await sql`UPDATE settings SET value = jsonb_set(value || '{"clean":null}'::jsonb, '{startedAt}', '"2000-01-01T00:00:00.000Z"') WHERE key = 'heartbeat.probe'`;
+    await markStop("probe", false);
+    const [replaced] = await sql<{ value: { clean?: boolean | null } }[]>`SELECT value FROM settings WHERE key = 'heartbeat.probe'`;
+    assert.equal(replaced?.value.clean, null, "another process's row is not marked");
+  } finally {
+    await sql`DELETE FROM settings WHERE key = 'heartbeat.probe'`;
+  }
 });
 
 test("a failed send is tried again at the next check", async () => {

@@ -80,9 +80,12 @@ function shutdown(exitCode: number, cause: string, drainMs: number): Promise<voi
       // Until startup has finished there is nothing to drain; a queue that is still starting goes with the process.
       if (wasReady) drained = await drainQueues(drainMs, cause, lockLost);
     } finally {
+      // Mark before the lock is released: a successor reading the heartbeat afterwards must see it. A drain
+      // cut off at the deadline interrupted work in flight (ops.interrupted covers the tasks); marking it
+      // clean would hide the stop from the restart check.
+      await markStop("worker", exitCode === 0 && (drained || !wasReady)).catch(() => {});
       await instance.release();
     }
-    await markStop("worker", exitCode === 0).catch(() => {});
     // Startup's own steps may still be awaiting the pool: leave it to the exit instead of pulling it from under them.
     if (!wasReady) return process.exit(exitCode);
     let databaseCloseMs: number | undefined;

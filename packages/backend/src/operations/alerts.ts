@@ -591,7 +591,7 @@ async function providerFindings(now: number, open: AlertState): Promise<Finding[
       title: `${providerName(c.service)} 过去 24 小时的调用额度用完了`,
       impact: `${await providerStops(c.service)}，直到额度随时间腾出来`,
       heals: "会，额度按 24 小时滚动恢复",
-      action: "额度随时间滚动恢复；经常出现就调高上限或充值",
+      action: "额度随时间滚动恢复；经常出现就让 AI 评估调高这个服务的每日调用上限",
       detail: `24 小时内 ${c.used} 次，上限 ${c.per_day}（budgets 表）`,
     });
   }
@@ -739,6 +739,10 @@ interface AlertEntry {
   privateOwner?: true;
   privateNotice?: PrivateNotice;
   handedAt?: string;
+  /** The severity the owner was last told at: an escalation to a higher level tells again inside the window. */
+  toldLevel?: Level;
+  /** A "told too many times today" message that fell into the quiet window and waits for the morning. */
+  pendingReturn?: number;
   costClosed?: true;
 }
 export type AlertState = Record<string, AlertEntry>;
@@ -1074,20 +1078,35 @@ export async function checkAlerts(now = Date.now()) {
       const hold = holds[f.key];
       const held = !!hold && hold.since === open?.since && now < Date.parse(hold.until);
       if (held || now - Date.parse(handedAt) < HANDED_MS[f.level]) {
-        // Before this round's handoff is published, the earlier ones of the day are counted.
-        const earlier = open || returns[f.key] ? 0 : await handoffs(f.key, new Date(now - DAY_MS));
-        if (!nightQuiet(now) && earlier >= RETURNS - 1) {
+        // Before this round's handoff is published, the earlier ones of the day are counted. A count that
+        // fell into the quiet window waits on the entry and is told at the first daytime check.
+        const pending = open?.pendingReturn;
+        const earlier = pending !== undefined ? pending - 1 : open || returns[f.key] ? 0 : await handoffs(f.key, new Date(now - DAY_MS));
+        const told = earlier >= RETURNS - 1;
+        // The hold is the agent's call that this is not worth waking anyone for: it defers the summary too.
+        if (told && !nightQuiet(now) && !held) {
           const msg = formatReturn(f, earlier + 1);
           if (await sendAlert(msg.title, msg.lines) === "sent") {
             returns[f.key] = new Date(now).toISOString();
             sent.push(`${f.key}:repeated`);
+            state[f.key] = { title: f.title, since: open?.since ?? (f.since ?? new Date(now)).toISOString(), handedAt };
+            continue;
           }
         }
-        state[f.key] = { title: f.title, since: open?.since ?? (f.since ?? new Date(now)).toISOString(), handedAt };
+        state[f.key] = {
+          title: f.title,
+          since: open?.since ?? (f.since ?? new Date(now)).toISOString(),
+          handedAt,
+          // Counted but not delivered (quiet hours, a hold, or the channel refused): it waits on the entry.
+          ...(told && { pendingReturn: pending ?? earlier + 1 }),
+        };
         continue;
       }
     }
-    if (open?.sentAt && !open.undeliveredAt && now - Date.parse(open.sentAt) <= REPEAT_MS[f.level]) continue;
+    // Only an escalation to a higher level (today's notice turning into a crash loop, say) tells again
+    // inside the repeat window; a downgrade waits for the window like any other repeat.
+    const escalation = open?.toldLevel === "today" && f.level === "now";
+    if (open?.sentAt && !open.undeliveredAt && now - Date.parse(open.sentAt) <= REPEAT_MS[f.level] && !escalation) continue;
     const since = open ? new Date(open.since) : (f.since ?? new Date(now));
     // Claim AI was notified only after the hub actually accepts this incident's wake; persist the occurrence
     // timestamp first so a failed owner send or crash after waking cannot mint a second incident ID on retry.
@@ -1118,7 +1137,7 @@ export async function checkAlerts(now = Date.now()) {
       continue;
     }
     if (await sendAlert(msg.title, msg.lines) === "sent") {
-      state[f.key] = { ...entry, sentAt: new Date(now).toISOString(), undeliveredAt: undefined };
+      state[f.key] = { ...entry, sentAt: new Date(now).toISOString(), undeliveredAt: undefined, toldLevel: f.level, pendingReturn: undefined };
       sent.push(f.key);
     } else {
       state[f.key] = undelivered(entry, now);

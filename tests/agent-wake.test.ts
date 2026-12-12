@@ -4,6 +4,7 @@
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { beijingAt } from "@aihot/contracts/time";
 import { after, before, beforeEach, test } from "node:test";
 import { sql, closeDb } from "@aihot/backend/db";
 import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
@@ -166,6 +167,19 @@ test('the third handoff of one problem within a day is told to the owner once, w
  assert.deepEqual(await cycle(t+3600_000),[]);
  assert.deepEqual(await cycle(t+2*3600_000),['content.process:repeated']);
  assert.deepEqual(await cycle(t+3*3600_000),[],'once a day, not at every recurrence');
+});
+
+// Quiet hours hold the third handoff's summary back; the first daytime check tells it while it still applies.
+test('a third handoff that falls in the quiet window waits for the morning',async()=>{
+ const first=beijingAt('2026-10-20','05:50').getTime();
+ const cycle=async(at:number)=>{found=[stuck];const opened=(await checkAlerts(at)).sent;found=[];return [...opened,...(await checkAlerts(at+10*60_000)).sent];};
+ assert.deepEqual(await cycle(first),[]);
+ assert.deepEqual(await cycle(first+3600_000),[]);
+ assert.deepEqual(await cycle(first+2*3600_000),[],'07:50: the summary is kept for the morning, not dropped');
+ found=[stuck];
+ assert.deepEqual((await checkAlerts(first+2*3600_000+15*60_000)).sent,['content.process:repeated'],'08:05 tells it');
+ assert.deepEqual(await cycle(first+3*3600_000).then(s=>s.filter(k=>!k.startsWith('content.process'))),[],'the summary is not repeated again the same day');
+ found=[];
 });
 
 test('the summary that a problem keeps coming back goes out at most once a day, however the handoffs fall',async()=>{

@@ -48,25 +48,36 @@ async function checkHeartbeat(down: Finding, watcher: "api" | "worker", now: num
     await tx`SELECT pg_advisory_xact_lock(hashtext(${watchdogKey}))`;
     const [hb] = await tx<{ updated_at: Date }[]>`SELECT updated_at FROM settings WHERE key = ${heartbeatKey}`;
     if (!hb) return null;
-    const [prior] = await tx<{ value: { state: "up" | "down"; since: string } }[]>`SELECT value FROM settings WHERE key = ${watchdogKey}`;
-    const stale = now - hb.updated_at.getTime() > STALE_MS;
+    const [prior] = await tx<{ value: { state: "up" | "down"; since: string; lastCheckAt?: string } }[]>`SELECT value FROM settings WHERE key = ${watchdogKey}`;
+    // A check that waited on the lock must not undo a newer round's verdict: a round whose moment passed
+    // while it waited is judged at the newer of the two. The last check's own stamp only counts while it
+    // is still recent enough to matter, so a night's gap (quiet checks write no state) does not skew this.
+    const lastCheck = prior ? Date.parse(prior.value.lastCheckAt ?? "") : NaN;
+    const at = Number.isFinite(lastCheck) && lastCheck > now - STALE_MS ? Math.max(now, lastCheck) : now;
+    const stale = at - hb.updated_at.getTime() > STALE_MS;
     const state = stale ? "down" : "up";
-    if (prior?.value.state === state) return stale ? { since: new Date(prior.value.since) } : null;
-    // A first check that finds the process running only records it.
+    if (prior?.value.state === state) {
+      // The verdict is unchanged, but this check must still be stamped: a delayed earlier round is judged
+      // at the newer moment only if the newer round recorded itself.
+      await tx`UPDATE settings SET value = value || ${tx.json({ lastCheckAt: new Date(at).toISOString() })} WHERE key = ${watchdogKey}`;
+      return stale ? { since: new Date(prior.value.since) } : null;
+    }
+    // A first check that finds the process running only records it. A transition is stored only after its
+    // message was accepted: a disabled channel must not consume the telling (the next check retries).
     if (stale) {
       const woken = await wakeAgent({ ...down, since: hb.updated_at }, now);
       const shown = woken
         ? { ...down, action: "已自动通知 AI 排查重启；如果半小时还没收到“已恢复”再问 AI" }
         : down;
-      const msg = formatAlert(shown, hb.updated_at, now);
-      await sendAlert(msg.title, msg.lines);
+      const msg = formatAlert(shown, hb.updated_at, at);
+      if (await sendAlert(msg.title, msg.lines) !== "sent") return null;
     } else if (prior) {
-      const msg = formatRecovery(down.title, new Date(prior.value.since), now);
-      await sendAlert(msg.title, msg.lines);
+      const msg = formatRecovery(down.title, new Date(prior.value.since), at);
+      if (await sendAlert(msg.title, msg.lines) !== "sent") return null;
     }
     // "since" of a down state is the last heartbeat, so the recovery can say how long it lasted.
-    const since = stale ? hb.updated_at : new Date(now);
-    await tx`INSERT INTO settings (key, value, updated_by) VALUES (${watchdogKey}, ${tx.json({ state, since: since.toISOString() })}, ${watcher})
+    const since = stale ? hb.updated_at : new Date(at);
+    await tx`INSERT INTO settings (key, value, updated_by) VALUES (${watchdogKey}, ${tx.json({ state, since: since.toISOString(), lastCheckAt: new Date(at).toISOString() })}, ${watcher})
              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
     return stale ? { since: hb.updated_at } : null;
   });

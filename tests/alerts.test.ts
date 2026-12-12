@@ -983,6 +983,27 @@ test("recent unclean exits share one finding and a crash loop raises its level",
   }
 });
 
+test("a crash-loop escalation tells again inside the repeat window", async () => {
+  const now = DAYTIME;
+  const record = (minutesAgo: number, n: number) => sql`
+    INSERT INTO settings (key, value) VALUES ('alerts.unclean-exit.api', ${sql.json({ at: new Date(now - minutesAgo * 60_000).toISOString(), n })})
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+  const told = (time: number) => checkAlerts(time).then((r) => r.sent.filter((k) => k.startsWith("ops.unclean-exit")));
+  try {
+    await record(30, 1);
+    assert.deepEqual(await told(now), ["ops.unclean-exit"], "today's notice");
+    await record(5, 3);
+    const before = messages.length;
+    assert.deepEqual(await told(now + 10 * 60_000), ["ops.unclean-exit"], "the escalation to now tells again inside the 4h window");
+    assert.ok(messages.slice(before).some((m) => m.includes("崩溃循环")), "the morning-after notice is not repeated; the loop wording is");
+    assert.deepEqual(await told(now + 20 * 60_000), [], "same severity stays within the repeat window");
+    await record(70, 1); // the loop is more than an hour old: the finding falls back to today
+    assert.deepEqual(await told(now + 30 * 60_000), [], "a downgrade waits inside the repeat window like any repeat");
+  } finally {
+    await sql`DELETE FROM settings WHERE key = 'alerts.unclean-exit.api'`;
+  }
+});
+
 test("only running jobs past four hours are stuck and backups have their own check", async () => {
   const now = DAYTIME;
   const job = `ops.stuck-test-${T}`;
