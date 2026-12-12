@@ -247,12 +247,19 @@ export async function registerExtractionJobs(boss: PgBoss) {
  * (pg-boss refuses the duplicate while it still exists). Returns the jobs actually created.
  */
 export async function sweepUnprocessed(): Promise<{ enqueued: number }> {
+  // Newest first, but the oldest waiting articles keep a fixed slice: a backlog that outgrows one
+  // round's limit (a provider outage does that) would otherwise freeze its tail forever, with the
+  // newest 500 chosen again every round while never-queued articles piled up unseen (12-04 to 12-12).
   const rows = await sql<{ id: string }[]>`
-    SELECT id FROM articles
-    WHERE processing_state = 'new' AND created_at < now() - interval '3 minutes'
-      AND (processing_retry_at IS NULL OR processing_retry_at <= now())
-      AND (processing_queued_at IS NULL OR processing_queued_at < now() - ${QUEUED_STALE}::interval)
-    ORDER BY discovered_at DESC LIMIT 500`;
+    WITH waiting AS (
+      SELECT id, discovered_at FROM articles
+      WHERE processing_state = 'new' AND created_at < now() - interval '3 minutes'
+        AND (processing_retry_at IS NULL OR processing_retry_at <= now())
+        AND (processing_queued_at IS NULL OR processing_queued_at < now() - ${QUEUED_STALE}::interval)
+    )
+    (SELECT id FROM waiting ORDER BY discovered_at DESC LIMIT 450)
+    UNION
+    (SELECT id FROM waiting ORDER BY discovered_at ASC LIMIT 50)`;
   let enqueued = 0;
   for (const r of rows) if (await queueProcessing(r.id)) enqueued += 1;
   return { enqueued };

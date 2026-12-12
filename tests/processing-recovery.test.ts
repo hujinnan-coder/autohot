@@ -181,6 +181,30 @@ test("a temporary provider failure resumes the manual evaluation instead of rein
   assert.equal(calls.filter((s) => s === "structure").length, 1, "the paid structure response survives the score failure");
 });
 
+// The oldest waiting articles keep a fixed slice of every sweep round: behind a backlog larger than one
+// round's limit they would otherwise wait forever, however long the queue drains.
+test("the sweep reserves room for the oldest waiting articles behind the newest 450", async () => {
+  await sql`
+    INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at, created_at, processing_state)
+    SELECT 'stall-' || ${T} || '-' || g, ${SOURCE}, 'stall-key-' || ${T} || '-' || g,
+           'https://example.org/' || ${T} || '/stall/' || g, 'Stall filler ' || g, ts, ts, ts, 'new'
+    FROM generate_series(1, 520) g, LATERAL (SELECT now() - ((g + 5) || ' minutes')::interval AS ts) t`;
+  try {
+    await sweepUnprocessed();
+    const queued = await sql<{ id: string }[]>`
+      SELECT data->>'articleId' AS id FROM pgboss.job
+      WHERE data->>'articleId' LIKE ('stall-' || ${T} || '-%')`;
+    const picked = new Set(queued.map((r) => r.id));
+    assert.equal(picked.size, 500, "one full round: the newest 450 and the oldest 50");
+    for (let g = 471; g <= 520; g++) assert.ok(picked.has(`stall-${T}-${g}`), `the oldest slice includes rank ${g} from the old end`);
+    for (let g = 451; g <= 470; g++) assert.ok(!picked.has(`stall-${T}-${g}`), `the middle waits behind the newest: rank ${g}`);
+    for (let g = 1; g <= 450; g++) assert.ok(picked.has(`stall-${T}-${g}`), `the newest slice includes rank ${g} from the new end`);
+  } finally {
+    await sql`DELETE FROM pgboss.job WHERE data->>'articleId' LIKE ('stall-' || ${T} || '-%')`;
+    await sql`DELETE FROM articles WHERE id LIKE ('stall-' || ${T} || '-%')`;
+  }
+});
+
 // Failure modes: an old paid call can fail after a new material revision has already finished;
 // its refusal must neither replace that verdict nor restore retries or clear the new queue state.
 test("a late refusal for an old revision preserves the new revision's completed processing", async () => {
