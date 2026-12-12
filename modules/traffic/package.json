@@ -1,0 +1,17 @@
+{
+  "name": "@aihot/traffic",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./module": "./module.ts",
+    "./server": "./server.ts",
+    "./web": "./web.tsx"
+  },
+  "dependencies": {
+    "@aihot/api": "*",
+    "@aihot/backend": "*",
+    "@aihot/contracts": "*",
+    "ip2region": "4.0.1",
+    "isbot": "5.2.5"
+  }
+}

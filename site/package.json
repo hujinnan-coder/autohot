@@ -16,6 +16,7 @@
     "@aihot/following": "*",
     "@aihot/industry": "*",
     "@aihot/labeling": "*",
-    "@aihot/reader-accounts": "*"
+    "@aihot/reader-accounts": "*",
+    "@aihot/traffic": "*"
   }
 }
