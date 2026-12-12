@@ -26,8 +26,8 @@
     "test:web": "node --test --test-concurrency=1 \"apps/web/tests/*.test.ts\""
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.3.0",
-    "@playwright/test": "1.61.1",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@playwright/test": "1.65.2",
     "@types/node": "26.6.11",
     "@types/sanitize-html": "2.16.2",
     "@types/turndown": "5.0.6",
