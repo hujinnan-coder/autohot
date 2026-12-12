@@ -91,10 +91,10 @@ const pages: Record<string, () => string> = {
 function article(title: string, text: string) {
   return `<html><head><title>${title}</title><meta property="article:published_time" content="2026-09-23T12:00:00Z"></head><body><article><h1>${title}</h1><p>${text}</p></article></body></html>`;
 }
-const requests: Array<{ path: string; language?: string; userAgent?: string }> = [];
+const requests: Array<{ path: string; language?: string; userAgent?: string; encoding?: string }> = [];
 const server = http.createServer((req, res) => {
   const path = req.url ?? "";
-  requests.push({ path, language: req.headers["accept-language"], userAgent: req.headers["user-agent"] });
+  requests.push({ path, language: req.headers["accept-language"], userAgent: req.headers["user-agent"], encoding: req.headers["accept-encoding"] });
   if (path === "/news") {
     res.writeHead(302, { location: "/api/news.json" });
     return res.end();
@@ -510,6 +510,17 @@ test("RSS and web lists send the browser user agent only when configured", async
       ["/en/blog", userAgent],
     ]);
   }
+});
+
+test("a web list asks for its listing uncompressed only when configured", async () => {
+  const listing = { url: `${site}/en/blog`, parseMode: "html", itemSelector: "a.row", titleSelector: "p" };
+  for (const [extra, identity] of [[{}, false], [{ uncompressedListing: true }, true]] as const) {
+    const start = requests.length;
+    await fetchWebList(source({ ...listing, ...extra }));
+    assert.equal(requests.slice(start)[0]?.encoding === "identity", identity);
+  }
+  // Only web lists implement it.
+  for (const kind of ["rss", "json_list"] as const) assert.deepEqual(unsupportedConfig(kind, { uncompressedListing: true }), ["uncompressedListing"], kind);
 });
 
 test("a page of several megabytes is read directly, keeping its tables", async () => {

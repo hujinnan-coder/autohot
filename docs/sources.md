@@ -87,6 +87,7 @@
 - `parseMode`：普通网页默认 `html`；`markdown` 按 Markdown 链接读；`docusaurus_changelog` 读更新日志标题；`intercom_changelog` 按 Intercom 帮助中心的日期章节读取标题和正文，每节保留自己的网址锚点，默认按 UTC 日历日读取，也可指定 `publishedAtUtcOffset`。列表需要 Jina 时，将 `url` 写成 `https://r.jina.ai/https://目标站/路径`。`JINA_API_KEY` 选填，留空走限速的免费档。Jina 默认返回 Markdown；要继续使用 CSS 选择器，显式设 `parseMode: "html"`。
 - 接口在 JSON 里返回 HTML 字符串时，用 `htmlPath` 指定点分隔的字段路径，例如 `data.html`，取出的 HTML 仍按原有选择器读取。这个字段只在 `html` 模式下生效，响应不是 JSON、路径不存在或字段不是字符串都会报错。
 - 列表 HTML 包在 CDATA 中时，设 `unwrapCdata: true`，仅在 `html` 模式下去掉所有 `<![CDATA[` 和 `]]>` 标记，再用选择器读取条目。
+- 有的 CDN 把同一地址的压缩副本和不压缩副本分开缓存，压缩的那份十几天不更新、不压缩的照常更新，列表于是一直是旧的。遇到这种站设 `uncompressedListing: true`，列表请求不要压缩（`Accept-Encoding: identity`）；详情页请求不受影响。
 - `detail`：列表缺日期、标题或摘要时抓详情页补齐（`publishedAtSelector`、`titleSelector`、`summarySelector` 等）。`maxFetches` 是每轮最多读几篇详情页，不设时为 0，即一篇都不读：每读一篇就多一次请求，所以要信源自己声明。读取失败或本轮 `maxFetches` 用完的条目，后续抓取继续补全；补元数据时保留已确认的正文。已有真实标题不会因为列表仍写“Read the Blog”而被换回按钮文字，也不会仅因标题较长再次读取详情。需要强制使用详情标题时设置 `titleAuthoritative: true`。详情页和正文提取读到不带时区的时间时，先用 `detail.publishedAtUtcOffset`，未设则继承信源的 `publishedAtUtcOffset`，两处都未设时默认 `+08:00`。RSS、JSON 列表也可以用 `detail`。
 - Jina 列表的 `detail.titleRegex`、`publishedAtRegex` 匹配 Jina 文本，可共用同一次详情响应；CSS 选择器读取原站 HTML。应按实际可读取的页面选择规则。
 - `allowUrlPrefixes` / `denyUrlPrefixes`：只收某些路径下的文章。

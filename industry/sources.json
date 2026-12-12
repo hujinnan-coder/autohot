@@ -15148,16 +15148,18 @@
       "name": "中华网汽车",
       "kind": "web_list",
       "config": {
-        "url": "https://auto.china.com/new/",
+        "url": "https://3g.china.com/auto/new/",
         "parseMode": "html",
-        "itemSelector": ".commonlist .item",
-        "linkSelector": "h3.item-tit a",
-        "titleSelector": "h3.item-tit a",
-        "publishedAtSelector": ".item-foot .time",
-        "listSummarySelector": ".item-des",
+        "uncompressedListing": true,
+        "itemSelector": ".defList .item",
+        "titleSelector": "h3.item-tit",
         "allowUrlPrefixes": [
-          "https://auto.china.com/new/"
+          "https://3g.china.com/auto/new/"
         ],
+        "itemUrlPrefixRewrite": {
+          "from": "https://3g.china.com/auto/new/",
+          "to": "https://auto.china.com/new/"
+        },
         "detail": {
           "maxFetches": 10,
           "publishedAtRegex": "(20\\d{2}\\s*年\\s*\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日\\s*\\d{1,2}\\s*:\\s*\\d{2})",

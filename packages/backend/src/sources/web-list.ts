@@ -86,6 +86,8 @@ async function fetchListingText(source: SourceRow): Promise<{ text: string; viaJ
   }
   const headers: Record<string, string> = { accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8", ...languageHeaders(source.config.acceptLanguage) };
   if (source.config.browserUa) headers["user-agent"] = BROWSER_UA;
+  // A CDN may keep a listing's compressed copy for days while the plain one stays current (`uncompressedListing`).
+  if (source.config.uncompressedListing === true) headers["accept-encoding"] = "identity";
   const res = requireOk(await fetchListing(url, { headers, timeoutMs: 25_000 }));
   return { text: res.text(), viaJina: false, base: source.config.baseUrl ?? res.url };
 }
