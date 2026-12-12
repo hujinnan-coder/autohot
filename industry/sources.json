@@ -845,7 +845,9 @@
         "外文"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "站长 2026-12-12 同意停用：12-03 起站点对抓取返回 HTTP 403，连续 8 天读不到；已入库的历史文章保留"
     },
     {
       "id": "x-phoebesaid",
@@ -40339,7 +40341,9 @@
       ],
       "participation_mode": "editorial",
       "site_fulltext": true,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "站长 2026-12-12 同意停用：与已有的「国家能源局」信源是同一批文章，每小时抓 1000 条、从不产出新条目"
     },
     {
       "id": "web-samr-documents",
