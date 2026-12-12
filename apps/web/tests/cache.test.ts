@@ -47,7 +47,9 @@ test("route cache architecture forwards upstream headers for long-lived API page
     const longLived = calls.filter((call) => Number(call[1]) > 60);
     const reason = NO_UPSTREAM[file];
     if (/\bcachedPage\s*\(/.test(source)) {
-      assert.match(source, /export\s*\{\s*pageHeaders\s+as\s+headers\s*\}/, `${file}: export pageHeaders as headers`);
+      // An admin-only page is kept by no cache of its own (Cache-Control: no-store): no upstream deadline reaches it.
+      const noStore = /export const headers\b[^\n]*"Cache-Control": "no-store"/.test(source);
+      if (!noStore) assert.match(source, /export\s*\{\s*pageHeaders\s+as\s+headers\s*\}/, `${file}: export pageHeaders as headers`);
     }
     if (reason) {
       assert.ok(longLived.length, `${file}: remove the obsolete NO_UPSTREAM entry`);
