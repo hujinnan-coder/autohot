@@ -2,10 +2,12 @@ import { sql, type Db } from "@aihot/backend/db";
 import { IngestError, ingestItems, MAX_ITEMS } from "@aihot/backend/ingest/items";
 import { runOwner } from "@aihot/backend/jobs/runs";
 import { shutdownSignal } from "@aihot/backend/lib/shutdown";
+import { isWeiboPlaceholderUrl } from "@aihot/backend/lib/url";
 import { jinaRead } from "@aihot/backend/providers/jina";
 import { produceImage } from "@aihot/backend/media/images";
 import { BudgetExceededError, completeReceipt } from "@aihot/backend/providers/receipts";
 import { accounts, nextDueAt, tickTime } from "./accounts.ts";
+import { resolveNewPosts } from "./resolve-links.ts";
 import { parseTimeline, selectFirstScanItems, weiboUrlForIngest } from "./timeline.ts";
 
 // About 500 accounts across the three tiers need ~1150 scans a day. Six per tick only allows 36 an hour.
@@ -94,8 +96,9 @@ async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "failed"
 
   const { items, avatar } = timeline;
   const itemsToIngest = run.first ? selectFirstScanItems(items) : items;
+  let created: number;
   try {
-    await sql.begin(async tx => {
+    created = await sql.begin(async tx => {
       let created = 0;
       for (let i = 0; i < itemsToIngest.length; i += MAX_ITEMS) {
         const batch = itemsToIngest.slice(i, i + MAX_ITEMS).map(item => ({ ...item, url: weiboUrlForIngest(item.url) }));
@@ -104,21 +107,33 @@ async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "failed"
       const recorded = await recordResult(tx, run.id, sourceId, dueAt, { found: items.length, created, error: null }, receiptId);
       // 微博图床对无 cookie 的抓取返回 403：头像写库前必须经图片代理验证真的出图，
       // 否则页面上就是裂图（11-21 深夜的教训——75 个源被写成抓不到的 wx*.sinaimg.cn 直链）。
-      if (!recorded || avatar === null || !(await canShow(avatar))) return;
+      if (!recorded || avatar === null || !(await canShow(avatar))) return created;
       await tx.savepoint(sp => sp`
         UPDATE sources SET icon_url = ${avatar}
         WHERE id IN (${`weibopage-${uid}`}, ${`weibo-${uid}`}) AND icon_url IS DISTINCT FROM ${avatar}
       `).catch(error => {
         console.warn(`Weibo avatar update failed for ${uid}: ${errorMessage(error)}`);
       });
+      return created;
     });
-    return "ok";
   } catch (error) {
     const skipped = error instanceof IngestError && error.status === 409;
     await finishRun(sql, run.id, skipped ? "skipped" : "failed", { found: items.length, created: 0, error: errorMessage(error) });
     if (skipped) return "skipped";
     throw error;
   }
+
+  // 扫描只看得到首屏：新收进的帖子这会儿一定还在首屏上，当场补链；等例行补链（半小时一轮、每轮 12 个博主）多半已翻出去。
+  if (created > 0 && items.some(item => isWeiboPlaceholderUrl(item.url))) {
+    try {
+      const result = await resolveNewPosts(sourceId);
+      if (result?.resolved) console.log(`Weibo ${uid}: resolved ${result.resolved} post links`);
+      if (result?.failed) console.warn(`Weibo ${uid}: ${result.failed} resolved post could not be republished`);
+    } catch (error) {
+      console.warn(`Weibo link resolution failed for ${uid}: ${errorMessage(error).replace(/[\r\n]+/g, " ")}`);
+    }
+  }
+  return "ok";
 }
 
 export async function scanDueAccounts() {

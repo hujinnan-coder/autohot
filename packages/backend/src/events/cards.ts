@@ -8,6 +8,7 @@
 // history and composites, which no other step ever compared with a card.
 import { modelRoute } from "../editorial/models.ts";
 import { sql, type Tx } from "../db.ts";
+import { isWeiboPlaceholderUrl } from "../lib/url.ts";
 import { chatJson } from "../providers/llm.ts";
 import { completeReceipt } from "../providers/receipts.ts";
 import { republishTx } from "../publication/publish.ts";
@@ -32,20 +33,21 @@ export interface Reader {
 
 /**
  * A report as it would reach readers, or null when it will not: only one scoring nominated and no
- * editor took out can open a card, so only it pays for the comparison.
+ * editor took out can open a card, so only it pays for the comparison. A Weibo post still on its profile
+ * placeholder is not shown either: publication keeps it out of 精选 until its own link is resolved.
  */
 export async function readerOf(articleId: string): Promise<Reader | null> {
   const [row] = await sql<{
     source_id: string; source: string; first_party: boolean; title: string; title_zh: string | null; summary_zh: string | null;
-    timeline_at: Date; published_at: Date | null; publication_time: string | null;
+    timeline_at: Date; published_at: Date | null; publication_time: string | null; url: string;
   }[]>`
-    SELECT a.source_id, s.name AS source, (s.tier = 'T1') AS first_party, a.title, an.title_zh, an.summary_zh, a.timeline_at, a.published_at, a.publication_time
+    SELECT a.source_id, s.name AS source, (s.tier = 'T1') AS first_party, a.title, an.title_zh, an.summary_zh, a.timeline_at, a.published_at, a.publication_time, a.url
     FROM articles a JOIN sources s ON s.id = a.source_id
     JOIN LATERAL (SELECT title_zh, summary_zh, selected FROM analyses x WHERE x.article_id = a.id ORDER BY input_revision DESC, id DESC LIMIT 1) an ON true
     LEFT JOIN editorial_overrides o ON o.article_id = a.id
     WHERE a.id = ${articleId} AND s.participation_mode = 'editorial' AND an.selected
       AND coalesce(o.visibility, 'public') = 'public' AND coalesce(o.fields->>'selected', 'true') <> 'false'`;
-  if (!row) return null;
+  if (!row || isWeiboPlaceholderUrl(row.url)) return null;
   const title = row.title_zh || row.title;
   return {
     articleId, sourceId: row.source_id, text: reportText(title, row.summary_zh), at: row.timeline_at,

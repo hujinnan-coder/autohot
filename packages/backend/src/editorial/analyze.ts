@@ -657,10 +657,6 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
       reviewReused = reviewed.reused ?? (reviewReceipts.length === 0);
     }
   }
-  // A weibo post whose real status link has not been resolved yet (weibo-monitor 补链) carries the
-  // author-profile placeholder as its url: with the link broken it cannot enter 精选. 补链后的
-  // 重发布按分数照常恢复精选。放在复核覆盖之后：任何复核都不能恢复一个打不开的链接。
-  if (input.url.startsWith("https://m.weibo.cn/u/") && input.url.includes("weibo_post=")) out.selected = false;
   const receiptIds = [
     ...(run.prefilter ? [run.prefilter.receiptId] : []), ...(run.scores?.receiptIds ?? []), ...(run.writing?.receiptIds ?? []),
     ...(run.structure ? [run.structure.receiptId] : []), ...reviewReceipts,

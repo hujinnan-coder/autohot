@@ -6,6 +6,7 @@ import { SITE } from "@aihot/site";
 import { one, sql, type Tx } from "../db.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { collapseWhitespace, isChineseText } from "../lib/text.ts";
+import { isWeiboPlaceholderUrl } from "../lib/url.ts";
 import type { XPostData } from "../content/materials.ts";
 import { originalPostCopy } from "../content/posts.ts";
 import { itemUrl, readerWeiboLink } from "./links.ts";
@@ -334,7 +335,10 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
   // Explicit imports can retain an editorial decision already published elsewhere.
   const eligible = isPoolEligible({ participationMode: source.participation_mode, relevance, title, summary, originalPost: !!original })
     && (!article.backfill || article.published_at !== null || !!options.releasedAt);
-  const selectionCandidate = isSelectable(eligible, judgedSelected, source.tier);
+  // A Weibo post still on its profile placeholder opens the author's page, not the post: it cannot enter 精选,
+  // whatever the judgement or an editorial override says. Judged on the article's current url, so the
+  // republication after weibo-monitor resolves the link uses the stored judgement.
+  const selectionCandidate = !isWeiboPlaceholderUrl(article.url) && isSelectable(eligible, judgedSelected, source.tier);
   // Scoring nominates a report; a completed identity/value decision admits it to selection.
   // Nothing releases a candidate without one: a timeout, a missing or invalid answer is no evidence the
   // report is new, so it waits (readable in the pool) rather than risk a repeat in the selection and its push.
@@ -477,9 +481,10 @@ export async function setSeoDecision(tx: Tx, articleId: string, indexed: boolean
 /**
  * A reader link found only after publication (a Weibo post's address, read later from the author's
  * page): the projection's link follows the article's. Nothing else about the publication changes.
+ * Returns whether the article has a publication; one that was never published only changes its material.
  */
-export async function setPublicationUrl(tx: Tx, articleId: string, url: string): Promise<void> {
-  await tx`UPDATE publications SET url = ${url} WHERE article_id = ${articleId}`;
+export async function setPublicationUrl(tx: Tx, articleId: string, url: string): Promise<boolean> {
+  return (await tx`UPDATE publications SET url = ${url} WHERE article_id = ${articleId}`).count > 0;
 }
 
 /**

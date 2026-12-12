@@ -12,6 +12,11 @@ const WEIBO_ORIGIN = "https://m.weibo.cn";
 const WEIBO_UTC_OFFSET = "+08:00";
 const DAY_MS = 86_400_000;
 
+export interface WeiboRepost {
+  comment: string;
+  origin_mid: string | null;
+}
+
 export function parseWeiboDate(value: string): Date | null {
   const match = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) (\d{2}) (\d{2}:\d{2}:\d{2}) ([+-]\d{2})(\d{2}) (\d{4})$/.exec(value);
   if (!match) return null;
@@ -78,6 +83,13 @@ function postText(article: Element): string {
   return stripTags(article.innerHTML);
 }
 
+function statusPath(block: Element | null, fullTextOnly = false): string | undefined {
+  for (const link of block?.querySelectorAll('a[href^="/status/"]') ?? []) {
+    const href = link.getAttribute("href");
+    if (href && /^\/status\/\d+$/.test(href) && (!fullTextOnly || collapseWhitespace(link.textContent ?? "") === "全文")) return href;
+  }
+}
+
 export function parseTimeline(html: string, { now = new Date(), uid }: { now?: Date; uid?: string } = {}) {
   const document = contentDocument(html);
   const articles = Array.from(document.querySelectorAll("article.weibo-main"));
@@ -92,8 +104,12 @@ export function parseTimeline(html: string, { now = new Date(), uid }: { now?: D
   ).find(Boolean);
   const avatar = postAvatar(articles[0]);
   const items = articles.flatMap(article => {
-    const status = Array.from(article.querySelectorAll('a[href^="/status/"]'), link => link.getAttribute("href"))
-      .find(href => href && /^\/status\/\d+$/.test(href));
+    const repost = article.querySelector(".weibo-rp");
+    const own = repost ? article.querySelector(".weibo-og") : null;
+    // 转发稿只有自己评论的「全文」控件指向自己的帖子。
+    const status = repost ? statusPath(own, true) : statusPath(article);
+    // 原帖的 mid 取被转原文的「全文」控件：原帖正文里也可能带着指向别的帖子的状态链接。
+    const originStatus = statusPath(repost, true) ?? statusPath(repost);
     const time = postHeader(article)?.querySelector("span.time") ?? article.querySelector("span.time:not(.weibo-media span)");
     const publishedAt = parseWeiboDisplayDate(time?.textContent ?? "", now)?.toISOString() ?? null;
     const media = postMedia(article);
@@ -101,6 +117,12 @@ export function parseTimeline(html: string, { now = new Date(), uid }: { now?: D
     if (!bodyText) return [];
     if (!status && !profileUid) throw new Error("Weibo profile has no account UID");
     const path = status ?? `/u/${profileUid}#${createHash("sha1").update(bodyText).digest("hex").slice(0, 16)}`;
+    // 展示与评分使用合并正文。补链用的是自己写的评论和原帖 mid：postText 已把同一棵树里的控件、
+    // 时间和媒体清掉，评论从清过的 .weibo-og 上取，和接口返回的文字才对得上。
+    const weiboRepost: WeiboRepost | undefined = repost ? {
+      comment: stripTags(own?.innerHTML ?? ""),
+      origin_mid: originStatus?.slice("/status/".length) ?? null,
+    } : undefined;
     return [{
       url: WEIBO_ORIGIN + path,
       title: truncate(bodyText, 140, "..."),
@@ -108,8 +130,10 @@ export function parseTimeline(html: string, { now = new Date(), uid }: { now?: D
       publishedAt,
       author,
       ...(media.length ? { media } : {}),
-      // 先收录转发正文，等拿到真实转发样本再拆分 retweeted_status。
-      raw: verifiedReason ? { verified_reason: verifiedReason } : {},
+      raw: {
+        ...(verifiedReason ? { verified_reason: verifiedReason } : {}),
+        ...(weiboRepost ? { weibo_repost: weiboRepost } : {}),
+      },
     }];
   });
   return { items, avatar };

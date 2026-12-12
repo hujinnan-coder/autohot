@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { identityKeyForUrl, normalizeUrl, tweetIdFromUrl } from "../packages/backend/src/lib/url.ts";
+import { identityKeyForUrl, isWeiboPlaceholderUrl, normalizeUrl, tweetIdFromUrl } from "../packages/backend/src/lib/url.ts";
 
 test("X and Twitter status URL variants keep the same material identity", () => {
   for (const host of ["x.com", "twitter.com", "www.x.com", "www.twitter.com", "mobile.twitter.com", "m.twitter.com"]) {
@@ -70,4 +70,15 @@ test('Auto Bild article identity follows the trailing article id across slug rew
   // Other hosts with the same URL shape keep their full identity.
   assert.equal(identityKeyForUrl('https://newsroom.porsche.com/en/2026/story-a1b2c3-12345.html'),
     'url:'+normalizeUrl('https://newsroom.porsche.com/en/2026/story-a1b2c3-12345.html'));
+});
+
+// weibo-monitor gives a post with no known address of its own the author's page plus a key made from its
+// text: a fragment as scanned, a query parameter once ingested. Either opens the profile, not the post.
+test("a Weibo placeholder link is told apart from a post link and from the bare profile page", () => {
+  for (const url of ["https://m.weibo.cn/u/2152196377#3f4f31eaa761a157", "https://m.weibo.cn/u/2152196377?weibo_post=3f4f31eaa761a157"]) {
+    assert.equal(isWeiboPlaceholderUrl(url), true, url);
+  }
+  for (const url of ["https://m.weibo.cn/status/5374608150892629", "https://m.weibo.cn/u/2152196377", "https://m.weibo.cn/u/2152196377?luicode=1"]) {
+    assert.equal(isWeiboPlaceholderUrl(url), false, url);
+  }
 });

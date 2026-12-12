@@ -18,7 +18,8 @@ import { ITEM_COPY } from "@aihot/site";
 import { encodeCursor, decodeCursor, queryBinding } from "@aihot/backend/lib/cursor";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { buildApp } from "../apps/api/src/app.ts";
-import { resolveAuthor } from "../modules/weibo-monitor/backend/resolve-links.ts";
+import { resolveAuthor, resolveNewPosts } from "../modules/weibo-monitor/backend/resolve-links.ts";
+import { readerOf } from "@aihot/backend/events/cards";
 
 const T = tag();
 const MEDIA = `test-seats-media-${T}`;
@@ -198,18 +199,79 @@ test("resolving a selected Weibo post publishes its real link to v1 sync clients
   await sql`INSERT INTO analyses (article_id, input_revision, origin, relevance, category, title_zh, summary_zh, score, selected)
     VALUES (${articleId}, 1, 'rule', 'pass', 'new-car', ${text}, '对外摘要', 90, true)`;
   await publishArticle(articleId, { releasedAt: at });
-
+  const isSelected = async () => (await sql<{ selected: boolean }[]>`
+    SELECT selected FROM publications WHERE article_id = ${articleId}`)[0]?.selected;
+  assert.equal(await isSelected(), false);
+  assert.equal(await readerOf(articleId), null, "no card comparison for a post that cannot be opened");
   const snapshot = await get("/api/v1/selected/snapshot?limit=1000");
   assert.equal(snapshot.status, 200);
-  assert.equal((snapshot.json.items as V1ItemPayload[]).find(item => item.id === articleId)?.links.original, profile);
+  assert.ok(!(snapshot.json.items as V1ItemPayload[]).some(item => item.id === articleId));
+
+  await sql`INSERT INTO editorial_overrides (article_id, fields, reason, updated_by)
+    VALUES (${articleId}, '{"selected":true}', 'editor selected the post', 'test')`;
+  await publishArticle(articleId);
+  assert.equal(await isSelected(), false, "an editorial override still needs a direct link");
+  await sql`DELETE FROM editorial_overrides WHERE article_id = ${articleId}`;
+
   await resolveAuthor(source, [{ article_id: articleId, source_id: source, title: text, body_text: text,
     timeline_at: at, published_at: at }], [{ mid, text }], new AbortController().signal);
+  assert.equal(await isSelected(), true);
+  assert.ok(await readerOf(articleId), "with its own link it is compared like any selected report");
 
   const changes = await get(`/api/v1/selected/changes?cursor=${encodeURIComponent(snapshot.json.cursor)}`);
   assert.equal(changes.status, 200);
   const upsert = (changes.json.changes as Array<{ op: string; item?: V1ItemPayload }>)
     .find(change => change.op === "upsert" && change.item?.id === articleId);
   assert.equal(upsert?.item?.links.original, realUrl);
+});
+
+test("resolves a newly scanned Weibo repost and short post from one timeline capture", async () => {
+  const uid = `${Date.now()}1`;
+  const source = `weibopage-${uid}`;
+  const profile = `https://m.weibo.cn/u/${uid}`;
+  const at = new Date(Date.now() - 60_000);
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode)
+    VALUES (${source}, ${source}, 'external', 'T2', 'editorial')`;
+
+  const original = { mid: `${uid}01`, text: `原帖正文 ${T}` };
+  const short = { mid: `${uid}03`, text: `普通短帖 ${T}` };
+  // The repost's comment starts with the short post's whole text: the short post still takes its own card.
+  const repost = { mid: `${uid}02`, text: `${short.text} 加了一句`, retweeted: original };
+  const fresh = { mid: `${uid}04`, text: `还没发布的短帖 ${T}` };
+  const capturedUids: string[] = [];
+  const capture = async (uid: string) => {
+    capturedUids.push(uid);
+    return [repost, short, fresh];
+  };
+  assert.deepEqual(await resolveNewPosts(source, { capture }), { resolved: 0, skipped: 0, failed: 0 });
+  assert.deepEqual(capturedUids, []);
+
+  // Only this source owns these fixtures. The two published ones wait on their placeholder links.
+  const expected = new Map<string, { url: string; selected: boolean }>();
+  for (const { mid, bodyText, raw } of [
+    { mid: repost.mid, bodyText: `${repost.text} ${original.text}`, raw: { weibo_repost: { comment: repost.text, origin_mid: original.mid } } },
+    { mid: short.mid, bodyText: short.text, raw: null },
+  ]) {
+    const { articleId } = await upsertMaterial({ sourceId: source, url: `${profile}?weibo_post=${mid}`,
+      title: bodyText, bodyText, raw, bodyStatus: "ok", via: "fetch", publishedAt: at, discoveredAt: at });
+    await sql`INSERT INTO analyses (article_id, input_revision, origin, relevance, category, title_zh, summary_zh, score, selected)
+      VALUES (${articleId}, 1, 'rule', 'pass', 'new-car', ${bodyText}, '对外摘要', 90, true)`;
+    await sql`UPDATE articles SET grouping_status = 'complete', grouped_at = ${at} WHERE id = ${articleId}`;
+    await publishArticle(articleId, { releasedAt: at });
+    expected.set(articleId, { url: `https://m.weibo.cn/status/${mid}`, selected: true });
+  }
+  // A scan commits its articles before the first publication: such a one only changes its address.
+  const { articleId: unpublished } = await upsertMaterial({ sourceId: source, url: `${profile}?weibo_post=${fresh.mid}`,
+    title: fresh.text, bodyText: fresh.text, bodyStatus: "ok", via: "fetch", publishedAt: at, discoveredAt: at });
+
+  assert.deepEqual(await resolveNewPosts(source, { capture }), { resolved: 3, skipped: 0, failed: 0 });
+  assert.deepEqual(capturedUids, [uid]);
+  const linked = await sql<{ id: string; url: string; selected: boolean }[]>`
+    SELECT a.id, a.url, p.selected FROM articles a JOIN publications p ON p.article_id = a.id WHERE a.source_id = ${source}`;
+  assert.deepEqual(new Map(linked.map(({ id, url, selected }) => [id, { url, selected }])), expected);
+  const [unpublishedRow] = await sql<{ url: string; published: boolean }[]>`
+    SELECT a.url, EXISTS (SELECT 1 FROM publications p WHERE p.article_id = a.id) AS published FROM articles a WHERE a.id = ${unpublished}`;
+  assert.deepEqual(unpublishedRow, { url: `https://m.weibo.cn/status/${fresh.mid}`, published: false });
 });
 
 test("selected Weibo posts yield to the latest post from the same source on the same fact when no press covers the story", async () => {

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { identityKeyForUrl } from "@aihot/backend/lib/url";
 import { accounts, initialDueAccounts, nextDueAt, tickTime } from "../backend/accounts.ts";
 import { classifyPostStatus } from "../backend/link-check.ts";
-import { matchMblog } from "../backend/resolve-links.ts";
+import { matchMblog, matchRepost } from "../backend/resolve-links.ts";
 import { parseTimeline, parseWeiboDate, parseWeiboDisplayDate, selectFirstScanItems, weiboUrlForIngest } from "../backend/timeline.ts";
 
 const profile = readFileSync(new URL("../fixtures/sample-profile.html", import.meta.url), "utf8");
@@ -39,6 +39,7 @@ test("reads the posts, page author and signed avatar from a hydrated profile", (
     assert.ok(item.title.length <= 143);
     assert.doesNotMatch(item.bodyText, /置顶|展开全文|21分钟前|6万次播放/);
     assert.equal("retweeted_status" in item.raw, false);
+    assert.equal("weibo_repost" in item.raw, false);
   }
   assert.ok(items.some(item => item.bodyText.includes("关注和支持")));
   assert.equal(items.find(item => item.url.endsWith("/5369510837357649"))?.publishedAt, "2026-11-25T14:30:00.000Z");
@@ -91,6 +92,71 @@ test("short posts remain distinct after the ingest URL is normalized", () => {
   assert.ok(identities.every(Boolean));
 });
 
+// 页面结构取自 2026-12-12 孙智戴的主页。
+const repostOrigin = { mid: "5374596832559951", text: "理想汽车，五项销量第一！" };
+const reposterPage = { now: new Date("2026-12-12T12:00:00+08:00"), uid: "2152196377" };
+const original = `<div class="weibo-rp"><div class="weibo-text"><span><a href="https://m.weibo.cn/u/6001272153"> @理想汽车</a>: </span>
+  <span>${repostOrigin.text}<a href="/status/${repostOrigin.mid}">全文</a></span></div>
+  <div class="weibo-media"><img src="https://wx1.sinaimg.cn/thumb180/original.jpg"></div></div>`;
+
+function timelinePost(time: string, own: string, reposted = "") {
+  return `<header class="weibo-top"><h4><span class="time">${time}</span></h4></header>
+    <article class="weibo-main"><div class="tips-box"></div>
+    <div class="weibo-og"><div class="weibo-text">${own}</div></div>${reposted}</article>`;
+}
+
+test("a repost retains both texts and records the original's mid without taking its address", () => {
+  const { items } = parseTimeline(`<div><div class="mod-fil-n">孙智戴</div>
+    <div class="mod-fil-desc">微博认证：汽车博主</div>
+    ${timelinePost("12-10 00:05", '奥利给<span class="url-icon"><img alt=""></span>', original)}
+    ${timelinePost("12-10 00:06", "转发微博", original)}
+    ${timelinePost("12-11 23:29", '蔚来NIOLife 全新自研的16寸智能折叠自行车<a href="/status/5374961519951882">全文</a>')}
+    </div>`, reposterPage);
+  const [withComment, bare, own] = items;
+  // 两条转发稿各走短帖的兜底地址：互相不同，也都不是原帖的地址。
+  for (const item of [withComment, bare]) {
+    assert.match(item.url, /^https:\/\/m\.weibo\.cn\/u\/2152196377#[a-f0-9]{16}$/);
+    assert.ok(item.bodyText.includes("理想汽车，五项销量第一"));
+  }
+  assert.notEqual(withComment.url, bare.url);
+  assert.ok(withComment.bodyText.startsWith("奥利给"));
+  assert.deepEqual(withComment.raw.weibo_repost, { comment: "奥利给", origin_mid: repostOrigin.mid });
+  assert.equal(withComment.raw.verified_reason, "汽车博主");
+  // 自己的长帖照常用自己的地址。
+  assert.equal(own.url, "https://m.weibo.cn/status/5374961519951882");
+  assert.equal("weibo_repost" in own.raw, false);
+});
+
+test("a long repost comment uses its own full-text link and cleans the comment like the body", () => {
+  const [item] = parseTimeline(timelinePost("12-10 00:05", `
+    <span>今天发布</span>  欢迎试驾<a href="/status/5374608150892629">全文</a>
+    <button>展开全文</button><a>关注</a><button>私信</button>
+    <span class="time">12-10 00:05</span><div class="weibo-media">播放次数</div>`, original), reposterPage).items;
+  assert.equal(item.url, "https://m.weibo.cn/status/5374608150892629");
+  assert.deepEqual(item.raw.weibo_repost, { comment: "今天发布 欢迎试驾", origin_mid: repostOrigin.mid });
+});
+
+test("a link to another status in a repost comment does not replace the fallback URL", () => {
+  const [item] = parseTimeline(timelinePost("12-10 00:05", '奥利给<a href="/status/2">参见另一帖</a>', original), reposterPage).items;
+  assert.match(item.url, /^https:\/\/m\.weibo\.cn\/u\/2152196377#[a-f0-9]+$/);
+});
+
+test("a repost without an original status link records a null origin mid", () => {
+  const quoted = `<div class="weibo-rp"><div class="weibo-text">${repostOrigin.text}</div></div>`;
+  const [item] = parseTimeline(timelinePost("12-10 00:05", "奥利给", quoted), reposterPage).items;
+  assert.deepEqual(item.raw.weibo_repost, { comment: "奥利给", origin_mid: null });
+});
+
+test("a repost and its original from separate profiles have distinct ingest identities", () => {
+  const [repost] = parseTimeline(timelinePost("12-10 00:05", "奥利给", original), reposterPage).items;
+  const [originalPost] = parseTimeline(timelinePost("12-09 23:45",
+    `${repostOrigin.text}<a href="/status/${repostOrigin.mid}">全文</a>`), { ...reposterPage, uid: "6001272153" }).items;
+  assert.equal(originalPost.url, `https://m.weibo.cn/status/${repostOrigin.mid}`);
+  const keys = [repost, originalPost].map(item => identityKeyForUrl(weiboUrlForIngest(item.url)));
+  assert.ok(keys.every(Boolean));
+  assert.notEqual(keys[0], keys[1]);
+});
+
 test("matches a Weibo post by its exact text", () => {
   const post = { mid: "5370288431696843", text: "这个雪季，你最期待的是什么？" };
   assert.equal(matchMblog(post.text, [post]), post);
@@ -130,6 +196,59 @@ test("returns null for a Weibo post with no match or an empty article prefix", (
   const post = { mid: "5370288431696843", text: "这个雪季，你最期待的是什么？" };
   assert.equal(matchMblog("新车试驾开放", [post]), null);
   assert.equal(matchMblog("", [post]), null);
+});
+
+test("matches a repost's own mid by original mid and comment", () => {
+  const post = { mid: "5374608150892629", text: "<span>奥 利给</span>", retweeted: repostOrigin };
+  const otherComment = { ...post, mid: "3", text: "转发微博" };
+  const otherOrigin = { ...post, mid: "4", retweeted: { ...repostOrigin, mid: "5" } };
+  const standalone = { mid: "6", text: post.text };
+  assert.equal(matchRepost({ comment: "奥利 给", origin_mid: repostOrigin.mid }, "",
+    [otherComment, otherOrigin, standalone, post])?.mid, post.mid);
+  assert.equal(matchRepost({ comment: " ", origin_mid: repostOrigin.mid }, "", [post]), post);
+});
+
+test("leaves a repost unresolved when two candidates match", () => {
+  const post = { mid: "5374608150892629", text: "奥利给", retweeted: repostOrigin };
+  const other = { ...post, mid: "3" };
+  assert.equal(matchRepost({ comment: "奥利给", origin_mid: repostOrigin.mid }, "", [post, other]), null);
+});
+
+test("without an original mid, matches both the comment and a prefix of the quoted text", () => {
+  const quoted = "🏅理想汽车，五项销量第一！公布了最新销量和细分市场排名。".repeat(2);
+  const post = { mid: "5374608150892629", text: "奥利给", retweeted: {
+    mid: repostOrigin.mid, text: `<span>${quoted}</span><br>后续公布完整数据。`,
+  } };
+  const differentQuote = { ...post, mid: "3", retweeted: { mid: "4", text: "其他销量消息" } };
+  const differentComment = { ...post, mid: "5", text: "转发微博" };
+  const emptyQuote = { ...post, mid: "6", retweeted: { mid: "7", text: "<br>" } };
+  assert.equal(matchRepost({ comment: "奥利给", origin_mid: null }, `奥利给@理想汽车:${quoted}`,
+    [differentQuote, differentComment, emptyQuote, post]), post);
+});
+
+test("leaves a repost unresolved when both the comment and the original mid are absent", () => {
+  const post = { mid: "5374608150892629", text: "", retweeted: repostOrigin };
+  assert.equal(matchRepost({ comment: " \n ", origin_mid: null }, repostOrigin.text, [post]), null);
+});
+
+test("a repost comment matches as a whole: text that merely starts with it is another post", () => {
+  // 同一个账号转了同一个原帖两次，评论一个是「值得一看」，一个是「值得一看，等下再补」。
+  const longer = { mid: "5374608150892630", text: "值得一看，等下再补", retweeted: repostOrigin };
+  const exact = { mid: "5374608150892629", text: "值得一看", retweeted: repostOrigin };
+  assert.equal(matchRepost({ comment: "值得一看", origin_mid: repostOrigin.mid }, "", [longer, exact]), exact);
+  assert.equal(matchRepost({ comment: "值得一看", origin_mid: repostOrigin.mid }, "", [longer]), null);
+  // 页面把评论截短了显示：省略号结尾的短评论仍是卡片文字的开头。
+  assert.equal(matchRepost({ comment: "值得一看…", origin_mid: repostOrigin.mid }, "", [longer]), longer);
+  // 接口文字里长评论的结尾是「全文」链接，页面上这个控件是清掉的。
+  const withFullTextLink = { mid: "5374608150892631", text: '值得一看<a href="/status/5374608150892631">全文</a>', retweeted: repostOrigin };
+  assert.equal(matchRepost({ comment: "值得一看", origin_mid: repostOrigin.mid }, "", [withFullTextLink]), withFullTextLink);
+});
+
+test("the original's opening quoted in the comment does not stand in for the original", () => {
+  const opening = "工艺堪比单台定制的大学生方程式了";
+  const post = { mid: "5374608150892629", text: `「${opening}」说得好`, retweeted: { mid: repostOrigin.mid, text: opening } };
+  assert.equal(matchRepost({ comment: post.text, origin_mid: null }, post.text, [post]), null);
+  assert.equal(matchRepost({ comment: post.text, origin_mid: null }, `${post.text} @圣安东尼奥小石匠 : ${opening}`, [post]), post);
 });
 
 test("Weibo calendar dates use Beijing time and roll back a year only beyond one day", () => {

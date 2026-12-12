@@ -64,6 +64,16 @@ export function wechatPostUrl(url: string): string | null {
 }
 
 /**
+ * A Weibo post whose own address is not known yet (weibo-monitor): the author's page carrying a key made
+ * from the post's text. It opens the profile, not the post, until the link is resolved.
+ */
+export function isWeiboPlaceholderUrl(url: string): boolean {
+  if (!/^https:\/\/m\.weibo\.cn\/u\/\d+(?:[?#]|$)/.test(url)) return false;
+  const u = new URL(url);
+  return u.hash !== "" || u.searchParams.has("weibo_post");
+}
+
+/**
  * Identity of material at an address. `keepFragment` is for sources whose entries are sections of one
  * page (release notes: overview#september-24-2026): without it every section is the same article.
  */
