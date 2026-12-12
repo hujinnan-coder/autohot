@@ -2807,7 +2807,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "公众号",
         "新能源"
@@ -2889,7 +2889,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "公众号",
         "深度报道"
@@ -2980,7 +2980,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "媒体",
         "微信公众号"
@@ -3072,7 +3072,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "媒体",
         "微信公众号"
@@ -3852,7 +3852,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "媒体",
         "微信公众号"
@@ -3888,7 +3888,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "媒体",
         "微信公众号"
