@@ -16,7 +16,7 @@
 import { randomUUID } from "node:crypto";
 import { statfs } from "node:fs/promises";
 import type { AdminCosts } from "@aihot/contracts/admin";
-import { addDays, beijingAt, beijingDate, beijingDay, beijingMidnight, beijingStamp, isValidDate, isoWeekLabel, isoWeekRange, monthRange } from "@aihot/contracts/time";
+import { addDays, beijingAt, beijingDate, beijingDay, beijingMidnight, beijingStamp, isValidDate, isoWeekLabel, isoWeekRange, monthRange, nightQuiet } from "@aihot/contracts/time";
 import { ALERTS, EDITION_TIMES } from "@aihot/site";
 import { audit } from "../audit.ts";
 import { config, isProduction } from "../config.ts";
@@ -75,6 +75,8 @@ const CHECKS: Check[] = [
   refusedDeliveries,
   backupAge,
   interruptedRuns,
+  uncleanExitFindings,
+  stuckJobsFindings,
   sourceDrift,
   diskSpace,
   upstreamFindings,
@@ -301,6 +303,45 @@ async function interruptedRuns(now: number): Promise<Finding[]> {
     action: "转给 AI 处理",
     detail: `过去 24 小时退出 ${r.exits} 次；中断的任务：${work}。多为内存不足：看容器的内存上限和退出码`,
     since: r.first ?? undefined,
+  }];
+}
+
+async function uncleanExitFindings(now: number): Promise<Finding[]> {
+  const rows = await sql<{ key: string; value: { at: string; n: number } }[]>`
+    SELECT key, value FROM settings WHERE key LIKE 'alerts.unclean-exit.%' ORDER BY key`;
+  const recent = rows.map(({ key, value }) => ({ role: key.slice("alerts.unclean-exit.".length), at: Date.parse(value.at), n: value.n }))
+    .filter(({ at }) => at > now - DAY_MS && at <= now);
+  if (!recent.length) return [];
+  const looping = recent.filter(({ at, n }) => at > now - 3600_000 && n >= 3);
+  const roles = (looping.length ? looping : recent).map(({ role }) => role).join("/");
+  return [{
+    key: "ops.unclean-exit",
+    level: looping.length ? "now" : "today",
+    title: looping.length ? `${roles} 服务反复异常退出，正在崩溃循环` : `${roles} 服务上次异常退出，已自动重启恢复`,
+    impact: "频繁退出会打断采集、处理和网页服务",
+    heals: looping.length ? "不会，得先查清每次崩溃的原因" : "本次已恢复",
+    action: "转给 AI 处理",
+    detail: recent.map(({ role, at, n }) => `${role}：${duration(now - at)}前，${n} 次`).join("；"),
+    since: new Date(Math.min(...recent.map(({ at }) => at))),
+  }];
+}
+
+async function stuckJobsFindings(now: number): Promise<Finding[]> {
+  // Backups grow with the data and have their own 30h/50h checks in backupAge.
+  const jobs = await sql<{ job: string; n: number; oldest: Date }[]>`
+    SELECT job, count(*)::int AS n, min(started_at) AS oldest FROM job_runs
+    WHERE status = 'running' AND started_at < ${new Date(now - 4 * 3600_000)} AND job <> 'ops.backup'
+    GROUP BY job ORDER BY oldest`;
+  if (!jobs.length) return [];
+  return [{
+    key: "ops.stuck",
+    level: "today",
+    title: "有定时任务卡住超过 4 小时没结束",
+    impact: "卡住的任务占着自己的位置不再运行，它负责的那件事停了",
+    heals: "不会，要弄清卡住的原因、结束它之后才会恢复",
+    action: "转给 AI 处理",
+    detail: jobs.map(({ job, n, oldest }) => `${job}：${n} 次，最久卡了 ${duration(now - oldest.getTime())}`).join("；"),
+    since: jobs[0]!.oldest,
   }];
 }
 
@@ -541,14 +582,16 @@ async function providerFindings(now: number, open: AlertState): Promise<Finding[
     SELECT b.service, b.per_day, count(a.id)::int AS used FROM budgets b
     JOIN receipt_attempts a ON a.service = b.service AND a.origin = 'live' AND a.started_at > now() - interval '1 day'
     WHERE b.per_day > 0 GROUP BY 1, 2 HAVING count(a.id) >= b.per_day`;
+  // SocialData has no balance endpoint, so the cap is the only signal that X collection stopped.
+  // On 12-08 it went unnoticed for eight hours when it only reached the agent's 09:00 digest.
   for (const c of capped) {
     out.push({
       key: `budget.day.${c.service}`,
-      level: "later",
+      level: "today",
       title: `${providerName(c.service)} 过去 24 小时的调用额度用完了`,
       impact: `${await providerStops(c.service)}，直到额度随时间腾出来`,
       heals: "会，额度按 24 小时滚动恢复",
-      action: "这次不用处理；如果经常出现，再决定要不要调高额度",
+      action: "额度随时间滚动恢复；经常出现就调高上限或充值",
       detail: `24 小时内 ${c.used} 次，上限 ${c.per_day}（budgets 表）`,
     });
   }
@@ -721,6 +764,7 @@ async function checkCostAlerts(now: number, state: AlertState, sent: string[]) {
   };
   // `progress` is kept with the entry: how much of a running count this telling covered.
   async function tell(finding: Finding, progress: { count?: number } = {}) {
+    if (nightQuiet(now)) return;
     if (sentToday(finding.key)) return;
     const open = state[finding.key];
     const since = open ? new Date(open.since) : new Date(now);
@@ -765,6 +809,7 @@ async function checkCostAlerts(now: number, state: AlertState, sent: string[]) {
           close(key);
           continue;
         }
+        if (nightQuiet(now)) continue;
         const msg = formatRecovery(open.title, new Date(open.since), now);
         if (await sendAlert(msg.title, [...msg.lines, `当前余额 ${balance} ${currency}`]) !== "sent") {
           state[key] = undelivered(open, now);
@@ -961,6 +1006,10 @@ async function settleReports(open: AlertState, found: Set<string>, now: number):
         continue;
       }
       if (entry.sentAt) {
+        if (nightQuiet(now)) {
+          missing.add(key);
+          continue;
+        }
         const name = REPORT_NAMES[kind];
         if (await sendAlert(`${issue} 的${name}没能补出，停止提醒`, [`读者看不到 ${issue} 的${name}；缺期从 ${beijingStamp(new Date(entry.since))} 起，已超出${SCAN_SPANS[kind]}的检查范围`]) !== "sent") {
           open[key] = undelivered(entry, now);
@@ -1027,7 +1076,7 @@ export async function checkAlerts(now = Date.now()) {
       if (held || now - Date.parse(handedAt) < HANDED_MS[f.level]) {
         // Before this round's handoff is published, the earlier ones of the day are counted.
         const earlier = open || returns[f.key] ? 0 : await handoffs(f.key, new Date(now - DAY_MS));
-        if (earlier >= RETURNS - 1) {
+        if (!nightQuiet(now) && earlier >= RETURNS - 1) {
           const msg = formatReturn(f, earlier + 1);
           if (await sendAlert(msg.title, msg.lines) === "sent") {
             returns[f.key] = new Date(now).toISOString();
@@ -1063,6 +1112,11 @@ export async function checkAlerts(now = Date.now()) {
       await tellPrivate(f.key, { ...entry, privateOwner: true }, msg);
       continue;
     }
+    if (nightQuiet(now)) {
+      // Keep the incident open without advancing delivery state so the morning check can tell it.
+      state[f.key] ??= entry;
+      continue;
+    }
     if (await sendAlert(msg.title, msg.lines) === "sent") {
       state[f.key] = { ...entry, sentAt: new Date(now).toISOString(), undeliveredAt: undefined };
       sent.push(f.key);
@@ -1085,6 +1139,7 @@ export async function checkAlerts(now = Date.now()) {
       await tellPrivate(key, open, msg, true);
       continue;
     }
+    if (nightQuiet(now)) continue;
     const [dropped] = key === "deliveries.failed" ? await sql`SELECT count(*)::int AS n FROM deliveries d
       WHERE d.status IN ('failed','skipped') AND d.updated_at>${new Date(Date.parse(open.since)-86400_000)}
         AND EXISTS(SELECT 1 FROM audit_log a WHERE a.action='delivery.drop' AND a.subject='delivery:' || d.id AND a.created_at>=d.updated_at)` : [];

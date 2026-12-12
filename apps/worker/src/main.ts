@@ -12,7 +12,8 @@ import { registerNotifyJobs } from "@aihot/backend/jobs/notify";
 import { registerPublicationJobs } from "@aihot/backend/jobs/publication";
 import { registerSchedules } from "./schedules.ts";
 import { ensureContentTargets } from "@aihot/backend/notify/deliver";
-import { startHeartbeat } from "@aihot/backend/operations/heartbeat";
+import { markStop, noteUncleanExit, startHeartbeat } from "@aihot/backend/operations/heartbeat";
+import { startApiWatchdog } from "@aihot/backend/operations/watch";
 import { acquireWorkerInstance, LOCK_LOST_EXIT } from "@aihot/backend/operations/instance";
 import { closeInterruptedRuns } from "@aihot/backend/jobs/runs";
 import { logError } from "@aihot/backend/lib/log-error";
@@ -81,6 +82,7 @@ function shutdown(exitCode: number, cause: string, drainMs: number): Promise<voi
     } finally {
       await instance.release();
     }
+    await markStop("worker", exitCode === 0).catch(() => {});
     // Startup's own steps may still be awaiting the pool: leave it to the exit instead of pulling it from under them.
     if (!wasReady) return process.exit(exitCode);
     let databaseCloseMs: number | undefined;
@@ -119,8 +121,10 @@ await registerNotifyJobs(boss);
 await registerPublicationJobs(boss);
 await workModuleQueues(boss);
 await registerSchedules(boss);
+if (!stopping) await noteUncleanExit("worker").catch(() => {});
 if (!stopping) {
   heartbeat = startHeartbeat("worker");
+  startApiWatchdog();
   console.log(JSON.stringify({ level: "info", msg: "worker started", pid: process.pid }));
   ready = true;
 }

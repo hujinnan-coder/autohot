@@ -3,26 +3,55 @@ import { hostname } from "node:os";
 import { sql } from "../db.ts";
 
 const startedAt = new Date().toISOString();
+const pendingBeats = new Map<string, Promise<void>>();
 
 /** What a process writes to `settings.heartbeat.<role>` (the runs view and the watchdog read it). */
 export type Heartbeat = {
+  v: 2;
   pid: number;
   host: string;
   release: string;
   startedAt: string;
   at: string;
+  clean?: boolean;
+  stoppedAt?: string;
+  port?: number;
 };
 
-async function beat(role: string) {
-  const value: Heartbeat = { pid: process.pid, host: hostname(), release: process.env.AIHOT_RELEASE ?? "dev", startedAt, at: new Date().toISOString() };
+async function beat(role: string, extra?: Record<string, unknown>) {
+  const value: Heartbeat = { ...extra, v: 2, pid: process.pid, host: hostname(), release: process.env.AIHOT_RELEASE ?? "dev", startedAt, at: new Date().toISOString() };
   await sql`INSERT INTO settings (key, value, updated_by) VALUES (${`heartbeat.${role}`}, ${sql.json(value)}, ${role})
             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
 }
 
 /** Beats now and every minute until the process exits. */
-export function startHeartbeat(role: string): NodeJS.Timeout {
-  void beat(role).catch(() => {});
-  const timer = setInterval(() => void beat(role).catch(() => {}), 60_000);
+export function startHeartbeat(role: string, extra?: Record<string, unknown>): NodeJS.Timeout {
+  const tick = () => {
+    if (pendingBeats.has(role)) return;
+    pendingBeats.set(role, beat(role, extra).catch(() => {}).finally(() => pendingBeats.delete(role)));
+  };
+  tick();
+  const timer = setInterval(tick, 60_000);
   timer.unref();
   return timer;
+}
+
+export async function markStop(role: string, clean: boolean): Promise<void> {
+  // A last beat already in flight could overwrite the marker even after its timer was cleared.
+  await pendingBeats.get(role);
+  await sql`UPDATE settings SET value = value || ${sql.json({ clean, stoppedAt: new Date().toISOString() })}
+    WHERE key = ${`heartbeat.${role}`}`;
+}
+
+export async function noteUncleanExit(role: string): Promise<void> {
+  const [previous] = await sql<{ value: Heartbeat }[]>`SELECT value FROM settings WHERE key = ${`heartbeat.${role}`}`;
+  // Heartbeats from older releases cannot say whether their process shut down cleanly.
+  if (previous?.value.v !== 2 || previous.value.clean === true) return;
+  const now = new Date();
+  const hourAgo = new Date(now.getTime() - 3600_000);
+  await sql`INSERT INTO settings (key, value, updated_by)
+    VALUES (${`alerts.unclean-exit.${role}`}, ${sql.json({ at: now.toISOString(), n: 1 })}, ${role})
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value || jsonb_build_object('n', CASE
+      WHEN (settings.value->>'at')::timestamptz > ${hourAgo} AND (settings.value->>'at')::timestamptz <= ${now}
+      THEN (settings.value->>'n')::int + 1 ELSE 1 END), updated_by = EXCLUDED.updated_by, updated_at = now()`;
 }

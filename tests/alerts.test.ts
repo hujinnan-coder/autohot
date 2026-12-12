@@ -8,7 +8,7 @@ import { audit } from "@aihot/backend/audit";
 import { isProduction } from "@aihot/backend/config";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
-import { checkAlerts, collectFindings, diskCheck, diskFinding, diskUse, providerStops, sendDigest } from "@aihot/backend/operations/alerts";
+import { checkAlerts, collectFindings, diskCheck, diskFinding, diskUse, providerStops, sendDigest, type AlertState } from "@aihot/backend/operations/alerts";
 import { edgeAge, edgeStaleCheck, staleEdge } from "@aihot/backend/operations/edge-cache";
 import { CAPABILITIES, invalidateModelCache, modelFor, modelRoute, stepsOnService } from "@aihot/backend/editorial/models";
 import { installModules, serverModules } from "@aihot/backend/modules";
@@ -18,16 +18,23 @@ import { READER_WORDING } from "@aihot/industry/wording";
 import { resolveDelivery } from "@aihot/backend/notify/deliver";
 import { runsOverview } from "@aihot/backend/admin/runs";
 import { sourceDriftOf } from "@aihot/backend/sources/drift";
-import { addDays, beijingAt } from "@aihot/contracts/time";
+import { addDays, beijingAt, beijingDate } from "@aihot/contracts/time";
 
 process.env.COLLECT_ENABLED = "false";
 process.env.MODEL_CALLS_ENABLED = "false";
 
 const T = tag();
 const SOURCE = `test-alerts-${T}`;
+const DAYTIME = beijingAt(beijingDate(Date.now()), "12:00").getTime();
 const stuckIds: string[] = [];
 const messages: string[] = [];
 let feishu: Awaited<ReturnType<typeof stub>>;
+
+async function alertEntry(key: string): Promise<AlertState[string] | undefined> {
+  const [row] = await sql<{ entry: AlertState[string] | null }[]>`SELECT value->${key}::text AS entry FROM settings WHERE key = 'alerts.state'`;
+  return row?.entry ?? undefined;
+}
+
 before(async () => {
   feishu = await stub((_hit, req) => {
     messages.push(JSON.parse(req.body).content.text);
@@ -44,8 +51,8 @@ before(async () => {
   // One left over from yesterday: it outlives this episode, so it must not be what dates it.
   const { articleId: straggler } = await upsertMaterial({ sourceId: SOURCE, url: `https://example.com/${T}-old`, title: "stuck since yesterday", bodyStatus: "none", via: "fetch" });
   stuckIds.push(straggler);
-  await sql`UPDATE articles SET discovered_at = now() - interval '3 hours', processing_state = 'new' WHERE id IN ${sql(stuckIds)}`;
-  await sql`UPDATE articles SET discovered_at = now() - interval '40 hours' WHERE id = ${straggler}`;
+  await sql`UPDATE articles SET discovered_at = ${new Date(DAYTIME - 3 * 3600_000)}, processing_state = 'new' WHERE id IN ${sql(stuckIds)}`;
+  await sql`UPDATE articles SET discovered_at = ${new Date(DAYTIME - 40 * 3600_000)} WHERE id = ${straggler}`;
 });
 after(async () => {
   await feishu?.close();
@@ -57,7 +64,7 @@ test("an outage is announced once, repeated every four hours, and closed with on
   process.env.COLLECT_ENABLED = "true";
   process.env.MODEL_CALLS_ENABLED = "true";
   try {
-    const t0 = Date.now();
+    const t0 = DAYTIME;
     const stuck = (sent: string[]) => sent.filter((k) => k.startsWith("content.process"));
 
     let r = await checkAlerts(t0);
@@ -83,6 +90,96 @@ test("an outage is announced once, repeated every four hours, and closed with on
   } finally {
     process.env.COLLECT_ENABLED = "false";
     process.env.MODEL_CALLS_ENABLED = "false";
+  }
+});
+
+test("a due repeat waits for morning and an announced incident can recover overnight", async () => {
+  const day = "2026-10-20";
+  const nextDay = addDays(day, 1);
+  const started = beijingAt(day, "19:00");
+  const key = "content.process";
+  const notices = () => messages.filter((m) => m.includes("新内容卡住了，进不了网站"));
+  const before = notices().length;
+  process.env.COLLECT_ENABLED = "true";
+  process.env.MODEL_CALLS_ENABLED = "true";
+  try {
+    await sql`UPDATE articles SET processing_state = 'new', discovered_at = ${new Date(started.getTime() - 3 * 3600_000)} WHERE id IN ${sql(stuckIds)}`;
+    assert.ok((await checkAlerts(started.getTime())).sent.includes(key));
+    assert.equal(notices().length, before + 1);
+
+    await checkAlerts(beijingAt(nextDay, "00:05").getTime());
+    assert.equal(notices().length, before + 1);
+    assert.equal((await alertEntry(key))?.sentAt, started.toISOString());
+    assert.equal((await alertEntry(key))?.undeliveredAt, undefined);
+
+    assert.ok((await checkAlerts(beijingAt(nextDay, "08:05").getTime())).sent.includes(key));
+    assert.equal(notices().length, before + 2);
+    assert.match(notices().at(-1)!, /仍未恢复/);
+
+    const announced = await alertEntry(key);
+    await sql`UPDATE articles SET processing_state = 'analyzed' WHERE id IN ${sql(stuckIds)}`;
+    await checkAlerts(beijingAt(addDays(day, 2), "03:00").getTime());
+    assert.equal(notices().length, before + 2);
+    assert.deepEqual(await alertEntry(key), announced);
+    assert.ok((await checkAlerts(beijingAt(addDays(day, 2), "08:05").getTime())).sent.includes(`${key}:recovered`));
+    assert.match(notices().at(-1)!, /已恢复/);
+  } finally {
+    process.env.COLLECT_ENABLED = "false";
+    process.env.MODEL_CALLS_ENABLED = "false";
+    await sql`UPDATE articles SET processing_state = 'analyzed' WHERE id IN ${sql(stuckIds)}`;
+    await sql`UPDATE settings SET value = value - ${key}::text WHERE key = 'alerts.state'`;
+  }
+});
+
+test("an incident that opens and clears overnight stays off the group chat", async () => {
+  const day = "2026-10-23";
+  const key = "content.process";
+  process.env.COLLECT_ENABLED = "true";
+  process.env.MODEL_CALLS_ENABLED = "true";
+  try {
+    const before = messages.length;
+    await sql`UPDATE articles SET processing_state = 'new', discovered_at = ${beijingAt(day, "00:00")} WHERE id IN ${sql(stuckIds)}`;
+    assert.ok((await checkAlerts(beijingAt(day, "03:00").getTime())).open.includes(key));
+    const entry = await alertEntry(key);
+    assert.ok(entry);
+    assert.equal(entry.sentAt, undefined);
+    assert.equal(entry.undeliveredAt, undefined);
+    assert.equal(messages.length, before);
+
+    await sql`UPDATE articles SET processing_state = 'analyzed' WHERE id IN ${sql(stuckIds)}`;
+    await checkAlerts(beijingAt(day, "03:10").getTime());
+    assert.equal(await alertEntry(key), undefined);
+    assert.equal(messages.length, before);
+    const morning = await checkAlerts(beijingAt(day, "08:05").getTime());
+    assert.ok(!morning.sent.some((k) => k.startsWith(key)));
+    assert.ok(!messages.slice(before).some((m) => m.includes("新内容卡住了，进不了网站")));
+  } finally {
+    process.env.COLLECT_ENABLED = "false";
+    process.env.MODEL_CALLS_ENABLED = "false";
+    await sql`UPDATE articles SET processing_state = 'analyzed' WHERE id IN ${sql(stuckIds)}`;
+    await sql`UPDATE settings SET value = value - ${key}::text WHERE key = 'alerts.state'`;
+  }
+});
+
+test("an expired missing report is kept overnight and closed with a morning notice", async () => {
+  const key = "report.daily:2026-10-01";
+  const since = beijingAt("2026-10-01", "12:00").toISOString();
+  const entry = { title: "2026-10-01 的日报还没生成", since, sentAt: since };
+  await sql`INSERT INTO settings (key, value) VALUES ('alerts.state', ${sql.json({ [key]: entry })})
+    ON CONFLICT (key) DO UPDATE SET value = settings.value || EXCLUDED.value`;
+  try {
+    const before = messages.length;
+    const night = await checkAlerts(beijingAt("2026-10-08", "03:00").getTime());
+    assert.ok(night.open.includes(key));
+    assert.deepEqual(await alertEntry(key), entry);
+    assert.equal(messages.length, before);
+
+    const morning = await checkAlerts(beijingAt("2026-10-08", "08:05").getTime());
+    assert.ok(morning.sent.includes(`${key}:expired`));
+    assert.ok(messages.slice(before).some((m) => m.includes("2026-10-01 的日报没能补出，停止提醒")));
+    assert.equal(await alertEntry(key), undefined);
+  } finally {
+    await sql`UPDATE settings SET value = value - ${key}::text WHERE key = 'alerts.state'`;
   }
 });
 
@@ -135,7 +232,7 @@ test("many sources failing within the hour is announced while the rest still col
 test("content incidents survive restarts, pauses, aging failures and partial recovery", async () => {
   process.env.COLLECT_ENABLED = "true";
   process.env.MODEL_CALLS_ENABLED = "true";
-  const now = Date.now();
+  const now = DAYTIME;
   const sent = (result: Awaited<ReturnType<typeof checkAlerts>>) => result.sent.filter(k => k.startsWith("content.process"));
   try {
     await sql`UPDATE articles SET processing_state='new',discovered_at=${new Date(now - 3 * 3600_000)} WHERE id IN ${sql(stuckIds)}`;
@@ -197,7 +294,9 @@ test("refusal and spent-budget alerts name the steps currently routed to the pro
       invalidateModelCache();
       const findings = await collectFindings();
       for (const service of services) for (const key of [`provider.refused.${service}`, `budget.day.${service}`]) {
-        assert.equal(findings.find((f) => f.key === key)!.impact!.includes(label), service === current, `${route}: ${key}`);
+        const finding = findings.find((f) => f.key === key)!;
+        assert.equal(finding.impact!.includes(label), service === current, `${route}: ${key}`);
+        if (key.startsWith("budget.day.")) assert.equal(finding.level, "today");
       }
     }
     installModules([...installed, { name: "alert-test", models: { alertTest: { label: "模块测试步骤（说明）", env: "ALERT_TEST_MODEL", purposes: [] } } }]);
@@ -326,6 +425,7 @@ test("a Baidu push failing for a day is a follow-up; one success clears it", asy
 // a new material revision inherits the original candidate's old timestamp and immediately alerts.
 test("selected identity delays show reader impact, recovery state and the affected articles", async () => {
   const now = Date.now();
+  const checkAt = beijingAt(addDays(beijingDate(now), 1), "12:00").getTime();
   const source = "grouping-alert-source";
   const make = async (id: string, age: number, state: "pending" | "failed" | "complete", candidate = true, visibility = "public") => {
     const at = new Date(now - age * 60_000);
@@ -372,14 +472,14 @@ test("selected identity delays show reader impact, recovery state and the affect
     assert.match(warning!.heals!, /人工|处理后/);
     assert.match(warning!.detail!, new RegExp(`#${receipt!.id}`));
 
-    await checkAlerts(now);
+    await checkAlerts(checkAt);
     await sql`UPDATE articles SET grouping_status='complete' WHERE id IN ('group-alert-brief','group-alert-revision')`;
     await sql`UPDATE publications SET selected_ready_at=${new Date(now)} WHERE article_id='group-alert-failed'`;
     assert.ok((await finding())?.key, "restarting identity work must not hide an open incident for another ten minutes");
-    assert.ok(!(await checkAlerts(now + 60_000)).sent.includes("content.grouping:recovered"));
+    assert.ok(!(await checkAlerts(checkAt + 60_000)).sent.includes("content.grouping:recovered"));
     await sql`UPDATE articles SET grouping_status='complete',grouped_at=now(),grouping_receipt_id=NULL WHERE id='group-alert-failed'`;
     assert.equal(await finding(), undefined, "successful identity repair clears the reader-impact finding");
-    assert.ok((await checkAlerts(now + 2 * 60_000)).sent.includes("content.grouping:recovered"));
+    assert.ok((await checkAlerts(checkAt + 2 * 60_000)).sent.includes("content.grouping:recovered"));
     assert.equal((await runsOverview()).grouping.needsAttention, 0);
   } finally {
     process.env.COLLECT_ENABLED = "false";
@@ -430,10 +530,10 @@ test("provider alerts use the same 429 spending classification as paid requests"
 
 // Window expiry, resending and an explicit drop are not successful delivery.
 test("failed deliveries remain open after a day and through resend until confirmed", async () => {
-  const now = Date.now();
+  const now = DAYTIME;
   await sql`INSERT INTO notify_targets(key,purpose,kind) VALUES('lifecycle','content','log')`;
   const [d] = await sql<{ id: number }[]>`INSERT INTO deliveries(target_key,subject_kind,subject_id,dedupe_key,status,updated_at)
-    VALUES('lifecycle','test','1','1','failed',now()-interval '23 hours') RETURNING id`;
+    VALUES('lifecycle','test','1','1','failed',${new Date(now - 23 * 3600_000)}) RETURNING id`;
   assert.ok((await checkAlerts(now)).open.includes("deliveries.failed"));
   assert.ok((await checkAlerts(now+25*3600_000)).open.includes("deliveries.failed"), "age does not resend the card");
   await sql`UPDATE deliveries SET status='sending',attempts=1,updated_at=now() WHERE id=${d!.id}`;
@@ -444,14 +544,14 @@ test("failed deliveries remain open after a day and through resend until confirm
 });
 
 test("a refused provider stays open without a newer successful call", async () => {
-  const now=Date.now();
+  const now=DAYTIME;
   const [r]=await sql<{id:number}[]>`INSERT INTO receipts(logical_key,service,purpose,status) VALUES('lifecycle-refusal','deepseek','summarize_article','failed') RETURNING id`;
   try {
-    for(let n=1;n<=3;n++) await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status,error) VALUES(${r!.id},${n},'deepseek','failed','deepseek HTTP 402 insufficient balance')`;
+    for(let n=1;n<=3;n++) await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status,error,started_at) VALUES(${r!.id},${n},'deepseek','failed','deepseek HTTP 402 insufficient balance',${new Date(now-60_000)})`;
     assert.ok((await checkAlerts(now)).open.includes("provider.refused.deepseek"));
-    await sql`UPDATE receipt_attempts SET started_at=now()-interval '2 hours' WHERE receipt_id=${r!.id}`;
+    await sql`UPDATE receipt_attempts SET started_at=${new Date(now-2*3600_000)} WHERE receipt_id=${r!.id}`;
     assert.ok((await checkAlerts(now+2*3600_000)).open.includes("provider.refused.deepseek"), "silence cannot establish restored access");
-    await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status) VALUES(${r!.id},4,'deepseek','received')`;
+    await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status,started_at) VALUES(${r!.id},4,'deepseek','received',${new Date(now+2*3600_000)})`;
     assert.ok((await checkAlerts(now+2*3600_000+60_000)).sent.includes("provider.refused.deepseek:recovered"));
   } finally { await sql`DELETE FROM receipts WHERE id = ${r!.id}`; }
 });
@@ -490,9 +590,10 @@ test("a Dajiala balance refusal alerts like an HTTP 402; its other codes do not"
 // hand. The day's comparison is kept with the runs, so this no longer waits for an operator's machine to be awake.
 test("sources the database and the manifest disagree about are reported until a later comparison comes back clean", async () => {
   const mine = tag();
+  const now = DAYTIME;
   const record = (detail: Record<string, unknown>, ago: string) => sql`
     INSERT INTO job_runs (job, status, started_at, finished_at, detail)
-    VALUES ('ops.source-drift', 'ok', now() - ${ago}::interval, now() - ${ago}::interval, ${sql.json({ tag: mine, manifest: 3, database: 3, ...detail } as never)})`;
+    VALUES ('ops.source-drift', 'ok', ${new Date(now)}::timestamptz - ${ago}::interval, ${new Date(now)}::timestamptz - ${ago}::interval, ${sql.json({ tag: mine, manifest: 3, database: 3, ...detail } as never)})`;
   const drift = (findings: Awaited<ReturnType<typeof collectFindings>>) => findings.find(f => f.key === "sources.drift");
   const problems = [{ kind: "dbOnManifestOff", id: `web-${mine}`, name: "清单已停用的信源" }];
   // The clock moves a day ahead below, and a round rewrites the alert settings: they go back as they were found.
@@ -535,7 +636,6 @@ test("sources the database and the manifest disagree about are reported until a 
     assert.equal(found.level, "today");
     assert.equal(found.owner, true, "which side is the latest decision is the owner's to say");
     assert.match(found.action ?? "", /清单已停用、数据库还开着：清单已停用的信源/, "the message names the source");
-    const now = Date.now();
     assert.ok((await checkAlerts(now)).sent.includes("sources.drift"));
     assert.ok(messages.some(m => /清单已停用、数据库还开着：清单已停用的信源/.test(m)), "the owner is told which source");
     // A day went by without a comparison: that is not the drift gone, and the owner hears that none ran.
@@ -609,7 +709,7 @@ test("recorded attempt costs do not raise the missing-price follow-up", async (t
   assert.ok(!messages.slice(before).join("\n").includes("成本页没有单价"));
 });
 
-async function costAlertsAt(day: string, time = "00:10") {
+async function costAlertsAt(day: string, time = "08:10") {
   return (await checkAlerts(beijingAt(day, time).getTime())).sent.filter((key) => key.startsWith("cost."));
 }
 
@@ -617,21 +717,34 @@ test("low account balance alerts once per Beijing day and reports recovery", asy
   const account = "DEEPSEEK_API_KEY";
   const key = `cost.balance.${account}`;
   const day = "2026-11-12";
-  const snapshot = (balance: number, time: string) => sql`
+  const snapshot = (balance: number, time: string, date = day) => sql`
     INSERT INTO provider_balances (service, account, currency, balance, is_available, raw, fetched_at)
-    VALUES ('deepseek', ${account}, 'CNY', ${balance}, true, ${sql.json({ test: T })}, ${beijingAt(day, time)})`;
+    VALUES ('deepseek', ${account}, 'CNY', ${balance}, true, ${sql.json({ test: T })}, ${beijingAt(date, time)})`;
   try {
     await sql`INSERT INTO settings (key, value) VALUES ('cost.budget', ${sql.json({ alertBalance: 10 })})`;
     await snapshot(5, "00:05");
     await snapshot(20, "00:00");
+    const before = messages.length;
+    assert.deepEqual(await costAlertsAt(day, "03:00"), []);
+    assert.equal(await alertEntry(key), undefined);
+    assert.equal(messages.length, before);
     assert.deepEqual(await costAlertsAt(day), [key]);
-    assert.deepEqual(await costAlertsAt(day, "00:20"), []);
+    assert.deepEqual(await costAlertsAt(day, "08:20"), []);
 
-    await snapshot(10, "00:25");
-    assert.deepEqual(await costAlertsAt(day, "00:30"), [`${key}:recovered`]);
-    await snapshot(9, "00:35");
-    assert.deepEqual(await costAlertsAt(day, "00:40"), [], "a same-day relapse still respects the daily limit");
+    await snapshot(10, "08:25");
+    assert.deepEqual(await costAlertsAt(day, "08:30"), [`${key}:recovered`]);
+    await snapshot(9, "08:35");
+    assert.deepEqual(await costAlertsAt(day, "08:40"), [], "a same-day relapse still respects the daily limit");
     assert.deepEqual(await costAlertsAt(addDays(day, 1)), [key]);
+
+    const recoveryDay = addDays(day, 2);
+    const announced = await alertEntry(key);
+    const beforeRecovery = messages.length;
+    await snapshot(10, "02:55", recoveryDay);
+    assert.deepEqual(await costAlertsAt(recoveryDay, "03:00"), []);
+    assert.deepEqual(await alertEntry(key), announced);
+    assert.equal(messages.length, beforeRecovery);
+    assert.deepEqual(await costAlertsAt(recoveryDay), [`${key}:recovered`]);
   } finally {
     await sql`DELETE FROM provider_balances WHERE raw->>'test' = ${T}`;
     await sql`DELETE FROM settings WHERE key = 'cost.budget'`;
@@ -655,8 +768,8 @@ test("yesterday's spend is compared with the previous seven active Beijing days"
     await attempt(9, yesterday, 10);
     assert.deepEqual(await costAlertsAt(day), [], "spend must exceed ¥10");
     await attempt(10, yesterday, 2, "test-cost-other");
-    assert.deepEqual(await costAlertsAt(day, "00:20"), [key]);
-    assert.deepEqual(await costAlertsAt(day, "00:30"), []);
+    assert.deepEqual(await costAlertsAt(day, "08:20"), [key]);
+    assert.deepEqual(await costAlertsAt(day, "08:30"), []);
     assert.deepEqual(await costAlertsAt(addDays(day, 1)), [], "the dated notice expires without a recovery card");
   } finally {
     await sql`DELETE FROM receipts WHERE id = ${r!.id}`;
@@ -716,7 +829,7 @@ test("refusals by the cost hard cap are told once a Beijing day, and again only 
 });
 
 test("a deliberately dropped delivery closes without claiming successful delivery", async () => {
-  const now = Date.now();
+  const now = DAYTIME;
   const [d] = await sql<{ id: number }[]>`INSERT INTO deliveries(target_key,subject_kind,subject_id,dedupe_key,status)
     VALUES('lifecycle','test','drop','drop','failed') RETURNING id`;
   await checkAlerts(now);
@@ -729,7 +842,7 @@ test("a deliberately dropped delivery closes without claiming successful deliver
 // Success on a different model proves neither the old allowance nor the old work recovered.
 // Switching away changes the current impact, while the unresolved old limit remains explicit.
 test("provider recovery follows the refused model and current routing", async () => {
-  const now = Date.now();
+  const now = DAYTIME;
   const before = process.env.PREFILTER_MODEL;
   const beforeFeedback = process.env.FEEDBACK_MODEL;
   process.env.PREFILTER_MODEL = "qwen3.7-flash";
@@ -738,10 +851,10 @@ test("provider recovery follows the refused model and current routing", async ()
   const [r] = await sql<{ id: number }[]>`INSERT INTO receipts(logical_key,service,model,purpose,status)
     VALUES('refusal-model-scope','dashscope','qwen3.7-flash','prefilter_article','failed') RETURNING id`;
   try {
-    for (let attempt = 1; attempt <= 3; attempt++) await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,model,status,error)
-      VALUES(${r!.id},${attempt},'dashscope','qwen3.7-flash','failed','dashscope HTTP 429: {"code":"BudgetLimitExceeded"}')`;
+    for (let attempt = 1; attempt <= 3; attempt++) await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,model,status,error,started_at)
+      VALUES(${r!.id},${attempt},'dashscope','qwen3.7-flash','failed','dashscope HTTP 429: {"code":"BudgetLimitExceeded"}',${new Date(now-60_000)})`;
     await checkAlerts(now);
-    await sql`UPDATE receipt_attempts SET started_at=now()-interval '2 hours' WHERE receipt_id=${r!.id}`;
+    await sql`UPDATE receipt_attempts SET started_at=${new Date(now-2*3600_000)} WHERE receipt_id=${r!.id}`;
     await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,model,status)
       VALUES(${r!.id},4,'dashscope','qwen3.8-flash','received')`;
     assert.ok((await checkAlerts(now+2*3600_000)).open.includes('provider.refused.dashscope:qwen3.7-flash'), 'another model cannot prove recovery');
@@ -754,8 +867,8 @@ test("provider recovery follows the refused model and current routing", async ()
     assert.equal(finding.level,'later');
     assert.match(finding.impact!, /当前.*未使用.*旧限制.*未验证/);
     assert.ok(!(await checkAlerts(now+2*3600_000+60_000)).sent.includes('provider.refused.dashscope:qwen3.7-flash:recovered'));
-    await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,model,status)
-      VALUES(${r!.id},5,'dashscope','qwen3.7-flash','received')`;
+    await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,model,status,started_at)
+      VALUES(${r!.id},5,'dashscope','qwen3.7-flash','received',${new Date(now+2*3600_000)})`;
     assert.ok((await checkAlerts(now+2*3600_000+120_000)).sent.includes('provider.refused.dashscope:qwen3.7-flash:recovered'));
   } finally {
     if (before===undefined) delete process.env.PREFILTER_MODEL; else process.env.PREFILTER_MODEL=before;
@@ -838,6 +951,55 @@ test("a process that stopped mid-run is told that day, by the runs it left", asy
     assert.equal((await collectFindings(now + 25 * 3600_000)).some(f => f.key === "ops.interrupted"), false, "a day without an exit closes it");
   } finally {
     await sql`DELETE FROM audit_log WHERE action = 'run.interrupted' AND reason = ${reason}`;
+  }
+});
+
+test("recent unclean exits share one finding and a crash loop raises its level", async () => {
+  const now = DAYTIME;
+  const at = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();
+  const record = (role: string, minutesAgo: number, n: number) => sql`
+    INSERT INTO settings (key, value) VALUES (${`alerts.unclean-exit.${role}`}, ${sql.json({ at: at(minutesAgo), n })})
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+  const findings = (time = now) => collectFindings(time).then((all) => all.filter((f) => f.key === "ops.unclean-exit"));
+  try {
+    await record("worker", 120, 1);
+    let found = await findings();
+    assert.equal(found.length, 1);
+    assert.equal(found[0]!.level, "today");
+    assert.equal(found[0]!.title, "worker 服务上次异常退出，已自动重启恢复");
+    assert.equal(found[0]!.since?.toISOString(), at(120));
+
+    await record("api", 30, 3);
+    found = await findings();
+    assert.equal(found.length, 1);
+    assert.equal(found[0]!.level, "now");
+    assert.equal(found[0]!.title, "api 服务反复异常退出，正在崩溃循环");
+    assert.match(found[0]!.detail!, /api：30 分钟前，3 次.*worker：2 小时前，1 次/);
+    assert.equal(found[0]!.since?.toISOString(), at(120));
+    assert.equal((await findings(now + 3600_000))[0]?.title, "api/worker 服务上次异常退出，已自动重启恢复");
+    assert.deepEqual(await findings(now + 24 * 3600_000), []);
+  } finally {
+    await sql`DELETE FROM settings WHERE key IN ('alerts.unclean-exit.api', 'alerts.unclean-exit.worker')`;
+  }
+});
+
+test("only running jobs past four hours are stuck and backups have their own check", async () => {
+  const now = DAYTIME;
+  const job = `ops.stuck-test-${T}`;
+  const overdue = new Date(now - 5 * 3600_000);
+  const findings = () => collectFindings(now).then((all) => all.filter((f) => f.key === "ops.stuck"));
+  await sql`INSERT INTO job_runs (job, started_at, status) VALUES
+    ('ops.backup', ${overdue}, 'running'), (${job}, ${overdue}, 'ok'), (${job}, ${new Date(now - 4 * 3600_000)}, 'running')`;
+  try {
+    assert.deepEqual(await findings(), []);
+    await sql`INSERT INTO job_runs (job, started_at, status) VALUES (${job}, ${overdue}, 'running')`;
+    const found = await findings();
+    assert.equal(found.length, 1);
+    assert.equal(found[0]!.level, "today");
+    assert.equal(found[0]!.detail, `${job}：1 次，最久卡了 5 小时`);
+    assert.equal(found[0]!.since?.toISOString(), overdue.toISOString());
+  } finally {
+    await sql`DELETE FROM job_runs WHERE job = ${job} OR (job = 'ops.backup' AND started_at = ${overdue} AND status = 'running')`;
   }
 });
 

@@ -14,6 +14,12 @@ export function beijingTime(instant: Date | string | number): string {
   return d.toISOString().slice(11, 16);
 }
 
+/** The alert quiet window follows Beijing time year-round because China has no DST. */
+export function nightQuiet(instant: Date | string | number): boolean {
+  const t = beijingTime(instant);
+  return "00:00" <= t && t < "08:00";
+}
+
 /** The instant as ISO 8601 in Beijing time, to the millisecond: "2026-09-26T08:07:13.000+08:00". */
 export function beijingIso(instant: Date | string | number): string {
   return `${new Date(new Date(instant).getTime() + OFFSET_MS).toISOString().slice(0, 23)}+08:00`;

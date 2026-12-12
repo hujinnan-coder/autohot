@@ -3,7 +3,7 @@ import { closeDb } from "@aihot/backend/db";
 import { installModules } from "@aihot/backend/modules";
 import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
 import { ADMIN, DEPLOYMENT } from "@aihot/site";
-import { startHeartbeat } from "@aihot/backend/operations/heartbeat";
+import { markStop, noteUncleanExit, startHeartbeat } from "@aihot/backend/operations/heartbeat";
 import { startWorkerWatchdog } from "@aihot/backend/operations/watch";
 import { buildApp } from "./app.ts";
 
@@ -20,16 +20,23 @@ if (config.environmentName === "production" && ADMIN && !(config.adminPassword &
 
 const app = await buildApp();
 await app.listen({ port: config.apiPort, host: process.env.API_HOST || "127.0.0.1" });
-startHeartbeat(`api:${config.apiPort}`);
-startWorkerWatchdog();
 
+let heartbeat: NodeJS.Timeout | undefined;
 let stopping = false;
 const shutdown = async () => {
   if (stopping) return;
   stopping = true;
+  clearInterval(heartbeat);
   await app.close();
+  await markStop("api", true).catch(() => {});
   await closeDb();
   process.exit(0);
 };
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
+
+await noteUncleanExit("api").catch(() => {});
+if (!stopping) {
+  heartbeat = startHeartbeat("api", { port: config.apiPort });
+  startWorkerWatchdog();
+}

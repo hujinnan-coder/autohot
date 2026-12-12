@@ -1,15 +1,18 @@
-// The worker watchdog in the api process: one alert when the heartbeat goes stale, none while it stays
+// The api and worker watchdogs: one alert when the heartbeat goes stale, none while it stays
 // stale, one recovery when it comes back; a failed send is tried again at the next check.
 import { stub, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
+import { beijingAt } from "@aihot/contracts/time";
 import { closeDb, sql } from "@aihot/backend/db";
-import { checkWorkerHeartbeat } from "@aihot/backend/operations/watch";
+import { noteUncleanExit } from "@aihot/backend/operations/heartbeat";
+import { checkApiHeartbeat, checkWorkerHeartbeat } from "@aihot/backend/operations/watch";
 import { sendAlert } from "@aihot/backend/notify/feishu";
 
 const T = tag();
-const keys = ["heartbeat.worker", "watchdog.worker"];
-const envNames = ["FEISHU_APP_ID", "FEISHU_APP_SECRET", "FEISHU_ALERT_CHAT_ID", "FEISHU_ALERT_WEBHOOK_URL", "FEISHU_INTERNAL_CHAT_ID", "FEISHU_INTERNAL_ENABLED"];
+const DAYTIME = beijingAt("2026-10-20", "12:00").getTime();
+const keys = ["heartbeat.worker", "heartbeat.api", "heartbeat.api:3001", "watchdog.worker", "watchdog.api", "alerts.unclean-exit.worker"];
+const envNames = ["FEISHU_APP_ID", "FEISHU_APP_SECRET", "FEISHU_ALERT_CHAT_ID", "FEISHU_ALERT_WEBHOOK_URL", "FEISHU_INTERNAL_CHAT_ID", "FEISHU_INTERNAL_ENABLED", "WEBHOOK_HUB_URL"];
 const savedEnv = new Map(envNames.map((name) => [name, process.env[name]]));
 const attempts: string[] = [];
 const hooked: string[] = [];
@@ -46,10 +49,15 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   return realFetch(`${provider.url}${url.pathname}${url.search}`, init);
 }) as typeof fetch;
 
-async function heartbeat(stale: boolean) {
-  const at = new Date(Date.now() - (stale ? 61 * 60_000 : 0));
-  await sql`INSERT INTO settings(key,value,updated_by,updated_at) VALUES('heartbeat.worker','{}','test',${at})
-    ON CONFLICT(key) DO UPDATE SET updated_at=EXCLUDED.updated_at`;
+async function heartbeat(stale: boolean, role = "worker", now = DAYTIME, value: { v?: number; clean?: boolean } = {}) {
+  const at = new Date(now - (stale ? 61 * 60_000 : 0));
+  await sql`INSERT INTO settings(key,value,updated_by,updated_at) VALUES(${`heartbeat.${role}`},${sql.json(value)},'test',${at})
+    ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at`;
+}
+
+async function watchdog(role: string) {
+  const [row] = await sql<{ value: { state: "up" | "down"; since: string } }[]>`SELECT value FROM settings WHERE key = ${`watchdog.${role}`}`;
+  return row?.value;
 }
 
 beforeEach(async () => {
@@ -66,6 +74,7 @@ beforeEach(async () => {
   delete process.env.FEISHU_ALERT_WEBHOOK_URL;
   delete process.env.FEISHU_INTERNAL_CHAT_ID;
   process.env.FEISHU_INTERNAL_ENABLED = "true";
+  process.env.WEBHOOK_HUB_URL = "";
 });
 after(async () => {
   globalThis.fetch = realFetch;
@@ -78,27 +87,104 @@ after(async () => {
 
 test("one alert when the worker stops, none while it stays stopped, one recovery when it is back", async () => {
   await heartbeat(false);
-  await checkWorkerHeartbeat();
+  await checkWorkerHeartbeat(DAYTIME);
   assert.equal(attempts.length, 0, "a first check that finds the worker running only records it");
   await heartbeat(true);
-  await checkWorkerHeartbeat();
-  await checkWorkerHeartbeat();
+  await checkWorkerHeartbeat(DAYTIME);
+  await checkWorkerHeartbeat(DAYTIME);
   assert.equal(attempts.length, 1);
   assert.match(attempts[0]!, /后台处理服务停了/);
   await heartbeat(false);
-  await checkWorkerHeartbeat();
-  await checkWorkerHeartbeat();
+  await checkWorkerHeartbeat(DAYTIME);
+  await checkWorkerHeartbeat(DAYTIME);
   assert.equal(attempts.length, 2);
   assert.match(attempts[1]!, /已恢复/);
+});
+
+test("the api watchdog alerts on the canonical heartbeat and reports recovery", async () => {
+  await heartbeat(true, "api:3001");
+  await checkApiHeartbeat(DAYTIME);
+  assert.equal(attempts.length, 0);
+  assert.equal(await watchdog("api"), undefined);
+
+  await heartbeat(true, "api");
+  await checkApiHeartbeat(DAYTIME);
+  await checkApiHeartbeat(DAYTIME);
+  assert.equal(attempts.length, 1);
+  assert.match(attempts[0]!, /网站服务停了，读者打不开页面/);
+  assert.equal((await watchdog("api"))?.state, "down");
+
+  await heartbeat(false, "api", DAYTIME + 5 * 60_000);
+  await checkApiHeartbeat(DAYTIME + 5 * 60_000);
+  assert.equal(attempts.length, 2);
+  assert.match(attempts[1]!, /已恢复：网站服务停了/);
+  assert.equal((await watchdog("api"))?.state, "up");
+});
+
+test("quiet hours leave watchdog states in place until a daytime check", async () => {
+  const night = beijingAt("2026-10-20", "03:00").getTime();
+  const morning = beijingAt("2026-10-20", "08:05").getTime();
+  const nextNight = beijingAt("2026-10-21", "03:00").getTime();
+  const nextMorning = beijingAt("2026-10-21", "08:05").getTime();
+  const checks = [["worker", checkWorkerHeartbeat], ["api", checkApiHeartbeat]] as const;
+  for (const [role, check] of checks) {
+    await heartbeat(true, role, night);
+    await check(night);
+    assert.equal(await watchdog(role), undefined);
+  }
+  assert.equal(attempts.length, 0);
+
+  for (const [role, check] of checks) {
+    await check(morning);
+    const down = await watchdog(role);
+    assert.equal(down?.state, "down");
+    await heartbeat(false, role, nextNight);
+    const before: number = attempts.length;
+    await check(nextNight);
+    assert.deepEqual(await watchdog(role), down);
+    assert.equal(attempts.length, before);
+  }
+  assert.equal(attempts.length, 2);
+
+  for (const [role, check] of checks) {
+    await heartbeat(false, role, nextMorning);
+    await check(nextMorning);
+    assert.equal((await watchdog(role))?.state, "up");
+  }
+  assert.equal(attempts.length, 4);
+  assert.ok(attempts.slice(2).every((msg) => msg.includes("已恢复")));
+});
+
+test("a restart counts only unclean version two heartbeats and resets the count after an hour", async () => {
+  const role = "worker";
+  const key = `alerts.unclean-exit.${role}`;
+  const record = async () => (await sql<{ value: { at: string; n: number } }[]>`SELECT value FROM settings WHERE key = ${key}`)[0]?.value;
+  await heartbeat(false, role, DAYTIME, { v: 2, clean: true });
+  await noteUncleanExit(role);
+  assert.equal(await record(), undefined);
+  await heartbeat(false, role);
+  await noteUncleanExit(role);
+  assert.equal(await record(), undefined);
+
+  await heartbeat(false, role, DAYTIME, { v: 2 });
+  await noteUncleanExit(role);
+  assert.equal((await record())?.n, 1);
+  await heartbeat(false, role, DAYTIME, { v: 2, clean: false });
+  await noteUncleanExit(role);
+  assert.equal((await record())?.n, 2);
+
+  await sql`UPDATE settings SET value = value || ${sql.json({ at: new Date(Date.now() - 61 * 60_000).toISOString() })} WHERE key = ${key}`;
+  await noteUncleanExit(role);
+  assert.equal((await record())?.n, 1);
 });
 
 test("a failed send is tried again at the next check", async () => {
   await heartbeat(true);
   failing = true;
-  await assert.rejects(checkWorkerHeartbeat(), /synthetic send failure/);
+  await assert.rejects(checkWorkerHeartbeat(DAYTIME), /synthetic send failure/);
   failing = false;
-  await checkWorkerHeartbeat();
-  await checkWorkerHeartbeat();
+  await checkWorkerHeartbeat(DAYTIME);
+  await checkWorkerHeartbeat(DAYTIME);
   assert.equal(attempts.length, 2, "the failed alert goes out at the next check, and only then");
   assert.ok(attempts.every((text) => text.includes("后台处理服务停了")));
 });
@@ -109,9 +195,9 @@ test("with an alert webhook, alerts go to the group bot alone and need no messag
   delete process.env.FEISHU_APP_SECRET;
   await heartbeat(true);
   failing = true;
-  await assert.rejects(checkWorkerHeartbeat(), /synthetic webhook failure/);
+  await assert.rejects(checkWorkerHeartbeat(DAYTIME), /synthetic webhook failure/);
   failing = false;
-  await checkWorkerHeartbeat();
+  await checkWorkerHeartbeat(DAYTIME);
   assert.equal(attempts.length, 0, "nothing goes through the message app");
   assert.equal(hooked.length, 2, "a refused webhook send is tried again at the next check");
   assert.ok(hooked.every((text) => text.includes("后台处理服务停了")));

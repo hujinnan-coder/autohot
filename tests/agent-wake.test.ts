@@ -14,6 +14,9 @@ import { checkAlerts, collectFindings, holdAlert, sendDigest } from "@aihot/back
 import { checkWorkerHeartbeat } from "@aihot/backend/operations/watch";
 import { ADMIN } from "@aihot/site";
 const T=tag(), KEY=`test-hub-${T}`;
+// 12:00 Beijing. Group sends are gated 00:00-08:00, so these timelines stay in the daytime however
+// the wall clock runs (nightly CI included).
+const DAY=Date.parse('2026-10-20T04:00:00Z');
 // A site with admin pages links its runs page; one without links the public health check.
 const LINK = ADMIN ? "/admin/runs" : "/api/health";
 const hits: {path:string;auth?:string;body:any}[]=[];
@@ -46,7 +49,7 @@ const clue:Finding={key:'free-tokens.inbox:1:0',level:'today',title:'Token 羊�
 const quiet:Finding={key:'sources.unstable.x',level:'later',title:'信源反复失败'};
 
 test('all immediate, today and agent-only incidents use the strict hub envelope and no reminder duplicates',async()=>{
- const now=Date.now();found=[down,balance,review,clue,quiet];await checkAlerts(now);
+ const now=DAY;found=[down,balance,review,clue,quiet];await checkAlerts(now);
  assert.deepEqual(hits.map(h=>h.body.type).sort(),['alert.clue','alert.now','alert.review','alert.today']);
  // An agent-only wake's id is its key: the hub never takes an id twice, so this must not move.
  const wake=hits.find(h=>h.body.type==='alert.review')!;assert.equal(wake.body.id,review.key);assert.equal(wake.body.subject,review.key);
@@ -64,7 +67,7 @@ test('all immediate, today and agent-only incidents use the strict hub envelope 
 });
 
 test('a timeout or refusal retries the same ID even after the sender restarted, with no claim state',async()=>{
- const now=Date.now();status=500;found=[down];await checkAlerts(now);
+ const now=DAY;status=500;found=[down];await checkAlerts(now);
  const id=hits[0]!.body.id;
  status=200;await checkAlerts(now+10*60_000);
  assert.equal(hits.at(-1)!.body.id,id);
@@ -84,8 +87,8 @@ test('unknown or non-ASCII identifiers are bounded into safe subject identities'
 });
 
 test('outward valve and missing credentials cannot send wakes',async()=>{
- found=[down];process.env.FEISHU_INTERNAL_ENABLED='false';await checkAlerts();assert.equal(hits.length,0);
- process.env.FEISHU_INTERNAL_ENABLED='true';delete process.env.WEBHOOK_HUB_KEY;await checkAlerts();assert.equal(hits.length,0);
+ found=[down];process.env.FEISHU_INTERNAL_ENABLED='false';await checkAlerts(DAY);assert.equal(hits.length,0);
+ process.env.FEISHU_INTERNAL_ENABLED='true';delete process.env.WEBHOOK_HUB_KEY;await checkAlerts(DAY);assert.equal(hits.length,0);
 });
 
 test('the 09:00 digest dispatches follow-ups once per Beijing day, including agent-only work',async()=>{
@@ -106,20 +109,20 @@ test('the 09:00 follow-ups go to the agent alone while it takes them, and to the
 });
 
 test('an agent-only review stays off the owner alerts and every digest',async()=>{
- const now=Date.now();found=[review];const result=await checkAlerts(now);
+ const now=DAY;found=[review];const result=await checkAlerts(now);
  assert.deepEqual(result.sent,[]);assert.equal(hits[0]!.body.type,'alert.review');
  found=[];assert.deepEqual((await checkAlerts(now+10*60_000)).sent,[]);
  assert.equal((await sendDigest(now)).items,0);
 });
 
 test('worker death dispatches once and recovery does not dispatch again',async()=>{
- const at=new Date(Date.now()-3600_000);await sql`INSERT INTO settings(key,value,updated_at) VALUES('heartbeat.worker','{}',${at})`;
- await checkWorkerHeartbeat();await checkWorkerHeartbeat();assert.equal(hits.length,1);assert.equal(hits[0]!.body.subject,'worker');
- await sql`UPDATE settings SET updated_at=now() WHERE key='heartbeat.worker'`;await checkWorkerHeartbeat();assert.equal(hits.length,1);
+ const at=new Date(DAY-3600_000);await sql`INSERT INTO settings(key,value,updated_at) VALUES('heartbeat.worker','{}',${at})`;
+ await checkWorkerHeartbeat(DAY);await checkWorkerHeartbeat(DAY);assert.equal(hits.length,1);assert.equal(hits[0]!.body.subject,'worker');
+ await sql`UPDATE settings SET updated_at=now() WHERE key='heartbeat.worker'`;await checkWorkerHeartbeat(DAY);assert.equal(hits.length,1);
 });
 
 test('sustained source transport failures are visible without recursively waking the broken channel',async()=>{
- const now=Date.now();status=401;found=[review];await checkAlerts(now);
+ const now=DAY;status=401;found=[review];await checkAlerts(now);
  const bad=(await collectFindings(now+31*60_000)).find(f=>f.key==='webhook.transport')!;
  assert.ok(bad);assert.match(bad.detail!,/401/);assert.equal(bad.agentOnly,undefined);
  assert.equal(bad.owner,true,'the agent cannot be told that it cannot be told');
@@ -135,7 +138,7 @@ const siteDown:Finding={key:'probe.public',level:'now',title:'网站打不开',o
 
 // 10-26..10-28 a DeepSeek top-up woke the agent, which could only answer that nothing was its to do (run 71).
 test('with the agent taking alerts, the owner hears only what needs them; the agent gets every incident it can act on',async()=>{
- const now=Date.now();found=[stuck,ownerOnly,siteDown];
+ const now=DAY;found=[stuck,ownerOnly,siteDown];
  assert.deepEqual((await checkAlerts(now)).sent.sort(),['balance.deepseek','probe.public']);
  assert.deepEqual(hits.map(h=>h.body.subject).sort(),['content.process','probe.public'],'only the owner can top up: the agent is not woken for it');
  assert.equal(told.length,2,'what the owner hears goes to the hub, which passes it on');
@@ -145,7 +148,7 @@ test('with the agent taking alerts, the owner hears only what needs them; the ag
 });
 
 test('an incident still open an hour (now) or three hours (today) after the handoff reaches the owner, then its recovery',async()=>{
- const now=Date.now();found=[{...stuck,since:new Date(now-3*3600_000)}];
+ const now=DAY;found=[{...stuck,since:new Date(now-3*3600_000)}];
  assert.deepEqual((await checkAlerts(now)).sent,[],'counted from the handoff, not from when the problem began');
  assert.deepEqual((await checkAlerts(now+59*60_000)).sent,[]);
  assert.deepEqual((await checkAlerts(now+60*60_000)).sent,['content.process']);
@@ -157,7 +160,7 @@ test('an incident still open an hour (now) or three hours (today) after the hand
 });
 
 test('the third handoff of one problem within a day is told to the owner once, with no recovery to follow',async()=>{
- const t=Date.now();
+ const t=DAY;
  const cycle=async(at:number)=>{found=[stuck];const opened=(await checkAlerts(at)).sent;found=[];return [...opened,...(await checkAlerts(at+10*60_000)).sent];};
  assert.deepEqual(await cycle(t),[]);
  assert.deepEqual(await cycle(t+3600_000),[]);
@@ -166,7 +169,7 @@ test('the third handoff of one problem within a day is told to the owner once, w
 });
 
 test('the summary that a problem keeps coming back goes out at most once a day, however the handoffs fall',async()=>{
- const t=Date.now(),hour=3600_000;
+ const t=DAY,hour=3600_000;
  const cycle=async(at:number)=>{found=[stuck];const opened=(await checkAlerts(at)).sent;found=[];return [...opened,...(await checkAlerts(at+10*60_000)).sent];};
  assert.deepEqual(await cycle(t),[]);
  assert.deepEqual(await cycle(t+23*hour),[]);
@@ -180,14 +183,14 @@ test('without the agent, the owner hears every incident as before',async()=>{
  delete process.env.WEBHOOK_HUB_URL;found=[stuck];
  process.env.FEISHU_ALERT_WEBHOOK_URL=`http://127.0.0.1:${(server.address() as any).port}/webhook`;
  try {
-  assert.deepEqual((await checkAlerts()).sent,['content.process']);
+  assert.deepEqual((await checkAlerts(DAY)).sent,['content.process']);
  } finally {
   delete process.env.FEISHU_ALERT_WEBHOOK_URL;
  }
 });
 
 test("disabled alerts and recoveries are retried after the channel is enabled", async () => {
- const now=Date.now();
+ const now=DAY;
  const privateAlert:Finding={key:'test.private',level:'now',title:'仅发给站长',owner:'private'};
  const keys=[siteDown.key,privateAlert.key].sort();
  const state=async()=>{
@@ -226,7 +229,7 @@ test("disabled alerts and recoveries are retried after the channel is enabled", 
 });
 
 test('a pending private notice keeps its delivery key until it is sent',async()=>{
- const now=Date.now();
+ const now=DAY;
  const incident:Finding={key:'test.private',level:'now',title:'仅发给站长',owner:'private'};
  found=[incident];tellStatus=503;
  assert.deepEqual((await checkAlerts(now)).sent,[]);
@@ -242,7 +245,7 @@ test('a pending private notice keeps its delivery key until it is sent',async()=
 
 // 10-25 a quiet Saturday morning: the agent found collection healthy at 07:34, and the owner still got 🔴 at 08:30.
 test('an incident the agent judged not a fault stays with it until the hold ends, then reaches the owner',async()=>{
- const now=Date.now();found=[down];
+ const now=DAY;found=[down];
  assert.deepEqual((await checkAlerts(now)).sent,[]);
  await holdAlert(down.key,'周六早上编辑信源本来就安静，采集一切正常',new Date(now+3*3600_000),'test',now+20*60_000);
  assert.deepEqual((await checkAlerts(now+60*60_000)).sent,[],'held: not told an hour after the handoff');
@@ -253,7 +256,7 @@ test('an incident the agent judged not a fault stays with it until the hold ends
 });
 
 test('a hold needs a reason, lasts a day at most and covers only the incident the agent has now',async()=>{
- const now=Date.now();found=[down,siteDown];await checkAlerts(now);
+ const now=DAY;found=[down,siteDown];await checkAlerts(now);
  await assert.rejects(holdAlert(down.key,' ',new Date(now+3600_000),'test',now),/reason/);
  await assert.rejects(holdAlert(down.key,'安静',new Date(now+25*3600_000),'test',now),/day/);
  await assert.rejects(holdAlert(down.key,'安静',new Date(now-60_000),'test',now),/day/);
@@ -266,13 +269,13 @@ test('a hold needs a reason, lasts a day at most and covers only the incident th
 });
 
 test('holds written at the same time for different incidents both stand',async()=>{
- const now=Date.now();found=Array.from({length:6},(_,i)=>({...stuck,key:`content.process.${i}`}));await checkAlerts(now);
+ const now=DAY;found=Array.from({length:6},(_,i)=>({...stuck,key:`content.process.${i}`}));await checkAlerts(now);
  await Promise.all(found.map(f=>holdAlert(f.key,'积压在按时消化',new Date(now+3*3600_000),'test',now)));
  assert.deepEqual((await checkAlerts(now+2*3600_000)).sent,[]);
 });
 
 test('owner alerts claim AI was notified only after the hub actually accepts the wake',async()=>{
- const now=Date.now();
+ const now=DAY;
  const fullOutage:Finding={key:'probe.public',level:'now',title:'网站打不开',owner:true,agentFirst:true,action:'把这条发给 AI 排查处理'};
  status=500;tellStatus=200;found=[fullOutage];
  await checkAlerts(now);
@@ -280,9 +283,9 @@ test('owner alerts claim AI was notified only after the hub actually accepts the
  assert.ok(!told[0]!.body.text.includes('已自动通知 AI'),'unaccepted event wake must not claim AI was notified');
  assert.ok(told[0]!.body.text.includes('把这条发给 AI 排查处理'));
 
- const at=new Date(Date.now()-3600_000);
+ const at=new Date(DAY-3600_000);
  await sql`INSERT INTO settings(key,value,updated_at) VALUES('heartbeat.worker','{}',${at})`;
- await checkWorkerHeartbeat();
+ await checkWorkerHeartbeat(DAY);
  assert.equal(told.length,2);
  assert.ok(!told[1]!.body.text.includes('已自动通知 AI'),'unaccepted worker wake must not claim AI was notified');
  assert.ok(told[1]!.body.text.includes('把这条发给 AI 排查重启'));
@@ -292,12 +295,12 @@ test('owner alerts claim AI was notified only after the hub actually accepts the
  await checkAlerts(now+10*60_000);
  assert.ok(told[0]!.body.text.includes('已自动通知 AI 排查处理'));
  await sql`INSERT INTO settings(key,value,updated_at) VALUES('heartbeat.worker','{}',${at})`;
- await checkWorkerHeartbeat();
+ await checkWorkerHeartbeat(DAY);
  assert.ok(told[1]!.body.text.includes('已自动通知 AI 排查重启'));
 });
 
 test('a failed owner send after waking never mints a second incident id on retry',async()=>{
- const t0=Date.now();
+ const t0=DAY;
  const refused:Finding={key:'provider.refused.deepseek',level:'now',title:'DeepSeek 拒绝调用',owner:true,action:'去 DeepSeek 开放平台看余额'};
  const outageNoSince:Finding={key:'probe.public',level:'now',title:'网站打不开',owner:true,agentFirst:true,action:'把这条发给 AI 排查处理'};
  process.env.FEISHU_ALERT_WEBHOOK_URL=`http://127.0.0.1:${(server.address() as any).port}/webhook`;
