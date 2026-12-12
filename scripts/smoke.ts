@@ -12,7 +12,7 @@ const LOCAL_BASE = /^https?:\/\/(?:127\.0\.0\.1|\[::1\]|localhost)(?::\d+)?\/?$/
 const PULL_HEADERS: Record<string, string> = process.env.ORIGIN_PULL_SECRET && LOCAL_BASE.test(base) && !process.env.NODE_USE_ENV_PROXY
   ? { "X-Origin-Pull": process.env.ORIGIN_PULL_SECRET } : {};
 
-const PAGES = ["/", "/all", "/hot", "/daily", "/daily/archive", "/topics", "/starred", "/agent", "/about", "/changelog", "/feedback", "/terms", "/privacy", "/more", "/admin/login"];
+const PAGES = ["/", "/all", "/hot", "/daily", "/daily/archive", "/topics", "/starred", "/about", "/changelog", "/feedback", "/terms", "/privacy", "/more", "/admin/login"];
 const MACHINE: Array<[path: string, type: RegExp]> = [
   ["/api/health", /json/],
   ["/api/v1/items", /json/],
@@ -53,6 +53,12 @@ const newest = entry?.status === 301 ? entry.headers.get("location") : null;
 if (newest?.startsWith("/daily/")) PAGES[PAGES.indexOf("/daily")] = newest;
 for (const path of PAGES) await check(path, (_res, body) => (body.includes(SITE.name) || body.includes(htmlName) ? null : `the page does not name ${SITE.name}`));
 for (const [path, type] of MACHINE) await check(path, (res) => (type.test(res.headers.get("content-type") ?? "") ? null : `content-type ${res.headers.get("content-type")}`));
+// /agent 只给管理员（站长 2026-12-12）：匿名访问送去登录页，不再回答页面。
+const agentGate = await fetch(`${base}/agent`, { redirect: "manual", headers: PULL_HEADERS, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+const gateLocation = agentGate?.headers.get("location") ?? "";
+const gateOk = agentGate?.status === 302 && gateLocation.startsWith("/api/auth/login?return=");
+console.log(`${gateOk ? "✓" : "✗"} /agent（匿名送去登录）${gateOk ? "" : `  HTTP ${agentGate?.status} ${gateLocation.slice(0, 120)}`}`);
+if (!gateOk) failed += 1;
 // MCP: the handshake answers with the site's server name. Not followed: a redirect would carry the key on.
 const mcp = await fetch(`${base}/api/mcp`, {
   method: "POST",

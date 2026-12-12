@@ -474,3 +474,9 @@ Automotive News（403）、BYDOTA（超时）。站长 2026-11-20 确认：连�
 - **给低产出微博账号降频**：758 个账号已在最低档，90 天不出 22 分以上内容的只有 49 个，每天 ¥0.7。
 
 零产出信源里够 10 条以上的 59 个名单另给站长过目，T1 官方源建议保留。
+
+## 22. Agent 接入页只给管理员（2026-12-12 站长定）
+
+`/agent`（Agent 接入页，讲解 MCP / RSS / REST API 怎么接）不再对读者开放：直接访问要管理员登录（未登录送去 `/api/auth/login?return=` 回来；没配管理员密码的站当 404），并从全部对外入口撤下——桌面侧栏与手机「我的」本就经 `NAV.hidden` 隐藏，这次撤掉条款页页脚的「Agent 接入页」链接、`llms.txt` 里指向它的句子、sitemap 的 `/agent` 条目，robots.txt 加 `Disallow: /agent`，页面本身 noindex + 不进共享缓存（防 CDN 把管理员拉过的页面给匿名访客）。
+
+机器出口不变：`/api/v1/agent`（Agent Markdown）、`/api/mcp`、RSS、`/openapi-v1.json` 照常公开，`llms.txt` 仍列这些地址和用法；只是不再指向网页版配置指南。smoke 里的 `/agent` 检查改为断言匿名访问 302 去登录。

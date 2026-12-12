@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { IntentLink } from "../components/ui/IntentLink";
-import { useLoaderData, useNavigate, useSearchParams } from "react-router";
+import { data, redirect, useLoaderData, useNavigate, useSearchParams } from "react-router";
 import type { Route } from "./+types/agent";
 import { PUBLIC_INTERFACE_VERSION } from "@aihot/contracts/http-policy";
-import { SEO_TITLES, SITE } from "@aihot/site";
+import { ADMIN, SEO_TITLES, SITE } from "@aihot/site";
 import { apiGet, cachedPage } from "../lib/api.server";
+import { adminSignedIn } from "../lib/admin.server";
 import { pageReuse } from "../lib/page-reuse";
 import { listPath, pageMeta, siteUrl } from "../lib/seo";
 import { IconArrowUpRight, IconChevronRight, IconCode, IconPlug, IconRss } from "../components/icons";
@@ -18,10 +19,10 @@ import type { Screen } from "../components/shell/screens";
 
 export const handle: Screen = { tab: "me", name: "Agent 接入" };
 
-export { pageHeaders as headers } from "../lib/api.server";
+// The page answers only admins: like the admin pages, no shared cache holds it for anyone else.
+export const headers: Route.HeadersFunction = () => ({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" });
 
 const V = PUBLIC_INTERFACE_VERSION;
-
 /** The ways in, the modules' first. The chooser's cards are the tabs: `?tab=` (the first is the default and not written). */
 const TRACKS: AgentTrack[] = [
   ...AGENT_PARTS.flatMap((p) => p.tracks ?? []),
@@ -57,6 +58,15 @@ const BANNERS = AGENT_PARTS.flatMap((p) => (p.Banner ? [p.Banner] : []));
 const useTag = TAG?.useValue ?? (() => null);
 
 export async function loader({ request }: Route.LoaderArgs) {
+  // The access guide is for signed-in admins (站长 2026-12-12): a site without admin settings has none, and a
+  // signed-out visitor is sent to sign in and comes back here, as from the engine's own admin pages.
+  if (!ADMIN) throw data({ message: "not_found" }, { status: 404 });
+  if (!(await adminSignedIn(request).catch(() => false))) {
+    const url = new URL(request.url);
+    throw redirect(`/api/auth/login?${new URLSearchParams({ return: url.pathname + url.search })}`, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
   // Only whether the api answers, within three seconds.
   const healthy = await apiGet("/api/health", { signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]) }).then(() => true, () => false);
   return cachedPage(300, {
@@ -80,6 +90,7 @@ export function meta({ location }: Route.MetaArgs) {
     title: SEO_TITLES.agent,
     description: `把 ${SITE.name} 接进你的 Agent：${TRACKS.map((t) => t.name).join("、")} ${WAYS}种方式，匿名只读，无需 API Key，一分钟接好。`,
     path,
+    noindex: true,
     image: "/og/pages/agent.png",
   });
 }
