@@ -449,6 +449,15 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
     if (!suppressOriginal) await enqueue(QUEUES.prepareMedia, { articleId }, { singletonKey: `media:${articleId}` }, tx);
   }
 
+  // Grouping asks for the digest of the story a report joins. A report that becomes selected with no
+  // grouping after it (an editor's choice, a source published again) leaves that unasked, and its story may
+  // have been written none, one report outside the selection being told by its own summary (events/digest.ts).
+  // The job is the one grouping asks for, so in a grouping's wake the two are one.
+  if (selected && !previous?.selected && next.story_id !== null
+      && (await tx`SELECT 1 FROM stories WHERE id = ${next.story_id} AND merged_into IS NULL AND digest IS NULL`).length) {
+    await enqueue(QUEUES.digest, { storyId: next.story_id }, { singletonKey: `story:${next.story_id}:later`, startAfter: 60 }, tx);
+  }
+
   // Seats of the fact this article reports (plus any fact it left and sibling Weibo facts in the
   // affected stories when press coverage changed), then its place in the sync ledger.
   let ledger = await settleSeats(tx, membership?.fact_id ?? null, articleId, now);

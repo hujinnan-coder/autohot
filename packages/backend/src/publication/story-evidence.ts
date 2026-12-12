@@ -10,6 +10,7 @@ export interface DigestReport {
   summary: string | null;
   source_name: string;
   first_party: boolean;
+  selected: boolean;
   at: Date;
   fact_id: number;
   fact_subject: string | null;
@@ -21,7 +22,7 @@ export interface DigestReport {
 }
 
 /** Conditions stay next to their object and source quote; no ownership is inferred from subject tags. */
-export function digestFactEvidence(report: Omit<DigestReport, "story_id">) {
+export function digestFactEvidence(report: Omit<DigestReport, "story_id" | "selected">) {
   const fact = report.structured_fact && typeof report.structured_fact === "object" ? report.structured_fact as Record<string, unknown> : {};
   const conditions = Array.isArray(fact.conditions) ? fact.conditions.flatMap((condition) => {
     if (!condition || typeof condition !== "object") return [];
@@ -37,7 +38,7 @@ export async function digestReports(db: Db, storyIds: number[], now = new Date()
   if (!storyIds.length) return [];
   return db<DigestReport[]>`
     SELECT DISTINCT ON (f.story_id, p.article_id) f.story_id, p.article_id AS id, p.title, p.summary,
-      s.name AS source_name, (s.tier = 'T1') AS first_party,
+      s.name AS source_name, (s.tier = 'T1') AS first_party, p.selected,
       coalesce(p.published_at, p.discovered_at) AS at, f.id AS fact_id, f.subject AS fact_subject,
       f.action AS fact_action, f.object AS fact_object,
       CASE WHEN NOT p.suppress_original THEN f.conditions END AS fact_conditions,

@@ -29,18 +29,23 @@ export const byReportTime = (a: { at: Date }, b: { at: Date }) => a.at.getTime()
 
 /** Keep the latest reports, the newest report of each fact and every first-party report, in time order. */
 const RECENT_REPORTS = 40;
-export function digestSelection<T extends Omit<DigestReport, "story_id">>(reports: T[]): T[] {
+export function digestSelection<T extends Omit<DigestReport, "story_id" | "selected">>(reports: T[]): T[] {
   const byFact = new Map(reports.map(r => [r.fact_id, r.id]));
   const picked = new Set([...reports.slice(-RECENT_REPORTS).map(r => r.id), ...byFact.values()]);
   for (const r of reports) if (r.first_party) picked.add(r.id);
   return reports.filter(r => picked.has(r.id));
 }
 
+/** A story of one report outside the selection is told on its page by that report's own summary (publication/stories.ts); its digest is written once a second report or a selected one joins it, or when an editor asks for it. */
+function digestEarned(selection: Pick<DigestReport, "selected">[], rewrite: boolean): boolean {
+  return rewrite || selection.length > 1 || selection.some(r => r.selected);
+}
+
 /**
  * The digest request's input, from one story's reports in byReportTime order. The evaluation
  * (scripts/eval-story-digests.ts) sends this, the system prompt and the sampling above as they are.
  */
-export function buildStoryDigestInput(story: { title: string; digest: string | null }, reports: Omit<DigestReport, "story_id">[], opts: { corrected: boolean; knownArticleIds?: string[]; changedIds?: string[] }) {
+export function buildStoryDigestInput(story: { title: string; digest: string | null }, reports: Omit<DigestReport, "story_id" | "selected">[], opts: { corrected: boolean; knownArticleIds?: string[]; changedIds?: string[] }) {
   const known = new Set(opts.knownArticleIds ?? []);
   const changed = new Set(opts.changedIds ?? []);
   const recentIds = new Set(reports.slice(-RECENT_REPORTS).map(r => r.id));
@@ -98,7 +103,18 @@ export async function composeStoryDigest(storyId: number, opts: { rewrite?: bool
     .slice(0, 2000) || latest;
   // A withdrawal clears the public projection but retains its history. Restoring exactly the same
   // evidence reuses that digest through the normal version/input checks, without another model call.
-  const res = !opts.rewrite && !legacyLongStory && last?.inputs_hash === inputsHash ? { data: { title: "", digest: last.digest }, receiptId: last.receipt_id } : await chatJson({
+  const reused = !opts.rewrite && !legacyLongStory && last?.inputs_hash === inputsHash;
+  // One report that was not selected does not make an event read as one: its page opens with that report's
+  // own summary (publication/stories.ts). Its digest waits for a second report or a selected one. An
+  // editor's rewrite is written as asked, and one already paid for is set back. What is kept of an earlier
+  // digest is one readers no longer see, its evidence having changed: it is cleared, so that the day a
+  // selected report joins, the digest is asked for again.
+  if (!reused && !digestEarned(selection, opts.rewrite === true)) {
+    const cleared = await sql`UPDATE stories SET digest = NULL, digest_updated_at = NULL, updated_at = now()
+      WHERE id = ${storyId} AND version = ${story.version} AND merged_into IS NULL AND digest IS NOT NULL`;
+    return { updated: cleared.count > 0 };
+  }
+  const res = reused ? { data: { title: "", digest: last!.digest }, receiptId: last!.receipt_id } : await chatJson({
     model: await modelFor("digest"), purpose: "story_digest", subject: `story:${storyId}@${ids.length}`, promptVersion: DIGEST_PROMPT_VERSION,
     system: DIGEST_SYSTEM, user, schema: DigestSchema, ...DIGEST_SAMPLING,
   });
@@ -123,8 +139,9 @@ export async function composeStoryDigest(storyId: number, opts: { rewrite?: bool
       SELECT version, merged_into FROM stories WHERE id = ${storyId} FOR UPDATE`;
     // Report corrections, withdrawals and membership changes do not necessarily bump the story
     // version. Compare the same input identity again after the model returns.
+    const nowSelection = digestSelection((await digestReports(tx, [storyId])).sort(byReportTime));
     if (!current || current.version !== story.version || current.merged_into !== null
-        || digestInputsHash(digestSelection((await digestReports(tx, [storyId])).sort(byReportTime))) !== inputsHash) {
+        || (!reused && !digestEarned(nowSelection, opts.rewrite === true)) || digestInputsHash(nowSelection) !== inputsHash) {
       // A paid response remains reusable even when an editor or another digest won the race.
       for (const rid of new Set(allReceipts)) await completeReceipt(tx, rid);
       return false;

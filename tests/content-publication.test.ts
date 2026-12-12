@@ -18,6 +18,7 @@ import { computeHotRanking } from "@aihot/backend/events/hot";
 import { detachFromFact, moveToFact, rewriteStoryDigest } from "@aihot/backend/events/corrections";
 import { enqueueDigest } from "@aihot/backend/jobs/events";
 import { overrideFields, setVisibility } from "@aihot/backend/admin/content";
+import { publishArticle } from "@aihot/backend/publication/publish";
 import { enqueue, QUEUES, stopBoss } from "@aihot/backend/jobs/queue";
 import { latestHotRanking } from "@aihot/backend/publication/hot";
 import { storyTexts } from "@aihot/backend/publication/story-text";
@@ -340,6 +341,65 @@ test("the rewrite grouping asks for waits only while the story's digest still st
   await atOnce("and one an editor asked for by regrouping, whatever the digest's age");
 });
 
+// One report that was not selected does not make an event read as one: its page opens with that report's
+// own summary, and no digest is written until a second report or a selected one joins it.
+test("a story told by one report that was not selected gets no digest until a second report or a selected one joins it", async () => {
+  const s = await source("digest-unselected", "T1");
+  const g = await story();
+  await report(s, g, { title: "唯一的一篇报道", hours: 3, selected: false });
+  const calls = provider.hits();
+  assert.deepEqual(await composeStoryDigest(g.storyId), { updated: false });
+  assert.equal(provider.hits(), calls, "no model call");
+  const page = (await loadStoryDetail(g.storyId, now))!;
+  assert.equal(page.digest, null);
+  assert.deepEqual(page.excerpt, { text: "唯一的一篇报道", sourceName: "digest-unselected" }, "the page opens with the report's own summary");
+
+  await report(s, g, { title: "第二篇报道", hours: 1, selected: false });
+  assert.equal((await composeStoryDigest(g.storyId)).updated, true, "two reports make an event");
+  assert.ok((await loadStoryDetail(g.storyId, now))!.digest);
+
+  const picked = await story();
+  await report(s, picked, { title: "入选的报道", hours: 2 });
+  assert.equal((await composeStoryDigest(picked.storyId)).updated, true, "so does a selected report");
+
+  const asked = await story();
+  await report(s, asked, { title: "编辑要求写综述的报道", hours: 2, selected: false });
+  assert.equal((await rewriteStoryDigest(asked.storyId, "测试", "tester")).updated, true, "an editor's rewrite is written as asked");
+  assert.equal(provider.hits(), calls + 3);
+});
+
+// The rule holds back a new call only. A digest already paid for is set back without one when the evidence
+// it was written from returns, and a report that becomes selected with no grouping after it (a source
+// published again) asks for its story's digest itself.
+test("a digest already paid for is set back without a call, and a report selected outside grouping asks for its story's digest", async () => {
+  const s = await source("digest-kept", "T1");
+  const g = await story();
+  const only = await report(s, g, { title: "入选后又撤下的报道", hours: 2 });
+  assert.equal((await composeStoryDigest(g.storyId)).updated, true, "a selected report alone is written");
+  // What an earlier digest comes to under the rule: one report outside the selection, since corrected.
+  await sql`UPDATE publications SET selected = false, summary = '更正后的摘要' WHERE article_id = ${only}`;
+  const calls = provider.hits();
+  assert.deepEqual(await composeStoryDigest(g.storyId), { updated: true }, "none is written; the one readers no longer see is cleared");
+  assert.equal((await sql`SELECT digest FROM stories WHERE id = ${g.storyId}`)[0]!.digest, null);
+  assert.equal(provider.hits(), calls, "without a call");
+  await sql`UPDATE publications SET summary = ${"入选后又撤下的报道"} WHERE article_id = ${only}`;
+  assert.equal((await composeStoryDigest(g.storyId)).updated, true, "the same evidence returns: the saved digest is set back");
+  assert.equal(provider.hits(), calls, "still without a call");
+  assert.equal((await loadStoryDetail(g.storyId, now))!.digest, "Dots 的对话可用，但自主执行任务仍然消耗额度。");
+
+  const turned = await story();
+  const late = await report(s, turned, { title: "后来才入选的报道", hours: 2, selected: false });
+  await sql`UPDATE articles SET grouping_status = 'complete' WHERE id = ${late}`;
+  await sql`UPDATE analyses SET selected = true WHERE article_id = ${late}`;
+  await publishArticle(late, { now: at(1) });
+  const owed = await sql<{ story_id: string }[]>`SELECT data->>'storyId' AS story_id FROM pgboss.job
+    WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(turned.storyId)} AND state = 'created'`;
+  assert.equal(owed.length, 1, "the digest is asked for once");
+  assert.equal((await composeStoryDigest(Number(owed[0]!.story_id))).updated, true, "and written: the report is selected now");
+  assert.equal(provider.hits(), calls + 1);
+  assert.ok((await loadStoryDetail(turned.storyId, now))!.digest);
+});
+
 test("digest input excludes mentions and preserves scoped conditions", async () => {
   const s = await source("digest", "T1");
   const g = await story();
@@ -454,7 +514,7 @@ test("rewriting a story digest uses the current reports and prompt and is audite
 test("a cleared digest recovers from matching saved evidence without another model call", async () => {
   const s = await source("digest-restoration", "T1");
   const g = await story();
-  const id = await report(s, g, { title: "可恢复的真实报道", hours: 2, selected: false });
+  const id = await report(s, g, { title: "可恢复的真实报道", hours: 2, selected: true });
   assert.equal((await composeStoryDigest(g.storyId)).updated, true);
   const original = (await v1Story(g.storyId))!.story.digest;
   const calls = provider.hits();
@@ -482,7 +542,7 @@ for (const correction of ["title", "summary", "source", "time", "conditions", "e
   test(`all story exits hide a digest whose ${correction} input changed`, async () => {
     const s = await source(`read-correction-${correction}`, "T1");
     const g = await story();
-    const id = await report(s, g, { title: "旧综述所用报道", hours: 2, selected: false });
+    const id = await report(s, g, { title: "旧综述所用报道", hours: 2, selected: true });
     await composeStoryDigest(g.storyId);
     const original = (await v1Story(g.storyId))!.story.digest;
     assert.ok(original);
@@ -515,7 +575,7 @@ for (const proof of ["no-hash", "no-ids", "no-version", "different-text"] as con
   test(`story text without ${proof} never republishes unverifiable historical claims`, async () => {
     const s = await source(`missing-proof-${proof}`, "T1");
     const g = await story();
-    const id = await report(s, g, { title: "保留的当前报道", hours: 2, selected: false });
+    const id = await report(s, g, { title: "保留的当前报道", hours: 2, selected: true });
     await composeStoryDigest(g.storyId);
     await sql`UPDATE stories SET summary = '无证据的历史事件说明' WHERE id = ${g.storyId}`;
     if (proof === "no-hash") await sql`UPDATE story_digests SET inputs_hash = NULL WHERE story_id = ${g.storyId}`;
@@ -661,6 +721,7 @@ for (const change of ["correction", "withdrawal", "detach", "addition"] as const
     const s = await source(`digest-input-${change}`, "T1");
     const g = await story();
     const id = await report(s, g, { title: "生成期间可能更正的报道", hours: 2, selected: false });
+    await report(s, g, { title: "同一事件的另一篇报道", hours: 4, selected: false });
     const entered = gate(), release = gate();
     digestHold = { entered, release };
     const pending = composeStoryDigest(g.storyId);
