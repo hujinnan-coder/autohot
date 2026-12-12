@@ -36,9 +36,11 @@ const candidates = async () =>
     SELECT a.id, a.title, s.name AS src, latest.score AS score,
       COALESCE((SELECT p.selected FROM publications p WHERE p.article_id = a.id ORDER BY p.updated_at DESC LIMIT 1), false) AS pub_selected
     FROM articles a JOIN latest ON latest.article_id = a.id JOIN sources s ON s.id = a.source_id
-    WHERE latest.selected AND latest.tags::text LIKE '%非汽车%'
-      AND latest.created_at > now() - interval '21 days'
+    WHERE COALESCE((SELECT p.selected FROM publications p WHERE p.article_id = a.id ORDER BY p.updated_at DESC LIMIT 1), false)
       AND COALESCE((SELECT visibility FROM publications p WHERE p.article_id = a.id ORDER BY p.updated_at DESC LIMIT 1), 'public') <> 'withdrawn'
+      AND latest.created_at > now() - interval '21 days'
+      -- 两类：最新分析仍选中的非汽车存量（重评分看是否还该选）；最新分析已不选、投影还挂在精选的滞后条目（重投影跟上）。
+      AND (latest.tags::text LIKE '%非汽车%' OR latest.selected = false)
     ORDER BY latest.score DESC NULLS LAST`;
 
 const run = async () => {
