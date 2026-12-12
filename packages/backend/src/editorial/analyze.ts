@@ -104,9 +104,25 @@ export function buildScoreInput(a: AnalyzeInputArticle): string {
   return [
     "请按系统规则评估以下单篇材料所代表的事件。只输出 attentionScore。",
     `【发布时间（北京时间）】\n${at ? a.publicationTime === undefined || a.publicationTime?.includes("T") ? scoreInputTime(at) : describePublicationTime(at, a.publicationTime) : "未知（收录时间不代表发布时间）"}`,
+    `【账号类别】\n${authorityClass(a)}`,
     `【标题】\n${a.title.trim()}`,
     `【完整正文】\n${body.length > MAX_BODY_CHARS ? body.slice(0, MAX_BODY_CHARS) : body}`,
   ].join("\n\n");
+}
+
+/**
+ * 发布者的粗粒度权威类别，供「非权威个人」的噪声规则引用；只来自信源标签与采集通道，
+ * 不带来源名称、品牌与 tier，模型不能靠名气抬分。个人博主（车评人标签、微博与 X 的个人账号）
+ * 是「自媒体（个人）」；部委监管、行业组织与车企品牌官方账号是「官方、机构或当事人」；其余是媒体。
+ */
+function authorityClass(a: AnalyzeInputArticle): string {
+  const tags = a.source.tags ?? [];
+  const official = tags.some((t) => t === "官方" || t === "官方号" || t === "高管" || t === "行业组织" || t === "当事人");
+  if (official) return "官方、机构或当事人";
+  const personal = tags.includes("车评人") || a.source.kind === "external"
+    || (a.source.kind === "x_search" && !tags.includes("媒体"))
+    || (a.source.kind === "json_list" && tags.includes("微博"));
+  return personal ? "自媒体（个人博主）" : "媒体";
 }
 
 // Step outputs
