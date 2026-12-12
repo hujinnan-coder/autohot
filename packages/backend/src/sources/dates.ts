@@ -55,7 +55,9 @@ function parsePrintedDate(value: string | null | undefined, utcOffset: string, d
   const none: PrintedDate = { at: null, timed: false };
   if (!value) return none;
   // "Sep 26, 2026 at 10:30": "at" joins a date and its time like a space.
-  const v = normalizePrintedTime(value.trim()).replace(/(\d),?\s+at\s+(?=\d{1,2}:\d{2})/gi, "$1 ");
+  const trimmed = normalizePrintedTime(value.trim()).replace(/(\d),?\s+at\s+(?=\d{1,2}:\d{2})/gi, "$1 ");
+  // "2026 年 12 月 10 日 17 : 34": a page's padding inside a Chinese calendar date joins its parts like nothing.
+  const v = /年/.test(trimmed) ? trimmed.replace(/\s*([年月日])\s*/gu, "$1").replace(/(\d)\s*:\s*(\d)/gu, "$1:$2") : trimmed;
   if (!v) return none;
   const compact = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(v);
   if (compact) return { at: atOffset(compact[1]!, compact[2]!, compact[3]!, compact[4]!, compact[5]!, compact[6]!, utcOffset), timed: true };
