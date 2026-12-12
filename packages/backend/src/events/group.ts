@@ -36,7 +36,7 @@ import { alreadyOnCard, echoesOnCard, factCard, foldsUnder, ownArticleOnCard, re
 import { consolidate, liveStory, type Consolidation } from "./consolidate.ts";
 import { HEAT_WINDOW_HOURS } from "./hot.ts";
 import { mergeFactInto, mergeStoryInto } from "./merge.ts";
-import { bestPerFact, candidateViews, cosine32, judgedCandidates, RECALL_DAYS, recallFacts, recallFactsByPosts, recallSelectedBackground, relatedPosts, vectorsFor, type Recalled, type CardRow } from "./recall.ts";
+import { bestPerFact, candidateViews, cosine32, judgedCandidates, leadingCandidates, RECALL_DAYS, recallFacts, recallFactsByPosts, recallSelectedBackground, relatedPosts, vectorsFor, type Recalled, type CardRow } from "./recall.ts";
 import {
   BATCH_SYSTEM, BATCH_PROMPT_VERSION, BatchSchema, PAIR_SYSTEM, PairSchema, RELATE_PROMPT_VERSION, SIGNAL_SYSTEM, SignalSchema, TIE_MIN_CONFIDENCE,
   batchUser, completeDecisions, firmlyTied, pairUser, reportText, sameOccurrence, signalTarget, signalText, storyForDevelopment, verdictsByFact,
@@ -47,6 +47,8 @@ const RECALL_MIN_COSINE = 0.6;
 const RECALL_TOP_FACTS = 10;
 /** A recalled fact this unlike the report (by cosine) is not judged against it: hardly any such candidate turns out to match, and each costs the judge a reading. */
 const CANDIDATE_MIN_COSINE = 0.63;
+/** A report outside the selection only counts toward an event, so it is asked about this many of the facts it recalled. */
+const UNSELECTED_TOP_CANDIDATES = 5;
 const MAX_STORY_SELECTED_FACTS = 3;
 /** A merge with a candidate less similar than this is confirmed by the review model before it is written. */
 const CONFIRM_BELOW_COSINE = 0.85;
@@ -475,9 +477,12 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     await markGrouped(articleId, a.revision, { addsValue: true, reason: "人工确认的归属" });
     return { verdict: "manual", factId: manual.factId };
   }
-  const [an] = await sql<{ input_revision: number; relevance: string | null; title_zh: string | null; summary_zh: string | null; output: Record<string, any> | null; composite: boolean }[]>`
-    SELECT input_revision, relevance, title_zh, summary_zh, output, ${latestCompositeCondition(sql`${articleId}`)} AS composite
-    FROM analyses WHERE article_id = ${articleId} ORDER BY input_revision DESC, id DESC LIMIT 1`;
+  const [an] = await sql<{ input_revision: number; relevance: string | null; title_zh: string | null; summary_zh: string | null; output: Record<string, any> | null; composite: boolean; selected: boolean | null; chosen: boolean | null }[]>`
+    SELECT input_revision, relevance, title_zh, summary_zh, output, selected,
+      CASE WHEN jsonb_typeof(o.fields->'selected') = 'boolean' THEN (o.fields->>'selected')::boolean END AS chosen,
+      ${latestCompositeCondition(sql`${articleId}`)} AS composite
+    FROM analyses LEFT JOIN editorial_overrides o ON o.article_id = analyses.article_id
+    WHERE analyses.article_id = ${articleId} ORDER BY input_revision DESC, id DESC LIMIT 1`;
   if (an && an.input_revision !== a.revision && a.participation_mode === "editorial") {
     throw new GroupingSupersededError("Current material revision is still waiting for analysis");
   }
@@ -605,8 +610,16 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
   // the more similar ones are judged. One left out here must not return as coverage the report is measured against.
   const views = await candidateViews(selectedSameUrl ? [] : await recallFacts(articleId,
     text, RECALL_MIN_COSINE, RECALL_TOP_FACTS, [...referenced, ...(sameUrl ? [sameUrl] : [])]));
-  // A revision keeps its fact, and that fact's selected report is what lets the revision take its card.
-  const cands = judgedCandidates(views, CANDIDATE_MIN_COSINE, kept ? [kept.factId] : []);
+  // A revision keeps its fact, and that fact's selected report is what lets the revision take its card. The
+  // facts its own address and the posts it answers point at are asked whatever their similarity.
+  const always = [...(kept ? [kept.factId] : []), ...[...referenced, ...(sameUrl ? [sameUrl] : [])].map((r) => r.fact_id)];
+  const judged = judgedCandidates(views, CANDIDATE_MIN_COSINE, always);
+  // A report outside the selection only counts toward an event, so it is asked about the most similar of these.
+  // What is selected is what the publication shows: an editor's choice comes before the analysis
+  // (publication/publish.ts). A composite is asked about all of them: the events it mentions are all it
+  // contributes, and a quarter of those mentions lie beyond the fifth.
+  const selected = an?.chosen ?? an?.selected ?? false;
+  const cands = composite || selected ? judged : leadingCandidates(judged, UNSELECTED_TOP_CANDIDATES, always);
   const reading = selectedSameUrl ? [] : await recallSelectedBackground(articleId, text, RECALL_MIN_COSINE, views.map((c) => c.factId));
   let verdicts = new Map<number, Verdict>();
   let selection = NO_SELECTED_COVERAGE;

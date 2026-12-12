@@ -19,7 +19,9 @@
 // A report the judge calls a retelling takes no card when it arrives, from its own fact's card or
 // another fact's, on a revision too, whatever its outlet; judged fuller and restating it is read as
 // retelling. Its findings stay on its membership row when it folds or its fact merges; a revision's
-// ruling carries the retelling finding only.
+// ruling carries the retelling finding only. A report outside the selection is asked about the five
+// facts most like it only, and about the fact it keeps whatever its similarity; a selected report
+// and a roundup are asked about all of them.
 import { embeddingsStub, stub, stubEmbedding, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -32,7 +34,7 @@ import { BatchSchema, reportText } from "@aihot/backend/events/relate";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { loadStoryDetail } from "@aihot/backend/publication/stories";
-import { setVisibility } from "@aihot/backend/admin/content";
+import { overrideFields, setVisibility } from "@aihot/backend/admin/content";
 import { installModules } from "@aihot/backend/modules";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 
@@ -611,6 +613,89 @@ test("a revision is judged against the fact it keeps however unlike the fact's s
   assert.equal((await groupArticle(id)).verdict, "kept");
   const batch = users.slice(prompts).find((user) => user.startsWith(`【新报道】\n标题：${near}`));
   assert.match(batch ?? "", /【候选 C1】（该事实已有 2 篇报道；事实标题：[^\n]*首发）/, "the fact the revision keeps is put to the judge");
+});
+
+const cosineOf = (a: string, b: string) => {
+  const [x, y] = [stubEmbedding(a), stubEmbedding(b)];
+  return x.reduce((sum, v, i) => sum + v * y[i]!, 0) / Math.sqrt(x.reduce((s, v) => s + v * v, 0) * y.reduce((s, v) => s + v * v, 0));
+};
+/** How much alike two tellings are under the stub's vectors. */
+const likeness = (of: string, text: string) => cosineOf(reportText(of, of), reportText(text, text));
+/** The tellings most like `of` first. */
+const nearest = (of: string, texts: string[]) => texts.toSorted((a, b) => likeness(of, b) - likeness(of, a));
+/** What the judge was asked, in order: the fact titles of one batch prompt. */
+const factTitles = (user: string) => [...user.matchAll(/事实标题：([^）\n]*)/g)].map((m) => m[1]);
+/** News of its own, grouped as such however alike the earlier items. */
+async function ownNews(texts: string[]) {
+  relation = "UNRELATED";
+  const ids: string[] = [];
+  for (const text of texts) {
+    const id = await report(text);
+    assert.equal((await groupArticle(id)).verdict, "new-story");
+    await releasedMinuteAgo(id);
+    ids.push(id);
+  }
+  return ids;
+}
+
+test("a report outside the selection is asked about the five most similar facts only; a selected one and a roundup about all of them", async () => {
+  /** Seven tellings of one base, the first sharing more of its wording each time. */
+  const tellings = (base: string) => Array.from({ length: 7 }, (_, i) => base.slice(0, 23 - i) + String.fromCharCode(0x9000 + i));
+  /** Groups a telling of `base` whose analysis selected it or not, with an editor's `chosen` when given. */
+  const asked = async (selected: boolean, scope: "single" | "composite" = "single", chosen?: boolean) => {
+    const base = family(), texts = tellings(base);
+    await ownNews(texts);
+    relation = "UNRELATED";
+    const id = await report(base, scope, selected);
+    if (chosen !== undefined) await overrideFields(id, { fields: { selected: chosen }, reason: "编辑改选", version: 0 }, "tester");
+    const prompts = users.length;
+    assert.equal((await groupArticle(id)).verdict, scope === "composite" ? "roundup" : "new-story");
+    const batch = users.slice(prompts).find((user) => user.startsWith(`【新报道】\n标题：${base}`));
+    return { base, texts, titles: factTitles(batch ?? "") };
+  };
+  /** The tellings most like the report's, however close an order near-equal similarities fall in. */
+  const most = (r: Awaited<ReturnType<typeof asked>>, count: number) => nearest(r.base, r.texts).slice(0, count).toSorted();
+  const outside = await asked(false);
+  const order = nearest(outside.base, outside.texts);
+  assert.ok(likeness(outside.base, order[4]!) - likeness(outside.base, order[5]!) > 0.01, "the fifth and the sixth telling are told apart");
+  assert.deepEqual(outside.titles.toSorted(), most(outside, 5), "the five facts most like the report");
+  const inside = await asked(true);
+  assert.deepEqual(inside.titles.toSorted(), most(inside, 7), "a selected report is asked about every fact it recalled");
+  // What the publication shows decides: 人工改选排在分析前（publication/publish.ts）。
+  const chosen = await asked(false, "single", true);
+  assert.deepEqual(chosen.titles.toSorted(), most(chosen, 7), "so is one an editor selected against the analysis");
+  const passed = await asked(true, "single", false);
+  assert.deepEqual(passed.titles.toSorted(), most(passed, 5), "one an editor took out is asked about five");
+  const roundup = await asked(false, "composite");
+  assert.deepEqual(roundup.titles.toSorted(), most(roundup, 7), "the events a roundup mentions are all it contributes: it is asked about every one");
+});
+
+test("a revision outside the selection is asked about the fact it keeps even when it is the least similar", async () => {
+  const base = family();
+  const revision = slightlyLike(base);
+  assert.ok(revision, "wording only slightly like the first telling, yet recalled");
+  const fresh = (from: number, n: number) => Array.from({ length: n }, (_, i) => String.fromCharCode(from + i)).join("");
+  const others = Array.from({ length: 6 }, (_, k) => revision.slice(0, revision.length - 1 - k) + fresh(0x9000 + k * 40, 2 + k));
+  assert.ok(likeness(revision, base) >= 0.6, "recalled, though not similar enough to be judged on its own");
+  const near = nearest(revision, others);
+  for (const other of others) assert.ok(likeness(revision, other) >= 0.63 && likeness(revision, other) > likeness(revision, base), "each judged before the fact it keeps");
+  assert.ok(likeness(revision, near[4]!) - likeness(revision, near[5]!) > 0.01, "the fifth and the sixth other fact are told apart");
+  const [root] = await ownNews([base]);
+  relation = "SAME_OCCURRENCE";
+  const id = await report(base, "single", false);
+  assert.equal((await groupArticle(id)).factId, (await state(root!)).fact_id, "the report joined that fact");
+  await ownNews(others);
+  const [row] = await sql`SELECT url, published_at FROM articles WHERE id = ${id}`;
+  await upsertMaterial({ sourceId, url: row!.url, title: revision, bodyText: revision, bodyStatus: "ok", via: "fetch", publishedAt: row!.published_at });
+  await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,title_zh,summary_zh,category,score,selected,output)
+    VALUES(${id},2,'rule','pass',${revision},${revision},'tech',80,false,${sql.json({ scope: "single", fact: { title: revision, subject: base, action: "发布", object: base } })})`;
+  relation = "SAME_OCCURRENCE";
+  const prompts = users.length;
+  assert.equal((await groupArticle(id)).verdict, "kept");
+  const batch = users.slice(prompts).find((user) => user.startsWith(`【新报道】\n标题：${revision}`));
+  const titles = factTitles(batch ?? "");
+  assert.deepEqual(titles.slice(0, 5).toSorted(), near.slice(0, 5).toSorted(), "the five facts most like it");
+  assert.deepEqual(titles.slice(5), [base], "and the fact it keeps, the least like it, last");
 });
 
 test("unselected candidates are not prior selected coverage", async () => {

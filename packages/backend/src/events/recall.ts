@@ -217,6 +217,17 @@ export function judgedCandidates<T extends Recalled>(views: T[], minCosine: numb
   return views.filter((r) => r.score >= minCosine || always.includes(r.factId));
 }
 
+/**
+ * The `limit` most similar of the candidates, and the facts in `always` whatever their similarity. For a
+ * report outside the selection, which only counts toward an event, hardly any match lies beyond the first few.
+ */
+export function leadingCandidates<T extends Recalled>(views: T[], limit: number, always: number[] = []): T[] {
+  if (views.length <= limit) return views;
+  const leading = new Set(views.toSorted((a, b) => b.score - a.score).slice(0, limit).map((r) => r.factId));
+  for (const factId of always) leading.add(factId);
+  return views.filter((r) => leading.has(r.factId));
+}
+
 /** The facts the discussion posts attached within the last `hours` point to; the closest post of each fact counts. */
 export async function recallFactsByPosts(queryId: string, queryText: string, minScore: number, hours: number): Promise<Recalled[]> {
   const pool = (await attachedPostsPool(hours)).filter((r) => r.article_id !== queryId);
