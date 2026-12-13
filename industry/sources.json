@@ -1523,6 +1523,11 @@
         "feedUrl": "https://www.ft.com/companies?format=rss",
         "_aihot": {
           "initialBackfillLimit": 10
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "FirstFT"
+          ]
         }
       },
       "tier": "T2",
@@ -1606,6 +1611,15 @@
         "feedUrl": "https://www.rapporteur.com/feed/",
         "_aihot": {
           "initialBackfillLimit": 10
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "FIREPOWER",
+            "VOLTAGE",
+            "HARVEST",
+            "FIRST AID",
+            "THE HACK"
+          ]
         }
       },
       "tier": "T2",
@@ -3892,7 +3906,12 @@
       "kind": "mp_account",
       "config": {
         "ghid": "gh_a0f1dab9407d",
-        "nickname": "客车网"
+        "nickname": "客车网",
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "新闻早班车"
+          ]
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -15287,6 +15306,11 @@
         },
         "_aihot": {
           "initialBackfillLimit": 10
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "汽车早参"
+          ]
         }
       },
       "tier": "T2",
@@ -35784,7 +35808,12 @@
       "kind": "mp_account",
       "config": {
         "ghid": "EVgongshe",
-        "nickname": "电动车公社"
+        "nickname": "电动车公社",
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "一周大事件"
+          ]
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -35876,7 +35905,8 @@
           "dropMarkersTitleOnly": [
             "AI周报",
             "科技周报",
-            "IPO周报"
+            "IPO周报",
+            "一周车闻"
           ]
         }
       },
