@@ -1,8 +1,8 @@
 // Daily housekeeping: expired leases, old run history, events the hub took, feedback screenshots left behind and derived caches,
 // and the site's modules' own periods (their server.ts retention). Paid receipts keep their rows, amounts and usage — the ledger
-// the cap and the cost views read — but their bodies and settled attempt rows leave after 30 days (providers/receipts.ts:
-// pruneReceiptBodies). A logical key whose saved answer left is bought again, not reused as empty. Embedding
-// vectors are kept in the embeddings table, not twice (providers/embeddings.ts).
+// the cost views read — but 30-day-idle receipts' bodies leave and are marked bodies_pruned so the next request buys again
+// instead of reusing emptiness (providers/receipts.ts: pruneReceiptBodies); settled attempts keep their row and lose
+// usage/error. Embedding vectors are kept in the embeddings table, not twice (providers/embeddings.ts).
 import { readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { config } from "../config.ts";
@@ -44,10 +44,14 @@ export async function dailyRetention(now = new Date()) {
   const runs = await sql`DELETE FROM job_runs WHERE started_at < ${new Date(now.getTime() - 30 * 86400_000)} AND (status IS DISTINCT FROM 'failed' OR started_at < ${new Date(now.getTime() - 90 * 86400_000)})`;
   const monthMs = 30 * 86400_000;
   const heatHours = await sql`DELETE FROM story_heat_hourly WHERE hour < ${new Date(now.getTime() - monthMs)}`;
-  // Paid receipts: bodies of 30-day-old receipts leave; settled attempt rows only stay for the current Beijing month.
+  // Paid receipts: bodies of receipts idle for 30 days leave (marked bodies_pruned); settled attempts
+  // keep their row — the per-service cost views sum them across months — and only lose usage/error.
   const receiptBodies = await pruneReceiptBodies(now);
   // Fetch history: the runs view and the weekly source reviews look back days; a month is ample.
-  const fetchRuns = await sql`DELETE FROM fetch_runs WHERE started_at < ${new Date(now.getTime() - monthMs)}`;
+  // Each source's latest run stays whatever its age: sourcesFailing judges by the last ok/failed row,
+  // and deleting it would report a recovery nobody earned.
+  const fetchRuns = await sql`DELETE FROM fetch_runs WHERE started_at < ${new Date(now.getTime() - monthMs)}
+    AND EXISTS (SELECT 1 FROM fetch_runs newer WHERE newer.source_id = fetch_runs.source_id AND newer.started_at > fetch_runs.started_at)`;
   // Events the hub took (notify/agent.ts): their readers look back a day (handoff counts) or a week (Token
   // 羊毛's effectiveness). Undelivered ones stay for their retries. An agent-only problem still open after
   // the month is handed over once more, which is wanted.

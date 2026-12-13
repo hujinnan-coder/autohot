@@ -93,18 +93,19 @@ test("an answer already received is reused instead of bought again", async () =>
   assert.equal(second.receiptId, first.receiptId);
 });
 
-test("a receipt whose saved answer retention pruned is bought again, not reused as empty", async () => {
+test("a receipt whose bodies retention pruned is bought again, not reused as empty", async () => {
   answer = () => '{"ok":true}';
   const subject = `prune-${tag()}`;
   const before = provider.hits();
   const first = await ask(subject);
   assert.equal(provider.hits() - before, 1);
-  await sql`UPDATE receipts SET created_at = now() - interval '40 days' WHERE id = ${first.receiptId}`;
+  await sql`UPDATE receipts SET updated_at = now() - interval '40 days' WHERE id = ${first.receiptId}`;
   const pruned = await pruneReceiptBodies(new Date());
-  assert.ok(pruned.prunedReceiptBodies >= 1, "the 40-day-old receipt's body leaves");
-  const [stored] = await sql<{ request: unknown; response: unknown; attempts: number }[]>`
-    SELECT request, response, attempts FROM receipts WHERE id = ${first.receiptId}`;
+  assert.ok(pruned.prunedReceiptBodies >= 1, "the 40-day-idle receipt's bodies leave");
+  const [stored] = await sql<{ request: unknown; response: unknown; attempts: number; bodies_pruned: boolean }[]>`
+    SELECT request, response, attempts, bodies_pruned FROM receipts WHERE id = ${first.receiptId}`;
   assert.equal(stored!.response, null);
+  assert.equal(stored!.bodies_pruned, true);
   assert.equal(stored!.attempts, 1);
   const again = await ask(subject);
   assert.equal(provider.hits() - before, 2, "the pruned answer is bought again");
@@ -116,7 +117,22 @@ test("a receipt whose saved answer retention pruned is bought again, not reused 
   assert.equal(row!.status, "received");
 });
 
-test("retention prunes settled attempts past the cutoff, but never the current month's rows and never unsettled ones", async () => {
+test("a stored-but-empty answer is still reused after its receipt ages — pruning is the only re-buy trigger", async () => {
+  const s = `retention-empty-${tag()}`;
+  const request = { service: s, purpose: "invariant_test", identity: { empty: tag() } };
+  const [seeded] = await sql<{ id: number }[]>`
+    INSERT INTO receipts (logical_key, service, purpose, status, request, attempts, updated_at)
+    VALUES (${logicalKeyFor(request)}, ${s}, 'invariant_test', 'received', '{}', 1, now() - interval '40 days')
+    RETURNING id`;
+  let sent = 0;
+  const call = async () => { sent += 1; return { response: {}, usage: { prompt_tokens: 1, completion_tokens: 1 } }; };
+  const reused = await paidRequest(request, call);
+  assert.equal(reused.reused, true, "an empty stored answer reuses, like socialdata's 404s");
+  assert.equal(sent, 0);
+  await sql`DELETE FROM receipts WHERE id = ${seeded!.id}`;
+});
+
+test("retention clears settled attempts' payloads past the cutoff, but never the current month's rows and never unsettled ones", async () => {
   const s = `retention-${tag()}`;
   const T = `prune-month-${tag()}`;
   const key = (k: string) => `${T}-${k}`;
@@ -127,33 +143,39 @@ test("retention prunes settled attempts past the cutoff, but never the current m
       INSERT INTO receipts (logical_key, service, purpose, status, request, attempts)
       VALUES (${key(k)}, ${s}, 'invariant_test', 'unknown', '{}', 1) RETURNING id`;
     // reserved_cny not null is what puts an attempt in the cap's sums.
-    await sql`INSERT INTO receipt_attempts (receipt_id, attempt, service, status, reserved_cny, settled_cny, started_at)
-      VALUES (${r!.id}, 1, ${s}, 'failed', ${settledCny}, ${settledCny}, ${startedAt})`;
+    await sql`INSERT INTO receipt_attempts (receipt_id, attempt, service, status, reserved_cny, settled_cny, usage, error, started_at)
+      VALUES (${r!.id}, 1, ${s}, 'failed', ${settledCny}, ${settledCny}, '{"prompt_tokens":1}', 'boom', ${startedAt})`;
     return r!.id;
   };
   try {
-    // 12-20 (previous month, 42 days old): settled leaves, unsettled stays for the books.
+    // 12-20 (previous month, 42 days old): settled loses its payloads, unsettled keeps them for the books.
     await seed("settled-old", new Date("2025-12-20T10:00:00+08:00"), 0.25);
     await seed("unsettled-old", new Date("2025-12-20T11:00:00+08:00"), null);
-    // 01-01 01:00 (older than the 01-01 03:30 cutoff, inside the current month) stays for the cap.
+    // 01-01 01:00 (older than the 01-01 03:30 cutoff, inside the current month) keeps everything for the cap.
     await seed("settled-month", new Date("2026-01-01T01:00:00+08:00"), 0.125);
     // 01-02 is younger than the cutoff anyway.
     await seed("settled-recent", new Date("2026-01-02T10:00:00+08:00"), 0.0625);
 
     const pruned = await pruneReceiptBodies(now);
-    const kept = await sql<{ settled_cny: string | null }[]>`
-      SELECT a.settled_cny::text FROM receipt_attempts a JOIN receipts r ON r.id = a.receipt_id
+    const kept = await sql<{ settled_cny: string | null; usage: unknown; error: string | null }[]>`
+      SELECT a.settled_cny::text, a.usage, a.error FROM receipt_attempts a JOIN receipts r ON r.id = a.receipt_id
       WHERE r.logical_key IN ${sql([key("settled-old"), key("unsettled-old"), key("settled-month"), key("settled-recent")])}
       ORDER BY a.started_at`;
-    assert.deepEqual(kept.map((row) => row.settled_cny), [null, "0.125000", "0.062500"], "settled+old leaves; unsettled and current-month stay");
-    assert.equal(pruned.deletedReceiptAttempts, 1);
+    const usage = { prompt_tokens: 1 }; // jsonb reads back as the parsed object
+    assert.deepEqual(kept.map((row) => [row.settled_cny, row.usage, row.error]), [
+      ["0.250000", null, null],       // settled + old: payloads leave, the row and its amounts stay
+      [null, usage, "boom"], // unsettled: untouched until settled
+      ["0.125000", usage, "boom"],  // inside the current month: the cap sums it
+      ["0.062500", usage, "boom"],  // younger than the cutoff anyway
+    ], "rows all stay; only the settled pre-cutoff one loses its payloads");
+    assert.equal(pruned.clearedAttemptDetails, 1);
 
     // The month the cap sums is unchanged by the prune.
     const spend = await costCapMonthSpend(sql, now);
     assert.equal(Math.round(spend.settledCNY * 1e6) / 1e6, 0.1875);
   } finally {
-    await sql`DELETE FROM receipt_attempts WHERE receipt_id IN (SELECT id FROM receipts WHERE logical_key LIKE ${`prune-month-${T}-%`})`;
-    await sql`DELETE FROM receipts WHERE logical_key LIKE ${`prune-month-${T}-%`}`;
+    await sql`DELETE FROM receipt_attempts WHERE receipt_id IN (SELECT id FROM receipts WHERE logical_key LIKE ${`${T}-%`})`;
+    await sql`DELETE FROM receipts WHERE logical_key LIKE ${`${T}-%`}`;
   }
 });
 
