@@ -15,23 +15,32 @@ import { READER_PAGE_HEADERS, READER_PRIVATE_HEADERS } from "@aihot/contracts/re
 import { BROWSER_MAX_SECONDS, READER_WALL_ENABLED } from "./app/lib/api.server.ts";
 import { proxyToApi } from "./app/lib/api-proxy.server.ts";
 import { logError } from "./app/lib/errors.server.ts";
+import { isTrustedProxy, normalizeAddress, parseTrustedProxies } from "./app/lib/proxy-trust.server.ts";
 import { checkReaderPage, READER_ACCESS } from "./app/lib/reader-wall.server.ts";
 import type { ReaderPageAccess } from "./app/lib/reader-wall.ts";
 
 const PORT = Number(process.env.WEB_PORT || 3000);
 const HOST = process.env.WEB_HOST || "127.0.0.1";
 /**
- * Whether a reverse proxy in front (Caddy, nginx) records the visitor in X-Forwarded-For. Without one
+ * Whether a reverse proxy in front (Caddy, nginx, a CDN) records the visitor in X-Forwarded-For. Without one
  * the header is never believed: a visitor could name any address and slip past the api's per-visitor
  * limits (sign-in attempts, feedback).
  */
 const TRUST_PROXY = process.env.TRUST_PROXY === "true";
 /**
+ * The addresses a reverse proxy connects from (TRUSTED_PROXIES: addresses or CIDR blocks; unset: this
+ * machine's own loopback). With TRUST_PROXY on, X-Forwarded-For is read for a connection from one of them
+ * only. A connection from anywhere else is a visitor reaching this port itself: its address is the one on
+ * the connection, whatever the visitor brought, so publishing the port to everyone no longer lets a
+ * visitor choose an address (docs/deploy.md,「Web 端口谁能连」).
+ */
+const TRUSTED_PROXIES = parseTrustedProxies(process.env.TRUSTED_PROXIES);
+/**
  * A CDN that fetches this port itself is told from everyone else by a key it sends in X-Origin-Pull
  * (ORIGIN_PULL_SECRET, the same value in the CDN's origin request headers). When the secret is set, a request
- * without it gets nothing but the alias redirect: 403 for pages, files and the api. Only then is TRUST_PROXY
- * safe, since every request that names an address in X-Forwarded-For has come through the CDN. Unset, nothing
- * is checked.
+ * without it gets nothing but the alias redirect: 403 for pages, files and the api. A request that carries
+ * it is the CDN's wherever it connects from: X-Forwarded-For is read for it even when its address is not in
+ * TRUSTED_PROXIES. Unset, nothing is checked.
  */
 const ORIGIN_PULL_SECRET = process.env.ORIGIN_PULL_SECRET ?? "";
 const CLIENT_DIR = path.resolve(import.meta.dirname, "build/client");
@@ -203,10 +212,15 @@ async function handle(req: import("node:http").IncomingMessage, res: import("nod
   const apiOwned = isApiOwned(pathname);
   if (decision && (!READER_WALL_ENABLED || apiOwned)) return redirectResponse(res, decision);
   if (apiOwned) {
-    // The visitor's address, decided here: the one the trusted proxy saw (the last X-Forwarded-For
-    // entry), or this connection's own. Both headers carry only that.
+    // The visitor's address, decided here: the one the proxy saw (the last X-Forwarded-For entry) when the
+    // request came through one — a connection from an address in TRUSTED_PROXIES, or any request once the
+    // origin pull key is set, since only the CDN's own get past it — and otherwise this connection's own.
+    // Both headers carry only that.
+    const peer = normalizeAddress(req.socket.remoteAddress ?? "");
+    const throughProxy = TRUST_PROXY && (ORIGIN_PULL_SECRET !== "" || isTrustedProxy(TRUSTED_PROXIES, peer));
     const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").map((v) => v.trim()).filter(Boolean);
-    const client = TRUST_PROXY && forwarded.length ? forwarded[forwarded.length - 1]! : (req.socket.remoteAddress ?? "");
+    const named = throughProxy && forwarded.length ? normalizeAddress(forwarded[forwarded.length - 1]!) : null;
+    const client = named ?? peer ?? "";
     return proxyToApi(req, res, { "x-forwarded-for": client, "x-real-ip": client });
   }
 

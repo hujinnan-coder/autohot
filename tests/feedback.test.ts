@@ -771,4 +771,15 @@ test("through the web server, feedback is limited by the address the web decided
   } finally {
     await proxied.close();
   }
+
+  // TRUST_PROXY on with no proxy named and no key: the port published to everyone, reached directly, is still one visitor.
+  // Another browser family: the address is the one the first deployment used up.
+  const published = await deployed({ TRUST_PROXY: "true", TRUSTED_PROXIES: "192.0.2.0/24" });
+  try {
+    const chrome = (note: number, headers: Record<string, string>) => post(published.origin, note, { "user-agent": "Chrome", ...headers });
+    for (let i = 1; i <= 3; i++) assert.equal((await chrome(i, { "x-forwarded-for": `198.51.100.${i}` })).status, 201);
+    assert.deepEqual(await chrome(4, { "x-forwarded-for": "198.51.100.200" }), { status: 429, code: "rate_limited" });
+  } finally {
+    await published.close();
+  }
 });

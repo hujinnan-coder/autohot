@@ -39,7 +39,7 @@ API 登录墙默认拦截全部内容路由，包括 RSS、MCP、Agent、Markdow
 
 开登录墙前须关闭 `DEV_AUTH_ROLE`。非生产部署若仍启用开发管理员，服务会拒绝启动。
 
-API 端口不得对公网开放，外部流量必须经生产 Web 服务或可信反向代理访问。入口根据连接地址覆盖客户端传入的访客地址头，由 Web 或反代向 API 转发可信的 `X-Real-IP` 和 `X-Forwarded-For`，并原样转发公网 `Host` 与 `X-Forwarded-Proto`。有可信反代时可为 Web 设置 `TRUST_PROXY=true`，并限制 Web 端口只接受反代流量。Web 直接接收访客连接时设为 `false`。
+API 端口不得对公网开放，外部流量必须经生产 Web 服务或可信反向代理访问。入口根据连接地址覆盖客户端传入的访客地址头，由 Web 或反代向 API 转发可信的 `X-Real-IP` 和 `X-Forwarded-For`，并原样转发公网 `Host` 与 `X-Forwarded-Proto`。有可信反代时可为 Web 设置 `TRUST_PROXY=true`（反代连接网页的地址要在 `TRUSTED_PROXIES` 里，或由反代带上回源密钥 `ORIGIN_PULL_SECRET`，见部署文档「Web 端口谁能连」），并限制 Web 端口只接受反代流量。Web 直接接收访客连接时设为 `false`。
 
 SSR 在服务端携带内部令牌直连 API。使用 Docker Compose 时，Web 会收到与 API 相同的登录墙开关和内部令牌。单独启动两个进程时给两者配置相同的值。Web 代理浏览器请求时会丢弃 `x-reader-internal`。如果反代直接转发到 API，也应丢弃外部请求中的该头。
 

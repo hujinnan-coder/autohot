@@ -14,6 +14,7 @@ import type { ReportDetail, StoryDetail, StoryReportView } from "@aihot/contract
 import { CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
 import { UNSAFE_decodeViaTurboStream } from "react-router";
 import { fakeApi, FIXTURE_AT, itemDetail, startWebServer, type WebServer } from "./web-server.ts";
+import { isTrustedProxy, normalizeAddress, parseRange, parseTrustedProxies } from "../app/lib/proxy-trust.server.ts";
 
 /** A health probe's no-store describes the probe itself, not the page data. */
 const NO_UPSTREAM: Record<string, string> = {
@@ -442,6 +443,67 @@ test("a signed-in admin is sent past the sign-in page", { skip: !ADMIN && "this 
 httpTest("a visitor cannot name its own address to the api without a trusted proxy in front", async () => {
   const res = await fetch(`${origin}/api/site/echo-client`, { headers: { "X-Forwarded-For": "6.6.6.6", "X-Real-IP": "6.6.6.6" } });
   assert.deepEqual(await res.json(), { forwarded: "127.0.0.1", real: "127.0.0.1" });
+});
+
+test("a proxy is named by an address or a block, never by everyone", () => {
+  // One address has one form: a server listening on `::` reports an IPv4 peer mapped, a zone names a link,
+  // and a proxy may add the sender's port.
+  for (const [given, address] of [
+    ["::ffff:192.0.2.1", "192.0.2.1"], ["FE80::1%eth0", "fe80::1"], ["2001:DB8::1", "2001:db8::1"], ["[2001:db8::1]", "2001:db8::1"],
+    ["192.0.2.1:5678", "192.0.2.1"], ["[2001:db8::1]:5678", "2001:db8::1"],
+  ]) {
+    assert.equal(normalizeAddress(given!), address, given);
+  }
+  for (const bad of ["192.0.2", "unknown", "", "example.com", "192.0.2.1:5678:9"]) assert.equal(normalizeAddress(bad), null, bad);
+
+  const named = parseTrustedProxies("10.1.0.0/16, 2001:db8::/32,192.0.2.9");
+  for (const [address, trusted] of [
+    ["10.1.2.3", true], ["10.1.255.255", true], ["::ffff:10.1.2.3", true], ["10.2.1.1", false],
+    ["2001:db8::1", true], ["2001:db8:ffff::1", true], ["2001:db9::1", false], ["::ffff:2001:db8::1", false],
+    ["192.0.2.9", true], ["192.0.2.10", false], ["::1", false],
+  ] as const) assert.equal(isTrustedProxy(named, address), trusted, address);
+  assert.equal(isTrustedProxy(named, null), false, "what is not an address is not a proxy");
+
+  // Left unset, the list is this machine's own loopback.
+  const loopback = parseTrustedProxies(undefined);
+  for (const [address, trusted] of [["127.0.0.1", true], ["127.255.255.254", true], ["::ffff:127.0.0.1", true], ["::1", true], ["172.18.0.1", false], ["192.168.1.1", false]] as const) {
+    assert.equal(isTrustedProxy(loopback, address), trusted, address);
+  }
+  assert.equal(isTrustedProxy(parseTrustedProxies("fc00::/7"), "fd12:3456::1"), true);
+  assert.equal(isTrustedProxy(parseTrustedProxies("fc00::/7"), "fe00::1"), false);
+
+  // A /0 block is every address there is, and the rest cannot be read.
+  for (const refused of ["0.0.0.0/0", "::/0", "10.0.0.0/33", "2001:db8::/129", "10.0.0.1/", "/24", "10.0.0.1/-8", "example.com", "10.0.0.1/abc"]) {
+    assert.equal(parseRange(refused), null, refused);
+  }
+  assert.deepEqual(parseRange("192.0.2.9"), parseRange("192.0.2.9/32"));
+  assert.throws(() => parseTrustedProxies("10.0.0.1, everyone"), /TRUSTED_PROXIES names "everyone"/);
+  assert.throws(() => parseTrustedProxies("10.0.0.0/8 ::/0"), /TRUSTED_PROXIES names "::\/0"/);
+});
+
+// With TRUST_PROXY on, the forwarded address is read for a connection from a named proxy only. A visitor
+// reaching the web server from anywhere else — the port published to every interface — is the address on
+// their own connection, whatever they name: the limit that counts visitors cannot be slipped past.
+test("with TRUST_PROXY on, only a connection from a named proxy speaks for the visitor", async () => {
+  const echo = async (env: NodeJS.ProcessEnv, headers: Record<string, string>) => {
+    const server = await startWebServer(fakeApi((url, _res, req) => {
+      if (url.pathname === "/api/site/echo-client") return { forwarded: req.headers["x-forwarded-for"], real: req.headers["x-real-ip"] };
+    }), { TRUST_PROXY: "true", READER_WALL_ENABLED: "false", ...env });
+    try {
+      const res = await fetch(`${server.origin}/api/site/echo-client`, { headers: { "X-Forwarded-For": "6.6.6.6, 203.0.113.7", "X-Real-IP": "6.6.6.6", ...headers } });
+      return await res.json();
+    } finally { await server.stop(); }
+  };
+  // Unset, the list is the loopback: the reverse proxy on this machine.
+  assert.deepEqual(await echo({}, {}), { forwarded: "203.0.113.7", real: "203.0.113.7" });
+  // The proxy added the visitor's port: it is not part of the address.
+  assert.deepEqual(await echo({}, { "X-Forwarded-For": "6.6.6.6, 203.0.113.7:5678" }), { forwarded: "203.0.113.7", real: "203.0.113.7" });
+  // Reached directly from an address that is not named.
+  assert.deepEqual(await echo({ TRUSTED_PROXIES: "192.0.2.0/24" }, {}), { forwarded: "127.0.0.1", real: "127.0.0.1" });
+  // What the proxy named is not an address: the visitor counts as the proxy's own.
+  assert.deepEqual(await echo({}, { "X-Forwarded-For": "6.6.6.6, unknown" }), { forwarded: "127.0.0.1", real: "127.0.0.1" });
+  // A list that cannot be read stops the server before it listens.
+  await assert.rejects(echo({ TRUSTED_PROXIES: "0.0.0.0/0" }, {}), /TRUSTED_PROXIES names "0\.0\.0\.0\/0"/);
 });
 
 // A CDN that fetches the web port itself is told from everyone else by a key it sends (ORIGIN_PULL_SECRET):

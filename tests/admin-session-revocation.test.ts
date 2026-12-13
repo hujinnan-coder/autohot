@@ -248,6 +248,31 @@ test("through the web server, the sign-in limit counts the address the web decid
     await direct.close();
   }
 
+  // TRUST_PROXY on with the port published to everyone, no proxy named and no key: the visitor reaching the
+  // web server itself is still the address on their own connection.
+  resetLoginAttemptsForTest();
+  const published = await deployed({ TRUST_PROXY: "true", TRUSTED_PROXIES: "192.0.2.0/24" });
+  try {
+    for (let i = 1; i <= 10; i++) assert.equal((await signIn(published.origin, "wrong", { "x-forwarded-for": `198.51.100.${i}` })).error, "wrong");
+    assert.equal((await signIn(published.origin, PASSWORD_A, { "x-forwarded-for": "198.51.100.200" })).error, "too-many", "a claimed address is not a fresh allowance");
+  } finally {
+    await published.close();
+  }
+
+  // Behind a proxy on this machine (the list left unset is the loopback): each address it names has an allowance of its own.
+  resetLoginAttemptsForTest();
+  const local = await deployed({ TRUST_PROXY: "true" });
+  try {
+    for (const visitor of ["203.0.113.17", "203.0.113.18"]) {
+      for (let i = 0; i < 6; i++) assert.equal((await signIn(local.origin, "wrong", { "x-forwarded-for": visitor })).error, "wrong");
+    }
+    for (let i = 0; i < 4; i++) assert.equal((await signIn(local.origin, "wrong", { "x-forwarded-for": "203.0.113.17" })).error, "wrong");
+    assert.equal((await signIn(local.origin, PASSWORD_A, { "x-forwarded-for": "203.0.113.17" })).error, "too-many");
+    assert.equal((await signIn(local.origin, PASSWORD_A, { "x-forwarded-for": "203.0.113.18" })).error, null);
+  } finally {
+    await local.close();
+  }
+
   // Behind the trusted proxy (here the CDN's key): the address it names is counted, never the visitor's own claim.
   const proxied = await deployed({ TRUST_PROXY: "true", ORIGIN_PULL_SECRET: "pull-key" });
   try {
