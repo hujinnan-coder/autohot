@@ -10,6 +10,7 @@ import { stripTags } from "../lib/text.ts";
 import { sanitizeBody } from "../content/sanitize.ts";
 import { dajialaConfigured, mpArticle, mpHistory, type MpArticle } from "../providers/dajiala.ts";
 import { failureKind } from "../providers/receipts.ts";
+import { noiseFiltered, type NoiseFilterSource } from "./filters.ts";
 
 const MAX_NEW_PER_CHECK = 8;
 /** Posts older than this on the first check of an account are history, not news. */
@@ -33,7 +34,8 @@ async function fetchBody(url: string, sourceId: string, identity: string): Promi
 interface MpSource {
   id: string;
   name: string;
-  config: { wxid?: string; ghid?: string; nickname?: string };
+  // The noise filter reads its own keys; its typed shape rides along (12-13 汽车纵横周报过滤).
+  config: { wxid?: string; ghid?: string; nickname?: string } & NoiseFilterSource["config"];
   cursor: Record<string, unknown> | null;
   enabled: boolean;
   participation_mode: string;
@@ -58,6 +60,8 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
       if (!p.url || !p.title || fetched >= MAX_NEW_PER_CHECK) continue;
       const publishedAt = p.post_time ? new Date(p.post_time * 1000) : null;
       if (firstCheck && publishedAt && Date.now() - publishedAt.getTime() > FIRST_CHECK_WINDOW_MS) continue;
+      // 标题层噪声（日报周报类栏目稿）不占正文抓取名额，也不入库（同 collect.ts 的列表过滤）。
+      if (noiseFiltered({ url: p.url, title: p.title, excerpt: p.digest ?? null }, source)) continue;
       // Same account/post identity as every entrance, including stored historical keys. A known post is
       // skipped, unless its body failed for a passing reason: then it is tried again a few times.
       const key = await materialIdentityForUrl(p.url);

@@ -12,7 +12,12 @@ export function admitListing<C extends Candidate>(candidates: C[], source: Sourc
   return candidates.filter((c) => allowed(c.url, source)).map((c) => rewriteUrl(c, source)).filter((c) => !noiseFiltered(c, source));
 }
 
-export function noiseFiltered(c: Candidate, source: SourceRow): boolean {
+/** The config keys noiseFiltered reads; mp.ts passes its narrow source row (MpSource). */
+export interface NoiseFilterSource {
+  config: { ingestNoiseFilter?: { dropMarkers?: string[]; dropMarkersTitleOnly?: string[]; keepIfMatches?: string[] }; denyCategories?: string[]; allowCategories?: string[] };
+}
+
+export function noiseFiltered(c: Candidate, source: NoiseFilterSource): boolean {
   const f = source.config.ingestNoiseFilter;
   const cats: string[] = c.categories ?? [];
   if (source.config.denyCategories?.some((d: string) => cats.includes(d))) return true;

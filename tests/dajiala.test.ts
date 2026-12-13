@@ -17,9 +17,11 @@ const MP_SOURCE = `test-mp-${T}`;
 // Dajiala: one new post whose body answers 503 the first time.
 const MP_URL = `https://mp.weixin.qq.com/s/test-${T}`;
 let bodyCalls = 0;
+let historyPosts: Array<{ position: number; url: string; title: string; post_time: number; digest: string; sn: string }> | null = null;
 const dajiala = await stub((_hit, req) => {
   if (req.url.startsWith("/fbmain/monitor/v3/post_history")) {
-    return { code: 0, data: [{ position: 1, url: MP_URL, title: `公众号文章 ${T}`, post_time: Math.floor(Date.now() / 1000) - 3600, digest: "摘要", sn: `sn-${T}` }], remain_money: 100 };
+    const data = historyPosts ?? [{ position: 1, url: MP_URL, title: `公众号文章 ${T}`, post_time: Math.floor(Date.now() / 1000) - 3600, digest: "摘要", sn: `sn-${T}` }];
+    return { code: 0, data, remain_money: 100 };
   }
   bodyCalls += 1;
   if (bodyCalls === 1) return new Reply(503, { error: "busy" });
@@ -61,6 +63,26 @@ test("a WeChat body that failed for a passing reason is fetched on the next chec
 
   await checkMpAccount(MP_SOURCE, "manual");
   assert.equal(bodyCalls, 2, "a body already stored is not bought again");
+});
+
+test("a post dropped by ingestNoiseFilter is never stored and never spends a body fetch", async () => {
+  // A separate source and ghid: the paid list response is reused within its 10-minute window.
+  const SRC = `${MP_SOURCE}-nf`;
+  await sql`INSERT INTO sources (id, name, kind, config, tier, participation_mode, cursor, next_fetch_at)
+    VALUES (${SRC}, 'Test mp nf', 'mp_account', ${sql.json({ ghid: `gh_${T}nf`, ingestNoiseFilter: { dropMarkersTitleOnly: ["周报"] } })}, 'T1', 'editorial',
+            ${sql.json({ lastCheckedAt: new Date().toISOString() })}, '2100-01-01')`;
+  const posts = [
+    { position: 1, url: `${MP_URL}-weekly`, title: `新能源周报 ${T}`, post_time: Math.floor(Date.now() / 1000) - 1200, digest: "本周汇总", sn: `sn-weekly-${T}` },
+    { position: 2, url: `${MP_URL}-news`, title: `今日要闻 ${T}`, post_time: Math.floor(Date.now() / 1000) - 600, digest: "快讯", sn: `sn-news-${T}` },
+  ];
+  historyPosts = posts;
+  const before = bodyCalls;
+  const run = await checkMpAccount(SRC, "manual");
+  assert.equal(run.status, "ok");
+  assert.equal(bodyCalls, before + 1, "only the kept post's body is bought; the weekly never reaches the fetch");
+  assert.equal((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM articles WHERE url = ${posts[0]!.url}`)[0]!.n, 0, "the weekly is not stored");
+  assert.equal((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM articles WHERE url = ${posts[1]!.url}`)[0]!.n, 1, "the kept post is stored");
+  historyPosts = null;
 });
 
 /** A plain HTTP origin for redirect answers; `hits` records every request it receives. */
