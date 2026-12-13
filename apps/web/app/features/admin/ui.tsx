@@ -123,7 +123,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty = "暂无数据", on
               className={`border-b border-line/70 last:border-0 ${onRowClick ? "cursor-pointer transition-colors hover:bg-bg-sunk/60" : ""}`}
             >
               {columns.map((c) => (
-                <td key={c.key} className={`${dense ? "py-1.5" : "py-2.5"} px-3 align-top text-ink-2 ${c.align === "right" ? "num text-right" : ""} ${c.className ?? ""}`}>
+                <td key={c.key} className={`${dense ? "py-1.5" : "py-2.5"} px-3 align-top text-ink-2 [&_a]:py-1 ${c.align === "right" ? "num text-right" : ""} ${c.className ?? ""}`}>
                   {c.render(r)}
                 </td>
               ))}
