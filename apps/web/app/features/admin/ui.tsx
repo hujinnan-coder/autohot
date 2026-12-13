@@ -143,7 +143,7 @@ type ButtonTone = "primary" | "secondary" | "danger" | "ghost";
 const BTN: Record<ButtonTone, string> = {
   primary: "bg-ink text-bg hover:opacity-85",
   secondary: "bg-surface text-ink ring-1 ring-line-strong hover:bg-bg-sunk",
-  danger: "bg-hot text-white hover:opacity-90",
+  danger: "bg-hot text-hot-contrast hover:opacity-90",
   ghost: "text-ink-2 hover:bg-bg-sunk",
 };
 

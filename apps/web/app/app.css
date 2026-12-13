@@ -51,6 +51,7 @@
   --color-note: var(--note);
   --color-hot: var(--hot);
   --color-hot-soft: var(--hot-soft);
+  --color-hot-contrast: var(--hot-contrast);
   --color-amber: var(--amber);
   --color-amber-ink: var(--amber-ink);
   --color-amber-soft: var(--amber-soft);
@@ -131,6 +132,8 @@
   --note: #526f72;
   --hot: #b3402a;
   --hot-soft: rgba(179, 64, 42, 0.08);
+  /* Text on a hot fill (a danger button, the urgent badge): white on the light red, dark on the bright one, as accent-contrast. */
+  --hot-contrast: #ffffff;
   --amber: #b8873a;
   --amber-ink: #7c5a24;
   --amber-soft: rgba(184, 135, 58, 0.1);
@@ -189,6 +192,7 @@
   --note: #8fb8a8;
   --hot: #e07a62;
   --hot-soft: rgba(216, 106, 82, 0.12);
+  --hot-contrast: #000000;
   --amber: #d3b26a;
   --amber-ink: #d3b26a;
   --amber-soft: rgba(211, 178, 106, 0.12);

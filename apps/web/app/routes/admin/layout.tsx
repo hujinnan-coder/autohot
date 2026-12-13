@@ -77,7 +77,7 @@ function NavItem({ to, label, count, counts, countsKey, tone }: AdminNavEntry & 
       }
     >
       <span>{label}</span>
-      <NavCount counts={counts} countsKey={countsKey} name={count} className={`num min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 ${tone === "bad" ? "bg-hot text-white" : "bg-accent-soft text-accent"}`} />
+      <NavCount counts={counts} countsKey={countsKey} name={count} className={`num min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 ${tone === "bad" ? "bg-hot text-hot-contrast" : "bg-accent-soft text-accent"}`} />
     </NavLink>
   );
 }

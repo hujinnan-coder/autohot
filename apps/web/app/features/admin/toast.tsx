@@ -40,7 +40,7 @@ export function Toaster() {
         <div
           key={t.id}
           className={`anim-notice-in pointer-events-auto max-w-md rounded-card px-4 py-2.5 text-[13.5px] shadow-lg ring-1 backdrop-blur ${
-            t.tone === "error" ? "bg-hot text-white ring-hot/40" : t.tone === "ok" ? "bg-ink text-bg ring-line-strong" : "bg-surface text-ink ring-line-strong"
+            t.tone === "error" ? "bg-hot text-hot-contrast ring-hot/40" : t.tone === "ok" ? "bg-ink text-bg ring-line-strong" : "bg-surface text-ink ring-line-strong"
           }`}
         >
           {t.text}
