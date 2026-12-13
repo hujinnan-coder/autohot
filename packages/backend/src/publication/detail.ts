@@ -134,8 +134,6 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     return { kind: "found", item, row };
   }
 
-  const [related, daily] = await publicReads;
-
   let x: SiteItemDetail["x"] = null;
   let reading: Pick<SiteItemDetail, "body" | "outline" | "hasTranslation" | "bodyLanguage"> = { body: null, outline: [], hasTranslation: false, bodyLanguage: "original" };
   if (showsPost(row)) {
@@ -175,14 +173,23 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
       (html) => withOutline(proxyBodyImages(withCover(html, row.cover, row.body_html))));
   }
 
-  const [[g], [storyId], holders] = await Promise.all([
+  // Everything else the page needs is read by the row alone: all of it together, in one round trip.
+  const [[related, daily], [g], holders, others] = await Promise.all([
+    publicReads,
     row.fact_id ? sql<{ public_id: string; reports: number; sources: number }[]>`
       SELECT f.public_id, count(p.article_id) AS reports, count(DISTINCT p.source_id) AS sources
       FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
       WHERE f.id = ${row.fact_id} AND ${evidenceCondition()} AND ${listedCondition(now)}
       GROUP BY f.public_id` : [],
-    row.story_public_id ? sql<{ id: number }[]>`SELECT id FROM stories WHERE public_id = ${row.story_public_id} AND merged_into IS NULL` : [],
     seatHolders([row], now),
+    // 同事件的其他报道跨 fact 列出（读者从一篇进来就能看到事件的全媒体覆盖，中文媒体常在不同 fact），
+    // 精选优先、新在前；事件页拿全部，这里最多 8 条。事件已并入别的或已不在的，一条也没有。
+    row.story_public_id ? sql<{ id: string; title: string; source_name: string; selected: boolean; at: Date }[]>`
+      SELECT DISTINCT p.article_id AS id, p.title, s.name AS source_name, p.selected, coalesce(p.published_at, p.discovered_at) AS at
+      FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
+      WHERE f.story_id = (SELECT st.id FROM stories st WHERE st.public_id = ${row.story_public_id} AND st.merged_into IS NULL)
+        AND p.article_id <> ${id} AND ${evidenceCondition()} AND ${listedCondition(now)}
+      ORDER BY p.selected DESC, at DESC, p.article_id` : [],
   ]);
   const group = g ? {
     factId: g.public_id,
@@ -190,15 +197,6 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     additionalSourceCount: Math.max(0, Number(g.sources) - 1),
   } : null;
 
-  // 同事件的其他报道跨 fact 列出（读者从一篇进来就能看到事件的全媒体覆盖，中文媒体常在不同 fact），
-  // 精选优先、新在前；事件页拿全部，这里最多 8 条。
-  const others = storyId
-    ? await sql<{ id: string; title: string; source_name: string; selected: boolean; at: Date }[]>`
-        SELECT DISTINCT p.article_id AS id, p.title, s.name AS source_name, p.selected, coalesce(p.published_at, p.discovered_at) AS at
-        FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
-        WHERE f.story_id = ${storyId.id} AND p.article_id <> ${id} AND ${evidenceCondition()} AND ${listedCondition(now)}
-        ORDER BY p.selected DESC, at DESC, p.article_id`
-    : [];
   const storyReports = others.slice(0, 8).map(r => ({
     id: r.id, title: r.title, sourceName: r.source_name, selected: r.selected, timelineAt: r.at.toISOString(),
   }));
