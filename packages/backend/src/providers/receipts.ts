@@ -405,6 +405,28 @@ export async function costCapMonthSpend(db: Db = sql, now?: Date): Promise<{ sta
   return { start, end, openingCNY, settledCNY: row!.settled + openingCNY, reservedCNY: row!.reserved };
 }
 
+/**
+ * Retention (站长 2026-12-13 同意, run by ops.retention): a receipt older than 30 days keeps its row,
+ * status, amounts and usage — the ledger the cap and the cost views read — but its request/response
+ * bodies leave, and attempt rows that have settled leave once they are past 30 days and before the
+ * current Beijing month (the cap sums this month's attempts; its opening balance is a settings
+ * snapshot, not old rows). Unsettled attempts stay: how failed calls' reservations are settled is
+ * still an open decision. A logical key whose saved answer was pruned buys the answer again if that
+ * input is ever requested at the same revision (claim() only reuses a receipt that has a body).
+ */
+export async function pruneReceiptBodies(now: Date): Promise<{ prunedReceiptBodies: number; deletedReceiptAttempts: number }> {
+  const cutoff = new Date(now.getTime() - 30 * 86400_000);
+  const { start } = beijingMonth(now);
+  return sql.begin(async (tx) => {
+    const bodies = await tx`UPDATE receipts SET request = NULL, response = NULL
+      WHERE created_at < ${cutoff} AND (request IS NOT NULL OR response IS NOT NULL)`;
+    // Near a month's end the cutoff reaches inside the current month; the cap's sums must not lose those rows.
+    const attempts = await tx`DELETE FROM receipt_attempts
+      WHERE started_at < ${cutoff} AND started_at < ${start} AND settled_cny IS NOT NULL`;
+    return { prunedReceiptBodies: bodies.count, deletedReceiptAttempts: attempts.count };
+  });
+}
+
 /** A service_prices row with its rates as decimal text, for arithmetic that stays exact. */
 type PricedRow = ServicePrice & { input_text: string | null; cached_text: string | null; output_text: string | null; per_request_text: string | null };
 
@@ -612,7 +634,9 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
     const cap = await lockCostHardCapIfSet(tx);
     const [existing] = await tx<ReceiptRow[]>`
       SELECT id, status, response, created_at, updated_at FROM receipts WHERE logical_key = ${logicalKey} FOR UPDATE`;
-    if (existing?.status === "received" || existing?.status === "completed") return { kind: "reuse" as const, row: existing };
+    // A received receipt without a body had it pruned by retention: the answer is gone, buy it again.
+    if (existing && (existing.status === "received" || existing.status === "completed") && existing.response !== null)
+      return { kind: "reuse" as const, row: existing };
     // Finish business writes from saved answers during shutdown, but never reserve or send the
     // next paid page/batch. An answer already in flight still saves below, without this check.
     shutdownSignal.signal.throwIfAborted();
@@ -623,7 +647,7 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
         return { kind: "unknown" as const, row: existing };
       }
       if (existing.status === "unknown") return { kind: "unknown" as const, row: existing };
-      // failed: the provider did not take the request, or its answer was unusable; a new attempt is allowed.
+      // failed, or received/completed whose saved answer retention pruned: a fresh paid attempt on this receipt is allowed.
       await checkBudget(tx, req.service, req.model);
       const reserved = cap ? await reserveForCap(tx, req, cap) : null;
       await beforeRequest?.(tx);

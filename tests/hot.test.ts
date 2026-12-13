@@ -269,6 +269,18 @@ test("daily retention deletes hourly story heat older than 30 days", async () =>
   assert.deepEqual(rows.map((r) => r.hour), [recent]);
 });
 
+test("daily retention deletes fetch history older than 30 days, keeping the recent runs", async () => {
+  const src = await source("retention-fetch-runs");
+  const now = new Date("2020-01-01T12:00:00Z");
+  await sql`INSERT INTO fetch_runs (source_id, started_at, finished_at, status, found_count, new_count)
+    VALUES (${src}, ${new Date(+now - 31 * 24 * H)}, ${new Date(+now - 31 * 24 * H + 3_000)}, 'ok', 5, 1),
+           (${src}, ${new Date(+now - 29 * 24 * H)}, ${new Date(+now - 29 * 24 * H + 3_000)}, 'ok', 5, 0)`;
+
+  assert.equal((await dailyRetention(now)).deletedFetchRuns, 1);
+  const [row] = await sql<{ started_at: Date }[]>`SELECT started_at FROM fetch_runs WHERE source_id = ${src}`;
+  assert.equal(row!.started_at.getTime(), +new Date(+now - 29 * 24 * H));
+});
+
 test("an hour taken again updates the cohort after a source changes role", async () => {
   const s = await story();
   const src = await source("cohort");

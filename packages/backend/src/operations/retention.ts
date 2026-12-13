@@ -1,12 +1,14 @@
 // Daily housekeeping: expired leases, old run history, events the hub took, feedback screenshots left behind and derived caches,
-// and the site's modules' own periods (their server.ts retention). Paid receipts and their raw responses are
-// kept: they stop a request being paid for twice and are the record for reviewing a result. Embedding
-// vectors are the exception: kept in the embeddings table, not twice (providers/embeddings.ts).
+// and the site's modules' own periods (their server.ts retention). Paid receipts keep their rows, amounts and usage — the ledger
+// the cap and the cost views read — but their bodies and settled attempt rows leave after 30 days (providers/receipts.ts:
+// pruneReceiptBodies). A logical key whose saved answer left is bought again, not reused as empty. Embedding
+// vectors are kept in the embeddings table, not twice (providers/embeddings.ts).
 import { readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { config } from "../config.ts";
 import { sql } from "../db.ts";
 import { expireFeedbackBans, pruneFeedbackSubmissionState, screenshotsForwarded } from "./feedback.ts";
+import { pruneReceiptBodies } from "../providers/receipts.ts";
 import { serverModules } from "../modules.ts";
 
 /** Removes files under `dir` last written more than `maxAgeMs` ago. */
@@ -42,6 +44,10 @@ export async function dailyRetention(now = new Date()) {
   const runs = await sql`DELETE FROM job_runs WHERE started_at < ${new Date(now.getTime() - 30 * 86400_000)} AND (status IS DISTINCT FROM 'failed' OR started_at < ${new Date(now.getTime() - 90 * 86400_000)})`;
   const monthMs = 30 * 86400_000;
   const heatHours = await sql`DELETE FROM story_heat_hourly WHERE hour < ${new Date(now.getTime() - monthMs)}`;
+  // Paid receipts: bodies of 30-day-old receipts leave; settled attempt rows only stay for the current Beijing month.
+  const receiptBodies = await pruneReceiptBodies(now);
+  // Fetch history: the runs view and the weekly source reviews look back days; a month is ample.
+  const fetchRuns = await sql`DELETE FROM fetch_runs WHERE started_at < ${new Date(now.getTime() - monthMs)}`;
   // Events the hub took (notify/agent.ts): their readers look back a day (handoff counts) or a week (Token
   // 羊毛's effectiveness). Undelivered ones stay for their retries. An agent-only problem still open after
   // the month is handed over once more, which is wanted.
@@ -60,6 +66,8 @@ export async function dailyRetention(now = new Date()) {
     expiredFeedbackState,
     deletedJobRuns: runs.count,
     deletedHeatHours: heatHours.count,
+    ...receiptBodies,
+    deletedFetchRuns: fetchRuns.count,
     deletedAgentEvents: agentEvents.count,
     deletedScreenshots,
     prunedCache,
