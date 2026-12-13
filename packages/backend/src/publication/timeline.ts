@@ -5,7 +5,7 @@ import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { FOREIGN_SOURCE_TAG } from "@aihot/industry/home";
 import { DEPLOYMENT } from "@aihot/site";
 import { sql } from "../db.ts";
-import { cached, cachedByKey } from "../lib/cache.ts";
+import { cachedByKey } from "../lib/cache.ts";
 import { REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
 import { cardHolder } from "./seats.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
@@ -19,11 +19,6 @@ export interface TimelineQuery extends TimelineFilters {
   cursor?: string | null;
   limit?: number;
   now?: Date;
-}
-
-interface GroupRow {
-  gk: string;
-  anchor_at: Date;
 }
 
 function filterSql(q: TimelineQuery) {
@@ -48,16 +43,9 @@ async function groupPool(q: TimelineQuery, now: Date, factIds: number[]) {
 }
 
 /**
- * The selected set grouped into cards (fact or standalone item) with their representative times, newest
- * first. Every timeline page and its day counts read this list; it is kept for five seconds per
- * filter scope (a newly selected report appears at most that much later).
- */
-const groupedAnchors = cachedByKey(binding, (q: TimelineQuery) => queryGroupedAnchors(q, new Date()), { freshMs: 5000, maxStaleMs: 5000, maxKeys: 50 });
-
-/**
  * 入选的外文源报道所在的事实里，另有不带「外文」标签的源报道过的。这些事实上的外文稿照样上首页
  * （scope.ts homeEligibleCondition）：先处理的外文稿持了卡、后来的中文稿折叠在它下面时，卡不跟着消失。
- * 和卡片序列一样留五秒；给了时钟的读取（测试、回放）现查。
+ * 整份名单是每日巡检用的（loadDailyCards）；时间线只读它窗口里那部分（coveredFactsWithin）。
  */
 async function loadHomeCoveredFacts(now: Date) {
   return (await sql<{ fact_id: number }[]>`
@@ -66,8 +54,29 @@ async function loadHomeCoveredFacts(now: Date) {
       WHERE p2.selected AND p2.fact_id IS NOT NULL AND (s2.tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[]))
       AND NOT (s.tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[]) AND ${storyReportCondition(now)}`).map((row) => row.fact_id);
 }
-const homeCoveredFacts = cached((now: Date) => loadHomeCoveredFacts(now), { freshMs: 5000, maxStaleMs: 5000 });
-const coveredFactsAt = (q: TimelineQuery, now: Date) => (q.now ? loadHomeCoveredFacts(now) : homeCoveredFacts.get(now));
+
+/**
+ * The same list for the facts that have a selected report dated in [since, until): the facts whose reports a
+ * page of the timeline reads (windowMembers). Whether a fact is covered does not depend on dates, so the
+ * facts are found by the date and each is then read by key.
+ */
+async function coveredFactsWithin(now: Date, since: Date, until: Date | null) {
+  return (await sql<{ fact_id: number }[]>`
+    SELECT b.fact_id
+    FROM (SELECT DISTINCT p.fact_id FROM publications p
+      WHERE p.visibility = 'public' AND p.selected AND p.sort_at >= ${since} ${until ? sql`AND p.sort_at < ${until}` : sql``}
+        AND p.fact_id IS NOT NULL) b
+    CROSS JOIN LATERAL (
+      SELECT 1 FROM publications p JOIN sources s ON s.id = p.source_id
+      WHERE p.fact_id = b.fact_id AND p.selected AND (s.tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[])
+      OFFSET 0
+    ) tagged
+    CROSS JOIN LATERAL (
+      SELECT 1 FROM publications p JOIN sources s ON s.id = p.source_id
+      WHERE p.fact_id = b.fact_id AND NOT (s.tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[]) AND ${storyReportCondition(now)}
+      OFFSET 0
+    ) report`).map((row) => row.fact_id);
+}
 
 /** A card of the selected timeline: its key, anchor time and the score the daily cap keeps it by. */
 export interface AnchorRow {
@@ -84,26 +93,34 @@ export interface AnchorRow {
 
 type GroupMember = RepresentativeRow & { gk: string; sort_at: Date; channel: string; source_id: string; story_id: number | null };
 
+/** The selected set as the timeline groups it (selectedMembers): every filter, the composite rule and home eligibility. */
+function memberCondition(q: TimelineQuery, now: Date, coveredFactIds: readonly number[]) {
+  // Nothing here may cost a scan per row: a per-row EXISTS over publications (a story-level press check nobody read) once took 12 seconds.
+  // A composite (multi-topic) analysis has no fact of its own; its lead topic's own card is
+  // on the same screen, so the retelling card would sit right next to it. It still shows on
+  // fact pages (mention), the browse stream and feeds; only its own home-timeline card folds.
+  // 外文源的报道照常公开、进事件页与全部动态，上首页要讲国内或同一事实有中文源报道过
+  // （scope.ts homeEligibleCondition）；只在海外卖的车、海外本地市场的新闻沉到次级展示（站长 2026-12-05）。
+  return sql`${selectedCondition(now)} AND NOT ${compositeCondition()} AND ${homeEligibleCondition(coveredFactIds)} ${filterSql(q)}`;
+}
+
+/** What the timeline groups a selected report by (selectedMembers' columns); `p` publications, `s` sources, `f` the report's fact. */
+function memberColumns() {
+  return sql`p.article_id AS id, p.sort_at, p.timeline_at, p.body_mode, p.score, p.channel, p.source_id, f.story_id,
+    CASE WHEN p.fact_id IS NOT NULL AND ${ownFactEvidenceCondition()}
+      THEN 'f' || p.fact_id::text ELSE 'a' || p.article_id END AS gk,
+    ${REPRESENTATIVE_COLUMNS}`;
+}
+
 /**
- * Every report of the selected set with the key of the card it belongs to: its fact's card while it is
+ * Every selected report of the selected set with the key of the card it belongs to: its fact's card while it is
  * still evidence of that fact, otherwise a card of its own.
  */
 async function selectedMembers(q: TimelineQuery, now: Date, coveredFactIds: readonly number[]) {
-  // Every selected report is read here on each cold request, so nothing may cost a scan per row: a
-  // per-row EXISTS over publications (a story-level press check nobody read) once took 12 seconds.
   return sql<GroupMember[]>`
-    SELECT p.article_id AS id, p.sort_at, p.timeline_at, p.body_mode, p.score, p.channel, p.source_id, f.story_id,
-      CASE WHEN p.fact_id IS NOT NULL AND ${ownFactEvidenceCondition()}
-        THEN 'f' || p.fact_id::text ELSE 'a' || p.article_id END AS gk,
-      ${REPRESENTATIVE_COLUMNS}
+    SELECT ${memberColumns()}
     FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
-    -- A composite (multi-topic) analysis has no fact of its own; its lead topic's own card is
-    -- on the same screen, so the retelling card would sit right next to it. It still shows on
-    -- fact pages (mention), the browse stream and feeds; only its own home-timeline card folds.
-    -- 外文源的报道照常公开、进事件页与全部动态，上首页要讲国内或同一事实有中文源报道过
-    -- （scope.ts homeEligibleCondition）；只在海外卖的车、海外本地市场的新闻沉到次级展示（站长 2026-12-05）。
-    WHERE ${selectedCondition(now)} AND NOT ${compositeCondition()}
-      AND ${homeEligibleCondition(coveredFactIds)} ${filterSql(q)}`;
+    WHERE ${memberCondition(q, now, coveredFactIds)}`;
 }
 
 /** One row per card before the daily cap, newest first: a fact is dated by the report holding its card, a standalone report by itself.
@@ -125,16 +142,24 @@ export function groupCards(members: readonly (GroupMember & { storyPress?: boole
  * The press-reported-earlier mark per member (rules.ts seatCandidates), from one aggregate over the
  * stories involved: each story's earliest public non-Weibo reading, no per-row EXISTS (a story-level
  * press check over every row once took 12 seconds of cold home requests).
+ *
+ * Each story's readings are read through its facts, by key. Left to choose for itself, the planner at
+ * production size reads every publication that has a fact instead (26,000 index entries for a site of
+ * 3,000 selected reports), whatever how few stories are asked for; the lateral join keeps it to those.
  */
 async function attachStoryPress<T extends { story_id: number | null; timeline_at: Date; channel: string }>(members: readonly T[]): Promise<(T & { storyPress: boolean })[]> {
   const storyIds = [...new Set(members.map((m) => m.story_id).filter((id): id is number => id !== null))];
   const firstMedia = new Map<number, number>();
   if (storyIds.length) {
     const rows = await sql<{ story_id: number; first_at: Date }[]>`
-      SELECT f.story_id, min(p.timeline_at) AS first_at
-      FROM publications p JOIN facts f ON f.id = p.fact_id
-      WHERE f.story_id IN ${sql(storyIds)} AND p.channel <> 'weibo' AND p.visibility = 'public' AND p.eligible
-      GROUP BY f.story_id`;
+      SELECT s.story_id, min(p.timeline_at) AS first_at
+      FROM unnest(${sql.array(storyIds)}::bigint[]) AS s(story_id)
+      CROSS JOIN LATERAL (
+        SELECT p.timeline_at FROM facts f JOIN publications p ON p.fact_id = f.id
+        WHERE f.story_id = s.story_id AND p.channel <> 'weibo' AND p.visibility = 'public' AND p.eligible
+        OFFSET 0
+      ) p
+      GROUP BY s.story_id`;
     for (const r of rows) firstMedia.set(r.story_id, r.first_at.getTime());
   }
   return members.map((m) => ({
@@ -144,17 +169,13 @@ async function attachStoryPress<T extends { story_id: number | null; timeline_at
 }
 
 /**
- * The selected set with its cards before the daily cap — the one computation the home page (capped, then
- * paged) and the daily check (counted per day) share. Skipping the press mark once left the daily check
- * counting a folded Weibo post as a card the home page never shows.
+ * The selected set with its cards before the daily cap: the daily check counts them per day. The home
+ * page makes its cards by the same rule over a window of days (queryWindow). Skipping the press mark once
+ * left the daily check counting a folded Weibo post as a card the home page never shows.
  */
 async function selectedCards(q: TimelineQuery, now: Date, coveredFactIds: readonly number[]) {
   const members = await selectedMembers(q, now, coveredFactIds);
   return { members, beforeCap: groupCards(await attachStoryPress(members)) };
-}
-
-async function queryGroupedAnchors(q: TimelineQuery, now: Date) {
-  return capDailyCards((await selectedCards(q, now, await coveredFactsAt(q, now))).beforeCap);
 }
 
 /** Cards of one Beijing day, for the daily check (scripts/selection-health.ts). */
@@ -231,11 +252,134 @@ export function countTimelineDays(grouped: readonly { anchor: number }[], days: 
   return counts;
 }
 
+/**
+ * The selected reports a page's cards can be made of, with the key of the card each belongs to (as
+ * selectedMembers gives them): those dated from `since` to before `until`, and every selected report of the
+ * facts those belong to, so that a fact's card is decided by all of its reports as it is over the whole set.
+ * A card is dated by the report holding it, and the holder is one of the fact's reports, so every card
+ * anchored in [since, until) is among them whatever else belongs to its fact.
+ *
+ * The shape keeps the plan to the window. The reports of the window are found through the selected reports'
+ * sort index and nothing wider, and each of them is then read by key; the other reports of their facts come
+ * from the fact's memberships, by key too. The lateral subqueries are fences: left to itself the planner
+ * joins the same keys against every selected report, which it expects to be a handful where there are
+ * thousands (it estimates the release-time index from all reports, most of which are not selected).
+ * A report can come both ways; the caller keeps one of each.
+ */
+async function windowMembers(q: TimelineQuery, now: Date, coveredFactIds: readonly number[], since: Date, until: Date | null) {
+  const byKey = sql`FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id`;
+  const rows = await sql<(GroupMember & { id: string; via: bigint | null })[]>`
+    WITH band AS MATERIALIZED (
+      SELECT article_id FROM publications
+      WHERE visibility = 'public' AND selected AND sort_at >= ${since} ${until ? sql`AND sort_at < ${until}` : sql``}
+    ),
+    in_band AS MATERIALIZED (
+      SELECT m.*, NULL::bigint AS via FROM band b CROSS JOIN LATERAL (
+        SELECT ${memberColumns()} ${byKey}
+        WHERE p.article_id = b.article_id AND ${memberCondition(q, now, coveredFactIds)}
+        OFFSET 0
+      ) m
+    ),
+    touched AS MATERIALIZED (
+      SELECT DISTINCT substring(gk from 2)::bigint AS fact_id FROM in_band WHERE gk LIKE 'f%'
+    )
+    SELECT * FROM in_band
+    UNION ALL
+    SELECT m.*, t.fact_id AS via FROM touched t CROSS JOIN LATERAL (
+      SELECT ${memberColumns()}
+      FROM fact_articles fa JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
+        LEFT JOIN facts f ON f.id = p.fact_id
+      WHERE fa.fact_id = t.fact_id AND ${evidenceCondition()} AND ${memberCondition(q, now, coveredFactIds)}
+      OFFSET 0
+    ) m`;
+  const unique = new Map<string, GroupMember>();
+  for (const { via, ...row } of rows) {
+    // A report of another fact that an article of this fact carries as well: that fact's reports were not
+    // read for it, so its card is not this read's to make. (Its own fact's card it still is.)
+    if (via !== null && row.gk.startsWith("f") && row.gk !== `f${via}`) continue;
+    if (!unique.has(row.id)) unique.set(row.id, row);
+  }
+  return [...unique.values()];
+}
+
+/** The oldest selected public report under the page's cheap filters: no card of this timeline is older. */
+function oldestSelected(q: TimelineQuery) {
+  return sql<{ oldest: Date | null }[]>`
+    SELECT min(p.sort_at) AS oldest FROM publications p WHERE p.visibility = 'public' AND p.selected ${filterSql(q)}`;
+}
+
+/** A cursor: the page before ended with the card anchored at `a` (ms), key `g`; the next page starts after it. */
+interface Bound { a: number; g: string }
+
+/**
+ * The cards one page is cut from, newest first, and the facts its reports may need the home rule for.
+ */
+interface TimelineWindow {
+  /** The cards after the page's cursor (every card of the window for a first page), newest first. */
+  cards: AnchorRow[];
+  /** Every card the window holds, the cursor's own day and earlier days whole: what a day's count is made of. */
+  allCards: AnchorRow[];
+  /** The facts dated in the window that a source without the 外文 tag reported (homeEligibleCondition). */
+  covered: number[];
+}
+
+const DAY = 86_400_000;
+/** How far back a first page looks before it has reason to look further. */
+const FIRST_WINDOW_DAYS = 3;
+
+/**
+ * The cards of one page. Only the days the page can lie in are read, not the whole selected set, so the read
+ * costs what those days hold and not what the site has ever selected. The window is whole Beijing days
+ * (the daily cap keeps a day's cards by every card of that day, and a day's count is every card it kept):
+ * the last three for a first page, which has no end (a report dated ahead of today shows, as it always did);
+ * for a later page the day of its cursor to that day's end, whether the cursor left it or not. A page that
+ * is not full makes the window reach back twice as far, until the page is full or the window covers the
+ * oldest report there is.
+ */
+async function queryWindow(q: TimelineQuery, now: Date, limit: number, bound: Bound | null): Promise<TimelineWindow> {
+  const before = (cards: AnchorRow[]) => (bound ? cards.filter((c) => c.anchor < bound.a || (c.anchor === bound.a && c.gk < bound.g)) : cards);
+  const last = beijingMidnight(beijingDate(new Date(bound ? bound.a : now.getTime()))).getTime();
+  // The window is `days` whole Beijing days ending with the cursor's day (a first page: today, and no end), and doubles.
+  let days = bound ? 1 : FIRST_WINDOW_DAYS;
+  let oldest: number | undefined;
+  for (;;) {
+    const since = last - (days - 1) * DAY;
+    const from = new Date(since);
+    const until = bound ? new Date(last + DAY) : null;
+    // Read together, so both go out in one round trip: a query goes out when it is awaited.
+    const [covered, edge] = await Promise.all([
+      coveredFactsWithin(now, from, until),
+      oldest === undefined ? oldestSelected(q) : null,
+    ]);
+    if (edge) oldest = edge[0]!.oldest ? edge[0]!.oldest.getTime() : Infinity;
+    const members = await windowMembers(q, now, covered, from, until);
+    // A fact read for its newer reports may hold its card at an older report: that card is not this window's.
+    const allCards = capDailyCards(groupCards(await attachStoryPress(members)).filter((c) => c.anchor >= since));
+    const cards = before(allCards);
+    if (cards.length > limit || since <= (oldest ?? -Infinity)) return { cards, allCards, covered };
+    days *= 2;
+  }
+}
+
+interface WindowKey { q: TimelineQuery; limit: number; bound: string }
+/**
+ * Each page's cards, kept for five seconds per filter, page size and cursor (a newly selected report appears
+ * at most that much later). The cards of a page are then read again for its representatives.
+ */
+const timelineWindows = cachedByKey(
+  (k: WindowKey) => `${binding(k.q)}|${k.limit}|${k.bound}`,
+  (k: WindowKey) => {
+    const cut = k.bound.indexOf("|");
+    return queryWindow(k.q, new Date(), k.limit, cut < 0 ? null : { a: Number(k.bound.slice(0, cut)), g: k.bound.slice(cut + 1) });
+  },
+  { freshMs: 5000, maxStaleMs: 5000, maxKeys: 200 },
+);
+
 export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineResponse, "hot">> {
   const now = q.now ?? new Date();
   const limit = Math.min(Math.max(q.limit ?? 20, 1), 40);
   const bind = binding(q);
-  let after: { a: number; g: string } | null = null;
+  let after: Bound | null = null;
   if (q.cursor) {
     const c = decodeCursor<{ a: number; g: string; b: string }>("tl2", q.cursor);
     if (c.b !== bind || typeof c.a !== "number" || typeof c.g !== "string") throw new InvalidCursorError("cursor does not match this query");
@@ -243,37 +387,35 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   }
 
   // A given clock (tests, replays) reads afresh.
-  const grouped = q.now ? await queryGroupedAnchors(q, now) : await groupedAnchors(q);
-  const start = after ? grouped.findIndex((g) => g.anchor < after!.a || (g.anchor === after!.a && g.gk < after!.g)) : 0;
-  const groups: GroupRow[] = (start < 0 ? [] : grouped.slice(start, start + limit + 1)).map((g) => ({ gk: g.gk, anchor_at: new Date(g.anchor) }));
-
-  const page = groups.slice(0, limit);
-  const hasMore = groups.length > limit;
+  const window = q.now
+    ? await queryWindow(q, now, limit, after)
+    : await timelineWindows({ q, limit, bound: after ? `${after.a}|${after.g}` : "" });
+  const page = window.cards.slice(0, limit);
+  const hasMore = window.cards.length > limit;
 
   const factIds = page.filter((g) => g.gk.startsWith("f")).map((g) => Number(g.gk.slice(1)));
 
   // Read only ranking fields for the whole group; bodies, media and translations are hydrated for this page's representatives.
   type Member = RepresentativeRow & Pick<ItemRow, "id"> & { fact_id: number; channel: string; source_id: string; story_id: number | null };
-  const [members, pool] = await Promise.all([
+  const [members, pool, factRows] = await Promise.all([
     factIds.length
       ? sql<Member[]>`
         SELECT p.fact_id, p.article_id AS id, p.body_mode, p.score, p.timeline_at, p.channel, p.source_id, f.story_id, ${REPRESENTATIVE_COLUMNS}
         FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
         WHERE p.fact_id IN ${sql(factIds)}
           AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()}
-          AND ${homeEligibleCondition(await coveredFactsAt(q, now))} ${filterSql(q)}`
+          AND ${homeEligibleCondition(window.covered)} ${filterSql(q)}`
       : Promise.resolve([] as Member[]),
     groupPool(q, now, factIds),
+    factIds.length ? sql<{ id: number; public_id: string }[]>`SELECT id, public_id FROM facts WHERE id IN ${sql(factIds)}` : Promise.resolve([] as { id: number; public_id: string }[]),
   ]);
-  const factInfo = new Map(
-    factIds.length ? (await sql<{ id: number; public_id: string }[]>`SELECT id, public_id FROM facts WHERE id IN ${sql(factIds)}`).map((f) => [f.id, f]) : [],
-  );
+  const factInfo = new Map(factRows.map((f) => [f.id, f]));
   const withPress = await attachStoryPress(members);
 
   const planned: Array<{ key: string; anchorAt: string; id: string; group: GroupInfo | null }> = [];
   for (const g of page) {
     if (g.gk.startsWith("a")) {
-      planned.push({ key: g.gk, anchorAt: g.anchor_at.toISOString(), id: g.gk.slice(1), group: null });
+      planned.push({ key: g.gk, anchorAt: new Date(g.anchor).toISOString(), id: g.gk.slice(1), group: null });
       continue;
     }
     const factId = Number(g.gk.slice(1));
@@ -290,7 +432,7 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
       memberIds: [...new Set(candidates.map((m) => m.id))],
     };
     const showGroup = group.reportCount > 1;
-    planned.push({ key: g.gk, anchorAt: g.anchor_at.toISOString(), id: rep.id, group: showGroup ? group : null });
+    planned.push({ key: g.gk, anchorAt: new Date(g.anchor).toISOString(), id: rep.id, group: showGroup ? group : null });
   }
 
   // Recheck scope when hydrating: a withdrawal may commit after the narrow representative read.
@@ -303,11 +445,11 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
     return [{ key, anchorAt, item: toFeedItemSummary(row), group }];
   });
 
-  // Day header counts for the days on this page, over the full grouped set.
-  const days = new Set(page.map((g) => beijingDate(g.anchor_at)));
-  const dayCounts = countTimelineDays(grouped, days);
+  // Day header counts for the days on this page, over every card of those days.
+  const days = new Set(page.map((g) => beijingDate(new Date(g.anchor))));
+  const dayCounts = countTimelineDays(window.allCards, days);
 
   const last = page[page.length - 1];
-  const nextCursor = hasMore && last ? encodeCursor("tl2", { a: last.anchor_at.getTime(), g: last.gk, b: bind }) : null;
+  const nextCursor = hasMore && last ? encodeCursor("tl2", { a: last.anchor, g: last.gk, b: bind }) : null;
   return { filters: { channel: q.channel, category: q.category, tag: q.tag }, cards, nextCursor, dayCounts };
 }

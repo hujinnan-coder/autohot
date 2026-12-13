@@ -107,3 +107,79 @@ test("the home timeline keeps a foreign source's reports about China and those o
   // The home page's own clock reads through the five-second caches and shows the same cards.
   assert.deepEqual((await loadTimeline(filters)).cards.map((card) => card.key), expected);
 });
+
+// Failure cases: a page that is not full because the cards lie further back than its first days; a fact whose
+// card is held by a report older than the days its newer report lies in; a day with more cards than the daily
+// cap that lies just outside the first days (the cap must see the whole day once the window reaches it); a
+// page size larger than what the first days hold.
+test("the timeline reads whole days back from a page and pages them as the whole selected set does", async () => {
+  const prefix = `timeline-window-${tag()}`;
+  const now = new Date("2026-03-20T04:00:00Z");
+  const at = (day: number, minutes: number) => new Date(Date.parse(`2026-03-${String(day).padStart(2, "0")}T00:00:00+08:00`) + minutes * 60_000);
+  await sql`INSERT INTO sources (id, name, kind, tier) VALUES (${prefix}, ${prefix}, 'rss', 'T2')`;
+  const add = async (suffix: string, time: Date, score: number, fact: number | null = null) => {
+    const id = `${prefix}-${suffix}`;
+    await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at)
+      VALUES (${id}, ${prefix}, ${id}, ${`https://example.org/${id}`}, ${id}, ${time}, ${time})`;
+    const [analysis] = await sql<{ id: number }[]>`INSERT INTO analyses (article_id, input_revision, origin, output)
+      VALUES (${id}, 1, 'rule', ${sql.json({ scope: "single" })}) RETURNING id`;
+    await sql`INSERT INTO publications (article_id, source_id, analysis_id, title, url, discovered_at, timeline_at, sort_at, visible_after,
+      selected, eligible, visibility, channel, tags, score, fact_id)
+      VALUES (${id}, ${prefix}, ${analysis!.id}, ${id}, ${`https://example.org/${id}`}, ${time}, ${time}, ${time}, ${time},
+        true, true, 'public', 'news', ${[prefix]}, ${score}, ${fact})`;
+    if (fact !== null) await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${fact}, ${id}, 'report')`;
+    return id;
+  };
+  const [fact] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, title) VALUES (${prefix}, ${prefix}) RETURNING id`;
+  const newest = await add("today-1", at(20, 9 * 60), 50);
+  const second = await add("today-2", at(20, 8 * 60), 50);
+  // 45 cards on one day: the daily cap (40) keeps the 40 with the higher scores.
+  const capped: Array<{ id: string; kept: boolean }> = [];
+  for (let i = 0; i < 45; i++) capped.push({ id: await add(`cap-${i}`, at(15, 600 + i), i), kept: i >= 5 });
+  const holder = await add("holder", at(10, 10 * 60), 50, fact!.id);
+  await add("later-report", at(20, 7 * 60), 90, fact!.id);
+  const oldest = await add("oldest", at(2, 12 * 60), 50);
+
+  const expected = [newest, second, ...capped.filter((c) => c.kept).map((c) => c.id).reverse(), holder, oldest];
+  const filters = { channel: "all" as const, category: null, tag: prefix, now };
+  for (const [limit, perPage] of [[20, [20, 20, 4]], [40, [40, 4]], [7, [7, 7, 7, 7, 7, 7, 2]]] as const) {
+    const pages = [];
+    let cursor: string | null = null;
+    do {
+      const page = await loadTimeline({ ...filters, cursor, limit });
+      pages.push(page);
+      cursor = page.nextCursor;
+    } while (cursor);
+    assert.deepEqual(pages.map((page) => page.cards.length), perPage, `limit ${limit}: a page that is not full says so only at the last card`);
+    assert.deepEqual(pages.flatMap((page) => page.cards.map((card) => card.item.id)), expected, `limit ${limit}`);
+    assert.equal(new Set(pages.flatMap((page) => page.cards.map((card) => card.key))).size, expected.length, `limit ${limit}: no card twice`);
+    assert.deepEqual(pages.flatMap((page) => page.cards.map((card) => card.key)).filter((key) => key.startsWith("f")), [`f${fact!.id}`]);
+    assert.equal(pages.some((page) => page.cards.some((card) => capped.slice(0, 5).some((c) => card.item.id === c.id))), false, `limit ${limit}: the day's lowest scores stay cut`);
+  }
+  const whole = await loadTimeline({ ...filters, limit: 40 });
+  assert.equal(whole.nextCursor !== null, true, "there is more after forty cards");
+  const factCard = (await loadTimeline({ ...filters, limit: 40, cursor: whole.nextCursor })).cards.find((card) => card.key === `f${fact!.id}`)!;
+  assert.equal(factCard.item.id, holder, "the card is dated and held by the fact's first report, though its later report lies in newer days");
+  assert.deepEqual(factCard.anchorAt, at(10, 10 * 60).toISOString());
+  assert.deepEqual(new Set(factCard.group!.memberIds), new Set([holder, `${prefix}-later-report`]));
+  const first = await loadTimeline({ ...filters, limit: 20 });
+  assert.deepEqual(first.dayCounts, { "2026-03-20": 2, "2026-03-15": 40 }, "a day's count is every card the cap kept for it (eighteen of them on this page), not the ones on this page");
+});
+
+// Failure case: the database going away under a cold read. The read fails as one rejected promise, which
+// is what the api's standby answer for the home page is built on, and nothing is left failing on its own.
+test("a database that fails under a home read fails that read and nothing else", async () => {
+  const unhandled: unknown[] = [];
+  const listener = (reason: unknown) => { unhandled.push(reason); };
+  process.on("unhandledRejection", listener);
+  try {
+    await sql`ALTER TABLE publications RENAME TO publications_away`;
+    await assert.rejects(loadTimeline({ channel: "all", category: null, tag: null, now: new Date() }), /publications/);
+  } finally {
+    await sql`ALTER TABLE publications_away RENAME TO publications`;
+    // A rejection nobody handles surfaces once this turn ends.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    process.off("unhandledRejection", listener);
+  }
+  assert.deepEqual(unhandled, []);
+});
