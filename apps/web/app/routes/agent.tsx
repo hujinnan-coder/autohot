@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IntentLink } from "../components/ui/IntentLink";
 import { data, redirect, useLoaderData, useNavigate, useSearchParams } from "react-router";
 import type { Route } from "./+types/agent";
@@ -123,6 +123,13 @@ export default function AgentPage() {
     if (key === tab) return;
     navigate(hrefOf(key), { replace: true, preventScrollReset: true });
   };
+  // The tabs are one Tab stop: the arrow keys move between them and select, Home and End go to the ends.
+  const tabElements = useRef(new Map<string, HTMLAnchorElement>());
+  const step = (from: number, by: number) => {
+    const key = TRACKS[(from + by + TRACKS.length) % TRACKS.length]!.key;
+    select(key);
+    tabElements.current.get(key)?.focus();
+  };
   const open = (id: string) => {
     navigate(anchorHref(id), { replace: true, preventScrollReset: true });
     setTarget(id);
@@ -204,14 +211,23 @@ export default function AgentPage() {
           return (
             <a
               key={t.key}
+              ref={(el) => { if (el) tabElements.current.set(t.key, el); else tabElements.current.delete(t.key); }}
               href={hrefOf(t.key)}
               role="tab"
               id={`agent-tab-${t.key}`}
               aria-selected={on}
               aria-controls="agent-panel"
+              tabIndex={on ? 0 : -1}
               onClick={(e) => {
                 e.preventDefault();
                 select(t.key);
+              }}
+              onKeyDown={(e) => {
+                const at = TRACKS.findIndex((x) => x.key === t.key);
+                if (e.key === "ArrowRight") { e.preventDefault(); step(at, 1); }
+                else if (e.key === "ArrowLeft") { e.preventDefault(); step(at, -1); }
+                else if (e.key === "Home") { e.preventDefault(); step(at, -at); }
+                else if (e.key === "End") { e.preventDefault(); step(at, TRACKS.length - 1 - at); }
               }}
               className={`group flex flex-col rounded-card border p-3.5 transition-[border-color,background-color,box-shadow] duration-200 sm:p-4 ${on ? "border-accent/50 bg-accent-softer shadow-[inset_0_0_0_1px_var(--accent)]" : "border-line bg-surface shadow-[var(--shadow-card)] hover:border-line-strong hover:shadow-[var(--shadow-card-hover)]"}`}
             >

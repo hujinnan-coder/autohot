@@ -204,6 +204,19 @@ test('Agent tabs finish offline with matching canonical; invalid direct tabs and
   const context=await chrome.newContext();const page=await context.newPage();
   try{
     await visit(page,origin+'/agent');
+    // Keyboard only: the selected tab is the list's Tab stop, and the arrow keys select and move to its neighbour.
+    const tabs=page.getByRole('tablist',{name:'接入方式'}).getByRole('tab');
+    const chosen=async()=>tabs.evaluateAll((els)=>els.indexOf(document.activeElement as HTMLElement)+' '+els.findIndex((el)=>el.getAttribute('aria-selected')==='true'));
+    await page.getByRole('tablist',{name:'接入方式'}).getByRole('tab',{selected:true}).focus();
+    assert.deepEqual(await chosen(),'0 0');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(chosen).toBe('1 1');
+    await page.keyboard.press('End');
+    await expect.poll(chosen).toBe(`${(await tabs.count())-1} ${(await tabs.count())-1}`);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(chosen).toBe(`${(await tabs.count())-2} ${(await tabs.count())-2}`);
+    await page.keyboard.press('Home');
+    await expect.poll(chosen).toBe('0 0');
     await context.setOffline(true);
     await page.getByRole('tablist',{name:'接入方式'}).getByRole('tab',{selected:true}).click();
     await expect(page.locator('#agent-panel')).not.toBeEmpty();
