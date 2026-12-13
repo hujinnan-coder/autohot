@@ -42,10 +42,11 @@ process.env.GROUP_REVIEW_MODEL = "mimo-v2.6-flash";
 const embeddings = await embeddingsStub();
 let factId: number;
 
-async function report(suffix: string, composite = false) {
+/** A report of the fixture's event, its title and summary ending in `wording` when that is shorter than its address's `suffix`. */
+async function report(suffix: string, composite = false, wording = suffix) {
   const { articleId } = await upsertMaterial({ sourceId, url: `https://example.org/group-${T}/${suffix}`, title: `新新车上市${T}`, bodyText: "今日发布新模型和价格。", bodyStatus: "ok", via: "fetch", publishedAt: new Date() });
   await sql`INSERT INTO analyses (article_id,input_revision,origin,relevance,category,title_zh,summary_zh,score,selected,output)
-    VALUES (${articleId},1,'rule','pass','new-car',${`新新车上市${T} ${suffix}`},${`新新车上市和价格${T} ${suffix}`},80,true,${sql.json({ scope: composite ? "composite" : "single", fact: { title: "新新车上市", subject: "实验室", action: "发布", object: "模型" } })})`;
+    VALUES (${articleId},1,'rule','pass','new-car',${`新新车上市${T} ${wording}`},${`新新车上市和价格${T} ${wording}`},80,true,${sql.json({ scope: composite ? "composite" : "single", fact: { title: "新新车上市", subject: "实验室", action: "发布", object: "模型" } })})`;
   await sql`UPDATE articles SET processing_state='analyzed' WHERE id=${articleId}`;
   await publishArticle(articleId);
   return articleId;
@@ -225,11 +226,15 @@ const waits: Record<string, (attempt: () => Promise<unknown>) => Promise<void>> 
 
 // A discussion post's grouping job outlives a long wait no better than a report's: once its queue
 // retries are spent, only the repair sweep queues it again.
-for (const [cause, during] of Object.entries(waits)) for (const material of ["report", "discussion post"] as const) {
+for (const [index, [cause, during]] of Object.entries(waits).entries()) for (const material of ["report", "discussion post"] as const) {
   test(`${cause} leaves a ${material}'s grouping pending and the repair sweep resumes it`, async () => {
     const signalOnly = material === "discussion post";
     const suffix = `${cause}-${material}`.replaceAll(" ", "-");
-    const id = signalOnly ? await post(suffix) : await report(suffix);
+    // What a report says is what gets embedded (setup.ts stubEmbedding). Ending in the whole of `suffix`, the
+    // report is nearly as unlike the fact's other reports as the grouping's candidate floor allows
+    // (events/group.ts): with about one tag in ten it is not judged against them, and is founded as a new
+    // story. Its address keeps the whole suffix; its title and summary end in a short one.
+    const id = signalOnly ? await post(suffix) : await report(suffix, false, `wait-${index + 1}-report`);
     await during(() => groupArticle(id, { signalOnly }));
     assert.equal((await sql`SELECT grouping_status FROM articles WHERE id=${id}`)[0]!.grouping_status, "pending");
     await sql`UPDATE articles SET created_at=now()-interval '5 minutes' WHERE id=${id}`;
