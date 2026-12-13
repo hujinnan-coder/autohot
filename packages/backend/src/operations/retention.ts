@@ -48,10 +48,13 @@ export async function dailyRetention(now = new Date()) {
   // keep their row — the per-service cost views sum them across months — and only lose usage/error.
   const receiptBodies = await pruneReceiptBodies(now);
   // Fetch history: the runs view and the weekly source reviews look back days; a month is ample.
-  // Each source's latest run stays whatever its age: sourcesFailing judges by the last ok/failed row,
-  // and deleting it would report a recovery nobody earned.
-  const fetchRuns = await sql`DELETE FROM fetch_runs WHERE started_at < ${new Date(now.getTime() - monthMs)}
-    AND EXISTS (SELECT 1 FROM fetch_runs newer WHERE newer.source_id = fetch_runs.source_id AND newer.started_at > fetch_runs.started_at)`;
+  // Each source's latest ok and latest failed run stay whatever their age: sourcesFailing judges by
+  // the last ok/failed row, and deleting it would report a recovery nobody earned.
+  const fetchRuns = await sql`DELETE FROM fetch_runs
+    WHERE started_at < ${new Date(now.getTime() - monthMs)}
+      AND ( (status = 'ok' AND EXISTS (SELECT 1 FROM fetch_runs n WHERE n.source_id = fetch_runs.source_id AND n.status = 'ok' AND (n.started_at, n.id) > (fetch_runs.started_at, fetch_runs.id)))
+         OR (status = 'failed' AND EXISTS (SELECT 1 FROM fetch_runs n WHERE n.source_id = fetch_runs.source_id AND n.status = 'failed' AND (n.started_at, n.id) > (fetch_runs.started_at, fetch_runs.id)))
+         OR status NOT IN ('ok', 'failed') )`;
   // Events the hub took (notify/agent.ts): their readers look back a day (handoff counts) or a week (Token
   // 羊毛's effectiveness). Undelivered ones stay for their retries. An agent-only problem still open after
   // the month is handed over once more, which is wanted.

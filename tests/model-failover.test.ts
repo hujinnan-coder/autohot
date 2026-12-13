@@ -47,6 +47,32 @@ test("a 503 uses the backup and a retry reuses its saved answer after the primar
   assert.deepEqual([primary.hits(), backup.hits()], calls);
 });
 
+test("a backup whose bodies retention pruned routes from the primary again", async () => {
+  primaryAnswer = () => new Reply(503, { error: "overloaded" });
+  const first = await chatJson(request("pruned-backup"));
+  assert.equal(first.model, "qwen3.8-flash");
+  await sql`UPDATE receipts SET bodies_pruned = true, response = NULL, request = NULL, updated_at = now() - interval '40 days'
+    WHERE id = ${first.receiptId}`;
+  const backupCalls = backup.hits();
+  // The saved backup answer is gone, so the healthy primary serves the request.
+  primaryAnswer = () => answer("primary");
+  const again = await chatJson(request("pruned-backup"));
+  assert.equal(again.model, "deepseek-flash");
+  assert.equal(backup.hits(), backupCalls);
+  // When the primary fails again, the backup is bought again on its own receipt. The primary's
+  // fresh answer would be reused without sending, so retention prunes it first, like 30 days would.
+  primaryAnswer = () => new Reply(503, { error: "overloaded" });
+  await sql`UPDATE receipts SET bodies_pruned = true, response = NULL, request = NULL, updated_at = now() - interval '40 days'
+    WHERE id = ${again.receiptId}`;
+  const third = await chatJson(request("pruned-backup"));
+  assert.equal(third.model, "qwen3.8-flash");
+  assert.equal(backup.hits(), backupCalls + 1);
+  const [row] = await sql<{ bodies_pruned: boolean; attempts: number }[]>`
+    SELECT bodies_pruned, attempts FROM receipts WHERE id = ${first.receiptId}`;
+  assert.equal(row!.bodies_pruned, false, "the bought-back answer ends the pruned state");
+  assert.equal(row!.attempts, 2);
+});
+
 test("ten consecutive failures within five minutes stop primary calls across steps and a fresh process, then one probe restores it", async () => {
   primaryAnswer = () => new Reply(503, { error: "overloaded" });
   const before = primary.hits();

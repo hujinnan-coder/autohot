@@ -269,22 +269,27 @@ test("daily retention deletes hourly story heat older than 30 days", async () =>
   assert.deepEqual(rows.map((r) => r.hour), [recent]);
 });
 
-test("daily retention deletes fetch history older than 30 days, keeping each source's latest run", async () => {
+test("daily retention deletes fetch history older than 30 days, keeping each source's latest ok and failed runs", async () => {
   const src = await source("retention-fetch-runs");
   const loner = await source("retention-fetch-loner");
   const now = new Date("2020-01-01T12:00:00Z");
   await sql`INSERT INTO fetch_runs (source_id, started_at, finished_at, status, found_count, new_count)
-    VALUES (${src}, ${new Date(+now - 31 * 24 * H)}, ${new Date(+now - 31 * 24 * H + 3_000)}, 'ok', 5, 1),
-           (${src}, ${new Date(+now - 29 * 24 * H)}, ${new Date(+now - 29 * 24 * H + 3_000)}, 'ok', 5, 0),
-           (${loner}, ${new Date(+now - 40 * 24 * H)}, ${new Date(+now - 40 * 24 * H + 3_000)}, 'failed', 0, 0)`;
+    VALUES (${src}, ${new Date(+now - 40 * 24 * H)}, ${new Date(+now - 40 * 24 * H + 3_000)}, 'failed', 0, 0),
+           (${src}, ${new Date(+now - 39 * 24 * H)}, ${new Date(+now - 39 * 24 * H + 3_000)}, 'skipped', 0, 0),
+           (${src}, ${new Date(+now - 38 * 24 * H)}, ${new Date(+now - 38 * 24 * H + 3_000)}, 'ok', 5, 1),
+           (${src}, ${new Date(+now - 31 * 24 * H)}, ${new Date(+now - 31 * 24 * H + 3_000)}, 'ok', 5, 1),
+           (${loner}, ${new Date(+now - 42 * 24 * H)}, ${new Date(+now - 42 * 24 * H + 3_000)}, 'failed', 0, 0)`;
 
-  // The lone old run is that source's last word: deleting it would read as a recovery in the alerts.
-  assert.equal((await dailyRetention(now)).deletedFetchRuns, 1);
-  const left = await sql<{ source_id: string; started_at: Date }[]>`
-    SELECT source_id, started_at FROM fetch_runs WHERE source_id IN (${src}, ${loner}) ORDER BY started_at`;
-  assert.deepEqual(left.map((row) => [row.source_id, row.started_at.getTime()]), [
-    [loner, +new Date(+now - 40 * 24 * H)],
-    [src, +new Date(+now - 29 * 24 * H)],
+  // The 38-day-old ok goes (a newer one exists); the 40-day-old failed stays — it is still that
+  // source's newest failure, and deleting it would read as a recovery in the alerts. A newer
+  // skipped does not outrank it. The lone old run is that source's last word and stays.
+  assert.equal((await dailyRetention(now)).deletedFetchRuns, 2);
+  const left = await sql<{ source_id: string; status: string; started_at: Date }[]>`
+    SELECT source_id, status, started_at FROM fetch_runs WHERE source_id IN (${src}, ${loner}) ORDER BY started_at`;
+  assert.deepEqual(left.map((row) => [row.source_id, row.status, row.started_at.getTime()]), [
+    [loner, "failed", +new Date(+now - 42 * 24 * H)],
+    [src, "failed", +new Date(+now - 40 * 24 * H)],
+    [src, "ok", +new Date(+now - 31 * 24 * H)],
   ]);
 });
 

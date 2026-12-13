@@ -111,10 +111,16 @@ test("a receipt whose bodies retention pruned is bought again, not reused as emp
   assert.equal(provider.hits() - before, 2, "the pruned answer is bought again");
   assert.equal(again.reused, false);
   assert.equal(again.receiptId, first.receiptId, "the fresh attempt lands on the same receipt");
-  const [row] = await sql<{ attempts: number; status: string }[]>`
-    SELECT attempts, status FROM receipts WHERE id = ${first.receiptId}`;
+  const [row] = await sql<{ attempts: number; status: string; bodies_pruned: boolean; request: { costBound?: unknown } | null }[]>`
+    SELECT attempts, status, bodies_pruned, request FROM receipts WHERE id = ${first.receiptId}`;
   assert.equal(row!.attempts, 2);
   assert.equal(row!.status, "received");
+  assert.equal(row!.bodies_pruned, false, "the fresh answer ends the pruned state");
+  assert.ok(row!.request?.costBound, "the request summary returns with the re-buy");
+  const third = await ask(subject);
+  assert.equal(provider.hits() - before, 2, "the bought-back answer reuses again");
+  assert.equal(third.reused, true);
+  assert.equal((await pruneReceiptBodies(new Date())).prunedReceiptBodies, 0, "the re-buy restarted the 30 days");
 });
 
 test("a stored-but-empty answer is still reused after its receipt ages — pruning is the only re-buy trigger", async () => {
@@ -132,47 +138,50 @@ test("a stored-but-empty answer is still reused after its receipt ages — pruni
   await sql`DELETE FROM receipts WHERE id = ${seeded!.id}`;
 });
 
-test("retention clears settled attempts' payloads past the cutoff, but never the current month's rows and never unsettled ones", async () => {
+test("retention prunes old completed bodies but not failed/unknown ones, and leaves attempts untouched", async () => {
   const s = `retention-${tag()}`;
   const T = `prune-month-${tag()}`;
   const key = (k: string) => `${T}-${k}`;
   // Month end: the 30-day cutoff reaches inside the current month, which the cap sums.
   const now = new Date("2026-01-31T03:30:00+08:00");
-  const seed = async (k: string, startedAt: Date, settledCny: number | null) => {
+  const seed = async (k: string, status: string, startedAt: Date, settledCny: number | null) => {
     const [r] = await sql<{ id: number }[]>`
-      INSERT INTO receipts (logical_key, service, purpose, status, request, attempts)
-      VALUES (${key(k)}, ${s}, 'invariant_test', 'unknown', '{}', 1) RETURNING id`;
+      INSERT INTO receipts (logical_key, service, purpose, status, request, attempts, updated_at)
+      VALUES (${key(k)}, ${s}, 'invariant_test', ${status}, '{"note":"keep me"}', 1, ${startedAt}) RETURNING id`;
     // reserved_cny not null is what puts an attempt in the cap's sums.
     await sql`INSERT INTO receipt_attempts (receipt_id, attempt, service, status, reserved_cny, settled_cny, usage, error, started_at)
-      VALUES (${r!.id}, 1, ${s}, 'failed', ${settledCny}, ${settledCny}, '{"prompt_tokens":1}', 'boom', ${startedAt})`;
+      VALUES (${r!.id}, 1, ${s}, 'failed', ${settledCny}, ${settledCny}, '{"prompt_tokens":1}', 'refusal evidence', ${startedAt})`;
     return r!.id;
   };
   try {
-    // 12-20 (previous month, 42 days old): settled loses its payloads, unsettled keeps them for the books.
-    await seed("settled-old", new Date("2025-12-20T10:00:00+08:00"), 0.25);
-    await seed("unsettled-old", new Date("2025-12-20T11:00:00+08:00"), null);
-    // 01-01 01:00 (older than the 01-01 03:30 cutoff, inside the current month) keeps everything for the cap.
-    await seed("settled-month", new Date("2026-01-01T01:00:00+08:00"), 0.125);
-    // 01-02 is younger than the cutoff anyway.
-    await seed("settled-recent", new Date("2026-01-02T10:00:00+08:00"), 0.0625);
+    await seed("completed-old", "completed", new Date("2025-12-20T10:00:00+08:00"), 0.25);
+    await seed("received-old", "received", new Date("2025-12-20T11:00:00+08:00"), null);
+    await seed("failed-old", "failed", new Date("2025-12-20T12:00:00+08:00"), null);
+    await seed("unknown-old", "unknown", new Date("2025-12-20T13:00:00+08:00"), null);
+    await seed("completed-month", "completed", new Date("2026-01-15T10:00:00+08:00"), 0.125);
 
     const pruned = await pruneReceiptBodies(now);
-    const kept = await sql<{ settled_cny: string | null; usage: unknown; error: string | null }[]>`
-      SELECT a.settled_cny::text, a.usage, a.error FROM receipt_attempts a JOIN receipts r ON r.id = a.receipt_id
-      WHERE r.logical_key IN ${sql([key("settled-old"), key("unsettled-old"), key("settled-month"), key("settled-recent")])}
-      ORDER BY a.started_at`;
-    const usage = { prompt_tokens: 1 }; // jsonb reads back as the parsed object
-    assert.deepEqual(kept.map((row) => [row.settled_cny, row.usage, row.error]), [
-      ["0.250000", null, null],       // settled + old: payloads leave, the row and its amounts stay
-      [null, usage, "boom"], // unsettled: untouched until settled
-      ["0.125000", usage, "boom"],  // inside the current month: the cap sums it
-      ["0.062500", usage, "boom"],  // younger than the cutoff anyway
-    ], "rows all stay; only the settled pre-cutoff one loses its payloads");
-    assert.equal(pruned.clearedAttemptDetails, 1);
+    const rows = await sql<{ request: { note?: string } | null; bodies_pruned: boolean }[]>`
+      SELECT request, bodies_pruned FROM receipts WHERE logical_key LIKE ${`${T}-%`} ORDER BY updated_at`;
+    assert.deepEqual(rows.map((row) => [row.request?.note ?? null, row.bodies_pruned]), [
+      [null, true],        // completed + idle 30 days: bodies leave
+      [null, true],        // received + idle 30 days: bodies leave too
+      ["keep me", false],  // failed: the refusal evidence stays
+      ["keep me", false],  // unknown: awaitingRelease and the backup link stay
+      ["keep me", false],  // younger than the cutoff anyway
+    ], "only idle received/completed receipts lose their bodies");
+    assert.equal(pruned.prunedReceiptBodies, 2);
 
-    // The month the cap sums is unchanged by the prune.
+    // Attempts are untouched: the cost views estimate from usage, refusal alerts read the last error.
+    const attempts = await sql<{ usage: unknown; error: string | null }[]>`
+      SELECT a.usage, a.error FROM receipt_attempts a JOIN receipts r ON r.id = a.receipt_id
+      WHERE r.logical_key LIKE ${`${T}-%`} ORDER BY a.started_at`;
+    assert.deepEqual(attempts.map((row) => [row.usage, row.error]),
+      Array.from({ length: 5 }, () => [{ prompt_tokens: 1 }, "refusal evidence"]));
+
+    // The month the cap sums is unchanged.
     const spend = await costCapMonthSpend(sql, now);
-    assert.equal(Math.round(spend.settledCNY * 1e6) / 1e6, 0.1875);
+    assert.equal(Math.round(spend.settledCNY * 1e6) / 1e6, 0.125);
   } finally {
     await sql`DELETE FROM receipt_attempts WHERE receipt_id IN (SELECT id FROM receipts WHERE logical_key LIKE ${`${T}-%`})`;
     await sql`DELETE FROM receipts WHERE logical_key LIKE ${`${T}-%`}`;

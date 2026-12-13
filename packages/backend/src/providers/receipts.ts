@@ -238,9 +238,9 @@ export function logicalKeyFor(req: ReceiptRequest): string {
   return [req.service, req.purpose, req.model ?? "-", identity, req.attemptTag ?? "0"].join(":");
 }
 
-export async function receiptState(req: ReceiptRequest): Promise<string | null> {
-  const [row] = await sql<{ status: string }[]>`SELECT status FROM receipts WHERE logical_key = ${logicalKeyFor(req)}`;
-  return row?.status ?? null;
+export async function receiptState(req: ReceiptRequest): Promise<{ status: string; bodiesPruned: boolean } | null> {
+  const [row] = await sql<{ status: string; bodies_pruned: boolean }[]>`SELECT status, bodies_pruned FROM receipts WHERE logical_key = ${logicalKeyFor(req)}`;
+  return row ? { status: row.status, bodiesPruned: row.bodies_pruned } : null;
 }
 
 interface ReceiptRow {
@@ -412,24 +412,15 @@ export async function costCapMonthSpend(db: Db = sql, now?: Date): Promise<{ sta
  * and `bodies_pruned` marks that claim() must buy again instead of reusing emptiness. Only
  * received/completed receipts are pruned: failed and unknown ones keep everything (their request
  * links a backup receipt via fallbackReceiptId, unknowns feed awaitingRelease, failures are the
- * evidence for provider incidents). Settled attempt rows keep their row — the per-service cost views
- * sum them across months — but their usage/error payloads leave after the same 30 days, never
- * inside the current Beijing month (whose rows the cap sums; its opening balance is a settings
- * snapshot, not old rows). Unsettled reservations stay for the books until settled.
+ * evidence for provider incidents and refusal alerts). Attempt rows are not touched at all: the
+ * per-service cost views estimate from usage and the refusal alerts read their last error.
  */
-export async function pruneReceiptBodies(now: Date): Promise<{ prunedReceiptBodies: number; clearedAttemptDetails: number }> {
+export async function pruneReceiptBodies(now: Date): Promise<{ prunedReceiptBodies: number }> {
   const cutoff = new Date(now.getTime() - 30 * 86400_000);
-  const { start } = beijingMonth(now);
-  return sql.begin(async (tx) => {
-    const bodies = await tx`UPDATE receipts SET request = NULL, response = NULL, bodies_pruned = true
-      WHERE updated_at < ${cutoff} AND status IN ('received', 'completed') AND NOT bodies_pruned
-        AND (request IS NOT NULL OR response IS NOT NULL)`;
-    // Near a month's end the cutoff reaches inside the current month; the cap's sums must not lose those rows.
-    const details = await tx`UPDATE receipt_attempts SET usage = NULL, error = NULL
-      WHERE started_at < ${cutoff} AND started_at < ${start} AND settled_cny IS NOT NULL
-        AND (usage IS NOT NULL OR error IS NOT NULL)`;
-    return { prunedReceiptBodies: bodies.count, clearedAttemptDetails: details.count };
-  });
+  const bodies = await sql`UPDATE receipts SET request = NULL, response = NULL, bodies_pruned = true
+    WHERE updated_at < ${cutoff} AND status IN ('received', 'completed') AND NOT bodies_pruned
+      AND (request IS NOT NULL OR response IS NOT NULL)`;
+  return { prunedReceiptBodies: bodies.count };
 }
 
 /** A service_prices row with its rates as decimal text, for arithmetic that stays exact. */
@@ -657,8 +648,13 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
       await checkBudget(tx, req.service, req.model);
       const reserved = cap ? await reserveForCap(tx, req, cap) : null;
       await beforeRequest?.(tx);
+      // The fresh answer ends the pruned state (the next request of this key reuses), and the
+      // request summary returns so a cap switched on mid-flight can bound this attempt. The old
+      // keys merge in: a failed primary keeps its fallbackReceiptId takeover marker.
       const [r] = await tx<{ attempts: number }[]>`
-        UPDATE receipts SET status = 'pending', attempts = attempts + 1, error = NULL, updated_at = now() WHERE id = ${existing.id} RETURNING attempts`;
+        UPDATE receipts SET status = 'pending', attempts = attempts + 1, error = NULL, bodies_pruned = false,
+               request = coalesce(request, '{}'::jsonb) || ${tx.json({ ...(req.requestSummary ?? {}), costBound: req.costBound ?? null } as never)}, updated_at = now()
+        WHERE id = ${existing.id} RETURNING attempts`;
       const attemptId = await startAttempt(tx, existing.id, r!.attempts, req, reserved);
       return { kind: "call" as const, id: existing.id, attemptId, reserved };
     }

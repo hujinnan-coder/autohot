@@ -174,7 +174,9 @@ export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): P
   const fallbackFor = logicalKeyFor(requestFor(opts, MODELS[opts.model]!).request);
   const saved = await receiptState(requestFor(backupOpts, MODELS[opts.fallbackModel]!).request);
   // Finish an existing backup attempt before choosing a provider again, even after recovery/restart.
-  if (saved && saved !== "failed") return chatOnce(backupOpts, true, fallbackFor);
+  // A backup whose bodies retention pruned has no answer left to finish: route from the primary
+  // again, and the backup is bought again only if the primary actually fails.
+  if (saved && saved.status !== "failed" && !saved.bodiesPruned) return chatOnce(backupOpts, true, fallbackFor);
   try {
     return await chatOnce(opts, true);
   } catch (error) {
