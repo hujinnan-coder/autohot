@@ -223,10 +223,17 @@ export async function fetchJsonList(source: SourceRow): Promise<Candidate[]> {
     const summary = firstString(item, c.summaryPaths);
     const summaryIsBody = !c.detail?.bodyUrlSuffix && c.summaryIsBody === true && !!summary;
     const date = toDate(getPath(item, c.publishedAtPath), c.publishedAtUnit, c.publishedAtUtcOffset);
+    // 账号分量：路径读到数字就当粉丝数用（X），读到布尔按认证档换算（微博列表没有粉丝数，
+    // 只有 userinfo.verified：true=1、false=0），读不到保持 null（排序时垫底）。
+    const followersRaw = c.authorFollowersPath ? getPath(item, c.authorFollowersPath) : null;
+    const followers = typeof followersRaw === "number" && Number.isInteger(followersRaw) && followersRaw >= 0 ? followersRaw
+      : typeof followersRaw === "string" && /^\d+$/.test(followersRaw.trim()) ? Number(followersRaw)
+      : followersRaw === true ? 1 : followersRaw === false ? 0 : null;
     out.push({
       url,
       title: collapseWhitespace(stripTags(title)),
       author: firstString(item, c.authorPaths),
+      authorFollowers: followers,
       ...date,
       ...(!linkedUrl && c.publishedAtForFallbackUrl === true && date.publishedAt ? { listingDatesOriginal: true } : {}),
       excerpt: summary ? collapseWhitespace(stripTags(summary)).slice(0, 2000) : null,

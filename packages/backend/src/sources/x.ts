@@ -177,6 +177,7 @@ export function tweetToCandidate(t: SdTweet): Candidate {
     identityKey: `x:${t.id_str}`,
     title: firstLine.length > 140 ? `${firstLine.slice(0, 137)}...` : firstLine,
     author: t.user.screen_name,
+    authorFollowers: Number.isInteger(t.user.followers_count) && t.user.followers_count! >= 0 ? t.user.followers_count : null,
     language: t.lang ?? null,
     publishedAt: new Date(t.tweet_created_at),
     bodyText: [post.text, post.quoted ? `\n\n【引用 @${post.quoted.handle}】${post.quoted.text}` : ""].join("").trim(),

@@ -488,7 +488,7 @@ test("a podcast episode without a page links to its media file, keeps its guid's
 // bounded first import; the success cursor keeps its bound.
 
 type Kind = "rss" | "json_list" | "web_list";
-interface Item { url: string; title: string; date: string | null; summary: string; category?: string }
+interface Item { url: string; title: string; date: string | null; summary: string; category?: string; verified?: boolean | number }
 interface Listing {
   kind: Kind;
   items: Item[];
@@ -585,6 +585,19 @@ for (const size of [0, 61]) {
     assert.equal(await count(id), size);
   });
 }
+
+test("authorFollowersPath snapshots the account's weight: numbers as-is, booleans as the 1/0 badge, missing as null", async () => {
+  const rows: Item[] = [
+    { url: `${tailBase}/${T}-w1`, title: "认证博主", date: null, summary: "", verified: true },
+    { url: `${tailBase}/${T}-w2`, title: "素人", date: null, summary: "", verified: false },
+    { url: `${tailBase}/${T}-w3`, title: "缺字段", date: null, summary: "" },
+    { url: `${tailBase}/${T}-w4`, title: "X 风格粉丝数", date: null, summary: "", verified: 150_000 },
+  ];
+  const { id } = await tailSource("followers", "json_list", rows, { authorFollowersPath: "verified" });
+  assert.equal((await collectSource(id)).created, 4);
+  const saved = await sql`SELECT url, author_followers FROM articles WHERE source_id=${id} ORDER BY url`;
+  assert.deepEqual(saved.map(r => r.author_followers), [1, 0, null, 150_000]);
+});
 
 test("a listing longer than a query's parameter limit is still deduplicated and its new tail stored", async () => {
   const known: Item = { url: `${tailBase}/${T}`, title: "Large", date: null, summary: "" };

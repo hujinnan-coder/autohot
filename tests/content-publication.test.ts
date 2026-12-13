@@ -170,6 +170,20 @@ test("source tier and event ownership are separate; mentions of an entity do not
   const retelling = { ...later, restates_others: true };
   assert.equal(rank(retelling), 3, "judged both fuller and restating, it is read as restating");
   assert.equal(holdSeatRepresentative([scoop, retelling]), scoop, "so it does not take the card from the earlier report (2026-12-08: a 50-point post over four 58–60 point reports)");
+  // 兜底轨（剩余普通报道）里粉丝多的账号拿卡：KOL、大V 替代小卡拉米（站长 2026-12-13）。
+  // 没有粉丝数的（历史条目、普通媒体）排在有数的后面，同数按发布早；当事人与权威两轨不受影响。
+  const nobody = { ...scoop, author_followers: 20_000 };
+  const bigv = { ...scoop, timeline_at: new Date(now.getTime() + 3_600_000), author_followers: 2_000_000 };
+  assert.equal(holdSeatRepresentative([nobody, bigv]), bigv, "a KOL takes the card from the earlier small account");
+  const smallv = { ...bigv, author_followers: 800_000 };
+  assert.equal(holdSeatRepresentative([bigv, smallv]), bigv, "more followers wins within the leftover track");
+  const tie = { ...bigv, timeline_at: scoop.timeline_at };
+  assert.equal(holdSeatRepresentative([bigv, tie]), tie, "equal followings fall back to who reported first");
+  const media = { ...scoop, author_followers: null, timeline_at: new Date(now.getTime() + 3_600_000) };
+  assert.equal(holdSeatRepresentative([scoop, media]), scoop, "two accounts without followings keep the earlier report");
+  assert.equal(holdSeatRepresentative([bigv, media]), bigv, "an account without a follower count ranks behind one that has it");
+  assert.equal(holdSeatRepresentative([outlet, bigv]), outlet, "the authority track is untouched by followings");
+  assert.equal(holdSeatRepresentative([org, bigv]), org, "the party track is untouched by followings");
 });
 
 test("an entity answers to each of its names, whatever the case or spacing; a sentence naming it is not a name", () => {

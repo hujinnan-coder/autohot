@@ -28,7 +28,8 @@ const WITH_ARTICLE = String(BASE + 2n);
 const WITHOUT_ARTICLE = String(BASE + 1n);
 
 const post = (id: string, articleNo: string): SdTweet => ({
-  id_str: id, tweet_created_at: new Date().toISOString(), full_text: "https://t.co/abc", lang: "zxx", user: { name: "Fei", screen_name: HANDLE },
+  id_str: id, tweet_created_at: new Date().toISOString(), full_text: "https://t.co/abc", lang: "zxx",
+  user: { name: "Fei", screen_name: HANDLE, followers_count: 123_456 },
   entities: { urls: [{ url: "https://t.co/abc", expanded_url: `https://x.com/i/article/${articleNo}` }] },
 });
 
@@ -68,6 +69,8 @@ after(async () => {
 test("a post that links an X Article waits for extraction, which brings the article in as a new revision", async () => {
   assert.equal((await collectXShard(`editorial:test-${T}`, [SOURCE])).status, "ok");
   const id = await idOf(WITH_ARTICLE);
+  assert.equal((await sql<{ author_followers: number | null }[]>`SELECT author_followers FROM articles WHERE id = ${id}`)[0]!.author_followers, 123_456,
+    "the search response's follower count is snapshotted with the article");
   const [queued] = await sql<{ name: string }[]>`SELECT name FROM pgboss.job WHERE singleton_key = ${id} ORDER BY created_on DESC LIMIT 1`;
   assert.equal(queued?.name, "content.extract-body", "the article comes before judging");
 

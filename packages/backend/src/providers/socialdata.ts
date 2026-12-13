@@ -7,6 +7,7 @@ export interface SdUser {
   name: string;
   screen_name: string;
   profile_image_url_https?: string;
+  followers_count?: number;
 }
 
 export interface SdMedia {

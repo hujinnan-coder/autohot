@@ -1,5 +1,6 @@
 // A source's T1 label and its authority to speak for an event are separate inputs. The seat goes to
-// the party involved first, then to a trusted outlet, then to whoever reported first (站长 2026-11-29).
+// the party involved first, then to a trusted outlet, then — among what remains — to the account with
+// the most followers, earliest first among equals (站长 2026-11-29、2026-12-13).
 import { sql } from "../db.ts";
 import { entityIdentity, subjectMismatch } from "../editorial/vocabulary.ts";
 import { SELECTION } from "@aihot/industry/selection";
@@ -11,6 +12,8 @@ export interface RepresentativeIdentity {
   owner_entity_id: string | null;
   fact_subject: string | null;
   source_name?: string | null;
+  /** 账号分量（X 的粉丝数 / 微博的认证档位 1·0），采集时快照；普通媒体与历史条目为空。 */
+  author_followers?: number | null;
   /** The report carries sources the fact's earlier reports lacked (fact_articles.fuller_source). */
   fuller_source?: boolean | null;
   /** The report only passes on other parties' sources (fact_articles.restates_others). */
@@ -19,7 +22,7 @@ export interface RepresentativeIdentity {
 
 /** Joins: `p` publications, `s` sources, `f` the report's own fact (its membership row is read in a subquery). */
 export const REPRESENTATIVE_COLUMNS = sql`s.tier AS source_tier, s.config->>'publisherRole' AS publisher_role,
-  s.owner_entity_id, s.name AS source_name, f.subject AS fact_subject,
+  s.owner_entity_id, s.name AS source_name, f.subject AS fact_subject, p.author_followers,
   (SELECT own_fa.fuller_source FROM fact_articles own_fa WHERE own_fa.fact_id = p.fact_id AND own_fa.article_id = p.article_id) AS fuller_source,
   (SELECT own_fa.restates_others FROM fact_articles own_fa WHERE own_fa.fact_id = p.fact_id AND own_fa.article_id = p.article_id) AS restates_others`;
 
@@ -56,9 +59,11 @@ export const speaksWithAuthority = (row: Partial<RepresentativeIdentity> & { sou
 
 /**
  * The report that holds a fact's card — the three tracks (站长 2026-12-02): the party itself speaking
- * takes the card outright; else the latest account carrying sources nobody had before; else whoever
- * reported the news first holds it as the newest track. A later report that merely restates the same
- * public occasion (a call, a filing everyone quotes) never takes it, however trusted its outlet.
+ * takes the card outright; else the latest account carrying sources nobody had before; else the
+ * trusted-outlet track; and in the leftover track the account with the most followers holds it
+ * (KOL/大V 替代小卡拉米，站长 2026-12-13), earliest first among equal or unknown followings. A later
+ * report that merely restates the same public occasion (a call, a filing everyone quotes) never takes
+ * it, however trusted its outlet.
  */
 export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): T | null {
   if (rows.length === 0) return null;
@@ -72,7 +77,12 @@ export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): 
   // 权威媒体的原创稿（非转述）压过普通来源的首报（站长 11-29：当事人 > 权威媒体 > 发布早）。
   const authority = rows.filter((r) => representativePriority(r) === 2).sort(byTime)[0];
   if (authority) return authority;
-  return [...rows].sort(byTime)[0]!;
+  // 兜底轨里分量大的账号拿卡：KOL、大V 替代小卡拉米（站长 2026-12-13）。量纲随渠道
+  // （X 粉丝数、微博认证档 1/0），没有分量的（历史条目、普通媒体）排在有分量的后面，
+  // 同分量按发布早；微博与媒体的先后不在这里——有媒体先报时微博稿已在折叠规则里
+  // 让出（rules.ts seatCandidates）。
+  const byFollowers = (a: T, b: T) => (b.author_followers ?? -1) - (a.author_followers ?? -1) || byTime(a, b);
+  return [...rows].sort(byFollowers)[0]!;
 }
 
 export type RepresentativeRow = Partial<RepresentativeIdentity> & {

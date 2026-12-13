@@ -37,6 +37,8 @@ export interface MaterialInput {
   title: string;
   identityKey?: string;
   author?: string | null;
+  /** 账号分量（X 的粉丝数 / 微博的认证档位），snapshotted at capture; only set on insert, like author. */
+  authorFollowers?: number | null;
   language?: string | null;
   publishedAt?: Date | null;
   /** Original precision: YYYY-MM-DD, an exact ISO timestamp, or unknown. */
@@ -291,10 +293,10 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
     const newId = m.id ?? newArticleId();
     const hash = contentHash({ title, bodyText: m.bodyText, excerpt: m.excerpt });
     const [inserted] = await db<{ id: string }[]>`
-      INSERT INTO articles (id, source_id, identity_key, url, title, author, language, published_at, published_at_claim, publication_time,
+      INSERT INTO articles (id, source_id, identity_key, url, title, author, author_followers, language, published_at, published_at_claim, publication_time,
         discovered_at, source_updated_at, timeline_at, backfill, backfill_reason, revision, content_hash, excerpt,
         body_text, body_html, body_status, media, x_post, raw)
-      VALUES (${newId}, ${m.sourceId}, ${identityKey}, ${m.url}, ${title}, ${m.author ?? null}, ${m.language ?? null},
+      VALUES (${newId}, ${m.sourceId}, ${identityKey}, ${m.url}, ${title}, ${m.author ?? null}, ${m.authorFollowers ?? null}, ${m.language ?? null},
         ${t.publishedAt}, ${m.publishedAt ?? null}, ${m.publishedAt ? m.publicationTime === undefined ? m.publishedAt.toISOString() : m.publicationTime : null}, ${discoveredAt}, ${m.sourceUpdatedAt ?? null}, ${t.timelineAt},
         ${t.backfill}, ${t.backfillReason}, 1, ${hash}, ${m.excerpt ?? null}, ${m.bodyText ?? null}, ${m.bodyHtml ?? null},
         ${m.bodyStatus ?? (m.bodyText ? "ok" : "pending")}, ${db.json((m.media ?? []) as never)},
