@@ -1,8 +1,9 @@
 // Daily housekeeping: expired leases, old run history, events the hub took, feedback screenshots left behind and derived caches,
 // and the site's modules' own periods (their server.ts retention). Paid receipts keep their rows, amounts and usage — the ledger
-// the cost views read — but 30-day-idle receipts' bodies leave and are marked bodies_pruned so the next request buys again
-// instead of reusing emptiness (providers/receipts.ts: pruneReceiptBodies); settled attempts keep their row and lose
-// usage/error. Embedding vectors are kept in the embeddings table, not twice (providers/embeddings.ts).
+// the cost views read; 30-day-idle received/completed receipts' bodies leave and are marked bodies_pruned so the next
+// request buys again instead of reusing emptiness (providers/receipts.ts: pruneReceiptBodies). Attempt rows are not
+// touched: the cost views estimate from usage and the refusal alerts read the last error. Embedding
+// vectors are kept in the embeddings table, not twice (providers/embeddings.ts).
 import { readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { config } from "../config.ts";

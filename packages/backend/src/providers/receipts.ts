@@ -799,8 +799,12 @@ export function awaitingRelease(receipt: ReturnType<typeof sql> = sql`receipts`)
  * against the cost hard cap returns to the month. Anything else leaves that reservation where it is.
  */
 export async function releaseUnknownReceipt(db: Db, id: number, error: string, billed: boolean | null = null): Promise<{ subject: string | null; purpose: string } | null> {
+  // Re-check the takeover marker in the write: a backup's new or re-bought attempt may have claimed
+  // the primary while the releaser was working down its list, and releasing it would revive the old
+  // request next to the backup's fresh one.
   const [released] = await db<{ subject: string | null; purpose: string }[]>`
-    UPDATE receipts SET status = 'failed', error = ${error}, updated_at = now() WHERE id = ${id} AND status = 'unknown' RETURNING subject, purpose`;
+    UPDATE receipts SET status = 'failed', error = ${error}, updated_at = now()
+    WHERE id = ${id} AND status = 'unknown' AND request->>'fallbackReceiptId' IS NULL RETURNING subject, purpose`;
   if (released) await db`UPDATE receipt_attempts SET status = 'failed', error = ${error}, settled_cny = CASE WHEN ${billed === false} THEN 0 ELSE settled_cny END
                          WHERE receipt_id = ${id} AND status = 'unknown'`;
   return released ?? null;

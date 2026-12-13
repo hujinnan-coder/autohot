@@ -147,8 +147,12 @@ test("a re-buy in flight carries its bound when the cost cap switches on", async
     });
     await started.promise;
     // The cap switches on while the re-buy is pending: its restored request bound lists the attempt
-    // for the opening instead of refusing the cap as an unbounded spend.
+    // for the opening (reserved against the month) instead of refusing the cap as an unbounded spend.
     await updateCostHardCap({ monthlyCNY: 5 }, "test");
+    const [pending] = await sql<{ reserved_cny: string | null }[]>`
+      SELECT a.reserved_cny::text FROM receipt_attempts a JOIN receipts r ON r.id = a.receipt_id
+      WHERE r.logical_key = ${logicalKeyFor(request)} AND a.status = 'pending'`;
+    assert.equal(pending!.reserved_cny, "0.200000", "the in-flight re-buy is reserved from its restored bound");
     release();
     const result = await inFlight;
     assert.equal(sent, 1);
