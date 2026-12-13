@@ -76,6 +76,17 @@ test("a backup whose bodies retention pruned routes from the primary again", asy
   const [primary] = await sql<{ fallback: string | null }[]>`
     SELECT request->>'fallbackReceiptId' AS fallback FROM receipts WHERE id = ${again.receiptId}`;
   assert.equal(primary!.fallback, String(first.receiptId));
+  // The takeover marker only describes the current attempt: once the primary is re-attempted on its
+  // own (both bodies pruned, primary healthy), the stale marker drops and a timeout of this attempt
+  // would be releasable again.
+  await sql`UPDATE receipts SET bodies_pruned = true, response = NULL, request = NULL, updated_at = now() - interval '40 days'
+    WHERE id IN (${again.receiptId}, ${first.receiptId})`;
+  primaryAnswer = () => answer("primary");
+  const fourth = await chatJson(request("pruned-backup"));
+  assert.equal(fourth.model, "deepseek-flash");
+  const [marker] = await sql<{ fallback: string | null }[]>`
+    SELECT request->>'fallbackReceiptId' AS fallback FROM receipts WHERE id = ${again.receiptId}`;
+  assert.equal(marker!.fallback, null);
 });
 
 test("ten consecutive failures within five minutes stop primary calls across steps and a fresh process, then one probe restores it", async () => {

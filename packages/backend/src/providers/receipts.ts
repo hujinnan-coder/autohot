@@ -649,11 +649,14 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
       const reserved = cap ? await reserveForCap(tx, req, cap) : null;
       await beforeRequest?.(tx);
       // The fresh answer ends the pruned state (the next request of this key reuses), and the
-      // request summary returns so a cap switched on mid-flight can bound this attempt. The old
-      // keys merge in: a failed primary keeps its fallbackReceiptId takeover marker.
+      // request summary returns so a cap switched on mid-flight can bound this attempt. A takeover
+      // marker from an older attempt would outlive its meaning — a request whose primary attempt
+      // times out must be releasable — so a non-fallback attempt drops it, and a fallback re-buy
+      // writes its own below.
       const [r] = await tx<{ attempts: number }[]>`
         UPDATE receipts SET status = 'pending', attempts = attempts + 1, error = NULL, bodies_pruned = false,
-               request = coalesce(request, '{}'::jsonb) || ${tx.json({ ...(req.requestSummary ?? {}), costBound: req.costBound ?? null } as never)}, updated_at = now()
+               request = (coalesce(request, '{}'::jsonb) || ${tx.json({ ...(req.requestSummary ?? {}), costBound: req.costBound ?? null } as never)})
+                 ${req.fallbackFor ? sql`` : sql`- 'fallbackReceiptId'`}, updated_at = now()
         WHERE id = ${existing.id} RETURNING attempts`;
       const attemptId = await startAttempt(tx, existing.id, r!.attempts, req, reserved);
       // A backup re-bought on an existing receipt takes the primary over just like a new one would:
@@ -801,7 +804,8 @@ export function awaitingRelease(receipt: ReturnType<typeof sql> = sql`receipts`)
 export async function releaseUnknownReceipt(db: Db, id: number, error: string, billed: boolean | null = null): Promise<{ subject: string | null; purpose: string } | null> {
   // Re-check the takeover marker in the write: a backup's new or re-bought attempt may have claimed
   // the primary while the releaser was working down its list, and releasing it would revive the old
-  // request next to the backup's fresh one.
+  // request next to the backup's fresh one. (Markers only describe the current attempt: a primary
+  // re-attempted on its own drops the old one at claim.)
   const [released] = await db<{ subject: string | null; purpose: string }[]>`
     UPDATE receipts SET status = 'failed', error = ${error}, updated_at = now()
     WHERE id = ${id} AND status = 'unknown' AND request->>'fallbackReceiptId' IS NULL RETURNING subject, purpose`;
