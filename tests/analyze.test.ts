@@ -30,6 +30,7 @@ const T = tag();
 const SOURCE = `test-analyze-${T}`;
 const X_SOURCE = `test-analyze-x-${T}`;
 const CLASSED_SOURCE = `test-analyze-classed-${T}`;
+const FOREIGN_X_SOURCE = `test-analyze-foreign-x-${T}`;
 
 interface Req { step: AnalysisStep; marker: string; user: string }
 const requests: Req[] = [];
@@ -103,6 +104,8 @@ before(async () => {
     (${SOURCE}, 'Test analyze source', 'rss', 'T1', 'editorial', '2100-01-01'),
     (${X_SOURCE}, 'Test X account', 'x_search', 'T1', 'editorial', '2100-01-01'),
     (${CLASSED_SOURCE}, 'Test official source that gets a class', 'rss', 'T1', 'editorial', '2100-01-01')`;
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, tags, next_fetch_at) VALUES
+    (${FOREIGN_X_SOURCE}, '海外分析师 X 账号', 'x_search', 'T1', 'editorial', '{外文}', '2100-01-01')`;
 });
 after(async () => {
   active?.scoreAnswer.open(); active?.structureAnswer.open(); active?.writingAnswer?.open();
@@ -358,6 +361,16 @@ test("a source class raises its tier's threshold to the class floor and never lo
   assert.equal(selectionThreshold({ tier: "T1", selectionClass: CLASS }), CLASS_FLOOR);
   assert.equal(selectionThreshold({ tier: "T2", selectionClass: CLASS }), T2, "a media source keeps its own, higher threshold");
   assert.equal(selectionThreshold({ tier: "EXCLUDE_MP", selectionClass: CLASS }), null, "a tier without a threshold stays out of 精选");
+});
+
+test("an 外文-tagged X account's take on a domestic matter scores but does not enter 精选; the same material from a domestic source does", async () => {
+  // 海外 X 账号先发的国内事项照常评分、进事件页，但精选由国内权威媒体的版本承载（站长 2026-12-13）。
+  const foreignId = await article("FOREIGNX", { sourceId: FOREIGN_X_SOURCE });
+  const foreign = await analyzeArticle(foreignId);
+  assert.deepEqual([foreign!.output!.selected, foreign!.output!.score], [false, T1], "分数照打，外文X 不占精选");
+  const domesticId = await article("DOMESTICM", { sourceId: SOURCE });
+  const domestic = await analyzeArticle(domesticId);
+  assert.deepEqual([domestic!.output!.selected, domestic!.output!.score], [true, T1], "国内媒体的同样材料照常精选");
 });
 
 test("after the admin gives a source a class, analysing again holds the paid scores against the class floor", async () => {

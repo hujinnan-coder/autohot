@@ -657,6 +657,10 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
       reviewReused = reviewed.reused ?? (reviewReceipts.length === 0);
     }
   }
+  // 「外文」标签的 X 账号（海外分析师与媒体的个人号）对国内事项的报道照常评分、进事件页与
+  // 首页时间线，但不判精选——精选里国内事项由国内权威媒体的报道承载（站长 2026-12-13）。
+  // 放在复核之后：复核不能恢复它；国内媒体的报道不受影响。
+  if (input.source.kind === "x_search" && input.source.tags?.includes("外文")) out.selected = false;
   const receiptIds = [
     ...(run.prefilter ? [run.prefilter.receiptId] : []), ...(run.scores?.receiptIds ?? []), ...(run.writing?.receiptIds ?? []),
     ...(run.structure ? [run.structure.receiptId] : []), ...reviewReceipts,
