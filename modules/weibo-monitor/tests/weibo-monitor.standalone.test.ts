@@ -268,6 +268,17 @@ test("Weibo calendar dates use Beijing time and roll back a year only beyond one
   }
 });
 
+test("a stale render crossing midnight keeps display dates in the past", () => {
+  // 页面在 11-30 深夜渲染、12-1 00:30 才抓到：裸「20:54」属于 11-30，不是抓取那天的 20:54（李想 11-30 20:54 存成 12-1 20:54 的实证）。
+  const fetchAt = new Date("2026-12-01T00:30:00+08:00");
+  assert.equal(parseWeiboDisplayDate("20:54", fetchAt)?.toISOString(), "2026-11-30T12:54:00.000Z");
+  assert.equal(parseWeiboDisplayDate("今天 20:54", fetchAt)?.toISOString(), "2026-11-30T12:54:00.000Z");
+  assert.equal(parseWeiboDisplayDate("08:01", fetchAt)?.toISOString(), "2026-11-30T00:01:00.000Z");
+  // 相对偏移从抓取时刻起算，不受影响；没跨午夜的读取也不变。
+  assert.equal(parseWeiboDisplayDate("5分钟前", fetchAt)?.toISOString(), "2026-11-30T16:25:00.000Z");
+  assert.equal(parseWeiboDisplayDate("08:01", new Date("2026-12-01T09:00:00+08:00"))?.toISOString(), "2026-12-01T00:01:00.000Z");
+});
+
 test("the first scan selects the five newest items even when an old post is pinned first", () => {
   const items = [1, 7, 6, 5, 4, 3, 2].map(day => ({ publishedAt: `2026-11-0${day}T00:00:00.000Z` }));
   const originalOrder = [...items];

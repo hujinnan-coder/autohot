@@ -34,17 +34,23 @@ export function parseWeiboDisplayDate(value: string, now = new Date()): Date | n
   if (!Number.isFinite(now.getTime())) return null;
   const text = collapseWhitespace(value);
   const relative = readRelativeDate(text, now, WEIBO_UTC_OFFSET).publishedAt;
-  if (relative) return relative;
+  if (relative) return clampToReadTime(relative, now);
 
   // 微博的时分和月日均以北京时间显示。
   const today = beijingDate(now);
-  if (/^\d{1,2}:\d{2}$/.test(text)) return parseLooseDate(today + " " + text, WEIBO_UTC_OFFSET);
+  if (/^\d{1,2}:\d{2}$/.test(text)) return clampToReadTime(parseLooseDate(today + " " + text, WEIBO_UTC_OFFSET), now);
   if (!/^\d{2}-\d{2}(?: \d{1,2}:\d{2})?$/.test(text)) return null;
   const year = Number(today.slice(0, 4));
   const date = parseLooseDate(year + "-" + text, WEIBO_UTC_OFFSET);
   return date && date.getTime() - now.getTime() > DAY_MS
     ? parseLooseDate(year - 1 + "-" + text, WEIBO_UTC_OFFSET)
     : date;
+}
+
+/** Jina 读到的渲染页可能比抓取早跨过午夜：「今天 HH:mm」与裸「HH:mm」按抓取时刻解析会落到未来。页面上的帖子不会晚于渲染、更不会晚于抓取，多出的一天属于前一天。 */
+function clampToReadTime(date: Date | null, now: Date): Date | null {
+  if (!date || date.getTime() <= now.getTime() + 60_000) return date;
+  return new Date(date.getTime() - DAY_MS);
 }
 
 function postHeader(article: Element): Element | null {
