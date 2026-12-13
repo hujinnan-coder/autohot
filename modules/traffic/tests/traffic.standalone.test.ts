@@ -1,10 +1,10 @@
-// What the counts are made of, read off real user agents and addresses: no database, no network.
+// What the counts are made of, read off real user agents and addresses: no database server, no network.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { migrationPlan } from "../../../scripts/migration-safety.ts";
 import { agentOf, aiProduct, classifyAgent, classifyApi, classifyPath, classifyReferrer, clientClass, languageLabel, refHostLabel, statusClass } from "../backend/classify.ts";
-import { isVisitor, networkAddress, networkOf, publicIPv4 } from "../backend/geo.ts";
+import { geoReady, isVisitor, networkAddress, networkOf, placeOf, publicIPv4, publicIPv6 } from "../backend/geo.ts";
 import { KIND, MAX_MS, NAV_KIND, outboundTarget, screenBucket, languageTag } from "../backend/collect.ts";
 
 const CHROME_WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -185,6 +185,25 @@ test("an address is a visitor's or the site's own, a network is named by its car
   assert.deepEqual([networkOf("联通"), networkOf("China Telecom"), networkOf("移动"), networkOf("中国教育网"), networkOf("阿里"), networkOf("腾讯"), networkOf("Google LLC"), networkOf("Microsoft Corporation"),
     networkOf("Amazon"), networkOf("Tencent Building, Kejizhongyi Avenue"), networkOf("Fastly, Inc."), networkOf("SK Broadband Co Ltd"), networkOf("0"), networkOf(null), networkOf(undefined)],
   ["联通", "电信", "移动", "教育网", "阿里云", "腾讯云", "Google", "Microsoft", "AWS", "腾讯云", "CDN", "SK Broadband Co Ltd", null, null, null]);
+});
+
+test("a public IPv6 address is written in its shortest form", () => {
+  assert.equal(publicIPv6("2400:3200::1"), "2400:3200::1");
+  assert.equal(publicIPv6(" [2400:3200:0:0:0:0:0:AB] "), "2400:3200::ab");
+  for (const ip of ["::", "::1", "fd00::1", "fe80::1", "fec0::1", "ff02::1", "::ffff:114.114.114.114", "::ffff:726:7272"])
+    assert.equal(publicIPv6(ip), null, ip);
+});
+
+test("public IPv4 and IPv6 addresses have a place, and local addresses do not", async () => {
+  await geoReady();
+  const ipv4 = placeOf("114.114.114.114");
+  assert.equal(ipv4.country, "CN");
+  assert.equal(ipv4.region, "江苏省");
+  assert.equal(placeOf("::ffff:114.114.114.114").country, "CN");
+  assert.equal(placeOf("2400:3200::1").country, "CN");
+  assert.equal(placeOf("2606:4700::1111").country, "US");
+  for (const ip of ["::1", "fd00::1", "fec0::1"])
+    assert.deepEqual(placeOf(ip), { country: null, region: null, city: null, isp: null }, ip);
 });
 
 test("what a report says is folded to what is counted", () => {

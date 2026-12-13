@@ -1,8 +1,8 @@
 // Where a reader's network is: the offline ip2region database that ships with its npm package (a snapshot of
-// lionsoul2014/ip2region, Apache-2.0 OR MIT; IPv4 only, 11 MB). The address is looked up as the event is taken
-// in and is not kept: only the country, the province, the city and the carrier are. Until the file is read (or
-// when it cannot be, in a build without it) an event has no place, and nothing else waits on it. An IPv6 address
-// has no place: the site is served on IPv4, and the IPv6 database is three times the size for none of it.
+// lionsoul2014/ip2region, Apache-2.0 OR MIT; IPv4 and IPv6, about 48 MB together). The address is looked up as
+// the event is taken in and is not kept: only the country, the province, the city and the carrier are. Until
+// the files are read (or when they cannot be, in a build without them) an event has no place, and nothing else
+// waits on it.
 export interface Place { country: string | null; region: string | null; city: string | null; isp: string | null }
 
 const NONE: Place = { country: null, region: null, city: null, isp: null };
@@ -30,7 +30,7 @@ export function geoReady(): Promise<void> {
   loading ??= (async () => {
     try {
       const { IP2Region } = await import("ip2region/node");
-      const query = await IP2Region.open({ families: [4] });
+      const query = await IP2Region.open({ families: [4, 6] });
       lookup = (ip: string) => {
         // A lookup is half a microsecond: each address is read on its own, never rounded to its network.
         const found = query.lookup(ip);
@@ -65,6 +65,16 @@ function canonical6(value: string): string | null {
   try { return new URL(`http://[${value}]/`).hostname.slice(1, -1); } catch { return null; }
 }
 
+/** A public IPv6 address in its shortest form; IPv4-mapped addresses are looked up as IPv4, and the
+ *  unspecified, loopback, unique-local, site-local, link-local and multicast ones are not places. */
+export function publicIPv6(value: string | null | undefined): string | null {
+  const ip = (value ?? "").trim().toLowerCase();
+  if (!ip.includes(":")) return null;
+  const six = canonical6(ip.replace(/^\[|\]$/g, ""));
+  if (!six || six.startsWith("::ffff:") || six === "::" || six === "::1" || /^(f[cd]|fe[89abc]|ff)/.test(six)) return null;
+  return six;
+}
+
 /** An IPv6 address's eight groups, the "::" filled in. */
 function groups(six: string): string[] {
   const [head, tail] = six.split("::");
@@ -93,20 +103,20 @@ export function networkAddress(ip: string | null | undefined): string {
 }
 
 /** Whether a request came from a visitor rather than from the site's own network: an address of the Internet,
- *  IPv4 (publicIPv4) or IPv6 outside the unspecified, loopback, private, link-local and multicast ranges. */
+ *  IPv4 (publicIPv4) or IPv6 (publicIPv6, IPv4-mapped ones included through their IPv4 form). */
 export function isVisitor(ip: string | null | undefined): boolean {
   const value = (ip ?? "").trim().toLowerCase();
   if (!value) return false;
   if (!value.includes(":")) return publicIPv4(value) !== null;
+  if (publicIPv6(value)) return true;
   const six = canonical6(value.replace(/^\[|\]$/g, ""));
-  if (!six) return false;
-  if (six.startsWith("::ffff:")) return publicIPv4(six.includes(".") ? six.slice(7) : mapped(six)) !== null;
-  return six !== "::" && six !== "::1" && !/^(f[cd]|fe[89abc]|ff)/.test(six);
+  if (!six?.startsWith("::ffff:")) return false;
+  return publicIPv4(six.includes(".") ? six.slice(7) : mapped(six)) !== null;
 }
 
-/** The place of a public IPv4 address; none when it is not one or the database is not read. */
+/** The place of a public IPv4 or IPv6 address; none when the address is unusable or the database is not read. */
 export function placeOf(ip: string | null | undefined): Place {
-  const address = publicIPv4(ip);
+  const address = publicIPv4(ip) ?? publicIPv6(ip);
   if (!address || !lookup) return NONE;
   try {
     return lookup(address);
