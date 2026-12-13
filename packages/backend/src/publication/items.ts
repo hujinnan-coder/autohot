@@ -61,7 +61,7 @@ export interface ItemRow {
 
 /** Columns every item listing selects. Internal judgement details never leave this layer. */
 export const ITEM_COLUMNS = sql`
-  p.article_id AS id, p.title, p.original_title, p.summary, p.reason, p.category, p.tags, p.score,
+  p.article_id, p.article_id AS id, p.title, p.original_title, p.summary, p.reason, p.category, p.tags, p.score,
   p.selected, p.seat, p.channel, p.source_id, p.url, p.published_at, p.discovered_at, p.timeline_at, p.visibility,
   p.body_mode, p.suppress_original, p.indexable, p.fact_id, s.name AS source_name, s.icon_url AS source_icon_url,
   s.participation_mode AS source_mode,
@@ -81,7 +81,7 @@ export const FEED_ITEM_COLUMNS = sql`${ITEM_COLUMNS},
 export type ApiItemRow = Pick<ItemRow, "id" | "title" | "original_title" | "summary" | "source_name" | "url" | "published_at" | "discovered_at" | "category" | "score" | "selected" | "reason">;
 /** `selected` is the machine meaning: the report holds its fact's selected seat (scope.ts seatedCondition). */
 export const API_ITEM_COLUMNS = sql`
-  p.article_id AS id, p.title, p.original_title, p.summary, s.name AS source_name, p.url,
+  p.article_id, p.article_id AS id, p.title, p.original_title, p.summary, s.name AS source_name, p.url,
   p.published_at, p.discovered_at, p.category, p.score, (p.selected AND p.seat) AS selected, p.reason`;
 export const API_ITEM_FROM = sql`FROM publications p JOIN sources s ON s.id = p.source_id`;
 

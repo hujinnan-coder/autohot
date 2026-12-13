@@ -69,6 +69,7 @@ export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): 
   if (rows.length === 0) return null;
   // 同秒并列（同账号一次扫描写的两帖）必须有一个确定的胜负，否则结算写库后下次读取
   // 行序一翻就「漂移」震荡（2026-12-13 fact 12335 实录）：时间并列时按 article_id 定序。
+  // 调用方的查询要选回 p.article_id 本名列（只别名成 id 不算），这里才读得到。
   const byTime = (a: T, b: T) => a.timeline_at.getTime() - b.timeline_at.getTime() || (a.article_id ?? "").localeCompare(b.article_id ?? "");
   const byTimeDesc = (a: T, b: T) => b.timeline_at.getTime() - a.timeline_at.getTime() || (a.article_id ?? "").localeCompare(b.article_id ?? "");
   // 当事人 = 官方一手源、owner 匹配的发言者，以及高管/官方号微博（独立源清单，站长 12-01 起的 102 个；

@@ -176,6 +176,10 @@ test("source tier and event ownership are separate; mentions of an entity do not
   const fullTieB = { ...confirmed, article_id: "art-b", timeline_at: now };
   assert.equal(holdSeatRepresentative([fullTieA, fullTieB]), fullTieA, "fuller-track ties break by article id");
   assert.equal(holdSeatRepresentative([fullTieB, fullTieA]), fullTieA, "the same fuller-track winner whichever order the rows come in");
+  const fullEarly = { ...confirmed, article_id: "art-e", timeline_at: now };
+  const fullLate = { ...confirmed, article_id: "art-f", timeline_at: new Date(now.getTime() + 60_000) };
+  assert.equal(holdSeatRepresentative([fullLate, fullEarly]), fullLate, "within the fuller track the later report still wins on time");
+  assert.equal(holdSeatRepresentative([fullEarly, fullLate]), fullLate, "…whichever order the rows come in");
   // 兜底轨（剩余普通报道）里粉丝多的账号拿卡：KOL、大V 替代小卡拉米（站长 2026-12-13）。
   // 没有粉丝数的（历史条目、普通媒体）排在有数的后面，同数按发布早；当事人与权威两轨不受影响。
   const nobody = { ...scoop, author_followers: 20_000 };
