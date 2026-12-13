@@ -656,6 +656,10 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
                request = coalesce(request, '{}'::jsonb) || ${tx.json({ ...(req.requestSummary ?? {}), costBound: req.costBound ?? null } as never)}, updated_at = now()
         WHERE id = ${existing.id} RETURNING attempts`;
       const attemptId = await startAttempt(tx, existing.id, r!.attempts, req, reserved);
+      // A backup re-bought on an existing receipt takes the primary over just like a new one would:
+      // without the marker the primary's unknown outcome would queue for automatic release.
+      if (req.fallbackFor) await tx`UPDATE receipts SET request = coalesce(request, '{}'::jsonb) || ${tx.json({ fallbackReceiptId: existing.id } as never)}
+        WHERE logical_key = ${req.fallbackFor}`;
       return { kind: "call" as const, id: existing.id, attemptId, reserved };
     }
     await checkBudget(tx, req.service, req.model);
@@ -804,7 +808,11 @@ export async function releaseUnknownReceipt(db: Db, id: number, error: string, b
 
 /** `storedElsewhere`: a top-level field of the answer the caller's write now keeps (embeddings: the vectors), dropped from the receipt. */
 export async function completeReceipt(db: Db, receiptId: number, storedElsewhere?: string): Promise<void> {
-  await db`UPDATE receipts SET status = 'completed', completed_at = coalesce(completed_at, now()), updated_at = now() WHERE id = ${receiptId}`;
+  // Only a receipt whose answer is in (received) or already counted (completed) moves: a pending one
+  // belongs to a later attempt — a re-buy started while an earlier reuser was still finishing — and
+  // flipping it here would let a third request reuse emptiness.
+  await db`UPDATE receipts SET status = 'completed', completed_at = coalesce(completed_at, now()), updated_at = now()
+    WHERE id = ${receiptId} AND status IN ('received', 'completed')`;
   if (storedElsewhere) await db`UPDATE receipts SET response = response - ${storedElsewhere}::text WHERE id = ${receiptId}`;
 }
 

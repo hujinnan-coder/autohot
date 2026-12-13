@@ -44,8 +44,8 @@ export async function dailyRetention(now = new Date()) {
   const runs = await sql`DELETE FROM job_runs WHERE started_at < ${new Date(now.getTime() - 30 * 86400_000)} AND (status IS DISTINCT FROM 'failed' OR started_at < ${new Date(now.getTime() - 90 * 86400_000)})`;
   const monthMs = 30 * 86400_000;
   const heatHours = await sql`DELETE FROM story_heat_hourly WHERE hour < ${new Date(now.getTime() - monthMs)}`;
-  // Paid receipts: bodies of receipts idle for 30 days leave (marked bodies_pruned); settled attempts
-  // keep their row — the per-service cost views sum them across months — and only lose usage/error.
+  // Paid receipts: bodies of receipts idle for 30 days leave (marked bodies_pruned). Attempt rows and
+  // everything on them stay: the cost views estimate from usage and the refusal alerts read the last error.
   const receiptBodies = await pruneReceiptBodies(now);
   // Fetch history: the runs view and the weekly source reviews look back days; a month is ample.
   // Each source's latest ok and latest failed run stay whatever their age: sourcesFailing judges by

@@ -123,6 +123,49 @@ test("a receipt whose bodies retention pruned is bought again, not reused as emp
   assert.equal((await pruneReceiptBodies(new Date())).prunedReceiptBodies, 0, "the re-buy restarted the 30 days");
 });
 
+test("a re-buy in flight carries its bound when the cost cap switches on", async () => {
+  const s = `rebuy-cap-${tag()}`;
+  const request = { service: s, purpose: "invariant_test", identity: { rebuy: tag() }, costBound: { inputTokens: 100_000, maxOutputTokens: 0 } };
+  // A received receipt whose bodies retention pruned (its request is gone with them).
+  const [seeded] = await sql<{ id: number }[]>`
+    INSERT INTO receipts (logical_key, service, purpose, status, request, attempts, updated_at)
+    VALUES (${logicalKeyFor(request)}, ${s}, 'invariant_test', 'received', NULL, 1, now() - interval '40 days')
+    RETURNING id`;
+  await sql`UPDATE receipts SET bodies_pruned = true WHERE id = ${seeded!.id}`;
+  await price({ service: s, currency: "CNY", input: 2 });
+  const started = gate();
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  let sent = 0;
+  let inFlight: Promise<{ reused: boolean }> | undefined;
+  try {
+    inFlight = paidRequest(request, async () => {
+      sent += 1;
+      started.open();
+      await held;
+      return { response: {}, usage: { prompt_tokens: 10, completion_tokens: 0 } };
+    });
+    await started.promise;
+    // The cap switches on while the re-buy is pending: its restored request bound lists the attempt
+    // for the opening instead of refusing the cap as an unbounded spend.
+    await updateCostHardCap({ monthlyCNY: 5 }, "test");
+    release();
+    const result = await inFlight;
+    assert.equal(sent, 1);
+    assert.equal(result.reused, false);
+    const spend = await costCapMonthSpend(sql);
+    assert.ok(spend.settledCNY > 0, "the in-flight re-buy settled within its restored bound");
+  } finally {
+    release?.();
+    await inFlight?.catch(() => {});
+    await setCap(null);
+    await sql`DELETE FROM settings WHERE key = 'cost.hardCap.opening'`;
+    await sql`DELETE FROM receipt_attempts WHERE receipt_id IN (SELECT id FROM receipts WHERE logical_key = ${logicalKeyFor(request)})`;
+    await sql`DELETE FROM receipts WHERE logical_key = ${logicalKeyFor(request)}`;
+    await dropPrices(s);
+  }
+});
+
 test("a stored-but-empty answer is still reused after its receipt ages — pruning is the only re-buy trigger", async () => {
   const s = `retention-empty-${tag()}`;
   const request = { service: s, purpose: "invariant_test", identity: { empty: tag() } };

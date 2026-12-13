@@ -71,6 +71,11 @@ test("a backup whose bodies retention pruned routes from the primary again", asy
     SELECT bodies_pruned, attempts FROM receipts WHERE id = ${first.receiptId}`;
   assert.equal(row!.bodies_pruned, false, "the bought-back answer ends the pruned state");
   assert.equal(row!.attempts, 2);
+  // The re-buy marks the takeover on the primary, like a new backup receipt would: the primary's
+  // unknown outcome must not queue for automatic release while the backup owns the request.
+  const [primary] = await sql<{ fallback: string | null }[]>`
+    SELECT request->>'fallbackReceiptId' AS fallback FROM receipts WHERE id = ${again.receiptId}`;
+  assert.equal(primary!.fallback, String(first.receiptId));
 });
 
 test("ten consecutive failures within five minutes stop primary calls across steps and a fresh process, then one probe restores it", async () => {
