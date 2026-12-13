@@ -1,14 +1,17 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useRouteLoaderData } from "react-router";
+import { redirectDocument, Link, useRouteLoaderData } from "react-router";
+import type { Route } from "./+types/more";
 import { POLICY, SITE } from "@aihot/site";
 import type { loader as rootLoader } from "../root";
 import { useChangelogDot } from "../components/shell/Sidebar";
 import { PhoneBar } from "../components/shell/PhoneBar";
 import { inNav } from "../components/shell/nav";
 import type { Screen } from "../components/shell/screens";
-import { edgeTtl } from "../lib/api.server";
 import { webModules } from "../site-modules";
 import { pageMeta } from "../lib/seo";
+import { adminSignedIn } from "../lib/admin.server";
+import { readerPageTarget } from "../lib/reader-wall";
+import { checkedReaderPage } from "../lib/reader-wall.server";
 import { setFontPreference, useFontPreference, useStarred } from "../lib/local-state";
 import { Select } from "../components/ui/Controls";
 import { ThemeSwitch } from "../components/shell/ThemeSwitch";
@@ -17,12 +20,26 @@ import { IconBookmark, IconChevronRight, IconGrid, IconHeart, IconMessage, IconM
 
 export const handle: Screen = { tab: "me", name: "我的" };
 
-export function headers() {
-  return edgeTtl(300);
-}
+// The page answers its signed-in owner only: like the admin pages, no shared cache holds it for anyone else.
+export const headers: Route.HeadersFunction = () => ({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" });
 
 export function meta() {
   return pageMeta({ title: "我的", path: "/more", noindex: true });
+}
+
+export async function loader({ request, context }: Route.LoaderArgs) {
+  // "我的" is kept for its signed-in owner (站长 2026-12-13): an admin, or, where reader accounts are on, the
+  // signed-in reader it is the page of. A visitor is sent to the admin sign-in and comes back here, as from the
+  // engine's own admin pages. The sign-in page is not a route of this app: the tab bar's tap must leave for it
+  // as a whole document, or the router would look for it here and show the site's 404.
+  const reader = checkedReaderPage(context);
+  if (!reader?.status && !(await adminSignedIn(request).catch(() => false))) {
+    // The page's own address, from a tap (a data request) or a typed address alike.
+    throw redirectDocument(`/api/auth/login?${new URLSearchParams({ return: readerPageTarget(new URL(request.url)) })}`, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+  return null;
 }
 
 /**
@@ -114,9 +131,8 @@ export default function MorePage() {
         <Link viewTransition to="/terms" className="hover:text-ink-2">{POLICY.terms.name}</Link>
         <Link viewTransition to="/privacy" className="hover:text-ink-2">隐私说明</Link>
         <a href="/feed.xml" className="hover:text-ink-2">RSS</a>
-        {SITE.github && <a href={SITE.github} target="_blank" rel="noopener noreferrer" className="hover:text-ink-2">GitHub 开源</a>}
-        {SITE.poweredBy && <a href={SITE.poweredBy.url} target="_blank" rel="noopener" className="hover:text-ink-2">由 {SITE.poweredBy.name} 驱动</a>}
-        <Filings className="hover:text-ink-2" badgeSize={13} />
+        {/* No way off the site from this page (站长 2026-12-13): the filing numbers stay as text. */}
+        <Filings linked={false} className="hover:text-ink-2" badgeSize={13} />
       </div>
     </div>
   );

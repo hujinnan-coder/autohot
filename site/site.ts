@@ -71,7 +71,7 @@ export const SITE = {
   contactEmail: null as string | null,
   /** 关于页底部的一行小字（选填）。 */
   footerNote: "基于 AIHOT 开源框架",
-  /** 中国大陆网站的 ICP 备案号（选填），填了就显示在侧栏底部和“我的”页底部，并链接到工信部备案系统。 */
+  /** 中国大陆网站的 ICP 备案号（选填），填了就显示在侧栏底部（链接到工信部备案系统）和“我的”页底部（只显示号码）。 */
   icp: "京ICP备2026084754号-1" as string | null,
   /** 中国大陆网站的公安备案信息（选填），填了显示在侧栏底部和“我的”页底部。 */
   psb: null as string | null,

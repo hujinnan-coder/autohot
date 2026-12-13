@@ -4,6 +4,7 @@ Allow: /api/mcp
 Disallow: /api/
 Disallow: /admin/
 Disallow: /agent
+Disallow: /more
 Disallow: /starred
 Disallow: /feedback
 

@@ -1,10 +1,11 @@
 // Production SSR with a local health stub. Failure case: machine entry points for weekly and monthly
-// reports exist but cannot be found from the access page. The access page answers admins only; the
-// signed-in reads here stand in for the admin, and one test checks anonymous visitors are sent to sign in.
+// reports exist but cannot be found from the access page. The access page and "我的" answer admins only; the
+// signed-in reads here stand in for the admin, and tests check anonymous visitors are sent to sign in.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import * as cheerio from 'cheerio';
 import { MCP_TOOL_NAMES } from '@aihot/contracts/mcp';
+import { SITE } from '@aihot/site';
 import { fakeApi, startWebServer, type WebServer } from './web-server.ts';
 
 let web: WebServer;
@@ -33,6 +34,28 @@ test('a signed-out visitor is sent to sign in and back', async () => {
     assert.equal(response.status, 302, walled.logs());
     assert.match(response.headers.get('cache-control') ?? '', /no-store/);
     assert.equal(response.headers.get('location'), '/api/auth/login?return=%2Fagent%3Ftab%3Dmcp');
+  } finally {
+    await walled.stop();
+  }
+});
+
+test('"我的" answers its signed-in owner only, and leads nowhere off the site', async () => {
+  const page = await fetch(`${web.origin}/more`);
+  assert.equal(page.status, 200, web.logs());
+  assert.match(page.headers.get('cache-control') ?? '', /no-store/);
+  const $ = cheerio.load(await page.text());
+  // The page's own links: the shell around it is the site's, not this page's.
+  const offSite = $('main').find('a[href]').map((_, a) => $(a).attr('href')).get().filter((href) => /^(https?:)?\/\//.test(href ?? ''));
+  assert.deepEqual(offSite, []);
+  assert.ok($('main').text().includes(SITE.icp!), 'the filing number stays, as text');
+
+  // A fake api without the admin answer: /api/admin/me 404s, so nobody here is signed in.
+  const walled = await startWebServer(fakeApi());
+  try {
+    const response = await fetch(`${walled.origin}/more`, { redirect: 'manual' });
+    assert.equal(response.status, 302, walled.logs());
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    assert.equal(response.headers.get('location'), '/api/auth/login?return=%2Fmore');
   } finally {
     await walled.stop();
   }

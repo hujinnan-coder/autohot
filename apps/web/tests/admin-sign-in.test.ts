@@ -2,7 +2,9 @@
 // - a wrong password signs nobody in, and the page says so without opening the admin;
 // - on a phone, where the sidebar with the account is hidden, there is no way out, or the way out cannot be
 //   reached and used from a keyboard;
-// - signing out leaves the session in place, so the admin's pages stay open.
+// - signing out leaves the session in place, so the admin's pages stay open;
+// - a tap on the "我的" tab, which answers the admin only, ends on the site's 404 instead of the sign-in page,
+//   or signing in from it does not return to the page.
 import assert from "node:assert/strict";
 import { after, test, type TestContext } from "node:test";
 import { chromium, webkit, type Browser } from "@playwright/test";
@@ -17,8 +19,8 @@ const OUT = "退出登录";
 /** The admin's API as far as signing in and out goes: the session is the cookie, and nothing else is kept. */
 const api = () => fakeApi(async (url, res, req) => {
   const signedIn = req.headers.cookie?.includes(COOKIE) ?? false;
-  const signInPage = (error?: string) => `/admin/login?${new URLSearchParams({ return: HOME, ...(error ? { error } : {}) })}`;
-  if (url.pathname === "/api/auth/login") { res.statusCode = 302; res.setHeader("Location", signInPage()); res.end(); return; }
+  const signInPage = (returnTo: string | null = HOME, error?: string) => `/admin/login?${new URLSearchParams({ return: returnTo ?? HOME, ...(error ? { error } : {}) })}`;
+  if (url.pathname === "/api/auth/login") { res.statusCode = 302; res.setHeader("Location", signInPage(url.searchParams.get("return"))); res.end(); return; }
   if (url.pathname === "/api/auth/options") return { password: true };
   if (url.pathname === "/api/auth/password" && req.method === "POST") {
     let body = "";
@@ -26,7 +28,7 @@ const api = () => fakeApi(async (url, res, req) => {
     const right = new URLSearchParams(body).get("password") === PASSWORD;
     res.statusCode = 303;
     if (right) res.setHeader("Set-Cookie", `${COOKIE}; Path=/; HttpOnly; SameSite=Lax`);
-    res.setHeader("Location", right ? HOME : signInPage("wrong"));
+    res.setHeader("Location", right ? (new URLSearchParams(body).get("return") ?? HOME) : signInPage(new URLSearchParams(body).get("return"), "wrong"));
     res.end();
     return;
   }
@@ -135,3 +137,22 @@ for (const [device, launch, phone, engine] of DEVICES) {
     }
   });
 }
+
+test('a tap on "我的" takes a visitor to the sign-in page, and signing in returns to it', { skip: !ADMIN && "this site has no admin pages" }, async () => {
+  const browser = await chromium.launch();
+  const web = await startWebServer(api());
+  servers.push(web);
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const page = await context.newPage();
+    await page.goto(`${web.origin}/`, { waitUntil: "networkidle" });
+    await page.getByRole("navigation", { name: "底部导航" }).getByRole("link", { name: "我的" }).tap();
+    await page.waitForURL(/\/admin\/login\?return=%2Fmore$/, { waitUntil: "networkidle" });
+    await signIn(page, PASSWORD, /\/more$/);
+    // The page's own row: the hidden sidebar's entry of the same name does not count.
+    await page.locator("main").getByRole("link", { name: "收藏" }).waitFor({ state: "visible" });
+    assert.equal(new URL(page.url()).pathname, "/more");
+  } finally {
+    await browser.close();
+  }
+});
