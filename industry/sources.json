@@ -5245,7 +5245,8 @@
         },
         "ingestNoiseFilter": {
           "dropMarkersTitleOnly": [
-            "汽车早报"
+            "汽车早报",
+            "一周新车盘点"
           ],
           "dropMarkers": [
             "汽车晚报"
