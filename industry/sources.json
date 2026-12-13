@@ -3354,7 +3354,13 @@
       "kind": "mp_account",
       "config": {
         "ghid": "gh_0e34ec8fea29",
-        "nickname": "汽车纵横AutoReview"
+        "nickname": "汽车纵横AutoReview",
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "新能源汽车周报",
+            "智能网联汽车周报"
+          ]
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -35238,6 +35244,13 @@
           "maxFetches": 10,
           "publishedAtRegex": "actime',\\s*'(20\\d{2}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2})",
           "publishedAtAuthoritative": true
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "AI周报",
+            "科技周报",
+            "IPO周报"
+          ]
         }
       },
       "tier": "T2",
