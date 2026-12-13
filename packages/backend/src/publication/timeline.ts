@@ -139,33 +139,43 @@ export function groupCards(members: readonly (GroupMember & { storyPress?: boole
 }
 
 /**
- * The press-reported-earlier mark per member (rules.ts seatCandidates), from one aggregate over the
- * stories involved: each story's earliest public non-Weibo reading, no per-row EXISTS (a story-level
- * press check over every row once took 12 seconds of cold home requests).
+ * Each story the relation `asked` names (a column story_id): its earliest public, eligible non-Weibo reading,
+ * as one aggregate with no per-row EXISTS (a story-level press check over every row once took 12 seconds of
+ * cold home requests).
  *
  * Each story's readings are read through its facts, by key. Left to choose for itself, the planner at
  * production size reads every publication that has a fact instead (26,000 index entries for a site of
  * 3,000 selected reports), whatever how few stories are asked for; the lateral join keeps it to those.
+ * A page's representatives come with their reading (loadTimeline); the window's rows are read without it,
+ * and their stories are asked for afterwards (attachStoryPress): over the many rows a window can hold,
+ * reading it in the same statement cost more than the reading it saved.
  */
+function storyFirstPress() {
+  return sql`SELECT asked.story_id, min(p.timeline_at) AS first_at
+    FROM asked CROSS JOIN LATERAL (
+      SELECT p.timeline_at FROM facts f JOIN publications p ON p.fact_id = f.id
+      WHERE f.story_id = asked.story_id AND p.channel <> 'weibo' AND p.visibility = 'public' AND p.eligible
+      OFFSET 0
+    ) p
+    GROUP BY asked.story_id`;
+}
+
+/** The press-reported-earlier mark of a report (rules.ts seatCandidates): its story was read by the press before it. Null `firstAt`: the story has no reading. */
+function storyPress<T extends { story_id: number | null; timeline_at: Date }>(row: T, firstAt: Date | null) {
+  return row.story_id !== null && firstAt !== null && firstAt.getTime() < row.timeline_at.getTime();
+}
+
+/** The press-reported-earlier mark per member, read afterwards for rows that came without it. */
 async function attachStoryPress<T extends { story_id: number | null; timeline_at: Date; channel: string }>(members: readonly T[]): Promise<(T & { storyPress: boolean })[]> {
   const storyIds = [...new Set(members.map((m) => m.story_id).filter((id): id is number => id !== null))];
-  const firstMedia = new Map<number, number>();
+  const firstMedia = new Map<number, Date>();
   if (storyIds.length) {
     const rows = await sql<{ story_id: number; first_at: Date }[]>`
-      SELECT s.story_id, min(p.timeline_at) AS first_at
-      FROM unnest(${sql.array(storyIds)}::bigint[]) AS s(story_id)
-      CROSS JOIN LATERAL (
-        SELECT p.timeline_at FROM facts f JOIN publications p ON p.fact_id = f.id
-        WHERE f.story_id = s.story_id AND p.channel <> 'weibo' AND p.visibility = 'public' AND p.eligible
-        OFFSET 0
-      ) p
-      GROUP BY s.story_id`;
-    for (const r of rows) firstMedia.set(r.story_id, r.first_at.getTime());
+      WITH asked AS MATERIALIZED (SELECT unnest(${sql.array(storyIds)}::bigint[]) AS story_id)
+      ${storyFirstPress()}`;
+    for (const r of rows) firstMedia.set(r.story_id, r.first_at);
   }
-  return members.map((m) => ({
-    ...m,
-    storyPress: m.story_id !== null && (firstMedia.get(m.story_id) ?? Infinity) < m.timeline_at.getTime(),
-  }));
+  return members.map((m) => ({ ...m, storyPress: storyPress(m, m.story_id === null ? null : firstMedia.get(m.story_id) ?? null) }));
 }
 
 /**
@@ -396,21 +406,31 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const factIds = page.filter((g) => g.gk.startsWith("f")).map((g) => Number(g.gk.slice(1)));
 
   // Read only ranking fields for the whole group; bodies, media and translations are hydrated for this page's representatives.
-  type Member = RepresentativeRow & Pick<ItemRow, "id"> & { fact_id: number; channel: string; source_id: string; story_id: number | null };
-  const [members, pool, factRows] = await Promise.all([
+  type Member = RepresentativeRow & Pick<ItemRow, "id"> & { fact_id: number; channel: string; source_id: string; story_id: number | null; storyPress: boolean };
+  type Representative = Omit<Member, "storyPress"> & { press_first_at: Date | null };
+  // The three reads wait on nothing of each other, so they go out together. The representatives' statement reads each
+  // story's earliest reading by the press itself (storyFirstPress): a read on its own for it was one of the three
+  // statements a page waited on one after another whenever its window is still cached (the same filter, page size and
+  // cursor read within five seconds).
+  const [representatives, pool, factRows] = await Promise.all([
     factIds.length
-      ? sql<Member[]>`
-        SELECT p.fact_id, p.article_id AS id, p.body_mode, p.score, p.timeline_at, p.channel, p.source_id, f.story_id, ${REPRESENTATIVE_COLUMNS}
-        FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
-        WHERE p.fact_id IN ${sql(factIds)}
-          AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()}
-          AND ${homeEligibleCondition(window.covered)} ${filterSql(q)}`
-      : Promise.resolve([] as Member[]),
+      ? sql<Representative[]>`
+        WITH representatives AS MATERIALIZED (
+          SELECT p.fact_id, p.article_id AS id, p.article_id, p.body_mode, p.score, p.timeline_at, p.channel, p.source_id, f.story_id, ${REPRESENTATIVE_COLUMNS}
+          FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
+          WHERE p.fact_id IN ${sql(factIds)}
+            AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()}
+            AND ${homeEligibleCondition(window.covered)} ${filterSql(q)}
+        ),
+        asked AS MATERIALIZED (SELECT DISTINCT story_id FROM representatives WHERE story_id IS NOT NULL),
+        press AS MATERIALIZED (${storyFirstPress()})
+        SELECT r.*, pr.first_at AS press_first_at FROM representatives r LEFT JOIN press pr ON pr.story_id = r.story_id`
+      : Promise.resolve([] as Representative[]),
     groupPool(q, now, factIds),
     factIds.length ? sql<{ id: number; public_id: string }[]>`SELECT id, public_id FROM facts WHERE id IN ${sql(factIds)}` : Promise.resolve([] as { id: number; public_id: string }[]),
   ]);
   const factInfo = new Map(factRows.map((f) => [f.id, f]));
-  const withPress = await attachStoryPress(members);
+  const members: Member[] = representatives.map(({ press_first_at, ...m }) => ({ ...m, storyPress: storyPress(m, press_first_at) }));
 
   const planned: Array<{ key: string; anchorAt: string; id: string; group: GroupInfo | null }> = [];
   for (const g of page) {
@@ -419,9 +439,13 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
       continue;
     }
     const factId = Number(g.gk.slice(1));
-    const candidates = members.filter((m) => m.fact_id === factId);
+    // Who holds a card must not depend on the order the rows came back in. At equal times the seat rule keeps it by
+    // article_id in its party, authority and following tracks (holdSeatRepresentative), as the settling does: the rows
+    // come with article_id besides id for that. Its fullest-report track orders by time alone and keeps the first of the
+    // tied rows, so they are put by id first.
+    const candidates = members.filter((m) => m.fact_id === factId).sort((a, b) => a.id.localeCompare(b.id));
     if (!candidates.length) continue;
-    const rep = cardHolder(candidates.map((m) => ({ ...m, storyPress: withPress.find((w) => w.id === m.id)?.storyPress ?? false })));
+    const rep = cardHolder(candidates);
     if (!rep) continue;
     const reports = pool.filter((r) => r.fact_id === factId);
     const repSource = reports.find((r) => r.article_id === rep.id)?.source_id;
