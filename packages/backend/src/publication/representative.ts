@@ -67,7 +67,9 @@ export const speaksWithAuthority = (row: Partial<RepresentativeIdentity> & { sou
  */
 export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): T | null {
   if (rows.length === 0) return null;
-  const byTime = (a: T, b: T) => a.timeline_at.getTime() - b.timeline_at.getTime();
+  // 同秒并列（同账号一次扫描写的两帖）必须有一个确定的胜负，否则结算写库后下次读取
+  // 行序一翻就「漂移」震荡（2026-12-13 fact 12335 实录）：时间并列时按 article_id 定序。
+  const byTime = (a: T, b: T) => a.timeline_at.getTime() - b.timeline_at.getTime() || (a.article_id ?? "").localeCompare(b.article_id ?? "");
   // 当事人 = 官方一手源、owner 匹配的发言者，以及高管/官方号微博（独立源清单，站长 12-01 起的 102 个；
   // 跨主体的清单成员不算——12-05 余岳峰案，subjectMismatch 判负后落到媒体轨）。
   const party = rows.filter((r) => representativePriority(r) === 0 || (isIndependentSelectedSource(r.source_id!) && !subjectMismatch(r))).sort(byTime)[0];

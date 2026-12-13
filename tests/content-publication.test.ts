@@ -184,6 +184,11 @@ test("source tier and event ownership are separate; mentions of an entity do not
   assert.equal(holdSeatRepresentative([bigv, media]), bigv, "an account without a follower count ranks behind one that has it");
   assert.equal(holdSeatRepresentative([outlet, bigv]), outlet, "the authority track is untouched by followings");
   assert.equal(holdSeatRepresentative([org, bigv]), org, "the party track is untouched by followings");
+  // 同秒并列（同账号一次扫描写的两帖）必须定序：按 article_id，与读回的行序无关（fact 12335 震荡实录）。
+  const tieA = { ...bigv, article_id: "a1", author_followers: null };
+  const tieB = { ...bigv, article_id: "b2", author_followers: null };
+  assert.equal(holdSeatRepresentative([tieA, tieB]), tieA, "equal timestamps fall back to the article id");
+  assert.equal(holdSeatRepresentative([tieB, tieA]), tieA, "the tie is settled the same whatever the input order");
 });
 
 test("an entity answers to each of its names, whatever the case or spacing; a sentence naming it is not a name", () => {
