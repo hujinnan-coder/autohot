@@ -569,7 +569,10 @@ async function providerFindings(now: number, open: AlertState): Promise<Finding[
     const unused = scope && !provider(service)?.stops && !(await stepsOnService(service, scope)).length;
     out.push({
       key,
-      level: unused ? "later" : "today",
+      // "now", not "today": a paid line that refuses every call re-pings every four hours until it is
+      // fixed (12-08: SocialData's balance hit zero at 05:00, the single "today" reminder was read at
+      // lunch, and X collection stood still for eight hours).
+      level: unused ? "later" : "now",
       ...(unused ? {} : { owner: true as const }),
       title: unused ? `${providerName(service)} 的旧模型限制尚未验证` : `${providerName(service)} 拒绝调用，需要核对账号或额度`,
       impact: unused ? "当前处理步骤未使用这些受限模型；旧限制仍未验证" : await providerStops(service, scope),
@@ -600,12 +603,16 @@ async function providerFindings(now: number, open: AlertState): Promise<Finding[
 
 const RUNWAY_PREFIX = "provider.runway.";
 const runwayLabel = (accounts: readonly string[]) =>
-  accounts.some((account) => account.includes("MIMO")) ? "Mimo" : "DeepSeek";
+  accounts.some((account) => account.includes("MIMO")) ? "Mimo"
+    : accounts.some((account) => account.includes("SOCIALDATA")) ? "SocialData" : "DeepSeek";
+const runwayService = (name: string) => (name === "Mimo" ? "mimo" : name === "SocialData" ? "socialdata" : "deepseek");
 
 /** Balance runway from the provider-balance snapshots (ops.balances, PROVIDER_BALANCE_ENABLED): warn
  * two days before a prepaid account runs dry, so a top-up has time to happen before calls start
  * failing (12-11: DeepSeek hit zero balance at night; scoring and grouping stood still for 8.5 hours
- * until a manual top-up — the refusal alert only fires once the money is already gone). */
+ * until a manual top-up — the refusal alert only fires once the money is already gone). SocialData's
+ * snapshots are hand-entered rows: it has no balance endpoint, so someone reads the number off
+ * socialdata.tools/app/api-keys after a top-up and a session inserts it (see operations/balances.ts). */
 async function providerRunwayFindings(): Promise<Finding[]> {
   if (!balancesEnabled()) return [];
   const runway = await balanceRunway(7);
@@ -616,9 +623,13 @@ async function providerRunwayFindings(): Promise<Finding[]> {
       level: "today" as const,
       owner: true as const,
       title: `${name} 余额预计 ${entry.daysLeft} 天内用完，记得充值`,
-      impact: `余额用完后评分与归组停摆，网站不再更新（余额 ${entry.balance} ${entry.currency}，近 7 天日均 ${entry.dailySpend !== null ? Math.round(entry.dailySpend * 100) / 100 : "?"} ${entry.currency}）`,
+      impact: name === "SocialData"
+        ? `余额用完后 X（推特）上的新内容收不到（余额 ${entry.balance} ${entry.currency}，近 7 天日均 ${entry.dailySpend !== null ? Math.round(entry.dailySpend * 100) / 100 : "?"} ${entry.currency}）`
+        : `余额用完后评分与归组停摆，网站不再更新（余额 ${entry.balance} ${entry.currency}，近 7 天日均 ${entry.dailySpend !== null ? Math.round(entry.dailySpend * 100) / 100 : "?"} ${entry.currency}）`,
       heals: "充值后自动恢复；恢复前已有的调用失败也会自动接续",
-      action: `去 ${providerConsole(name === "Mimo" ? "mimo" : "deepseek")} 充值；充完让 AI 核实调用已恢复`,
+      action: name === "SocialData"
+        ? `去 ${providerConsole("socialdata")}充值；充值后把新余额告诉 AI，让它补一行 provider_balances（service=socialdata），预估才准`
+        : `去 ${providerConsole(runwayService(name))} 充值；充完让 AI 核实调用已恢复`,
       detail: `账户 ${entry.accounts.join("、")}`,
     };
   });

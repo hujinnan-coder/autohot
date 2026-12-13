@@ -10,6 +10,10 @@ const ACCOUNTS = [
   { service: "deepseek", account: "DEEPSEEK_API_KEY", base: "DEEPSEEK_BASE_URL", path: "/user/balance" },
   { service: "deepseek", account: "LLM_API_KEY", base: "LLM_BASE_URL", path: "/user/balance" },
   { service: "mimo", account: "XIAOMI_MIMO_API_KEY", base: "XIAOMI_MIMO_BASE_URL", path: "/v1/platform/balance" },
+  // SocialData has no balance endpoint (an empty balance answers HTTP 402): its row is entered by hand
+  // into provider_balances whenever the balance is read off socialdata.tools/app/api-keys, and the
+  // runway alert treats it like a fetched snapshot (12-08: the balance sat at zero for eight hours).
+  { service: "socialdata", account: "SOCIALDATA_API_KEY" },
 ];
 
 // Update the calendar each November when the next year's official schedule is published.
@@ -38,6 +42,8 @@ export const balancesEnabled = () => process.env.PROVIDER_BALANCE_ENABLED === "t
 
 export async function fetchProviderBalances() {
   const results = await Promise.all(ACCOUNTS.map(async ({ service, account, base, path }) => {
+    // Accounts without a balance endpoint (socialdata) only carry hand-entered snapshot rows.
+    if (!base || !path) return null;
     try {
       const apiKey = credential("models", account);
       const baseUrl = credential("models", base);
@@ -255,7 +261,13 @@ export async function balanceRunway(
     const snapshot = snapshots.find((row) => group.some(({ service, account }) => row.service === service && row.account === account));
     if (!snapshot) continue;
     const accounts = group.map(({ account }) => account);
-    const services = new Set(Object.values(MODELS).filter(({ apiKeyEnv }) => accounts.includes(apiKeyEnv)).map(({ service }) => service));
+    // Accounts that are not model keys price their own service (socialdata, per request), so the
+    // spend loop has to see that service even though no MODELS entry carries the account.
+    const services = new Set([
+      ...Object.values(MODELS).filter(({ apiKeyEnv }) => accounts.includes(apiKeyEnv)).map(({ service }) => service),
+      ...ACCOUNTS.filter(({ account }) => accounts.includes(account)
+        && !Object.values(MODELS).some(({ apiKeyEnv }) => apiKeyEnv === account)).map(({ service }) => service),
+    ]);
     const activeDays = new Set<string>();
     let total = 0;
     let currencyMismatch = false;

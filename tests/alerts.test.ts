@@ -1153,3 +1153,32 @@ test("provider runway warns two days before a prepaid balance runs dry", async (
     await sql`DELETE FROM receipts WHERE id = ${receipt!.id}`;
   }
 });
+
+test("a hand-entered SocialData snapshot joins the runway like a fetched one", async () => {
+  const balanceFlag = process.env.PROVIDER_BALANCE_ENABLED;
+  process.env.PROVIDER_BALANCE_ENABLED = "true";
+  const prefix = `runway-sd-${T}`;
+  const [receipt] = await sql`INSERT INTO receipts (logical_key, service, purpose, status, created_at)
+    VALUES (${prefix}, 'socialdata', 'x_search', 'completed', now() - interval '2 days') RETURNING id`;
+  // Active on three of the last seven days at $0.20 a day; the hand-entered snapshot leaves $0.20.
+  for (const [attempt, daysAgo] of [[1, 1], [2, 3], [3, 5]] as const) {
+    await sql`INSERT INTO receipt_attempts (receipt_id, service, attempt, status, origin, started_at, cost, cost_basis, currency)
+      VALUES (${receipt!.id}, 'socialdata', ${attempt}, 'received', 'live', now() - ${daysAgo} * interval '1 day', 0.20, 'estimated', 'USD')`;
+  }
+  await sql`INSERT INTO provider_balances (service, account, currency, balance, granted, topped_up, is_available, raw)
+    VALUES ('socialdata', 'SOCIALDATA_API_KEY', 'USD', 0.20, NULL, NULL, true, '{"source":"manual"}'::jsonb)`;
+  try {
+    const warned = (await collectFindings()).find((f) => f.key.startsWith("provider.runway."));
+    assert.ok(warned, "$0.20 at $0.20 a day leaves a single day of runway");
+    assert.ok(warned!.title.includes("SocialData"));
+    assert.match(warned!.impact!, /X（推特）/);
+    // A hand-entered snapshot is a fetched snapshot to the runway; a comfortable balance does not warn.
+    await sql`UPDATE provider_balances SET balance = 50 WHERE account = 'SOCIALDATA_API_KEY'`;
+    assert.equal((await collectFindings()).some((f) => f.key.startsWith("provider.runway.")), false);
+  } finally {
+    if (balanceFlag === undefined) delete process.env.PROVIDER_BALANCE_ENABLED; else process.env.PROVIDER_BALANCE_ENABLED = balanceFlag;
+    await sql`DELETE FROM provider_balances WHERE account = 'SOCIALDATA_API_KEY'`;
+    await sql`DELETE FROM receipt_attempts WHERE receipt_id = ${receipt!.id}`;
+    await sql`DELETE FROM receipts WHERE id = ${receipt!.id}`;
+  }
+});
