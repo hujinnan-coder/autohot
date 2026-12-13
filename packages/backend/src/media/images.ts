@@ -13,6 +13,7 @@ import { X_VIDEO_MODE } from "./imgproxy.ts";
 import { isXVideoUrl } from "../lib/video-url.ts";
 import { luma, ssim } from "./similarity.ts";
 import { recordUpstream, upstreamAllowed } from "./upstream.ts";
+import { withImageSlot } from "./gate.ts";
 
 const CACHE_DIR = path.join(config.dataDir, "imgcache");
 const ORIGINAL_TTL_MS = 60_000;
@@ -250,10 +251,10 @@ export async function convertAnimated(url: string, mode: string): Promise<number
   const frames = meta.pages ?? 1;
   if (!meta.width || !meta.pageHeight || meta.width * meta.pageHeight * frames > ANIMATION_MAX_PIXELS) return 0;
   const width = IMAGE_WIDTHS[mode as keyof typeof IMAGE_WIDTHS] ?? 1600;
-  const webp = await sharp(body, { animated: true, limitInputPixels: ANIMATION_MAX_PIXELS })
+  const webp = await withImageSlot(() => sharp(body, { animated: true, limitInputPixels: ANIMATION_MAX_PIXELS })
     .resize({ width, withoutEnlargement: true })
     .webp({ quality: 80, effort: 4, loop: meta.loop ?? 0, ...(meta.delay ? { delay: meta.delay } : {}) })
-    .toBuffer().catch(() => null);
+    .toBuffer().catch(() => null));
   if (!webp || webp.length > body.length * 0.85) {
     // Preparation finished, but this GIF cannot be converted or the original is smaller.
     // Keep it normally cached instead of repeatedly queueing the same immutable source.
@@ -297,7 +298,12 @@ export async function convertAvif(url: string, mode: string): Promise<number> {
   if (!rendition.pendingAnimation && (rendition.type === "image/jpeg" || rendition.type === "image/webp")) {
     const res = await original(url);
     const still = await stillRendition(res.body, res.headers.get("content-type") ?? "", mode, true);
-    if (!("kept" in still) && (await still.image.clone().stats()).isOpaque) avif = await sharpAvif(still.image, rendition.body);
+    if (!("kept" in still)) {
+      avif = await withImageSlot(async () => {
+        if (!(await still.image.clone().stats()).isOpaque) return null;
+        return sharpAvif(still.image, rendition.body);
+      });
+    }
   }
   await mkdir(path.dirname(file), { recursive: true });
   if (!avif) {
@@ -367,21 +373,23 @@ async function stillRendition(body: Buffer, upstreamType: string, mode: string, 
   return { image, type, ico: Boolean(ico), avatar };
 }
 
-async function encodeImage(body: Buffer, upstreamType: string, mode: string, vectors: boolean): Promise<{ body: Buffer; type: string }> {
-  const still = await stillRendition(body, upstreamType, mode, vectors);
-  if ("kept" in still) return still.kept;
-  const { image, type, ico, avatar } = still;
-  // Screenshots and transparent PNGs benefit most from modern encoding. Already lossy JPEGs
-  // measured larger at WebP 88, so retain their established encoder/quality instead of growing them.
-  if (ico || type === "image/png" || type === "image/svg+xml") {
-    const webp = await image.webp({ quality: 88, alphaQuality: 100, smartSubsample: true, effort: 4 }).toBuffer();
-    // SVG is compressed as text in transit. Rasterizing a compact transfer would add bytes even
-    // when its uncompressed file is larger; retain its sharp vector representation in that case.
-    if (vectors && type === "image/svg+xml" && !avatar && webp.length >= brotliCompressSync(body, {
-      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 },
-    }).length) return { body, type };
-    return { body: webp, type: "image/webp" };
-  }
-  if (type === "image/webp") return { body: await image.webp({ quality: 82 }).toBuffer(), type };
-  return { body: await image.jpeg({ quality: 82, mozjpeg: true }).toBuffer(), type: "image/jpeg" };
+function encodeImage(body: Buffer, upstreamType: string, mode: string, vectors: boolean): Promise<{ body: Buffer; type: string }> {
+  return withImageSlot(async () => {
+    const still = await stillRendition(body, upstreamType, mode, vectors);
+    if ("kept" in still) return still.kept;
+    const { image, type, ico, avatar } = still;
+    // Screenshots and transparent PNGs benefit most from modern encoding. Already lossy JPEGs
+    // measured larger at WebP 88, so retain their established encoder/quality instead of growing them.
+    if (ico || type === "image/png" || type === "image/svg+xml") {
+      const webp = await image.webp({ quality: 88, alphaQuality: 100, smartSubsample: true, effort: 4 }).toBuffer();
+      // SVG is compressed as text in transit. Rasterizing a compact transfer would add bytes even
+      // when its uncompressed file is larger; retain its sharp vector representation in that case.
+      if (vectors && type === "image/svg+xml" && !avatar && webp.length >= brotliCompressSync(body, {
+        params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 },
+      }).length) return { body, type };
+      return { body: webp, type: "image/webp" };
+    }
+    if (type === "image/webp") return { body: await image.webp({ quality: 82 }).toBuffer(), type };
+    return { body: await image.jpeg({ quality: 82, mozjpeg: true }).toBuffer(), type: "image/jpeg" };
+  });
 }

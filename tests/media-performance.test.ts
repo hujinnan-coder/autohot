@@ -1,10 +1,11 @@
-import "./setup.ts";
+import { gate } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createServer } from "node:http";
 import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
+import { setImmediate } from "node:timers/promises";
 import path from "node:path";
 import sharp from "sharp";
 import type { ItemRow } from "@aihot/backend/publication/items";
@@ -235,6 +236,35 @@ test("site media exposes responsive previews and full lightboxes while RSS retai
   const single = xView(row, true)!.media;
   assert.equal(single.length, 1);
   assert.ok(single[0]!.url.includes("mode=thumb"));
+});
+
+test("the image gate runs at most two tasks, in arrival order, and releases a failed task's slot", async () => {
+  const { withImageSlot } = await import("@aihot/backend/media/gate");
+  const second = gate();
+  const failure = new Error("image task failed");
+  const finished: number[] = [];
+  let active = 0;
+  let peak = 0;
+  const jobs = Array.from({ length: 6 }, (_, index) => withImageSlot(async () => {
+    active++;
+    peak = Math.max(peak, active);
+    try {
+      if (index === 1) await second.promise;
+      else await setImmediate();
+      if (index === 0) throw failure;
+    } finally {
+      active--;
+      finished.push(index);
+    }
+  }));
+
+  await assert.rejects(jobs[0]!, failure);
+  const activeAfterFailure = active;
+  second.open();
+  await Promise.all(jobs.slice(1));
+  assert.ok(peak <= 2, `peak concurrency was ${peak}`);
+  assert.deepEqual(finished, [0, 1, 2, 3, 4, 5]);
+  assert.equal(activeAfterFailure, 2, "the next task starts while the second task still holds its slot");
 });
 
 test("concurrent cold OG and poster requests all succeed with identical cached bytes", async () => {

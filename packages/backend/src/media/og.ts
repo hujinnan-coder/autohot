@@ -8,6 +8,7 @@ import satori from "satori";
 import sharp from "sharp";
 import { config, REPO_ROOT } from "../config.ts";
 import { SITE } from "@aihot/site";
+import { withImageSlot } from "./gate.ts";
 
 export const OG_TEMPLATE_VERSION = "og-2026-11-28.3";
 const WIDTH = 1200;
@@ -174,8 +175,10 @@ async function render(file: string, size: { width: number; height: number }, tre
   } catch {
     // not cached yet
   }
-  const svg = await satori(await tree() as never, { ...size, fonts: await fonts() });
-  const png = await sharp(Buffer.from(svg)).png(OG_PNG).toBuffer();
+  const png = await withImageSlot(async () => {
+    const svg = await satori(await tree() as never, { ...size, fonts: await fonts() });
+    return sharp(Buffer.from(svg)).png(OG_PNG).toBuffer();
+  });
   await mkdir(CACHE_DIR, { recursive: true });
   const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(tmp, png);
