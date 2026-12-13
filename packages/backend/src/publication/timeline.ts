@@ -106,7 +106,7 @@ function memberCondition(q: TimelineQuery, now: Date, coveredFactIds: readonly n
 
 /** What the timeline groups a selected report by (selectedMembers' columns); `p` publications, `s` sources, `f` the report's fact. */
 function memberColumns() {
-  return sql`p.article_id AS id, p.sort_at, p.timeline_at, p.body_mode, p.score, p.channel, p.source_id, f.story_id,
+  return sql`p.article_id, p.article_id AS id, p.sort_at, p.timeline_at, p.body_mode, p.score, p.channel, p.source_id, f.story_id,
     CASE WHEN p.fact_id IS NOT NULL AND ${ownFactEvidenceCondition()}
       THEN 'f' || p.fact_id::text ELSE 'a' || p.article_id END AS gk,
     ${REPRESENTATIVE_COLUMNS}`;

@@ -180,6 +180,12 @@ test("source tier and event ownership are separate; mentions of an entity do not
   const fullLate = { ...confirmed, article_id: "art-f", timeline_at: new Date(now.getTime() + 60_000) };
   assert.equal(holdSeatRepresentative([fullLate, fullEarly]), fullLate, "within the fuller track the later report still wins on time");
   assert.equal(holdSeatRepresentative([fullEarly, fullLate]), fullLate, "…whichever order the rows come in");
+  // 查询漏了编号或历史行没有编号时，比较器拿不到可比较的并列键：回退为保持输入行序的先者
+  //（与改动前一致，不该抛错也不该翻面）。
+  const noIdA = { ...confirmed, timeline_at: now };
+  const noIdB = { ...confirmed, timeline_at: now };
+  assert.equal(holdSeatRepresentative([noIdA, noIdB]), noIdA, "without article ids the first row still wins the tie");
+  assert.equal(holdSeatRepresentative([noIdB, noIdA]), noIdB, "…and the fallback keeps following the input order");
   // 兜底轨（剩余普通报道）里粉丝多的账号拿卡：KOL、大V 替代小卡拉米（站长 2026-12-13）。
   // 没有粉丝数的（历史条目、普通媒体）排在有数的后面，同数按发布早；当事人与权威两轨不受影响。
   const nobody = { ...scoop, author_followers: 20_000 };
