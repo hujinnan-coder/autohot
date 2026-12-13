@@ -2400,7 +2400,9 @@
         "产销数据"
       ],
       "site_fulltext": true,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "站点 12-11 起整站下线改版（页面标题「即将上线」），连续抓取失败无法工作；网站恢复后重新启用（12-13 修复日报跟进项时停用）"
     },
     {
       "id": "web-nea-news",
@@ -40445,7 +40447,9 @@
       ],
       "site_fulltext": false,
       "participation_mode": "editorial",
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "站点 12-11 起整站下线改版（页面标题「即将上线」），连续抓取失败无法工作；网站恢复后重新启用（12-13 修复日报跟进项时停用）"
     },
     {
       "id": "web-cpca-policy",
