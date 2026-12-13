@@ -52,7 +52,7 @@ export default function ModuleAdminLayout({ loaderData }: { loaderData: { name: 
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur lg:hidden">
-          <div className="flex items-center gap-2 pl-4 pr-2">
+          <div className="flex flex-wrap items-center gap-2 pl-4 pr-2">
             {brand}
             <Link to="/" className="ml-auto inline-flex min-h-11 items-center px-2 text-[13px] text-ink-3">{back}</Link>
             {/* Phones have no sidebar: the account button at the end of the bar is the way out. */}

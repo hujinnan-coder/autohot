@@ -190,7 +190,7 @@ export default function Traffic({ loaderData }: { loaderData: Data }) {
       ) : tab === "overview" ? (
         <>
           <Figures live={live} />
-          <div className="mb-3 grid gap-3 lg:grid-cols-2">
+          <div className="mb-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
             <Card title="今天按小时" right={<span>浏览量</span>}>
               <Bars name="今天每小时的浏览量" bars={Array.from({ length: 24 }, (_, hour) => {
                 const h = byHour.get(hour);
@@ -218,17 +218,17 @@ export default function Traffic({ loaderData }: { loaderData: Data }) {
               label: d.day.slice(5), value: d.pv, readers: d.uv, hint: `${dayLabel(d.day)}：浏览 ${num(d.pv)}，读者 ${num(d.uv)}，访问 ${num(d.sessions)}`,
             }))} />
           </Card>
-          <div className="mt-3 grid gap-3 lg:grid-cols-3">
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
             <Openings live={live} />
             <RankList title="今天读得最多的页面" rows={pages?.pages ?? []} total={pages?.total} show={8} href={(row) => row.key} />
             <RankList title="今天的访问从哪里来" rows={sources?.groups ?? []} metric="sessions" total={sources?.groups.reduce((n, g) => n + g.sessions, 0)} show={8} />
           </div>
-          <div className="mt-3 grid gap-3 lg:grid-cols-3">
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
             <RankList title={`近 ${range} 天读得最多的页面`} rows={live.top} note="读者数按天相加，同一个人跨天算两位。" href={(row) => row.key} />
             <RankList title={`近 ${range} 天的访问从哪里来`} rows={live.sources} metric="sessions" total={live.sources.reduce((n, g) => n + g.sessions, 0)} note="每次访问算在它第一页的来源上。" />
             <RankList title={`近 ${range} 天的站内搜索`} rows={live.search} note="读者在本站搜了什么。" />
           </div>
-          <div className="mt-3 grid gap-3 lg:grid-cols-3">
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
             <div className="lg:col-span-2">
               <Card title="读者地图">
                 <ChinaMap rows={live.places.regions} />
@@ -237,7 +237,7 @@ export default function Traffic({ loaderData }: { loaderData: Data }) {
             <RankList title={`近 ${range} 天的读者在哪些省份`} rows={live.places.regions} metric="uv" total={live.places.regions.reduce((n, r) => n + r.uv, 0)} show={8}
               note="按读者网络地址的归属地算。读者数按天相加，同一个人跨天算两位。" />
           </div>
-          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
             <RankList title={`近 ${range} 天的读者在哪些城市`} rows={live.places.cities} metric="uv" total={live.places.cities.reduce((n, r) => n + r.uv, 0)} show={8} note="查不到城市的读者记为未知。" />
             <RankList title={`近 ${range} 天的运营商与云`} rows={live.places.networks} metric="uv" total={live.places.networks.reduce((n, r) => n + r.uv, 0)} show={8} note="来自云厂商的“读者”，多半是机房里的程序。" />
           </div>

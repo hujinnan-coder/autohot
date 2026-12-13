@@ -14,7 +14,7 @@ const REFUSED: Readonly<Record<string, string>> = {
   rate: "发得太频繁", origin: "不是本站页面发出", bot: "程序或爬虫", shape: "格式不对", path: "不是本站的页面", dup: "重复上报", overflow: "排队已满",
 };
 
-const GRID = "grid gap-3 lg:grid-cols-2";
+const GRID = "grid grid-cols-1 gap-3 lg:grid-cols-2";
 
 interface RankProps {
   title: ReactNode;
@@ -42,7 +42,7 @@ export function RankList({ title, right, rows, metric = "pv", total, note, href,
       {!shown.length ? <Empty>还没有数据</Empty> : (
         <ol className="divide-y divide-line/70">
           {shown.map((r, i) => (
-            <li key={r.key} className="flex items-center gap-3 py-2">
+            <li key={r.key} className="flex items-center gap-2 py-2 sm:gap-3">
               <span className="num w-4 shrink-0 text-[12px] text-ink-4">{i + 1}</span>
               <span className="min-w-0 flex-1">
                 {href?.(r)
@@ -104,7 +104,8 @@ export function PagesPanel({ data, onOpen }: { data: TrafficPages; onOpen: (path
 export function SourcesPanel({ data }: { data: TrafficSources }) {
   const visits = data.groups.reduce((n, g) => n + g.sessions, 0);
   // Visits are counted; beside each, how many pages those visits read.
-  const pages = (r: TrafficRow) => <span className="num shrink-0 text-[12px] text-ink-4">{num(r.pv)} 次浏览</span>;
+  // 「N 次浏览」在竖折外屏（360px 以下）收起：行里三个数塞不下，数字列仍在。
+  const pages = (r: TrafficRow) => <span className="num hidden min-[360px]:inline shrink-0 text-[12px] text-ink-4">{num(r.pv)} 次浏览</span>;
   const read = data.views.reduce((n, v) => n + v.pv, 0);
   return (
     <div className={GRID}>
@@ -123,7 +124,7 @@ export function AudiencePanel({ data }: { data: TrafficAudience }) {
   const total = data.devices.reduce((n, r) => n + r.pv, 0);
   const list = (title: string, rows: TrafficRow[], note?: string) => <RankList key={title} title={title} rows={rows} total={total} show={8} note={note} />;
   return (
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
       {list("设备", data.devices)}
       {list("浏览器", data.browsers)}
       {list("浏览器版本", data.versions, "还要照顾多老的浏览器，看这里。")}
@@ -155,7 +156,7 @@ export function ApiPanel({ data }: { data: TrafficApi }) {
       <Card title="按天" right={<span>接口请求</span>}>
         <Bars name="接口请求" bars={data.series.map((s) => ({ label: s.at.slice(5), value: s.hits, hint: `${dayLabel(s.at)}：${num(s.hits)} 次` }))} />
       </Card>
-      <div className="grid gap-3 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <RankList title="按出口" rows={data.exits} total={data.hits} />
         <RankList title="谁来读的" rows={data.clients} total={data.hits} />
         <RankList title="怎么回答的" rows={data.statuses} total={data.hits} note="429 是被限流，5xx 是本站出错。" />
@@ -200,7 +201,7 @@ export function StatusCard({ status }: { status: TrafficStatus }) {
   return (
     <details className="rounded-panel bg-surface ring-1 ring-line">
       <summary className="cursor-pointer select-none px-4 py-3 text-[14px] font-semibold text-ink">采集状态与口径</summary>
-      <div className="grid gap-4 border-t border-line p-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 border-t border-line p-4 lg:grid-cols-2">
         <KV items={[
           ["从哪天起有数据", status.firstDay ? dayLabel(status.firstDay) : "还没有收到上报"],
           ["原始上报", `保留 ${status.rawDays} 天，之后只留每天的计数；不进备份`],
