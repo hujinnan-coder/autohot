@@ -261,6 +261,38 @@ test("without added fonts, share images and posters keep their cache keys", { sk
   assert.equal(posterEtag(poster), createHash("sha256").update(POSTER_TEMPLATE_VERSION).update(JSON.stringify(poster)).digest("hex").slice(0, 24));
 });
 
+// The SC subsets carry GB2312 and basic Latin only, so a German "TÜV SÜD" headline from SlashGear drew
+// missing-glyph boxes (the pinyin ü was the one survivor). The added Noto Sans files must supply those
+// outlines at both weights, and their names enter the share-image cache key so drawn-before images are
+// redrawn with the letters instead of keeping the boxed bytes.
+test("accented Latin in share images is drawn by the added fonts, at both weights, under new cache keys", async () => {
+  const { h } = await import("@aihot/backend/media/og");
+  const { REPO_ROOT } = await import("@aihot/backend/config");
+  const satori = (await import("satori")).default;
+  const dir = path.join(REPO_ROOT, "assets/og-fonts");
+  const stack = async (weight: 400 | 700) => {
+    const sc = { name: "Noto Sans SC", data: await readFile(path.join(dir, `noto-sans-sc-${weight}.ttf`)), weight, style: "normal" as const };
+    const latin = { name: "noto-sans", data: await readFile(path.join(dir, `noto-sans-${weight}.ttf`)), weight, style: "normal" as const };
+    return { scOnly: [sc], site: [sc, latin], latinOnly: [latin] };
+  };
+  const outlines = async (text: string, weight: 400 | 700, fonts: { name: string; data: Buffer; weight: 400 | 700; style: "normal" }[]) =>
+    [...(await satori(h("div", { width: 300, height: 120, display: "flex", fontSize: 80, fontWeight: weight, color: "#ffffff", backgroundColor: "#000000", fontFamily: "Noto Sans SC" }, text) as never, { width: 300, height: 120, fonts: fonts as never })).matchAll(/<path[^>]* d="([^"]+)"/g)]
+      .map((match) => match[1]!)
+      .sort()
+      .join("|");
+  for (const weight of [400, 700] as const) {
+    const { scOnly, site, latinOnly } = await stack(weight);
+    for (const letter of ["Ü", "ß", "É"]) {
+      const [alone, drawn, latin] = await Promise.all([outlines(letter, weight, scOnly), outlines(letter, weight, site), outlines(letter, weight, latinOnly)]);
+      assert.notEqual(drawn, alone, `the SC subset alone has no ${letter} outline (weight ${weight})`);
+      assert.equal(drawn, latin, `${letter} at weight ${weight} must come from the added font, not a missing-glyph box`);
+    }
+  }
+  assert.ok(FALLBACK_FONTS.includes("noto-sans-400.ttf") && FALLBACK_FONTS.includes("noto-sans-700.ttf"), "the added Latin files are part of the font list");
+  const card = { kicker: SITE.name, title: "TÜV SÜD 车辆检测报告", subtitle: null };
+  assert.notEqual(ogEtag(card), createHash("sha256").update(OG_TEMPLATE_VERSION).update(JSON.stringify(card)).digest("hex").slice(0, 24), "cards drawn before the font was added render again");
+});
+
 test("successive responsive candidates reuse the completed original download", async () => {
   const before = imageHits;
   const url = `${base}/successive`;

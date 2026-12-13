@@ -9,3 +9,13 @@
 
 OFL 允许嵌入、子集化与再分发，要求保留版权与许可声明（本文件即为此）。子集化字体
 不得单独售卖，可随软件/产品自由分发。完整 OFL 全文见上方链接。
+
+---
+
+noto-sans-400.ttf 与 noto-sans-700.ttf 是 Noto Sans（拉丁、希腊、西里尔）的完整常规体与粗体，
+补 SC 子集没有的带变音符拉丁字母（TÜV、É、ß 这类；机制见 docs/customize.md「分享图的字体」）。
+
+原字体：Noto Sans
+版权：Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+许可：SIL Open Font License, Version 1.1 (OFL-1.1)，https://scripts.sil.org/OFL
+来源：https://notofonts.github.io/latin-greek-cyrillic/fonts/NotoSans/hinted/ttf/
