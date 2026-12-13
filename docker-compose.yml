@@ -75,7 +75,11 @@ services:
     deploy:
       resources:
         limits:
-          memory: 768m
+          # Measured, not guessed: image resizing leaves libvips/glibc memory outside V8's account
+          # (12-12 sampling: ~370 MiB after 10 h against a 159 MiB heap), and the 768 m group is what
+          # the kernel killed twice. 1 g plus the image concurrency gate keeps a wave of uncached
+          # images inside the limit.
+          memory: 1g
 
   worker:
     <<: *backend
