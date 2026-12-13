@@ -298,7 +298,8 @@ export default function FeedbackPage() {
                 </span>
               </button>
             )}
-            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" aria-label="添加截图" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
+            {/* Out of the Tab order: the button above opens it, and a focused box that is not on screen shows nothing. */}
+            <input ref={fileRef} type="file" tabIndex={-1} accept="image/png,image/jpeg,image/webp" aria-label="添加截图" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
           </div>
 
           <Presence show={state.kind === "error"} enter="anim-notice-in" exit="anim-fade-out" duration={160}>
