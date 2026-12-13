@@ -1,5 +1,5 @@
-// Daily housekeeping: expired leases, old run history, events the hub took, feedback screenshots left behind and derived caches,
-// and the site's modules' own periods (their server.ts retention). Paid receipts keep their rows, amounts and usage — the ledger
+// Daily housekeeping: expired leases, old run history, events the hub took, feedback screenshots left behind, derived
+// caches and Content-Security-Policy reports, and the site's modules' own periods (their server.ts retention). Paid receipts keep their rows, amounts and usage — the ledger
 // the cost views read; 30-day-idle received/completed receipts' bodies leave and are marked bodies_pruned so the next
 // request buys again instead of reusing emptiness (providers/receipts.ts: pruneReceiptBodies). Attempt rows are not
 // touched: the cost views estimate from usage and the refusal alerts read the last error. Embedding
@@ -8,6 +8,7 @@ import { readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { config } from "../config.ts";
 import { sql } from "../db.ts";
+import { pruneCspReports } from "./csp.ts";
 import { expireFeedbackBans, pruneFeedbackSubmissionState, screenshotsForwarded } from "./feedback.ts";
 import { pruneReceiptBodies } from "../providers/receipts.ts";
 import { serverModules } from "../modules.ts";
@@ -67,6 +68,9 @@ export async function dailyRetention(now = new Date()) {
   const deletedScreenshots = screenshotsForwarded() ? await removeOlderThan(path.join(config.dataDir, "feedback-screenshots"), 8 * 86400_000, now.getTime()) : 0;
   // Derived caches (proxied images, share cards and posters) are rebuilt on demand.
   const prunedCache = (await removeOlderThan(path.join(config.dataDir, "imgcache"), monthMs, now.getTime())) + (await removeOlderThan(path.join(config.dataDir, "ogcache"), monthMs, now.getTime()));
+  // Content-Security-Policy reports (csp.ts), a file per Beijing day: the two clean weeks that let the policy be
+  // enforced never need the month before.
+  const deletedCspReports = await pruneCspReports(now);
   return {
     ...modules,
     deletedLeases: leases.count,
@@ -79,5 +83,6 @@ export async function dailyRetention(now = new Date()) {
     deletedAgentEvents: agentEvents.count,
     deletedScreenshots,
     prunedCache,
+    deletedCspReports,
   };
 }

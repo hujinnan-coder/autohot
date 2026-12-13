@@ -5,6 +5,7 @@ import { isCategoryKey, isChannelKey, type CategoryKey, type ChannelKey } from "
 import type { ReportIndexResponse, ReportLatestPage, ReportNavigationResponse, SearchSuggestions, SiteContact } from "@aihot/contracts/site";
 import { InvalidCursorError } from "@aihot/backend/lib/cursor";
 import { standby } from "@aihot/backend/lib/cache";
+import { keepCspReport } from "@aihot/backend/operations/csp";
 import { exportMarkdown, loadItemDetail } from "@aihot/backend/publication/detail";
 import { itemUrl } from "@aihot/backend/publication/links";
 import { loadPool, SearchBusyError } from "@aihot/backend/publication/pool";
@@ -94,27 +95,49 @@ export function registerSite(app: FastifyInstance) {
   );
 
   // Browsers post a page's Content-Security-Policy violations here (apps/web/app/lib/csp.ts). Each is one
-  // log line, short and without the page's query: a report is whatever the visitor's browser says it is. It names the
-  // host the page came from and the kind of browser that sent it, never the user agent itself: a page served by another
-  // host, or an app's built-in browser, is where a violation the site's own pages never make comes from.
+  // log line, short and without the page's query, and the same fields kept in a file on the data volume for a
+  // month (operations/csp.ts): a report is whatever the visitor's browser says it is. It names the host the page
+  // came from and the kind of browser that sent it, never the user agent itself: a page served by another host,
+  // or an app's built-in browser, is where a violation the site's own pages never make comes from.
   app.addContentTypeParser("application/csp-report", { parseAs: "string" }, (_req, body, done) => done(null, body));
   app.post("/api/site/csp-report", { bodyLimit: 16 * 1024 }, async (req, reply) => {
     reply.header("Cache-Control", "no-store");
     if (limited(`csp-report:${clientIp(req)}`, 30)) return reply.code(429).send();
     const text = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max) : undefined);
+    // An address a report names (the script or the resource stopped) without its query and fragment, which a
+    // page's own address carries just as its document address does, and without user information. What is not
+    // an address ("inline", "eval") stays as it is. Both come off the whole value before it is cut to length:
+    // cut first, the start of a long user name would stay, and an "@" in a query would pass for the end of
+    // user information. User information stands between the "//" the address starts with (after its schemes,
+    // a blob: address's inner address included) and the first "/", "?" or "#": an "@" further on is the path's.
+    const USER_INFO = /^(?:[a-z][a-z0-9+.-]*:)*\/\/[^/?#]*@/i;
+    const address = (value: unknown, max: number) => {
+      if (typeof value !== "string") return undefined;
+      const whole = value.replace(/[?#][\s\S]*$/, "");
+      return text(whole.replace(USER_INFO, (found) => `${found.slice(0, found.indexOf("//"))}//`), max);
+    };
     let report: unknown;
     try { report = (JSON.parse(String(req.body)) as { "csp-report"?: unknown })["csp-report"]; } catch { report = null; }
-    if (!report || typeof report !== "object") return reply.code(400).send();
+    if (!report || typeof report !== "object" || Array.isArray(report)) return reply.code(400).send();
     const r = report as Record<string, unknown>;
     let page: string | undefined;
     let host: string | undefined;
     try { const document = new URL(String(r["document-uri"])); page = text(document.pathname, 300); host = text(document.hostname, 200); } catch { page = undefined; }
     const userAgent = String(req.headers["user-agent"] ?? "");
-    req.log.warn({
-      directive: text(r["effective-directive"], 60), blocked: text(r["blocked-uri"], 200), page, host,
-      browser: reportBrowser(userAgent), os: reportSystem(userAgent), source: text(r["source-file"], 200),
+    const violation = {
+      directive: text(r["effective-directive"], 60), blocked: address(r["blocked-uri"], 200), page, host,
+      browser: reportBrowser(userAgent), os: reportSystem(userAgent), source: address(r["source-file"], 200),
       line: Number(r["line-number"]) || undefined, disposition: text(r.disposition, 10), status: Number(r["status-code"]) || undefined,
-    }, "csp.violation");
+    };
+    req.log.warn(violation, "csp.violation");
+    // The line above is the record; the file keeps it past the api container's next rebuild. A report that
+    // cannot be kept is answered all the same: the browser sent it as a favour, and a failure would only have
+    // it sent again.
+    try {
+      if (!(await keepCspReport(violation))) req.log.warn({ reason: "the day's file is full" }, "csp.report not kept");
+    } catch (error) {
+      req.log.warn({ err: error, reason: "the file could not be written" }, "csp.report not kept");
+    }
     return reply.code(204).send();
   });
 

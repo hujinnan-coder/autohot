@@ -4,7 +4,18 @@
 // request logs also suppresses a real stream error after response headers have already gone out.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
+import { config } from "@aihot/backend/config";
+import { CSP_DAY_LIMIT_BYTES, keepCspReport } from "@aihot/backend/operations/csp";
+
+/** What the reports kept under `dataDir` say: every line of every day's file, oldest day first, parsed. */
+function keptReports(dataDir: string): Record<string, unknown>[] {
+  const dir = path.join(dataDir, "csp-reports");
+  return readdirSync(dir).sort().flatMap((name) => readFileSync(path.join(dir, name), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>));
+}
 
 test("API startup is quiet and an unexpected error retains the request, stack and response contract", () => {
   const script = `
@@ -106,31 +117,40 @@ test("API startup is quiet and an unexpected error retains the request, stack an
 });
 
 test("a Content-Security-Policy report becomes one short log line without the page's query, and one client cannot flood the log", () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), "aihot-csp-"));
   const script = `
     import assert from "node:assert/strict";
     import { buildApp } from ${JSON.stringify(new URL("../apps/api/src/app.ts", import.meta.url).href)};
     const app = await buildApp();
     const send = (body, ip = "203.0.113.5", type = "application/csp-report") => app.inject({ method: "POST", url: "/api/site/csp-report", headers: { "content-type": type, "x-real-ip": ip }, payload: body });
     const report = (fields, ip) => send(JSON.stringify({ "csp-report": fields }), ip);
-    const accepted = await report({ "document-uri": "https://example.test/items/abc?q=private-query#top", "effective-directive": "script-src-elem", "blocked-uri": "inline", "source-file": "https://example.test/items/abc", "line-number": 42, disposition: "report", "status-code": 200 });
+    const accepted = await report({ "document-uri": "https://example.test/items/abc?q=private-query#top", "effective-directive": "script-src-elem", "blocked-uri": "inline", "source-file": "https://user:pw@example.test/items/abc?token=source-secret#top", "line-number": 42, disposition: "report", "status-code": 200 });
     assert.equal(accepted.statusCode, 204);
     assert.equal(accepted.headers["cache-control"], "no-store");
-    for (const body of ["", "[]", JSON.stringify({}), JSON.stringify({ "csp-report": "inline" }), "{not json"]) assert.equal((await send(body)).statusCode, 400, body);
-    const flood = { "document-uri": "https://example.test/hot", "effective-directive": "img-src", "blocked-uri": "https://ads.example/1.png" };
+    for (const body of ["", "[]", JSON.stringify({ "csp-report": [] }), JSON.stringify({ "csp-report": "inline" }), "{not json"]) assert.equal((await send(body)).statusCode, 400, body);
+    const flood = { "document-uri": "https://example.test/hot", "effective-directive": "img-src", "blocked-uri": "https://ads.example/1.png?uid=7#top" };
     // What is not a report is refused and still counts against the client: thirty a minute are kept in all.
     for (let i = 0; i < 24; i++) assert.equal((await report(flood)).statusCode, 204, String(i));
     assert.equal((await report(flood)).statusCode, 429);
     assert.equal((await report(flood, "203.0.113.6")).statusCode, 204);
+    // An address loses its query and its user information wherever they lie: a user name longer than the field,
+    // an "@" inside a query, user information inside a blob: address and without a scheme; and an "@" in a
+    // path is the path's.
+    for (const fields of [
+      { "blocked-uri": "https://example.test/hot?contact=user@elsewhere.test", "source-file": "https://" + "u".repeat(300) + ":pw@example.test/lib.js?token=x#top" },
+      { "blocked-uri": "blob:https://user:pw@example.test/9b3c?token=y", "source-file": "//user:pw@cdn.example/x.js?token=z#top" },
+      { "blocked-uri": "https://cdn.example/assets//logo@2x.png?v=2#top", "source-file": "https://cdn.example/@2x.js" },
+    ]) assert.equal((await report({ ...flood, ...fields }, "203.0.113.7")).statusCode, 204);
     await app.close();
   `;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
     cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 15000,
-    env: { ...process.env, DATABASE_URL: "postgres://127.0.0.1/aihot_logging_test", AIHOT_CREDENTIALS_DIR: "/nonexistent-test-credentials", LOG_LEVEL: "info" },
+    env: { ...process.env, DATABASE_URL: "postgres://127.0.0.1/aihot_logging_test", AIHOT_CREDENTIALS_DIR: "/nonexistent-test-credentials", AIHOT_DATA_DIR: dataDir, LOG_LEVEL: "info" },
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, "");
   const violations = result.stdout.trim().split("\n").map((line) => JSON.parse(line)).filter((record) => record.msg === "csp.violation");
-  assert.equal(violations.length, 26, "the first report, twenty-four more and one from another client; the five refused and the rate-limited one are not logged");
+  assert.equal(violations.length, 29, "the first report, twenty-four more, one from another client and three from a third; the five refused and the rate-limited one are not logged");
   const first = violations[0];
   assert.ok(first.reqId && first.method === "POST" && first.path === "/api/site/csp-report");
   assert.equal(first.level, 40, "a warning, not an error: the site still works while it is only reported");
@@ -138,11 +158,27 @@ test("a Content-Security-Policy report becomes one short log line without the pa
     { directive: "script-src-elem", blocked: "inline", page: "/items/abc", host: "example.test", browser: "other", os: "other", source: "https://example.test/items/abc", line: 42, disposition: "report", status: 200 });
   assert.deepEqual(Object.keys(first).filter((key) => !["level", "time", "pid", "hostname", "method", "path", "reqId"].includes(key)).sort(),
     ["blocked", "browser", "directive", "disposition", "host", "line", "msg", "os", "page", "source", "status"], "nothing else from the report or the request is logged");
-  assert.ok(violations.slice(1).every((record) => record.directive === "img-src" && record.page === "/hot" && record.blocked === "https://ads.example/1.png"));
-  assert.ok(!result.stdout.includes("private-query"));
+  assert.ok(violations.slice(1, -3).every((record) => record.directive === "img-src" && record.page === "/hot" && record.blocked === "https://ads.example/1.png"));
+  assert.deepEqual(violations.slice(-3).map((record) => [record.blocked, record.source]), [
+    ["https://example.test/hot", "https://example.test/lib.js"], ["blob:https://example.test/9b3c", "//cdn.example/x.js"], ["https://cdn.example/assets//logo@2x.png", "https://cdn.example/@2x.js"],
+  ], "the host stays and the query goes; a long user name leaves nothing, so inside a blob: address and without a scheme; an \"@\" in a path is the path's");
+  // No address keeps its query, its fragment or its user info: not the page's, not the script's, not the resource's.
+  for (const part of ["private-query", "source-secret", "user:pw", "uid=7", "#top", ":pw@", "uuuu", "elsewhere", "contact=", "token=", "v=2"]) assert.ok(!result.stdout.includes(part), part);
+  // The same reports are kept on the data volume, a line each: the ten fields of the log line and when it came.
+  const kept = keptReports(dataDir);
+  assert.equal(kept.length, 29, "what was logged was kept, and nothing else");
+  const { at, ...fields } = kept[0]!;
+  assert.deepEqual(fields, { directive: "script-src-elem", blocked: "inline", page: "/items/abc", host: "example.test", browser: "other", os: "other", source: "https://example.test/items/abc", line: 42, disposition: "report", status: 200 });
+  assert.ok(typeof at === "string" && !Number.isNaN(Date.parse(at)), "when it came, as an instant");
+  assert.ok(kept.slice(1, -3).every((report) => report.directive === "img-src" && report.page === "/hot" && report.blocked === "https://ads.example/1.png"));
+  assert.deepEqual(kept.slice(-3).map((report) => [report.blocked, report.source]), [["https://example.test/hot", "https://example.test/lib.js"], ["blob:https://example.test/9b3c", "//cdn.example/x.js"], ["https://cdn.example/assets//logo@2x.png", "https://cdn.example/@2x.js"]]);
+  for (const part of ["private-query", "source-secret", "user:pw", "uid=7", "#top", ":pw@", "uuuu", "elsewhere", "contact=", "token=", "v=2"]) assert.ok(!kept.some((report) => JSON.stringify(report).includes(part)), part);
+  assert.deepEqual(readdirSync(path.join(dataDir, "csp-reports")).every((name) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name)), true, "files named for their Beijing day");
+  rmSync(dataDir, { recursive: true, force: true });
 });
 
 test("a Content-Security-Policy report names the page's host and the kind of browser that sent it, never the user agent", () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), "aihot-csp-"));
   const script = `
     import assert from "node:assert/strict";
     import { buildApp } from ${JSON.stringify(new URL("../apps/api/src/app.ts", import.meta.url).href)};
@@ -159,15 +195,72 @@ test("a Content-Security-Policy report names the page's host and the kind of bro
   `;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
     cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 15000,
-    env: { ...process.env, DATABASE_URL: "postgres://127.0.0.1/aihot_logging_test", AIHOT_CREDENTIALS_DIR: "/nonexistent-test-credentials", LOG_LEVEL: "info" },
+    env: { ...process.env, DATABASE_URL: "postgres://127.0.0.1/aihot_logging_test", AIHOT_CREDENTIALS_DIR: "/nonexistent-test-credentials", AIHOT_DATA_DIR: dataDir, LOG_LEVEL: "info" },
   });
   assert.equal(result.status, 0, result.stderr);
   const records = result.stdout.trim().split("\n").map((line) => JSON.parse(line)).filter((record) => record.msg === "csp.violation");
-  assert.deepEqual(records.map((record) => [record.host, record.page, record.browser, record.os]), [
+  const expected = [
     ["www-autohot-tech.translate.goog", "/", "wechat", "ios"],
     ["www.autohot.tech", "/hot", "feishu", "android"],
     ["www.autohot.tech", "/story/abc", "bot", "other"],
     [undefined, undefined, "safari", "macos"],
-  ]);
+  ];
+  assert.deepEqual(records.map((record) => [record.host, record.page, record.browser, record.os]), expected);
   for (const part of ["MicroMessenger", "Bytespider", "spider-feedback", "AppleWebKit", "_x_tr_sl"]) assert.ok(!result.stdout.includes(part), part);
+  // Kept on the data volume the same way.
+  const kept = keptReports(dataDir);
+  assert.deepEqual(kept.map((report) => [report.host, report.page, report.browser, report.os]), expected);
+  for (const part of ["MicroMessenger", "Bytespider", "spider-feedback", "AppleWebKit", "_x_tr_sl"]) assert.ok(!kept.some((report) => JSON.stringify(report).includes(part)), part);
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+test("a day's file of Content-Security-Policy reports stops at its limit, and a report after midnight goes to the next day's", async () => {
+  const was = config.dataDir;
+  config.dataDir = mkdtempSync(path.join(tmpdir(), "aihot-csp-"));
+  try {
+    const report = { directive: "script-src", blocked: "eval", browser: "safari", os: "ios" };
+    const files = path.join(config.dataDir, "csp-reports");
+    const beforeMidnight = new Date("2026-12-13T15:59:00Z"); // 23:59 in Beijing
+    const afterMidnight = new Date("2026-12-13T16:01:00Z"); // 00:01 the next day in Beijing
+    assert.equal(await keepCspReport(report, beforeMidnight), true);
+    assert.deepEqual(keptReports(config.dataDir), [{ at: beforeMidnight.toISOString(), ...report }]);
+    assert.equal(await keepCspReport(report, afterMidnight), true);
+    assert.deepEqual(keptReports(config.dataDir).slice(1), [{ at: afterMidnight.toISOString(), ...report }]);
+    assert.deepEqual(readdirSync(files), ["2026-12-13.jsonl", "2026-12-14.jsonl"]);
+    // A day's file with no room left for the line takes nothing more, however little is missing.
+    const day = path.join(files, "2026-12-13.jsonl");
+    writeFileSync(day, "x".repeat(CSP_DAY_LIMIT_BYTES));
+    assert.equal(await keepCspReport(report, beforeMidnight), false);
+    writeFileSync(day, "x".repeat(CSP_DAY_LIMIT_BYTES - 1));
+    assert.equal(await keepCspReport(report, beforeMidnight), false, "one byte short of the limit is no room for a line");
+    assert.equal(statSync(day).size, CSP_DAY_LIMIT_BYTES - 1);
+  } finally {
+    rmSync(config.dataDir, { recursive: true, force: true });
+    config.dataDir = was;
+  }
+});
+
+test("a report that cannot be kept on the data volume is answered all the same, and the failure is one line in the log", () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), "aihot-csp-"));
+  writeFileSync(path.join(dataDir, "csp-reports"), "a file where the directory should be");
+  const script = `
+    import assert from "node:assert/strict";
+    import { buildApp } from ${JSON.stringify(new URL("../apps/api/src/app.ts", import.meta.url).href)};
+    const app = await buildApp();
+    const accepted = await app.inject({ method: "POST", url: "/api/site/csp-report", headers: { "content-type": "application/csp-report", "x-real-ip": "203.0.113.11" },
+      payload: JSON.stringify({ "csp-report": { "document-uri": "https://www.autohot.tech/hot", "effective-directive": "script-src", "blocked-uri": "inline" } }) });
+    assert.equal(accepted.statusCode, 204);
+    await app.close();
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    cwd: new URL("..", import.meta.url), encoding: "utf8", timeout: 15000,
+    env: { ...process.env, DATABASE_URL: "postgres://127.0.0.1/aihot_logging_test", AIHOT_CREDENTIALS_DIR: "/nonexistent-test-credentials", AIHOT_DATA_DIR: dataDir, LOG_LEVEL: "info" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  const records = result.stdout.trim().split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(records.map((record) => record.msg), ["csp.violation", "csp.report not kept"]);
+  assert.equal(records[1].level, 40, "a warning: the report itself was logged, only its keeping failed");
+  assert.equal(records[1].reason, "the file could not be written");
+  rmSync(dataDir, { recursive: true, force: true });
 });

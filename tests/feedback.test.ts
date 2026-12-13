@@ -13,7 +13,7 @@
 import { pointModels, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -31,6 +31,7 @@ import { buildApp } from "../apps/api/src/app.ts";
 import { registerAdmin } from "../apps/api/src/routes/admin.ts";
 import { ADMIN } from "@aihot/site";
 import { passwordLogin, SESSION_COOKIE } from "@aihot/backend/admin/auth";
+import { beijingDate } from "@aihot/contracts/time";
 
 function disableFeedbackForwarding(t: TestContext) {
   const previous = process.env.FEISHU_INTERNAL_ENABLED;
@@ -173,6 +174,37 @@ test("screenshots left behind are removed after a week, whether or not forwardin
   assert.ok(result.deletedScreenshots >= 1);
   assert.ok(!existsSync(stale));
   assert.ok(existsSync(recent), "a screenshot still waiting for forwarding stays");
+});
+
+test("content security policy reports are kept for the last thirty Beijing days: the daily cleanup removes an older day's file and leaves the rest", async () => {
+  // One moment for the files and for the cleanup: across Beijing midnight they would fall on different days.
+  const now = new Date();
+  const dir = path.join(config.dataDir, "csp-reports");
+  mkdirSync(dir, { recursive: true });
+  const day = (daysAgo: number) => `${beijingDate(now.getTime() - daysAgo * 86400_000)}.jsonl`;
+  for (const name of [day(31), day(30), day(29), day(0), `not-a-day-${T}.jsonl`]) writeFileSync(path.join(dir, name), "{}\n");
+  const result = await dailyRetention(now);
+  assert.equal(result.deletedCspReports, 2, "the two days before the month, by the day in their names");
+  assert.deepEqual((await readdir(dir)).sort(), [day(0), day(29), `not-a-day-${T}.jsonl`].sort(), "the month's days stay, and whatever else lies there is not ours to remove");
+});
+
+test("a day's file of Content-Security-Policy reports that cannot be removed does not keep the other expired days", async (t) => {
+  const now = new Date();
+  const dir = path.join(config.dataDir, "csp-reports");
+  mkdirSync(dir, { recursive: true });
+  const stuck = `${beijingDate(now.getTime() - 31 * 86400_000)}.jsonl`;
+  const expired = `${beijingDate(now.getTime() - 30 * 86400_000)}.jsonl`;
+  // An expired file on either side of it by name: a cleanup that stopped at the first failure would leave one
+  // of them behind in most orders, name order included. A directory of that name cannot be unlinked as a file.
+  const earlier = `${beijingDate(now.getTime() - 32 * 86400_000)}.jsonl`;
+  mkdirSync(path.join(dir, stuck), { recursive: true });
+  writeFileSync(path.join(dir, earlier), "{}\n");
+  writeFileSync(path.join(dir, expired), "{}\n");
+  // The later cleanups of this file must not fail on it, whatever these assertions find.
+  t.after(() => rmSync(path.join(dir, stuck), { recursive: true, force: true }));
+  await assert.rejects(dailyRetention(now), new RegExp(`^Error: Content-Security-Policy report files not removed: ${stuck}$`));
+  assert.ok(!existsSync(path.join(dir, earlier)) && !existsSync(path.join(dir, expired)), "the expired files that could be removed are gone");
+  assert.ok(existsSync(path.join(dir, stuck)), "the one that could not stays, and is the one named");
 });
 
 test("imported feedback that was never forwarded is not sent now", async () => {
