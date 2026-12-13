@@ -272,6 +272,21 @@ test("website and machine stories choose the same latest development and archive
   }
 });
 
+/** Minutes, by the database's clock, until each of the story's waiting digests is due. */
+const waitingDigests = async (storyId: number) => (await sql<{ minutes: number }[]>`
+  SELECT extract(epoch FROM start_after - now()) / 60 AS minutes FROM pgboss.job
+  WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(storyId)} AND state = 'created' ORDER BY start_after`).map((j) => j.minutes);
+/** What the worker owes the story a minute from now: [the digests then due, the model calls running them took]. */
+const runDueDigests = async (storyId: number) => {
+  await sql`UPDATE pgboss.job SET start_after = now() WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(storyId)}
+    AND state = 'created' AND start_after <= now() + interval '70 seconds'`;
+  const due = await sql<{ story_id: string }[]>`DELETE FROM pgboss.job WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(storyId)}
+    AND state = 'created' AND start_after <= now() RETURNING data->>'storyId' AS story_id`;
+  const calls = provider.hits();
+  for (const row of due) await composeStoryDigest(Number(row.story_id));
+  return [due.length, due.length ? provider.hits() - calls : 0] as const;
+};
+
 // A burst of reports costs one rewrite. Only a digest that still stands — readers keep seeing it —
 // holds the next rewrite back; the first digest, one that lost its evidence and a regroup are written at once.
 test("the rewrite grouping asks for waits only while the story's digest still stands", async () => {
@@ -279,20 +294,8 @@ test("the rewrite grouping asks for waits only while the story's digest still st
   const g = await story();
   const main = await report(s, g, { title: "事件原始报道", hours: 3 });
   const key = `story:${g.storyId}`;
-  /** Minutes, by the database's clock, until each of the story's waiting rewrites is due. */
-  const waiting = async () => (await sql<{ minutes: number }[]>`
-    SELECT extract(epoch FROM start_after - now()) / 60 AS minutes FROM pgboss.job
-    WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(g.storyId)} AND state = 'created' ORDER BY start_after`).map((j) => j.minutes);
-  /** What the worker owes the story a minute from now: [the rewrites then due, the model calls running them took]. */
-  const runDue = async () => {
-    await sql`UPDATE pgboss.job SET start_after = now() WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(g.storyId)}
-      AND state = 'created' AND start_after <= now() + interval '70 seconds'`;
-    const due = await sql<{ story_id: string }[]>`DELETE FROM pgboss.job WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(g.storyId)}
-      AND state = 'created' AND start_after <= now() RETURNING data->>'storyId' AS story_id`;
-    const calls = provider.hits();
-    for (const row of due) await composeStoryDigest(Number(row.story_id));
-    return [due.length, due.length ? provider.hits() - calls : 0] as const;
-  };
+  const waiting = () => waitingDigests(g.storyId);
+  const runDue = () => runDueDigests(g.storyId);
   /** The story has exactly one waiting rewrite, due within the minute. */
   const atOnce = async (why: string) => {
     const [minutes, extra] = await waiting();
@@ -339,6 +342,86 @@ test("the rewrite grouping asks for waits only while the story's digest still st
   await sql`UPDATE stories SET digest_updated_at = now() WHERE id = ${g.storyId}`;
   await enqueueDigest(g.storyId, true);
   await atOnce("and one an editor asked for by regrouping, whatever the digest's age");
+});
+
+// Every rewrite of a big story sends all of its reports, so its digest waits longer: the reports of two
+// hours go into one rewrite. The wait is told by the digest's own size and counts from its last rewrite.
+test("a digest written from eleven reports or more holds the next rewrite back for two hours, a smaller one for half an hour", async () => {
+  const s = await source("digest-big", "T1");
+  const big = await story();
+  const small = await story();
+  for (let i = 0; i < 10; i++) {
+    await report(s, big, { title: `大事件的第 ${i + 1} 篇报道`, hours: 12 - i });
+    await report(s, small, { title: `小事件的第 ${i + 1} 篇报道`, hours: 12 - i });
+  }
+  await report(s, big, { title: "大事件的第 11 篇报道", hours: 1 });
+  assert.equal((await composeStoryDigest(big.storyId)).updated, true);
+  assert.equal((await composeStoryDigest(small.storyId)).updated, true);
+
+  await report(s, big, { title: "大事件两小时里到的报道", hours: 0.5 });
+  await enqueueDigest(big.storyId);
+  await enqueueDigest(small.storyId);
+  const [bigWait] = await waitingDigests(big.storyId);
+  const [smallWait] = await waitingDigests(small.storyId);
+  assert.ok(bigWait! > 118 && bigWait! <= 120, `a digest written from eleven reports holds the next rewrite back for two hours, not ${bigWait} minutes`);
+  assert.ok(smallWait! > 28 && smallWait! <= 30, `one written from ten holds it back for half an hour, not ${smallWait} minutes`);
+
+  await sql`UPDATE stories SET digest_updated_at = now() - interval '100 minutes' WHERE id = ${big.storyId}`;
+  await sql`DELETE FROM pgboss.job WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(big.storyId)} AND state = 'created'`;
+  await enqueueDigest(big.storyId);
+  const [rest] = await waitingDigests(big.storyId);
+  assert.ok(rest! > 18 && rest! <= 20.5, `the two hours count from the last rewrite: twenty minutes remain, not ${rest}`);
+
+  await report(s, small, { title: "小事件的第 11 篇报道", hours: 0.5 });
+  assert.equal((await composeStoryDigest(small.storyId)).updated, true, "the small story is rewritten with its eleventh report");
+  await enqueueDigest(small.storyId);
+  assert.ok((await waitingDigests(small.storyId)).at(-1)! > 118, "and its next rewrite is held back for two hours from then on");
+});
+
+// The queue holds one waiting job per key. A job an earlier digest left waiting — up to two hours out —
+// neither holds back a rewrite that is due now nor stands in for one a later digest asks for.
+test("a rewrite an earlier digest left waiting does not hold back a later one", async () => {
+  const s = await source("digest-stale", "T1");
+  const g = await story();
+  const main = await report(s, g, { title: "事件的原始报道", hours: 3 });
+  for (let i = 1; i <= 10; i++) await report(s, g, { title: `事件的第 ${i + 1} 篇报道`, hours: 2 });
+  assert.equal((await composeStoryDigest(g.storyId)).updated, true);
+  const waiting = () => waitingDigests(g.storyId);
+  const runDue = () => runDueDigests(g.storyId);
+
+  await report(s, g, { title: "两小时里到的第一篇报道", hours: 0.5 });
+  await enqueueDigest(g.storyId);
+  assert.ok((await waiting())[0]! > 118, "the rewrite waits for the digest's two hours");
+
+  // The evidence under the digest changes (a corrected report): what the next report asks for is due now.
+  await sql`UPDATE publications SET summary = '更正后的摘要' WHERE article_id = ${main}`;
+  assert.equal((await storyTexts([g.storyId], now)).get(g.storyId)!.digest, null, "the digest no longer stands");
+  await report(s, g, { title: "更正之后到的报道", hours: 0.25 });
+  await enqueueDigest(g.storyId);
+  let due = await waiting();
+  assert.equal(due.length, 2, `the rewrite due now is asked for beside the one still waiting: ${due} minutes`);
+  assert.ok(due[0]! > -1 && due[0]! <= 1.5, `it is due within the minute, not in ${due[0]} minutes`);
+  assert.ok(due[1]! > 118, "and the earlier one is still where it was");
+  assert.deepEqual(await runDue(), [1, 1], "the rewrite due now is written");
+  assert.ok((await storyTexts([g.storyId], now)).get(g.storyId)!.digest, "the story has a digest again");
+  // The job the earlier digest left finds the digest current and costs nothing.
+  await sql`UPDATE pgboss.job SET start_after = now() WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(g.storyId)} AND state = 'created'`;
+  assert.deepEqual(await runDue(), [1, 0]);
+
+  // An editor rewrites the digest while a rewrite is waiting; a report arriving late in the newer digest's
+  // two hours is told from that digest, not from the moment the earlier one had left.
+  await report(s, g, { title: "编辑改写之前到的报道", hours: 0.2 });
+  await enqueueDigest(g.storyId);
+  assert.ok((await waiting())[0]! > 118);
+  assert.ok(await enqueue(QUEUES.digest, { storyId: g.storyId }, { singletonKey: `story:${g.storyId}` }), "the editor's rewrite is not held behind it");
+  assert.deepEqual(await runDue(), [1, 1]);
+  await sql`UPDATE stories SET digest_updated_at = now() - interval '115 minutes' WHERE id = ${g.storyId}`;
+  await report(s, g, { title: "两小时快结束时到的报道", hours: 0.1 });
+  await enqueueDigest(g.storyId);
+  due = await waiting();
+  assert.equal(due.length, 2, `a rewrite is asked for under the newer digest: ${due} minutes`);
+  assert.ok(due[0]! > 3 && due[0]! <= 5.5, `due in five minutes, not in ${due[0]} minutes`);
+  assert.ok(due[1]! > 117, "and the job the earlier digest left is still waiting on its own");
 });
 
 // One report that was not selected does not make an event read as one: its page opens with that report's
