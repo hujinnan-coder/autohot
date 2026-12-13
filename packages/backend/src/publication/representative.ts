@@ -70,11 +70,12 @@ export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): 
   // 同秒并列（同账号一次扫描写的两帖）必须有一个确定的胜负，否则结算写库后下次读取
   // 行序一翻就「漂移」震荡（2026-12-13 fact 12335 实录）：时间并列时按 article_id 定序。
   const byTime = (a: T, b: T) => a.timeline_at.getTime() - b.timeline_at.getTime() || (a.article_id ?? "").localeCompare(b.article_id ?? "");
+  const byTimeDesc = (a: T, b: T) => b.timeline_at.getTime() - a.timeline_at.getTime() || (a.article_id ?? "").localeCompare(b.article_id ?? "");
   // 当事人 = 官方一手源、owner 匹配的发言者，以及高管/官方号微博（独立源清单，站长 12-01 起的 102 个；
   // 跨主体的清单成员不算——12-05 余岳峰案，subjectMismatch 判负后落到媒体轨）。
   const party = rows.filter((r) => representativePriority(r) === 0 || (isIndependentSelectedSource(r.source_id!) && !subjectMismatch(r))).sort(byTime)[0];
   if (party) return party;
-  const fuller = rows.filter((r) => representativePriority(r) === 1).sort((a, b) => b.timeline_at.getTime() - a.timeline_at.getTime())[0];
+  const fuller = rows.filter((r) => representativePriority(r) === 1).sort(byTimeDesc)[0];
   if (fuller) return fuller;
   // 权威媒体的原创稿（非转述）压过普通来源的首报（站长 11-29：当事人 > 权威媒体 > 发布早）。
   const authority = rows.filter((r) => representativePriority(r) === 2).sort(byTime)[0];

@@ -170,6 +170,12 @@ test("source tier and event ownership are separate; mentions of an entity do not
   const retelling = { ...later, restates_others: true };
   assert.equal(rank(retelling), 3, "judged both fuller and restating, it is read as restating");
   assert.equal(holdSeatRepresentative([scoop, retelling]), scoop, "so it does not take the card from the earlier report (2026-12-08: a 50-point post over four 58–60 point reports)");
+  // 最全轨的同秒并列同样要有确定的胜负（2026-12-13 席位震荡的余项）：时间并列按 article_id，
+  // 结算、重算与日检读到的持卡人才一致，不随输入行序翻。
+  const fullTieA = { ...confirmed, article_id: "art-a", timeline_at: now };
+  const fullTieB = { ...confirmed, article_id: "art-b", timeline_at: now };
+  assert.equal(holdSeatRepresentative([fullTieA, fullTieB]), fullTieA, "fuller-track ties break by article id");
+  assert.equal(holdSeatRepresentative([fullTieB, fullTieA]), fullTieA, "the same fuller-track winner whichever order the rows come in");
   // 兜底轨（剩余普通报道）里粉丝多的账号拿卡：KOL、大V 替代小卡拉米（站长 2026-12-13）。
   // 没有粉丝数的（历史条目、普通媒体）排在有数的后面，同数按发布早；当事人与权威两轨不受影响。
   const nobody = { ...scoop, author_followers: 20_000 };
