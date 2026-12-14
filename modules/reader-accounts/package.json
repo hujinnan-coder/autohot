@@ -13,7 +13,7 @@
     "@aihot/contracts": "*",
     "@aihot/site": "*",
     "fastify": "5.12.8",
-    "nodemailer": "10.6.3",
+    "nodemailer": "10.6.6",
     "zod": "4.6.7"
   }
 }
