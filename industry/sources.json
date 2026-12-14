@@ -44041,6 +44041,40 @@
       "site_fulltext": false,
       "syndicate_fulltext": false,
       "owner_entity_id": "li-auto"
+    },
+    {
+      "id": "web-xinhua-auto",
+      "name": "新华网·汽车",
+      "kind": "web_list",
+      "config": {
+        "url": "https://auto.news.cn",
+        "baseUrl": "https://www.news.cn",
+        "itemSelector": "#content-list .item",
+        "linkSelector": ".tit a",
+        "titleSelector": ".tit a",
+        "publishedAtSelector": ".time",
+        "publishedAtUtcOffset": "+08:00",
+        "allowUrlPrefixes": [
+          "https://www.news.cn/auto/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        },
+        "detail": {
+          "maxFetches": 10,
+          "publishedAtRegex": "(20\\d{2}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})",
+          "publishedAtAuthoritative": true
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
