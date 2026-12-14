@@ -340,11 +340,27 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
   // whatever the judgement or an editorial override says. Judged on the article's current url, so the
   // republication after weibo-monitor resolves the link uses the stored judgement.
   const selectionCandidate = !isWeiboPlaceholderUrl(article.url) && isSelectable(eligible, judgedSelected, source.tier);
+  // 事件断档：距该事件上一条报道 ≥4 天的迟到稿不再进精选——事件平息后的复盘与翻旧账不算今日
+  // 热点（站长 2026-12-14 点名：一财智驾险深度稿在事件首报 6 天后凭「最全」轨拿卡）。报道仍挂
+  // 事件页作证据；事件真重燃时连续报道自然重新进窗。4 天按 60 天精选分布定：98% 的精选稿距
+  // 事件上一条报道不到 2 天，间隔 ≥4 天的只有 0.7%。历史导入维持其已确认的公开决策。
+  let staleStory = false;
+  if (selectionCandidate && !options.releasedAt && membership?.story_id != null && article.published_at != null) {
+    const [prev] = await tx<{ max: Date | null }[]>`
+      SELECT max(a.published_at) AS max
+      FROM fact_articles fa
+      JOIN facts f ON f.id = fa.fact_id
+      JOIN articles a ON a.id = fa.article_id
+      WHERE f.story_id = ${membership.story_id} AND fa.role IN ('primary', 'report')
+        AND a.id <> ${articleId} AND a.published_at < ${article.published_at}`;
+    const prevPub = prev?.max ?? null;
+    staleStory = prevPub !== null && article.published_at.getTime() - prevPub.getTime() > 4 * 86400_000;
+  }
   // Scoring nominates a report; a completed identity/value decision admits it to selection.
   // Nothing releases a candidate without one: a timeout, a missing or invalid answer is no evidence the
   // report is new, so it waits (readable in the pool) rather than risk a repeat in the selection and its push.
   // A historical import already has its public decision. Preserve that confirmed state on rebuild.
-  const selected = selectionCandidate && article.grouping_status === "complete"
+  const selected = selectionCandidate && article.grouping_status === "complete" && !staleStory
     && (f.selected === true || article.selection_adds_value !== false);
   const reason = selected ? pickString(f.reason, original ? null : analysis?.reason_zh ?? null) : null;
   const hasBody = !!article.body_text || !!article.x_post?.text || !!article.x_post?.media?.length || !!article.x_post?.quoted?.text;

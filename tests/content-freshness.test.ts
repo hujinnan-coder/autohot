@@ -2,6 +2,7 @@
 // a high model score bypasses unknown freshness; an already queued card bypasses the new rule;
 // later metadata either never releases real news or revives old material; a modified date or a
 // model's release date in prose is mistaken for the page's publication; first-import tails go live.
+import { randomUUID } from 'node:crypto';
 import { tag } from './setup.ts';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -111,4 +112,28 @@ test('the second fetch of an initial catalogue still archives its undated remain
   assert.equal((await collectSource(id)).created,2);
   const rows=await sql`SELECT backfill FROM articles WHERE source_id=${id}`;
   assert.equal(rows.length,3);assert.ok(rows.every(a=>a.backfill));
+});
+
+test('a report arriving days after its story went quiet does not enter selection; a fresh story does',async()=>{
+  const now=Date.now();
+  // 事件首报：5 天前，正常进精选。
+  const first=(await upsertMaterial({sourceId:SOURCE,url:`${base}/quiet-first`,title:'Quiet story first report',bodyText:body,via:'fetch' as const,publishedAt:new Date(now-5*86400000)})).articleId;
+  await highScore(first);
+  const [story]=await sql<{id:number}[]>`INSERT INTO stories (public_id,title,first_report_at) VALUES (${randomUUID()},'Quiet story',${new Date(now-5*86400000)}) RETURNING id`;
+  const [fact]=await sql<{id:number}[]>`INSERT INTO facts (public_id,story_id,title) VALUES (${randomUUID()},${story!.id},'Quiet fact') RETURNING id`;
+  await sql`INSERT INTO fact_articles (fact_id,article_id,role) VALUES (${fact!.id},${first},'primary')`;
+  await publishArticle(first);
+  assert.equal((await sql`SELECT selected FROM publications WHERE article_id=${first}`)[0]!.selected,true);
+  // 迟到稿：事件断档 5 天后的复盘（哪怕评分与「最全」都过线）不进精选，报道仍公开可读。
+  const late=(await upsertMaterial({sourceId:SOURCE,url:`${base}/quiet-late`,title:'Quiet story retrospective with interviews',bodyText:body,via:'fetch' as const,publishedAt:new Date(now)})).articleId;
+  await highScore(late);
+  await sql`INSERT INTO fact_articles (fact_id,article_id,role) VALUES (${fact!.id},${late},'report')`;
+  await publishArticle(late);
+  assert.equal((await sql`SELECT selected FROM publications WHERE article_id=${late}`)[0]!.selected,false,'a report after a 4+ day gap is not today\'s news');
+  assert.equal((await sql`SELECT visibility FROM publications WHERE article_id=${late}`)[0]!.visibility,'public');
+  // 对照：无事件上下文的新事件首报照常进精选。
+  const fresh=(await upsertMaterial({sourceId:SOURCE,url:`${base}/fresh-first`,title:'Fresh story first report',bodyText:body,via:'fetch' as const,publishedAt:new Date(now)})).articleId;
+  await highScore(fresh);
+  await publishArticle(fresh);
+  assert.equal((await sql`SELECT selected FROM publications WHERE article_id=${fresh}`)[0]!.selected,true);
 });
