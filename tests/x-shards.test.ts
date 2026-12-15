@@ -186,6 +186,21 @@ test("a failed search fails every account of the shard and moves no watermark", 
   assert.equal(failed[0]!.n, 3);
 });
 
+test("the emergency reserve leaves paid accounts due while free feeds still run", async () => {
+  const rss = `free-${T}`;
+  await sql`INSERT INTO sources (id,name,kind,config) VALUES (${rss},${rss},'rss','{"url":"https://example.com/feed"}')`;
+  await sql`UPDATE sources SET next_fetch_at = now() - interval '1 minute' WHERE id = ${IDS[1]!}`;
+  await sql`INSERT INTO settings (key,value) VALUES ('cost.hardCap','{"monthlyCNY":2000}'),
+    ('cost.hardCap.opening',jsonb_build_object('month',to_char(now() AT TIME ZONE 'Asia/Shanghai','YYYY-MM'),'cny',1950))`;
+  try {
+    assert.equal((await scheduleDueSources()).shards, 0);
+    assert.ok((await sql`SELECT 1 FROM pgboss.job WHERE name='sources.fetch' AND data->>'sourceId' = ${rss}`).length);
+    assert.ok((await sql`SELECT 1 FROM sources WHERE id = ${IDS[1]!} AND next_fetch_at < now()`).length);
+  } finally {
+    await sql`DELETE FROM settings WHERE key IN ('cost.hardCap','cost.hardCap.opening')`;
+  }
+});
+
 test("due accounts are scheduled by shard, not one by one", async () => {
   await sql`UPDATE sources SET next_fetch_at = now() - interval '1 minute' WHERE id = ${IDS[1]!}`;
   await scheduleDueSources();

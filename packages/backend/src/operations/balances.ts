@@ -2,6 +2,7 @@ import type { AdminCosts, BeforeJson } from "@aihot/contracts/admin";
 import type { JSONValue } from "postgres";
 import { z } from "zod";
 import { estimateUsage, type ServicePrice, type UncostedUsage } from "../providers/pricing.ts";
+import { deepSeekOffPeak, isDirectDeepSeek } from "../providers/deepseek-pricing.ts";
 import { credential } from "../config.ts";
 import { sql } from "../db.ts";
 import { MODELS } from "../providers/llm.ts";
@@ -15,13 +16,6 @@ const ACCOUNTS = [
   // runway alert treats it like a fetched snapshot (12-08: the balance sat at zero for eight hours).
   { service: "socialdata", account: "SOCIALDATA_API_KEY" },
 ];
-
-// Update the calendar each November when the next year's official schedule is published.
-const HOLIDAY_RANGES_2026 = [
-  ["01-01", "01-03"], ["02-15", "02-23"], ["04-04", "04-06"], ["05-01", "05-05"],
-  ["06-19", "06-21"], ["09-25", "09-27"], ["10-01", "10-07"],
-] as const;
-const ADJUSTED_WORKDAYS_2026 = ["01-04", "02-14", "02-28", "05-09", "09-20", "10-10"];
 
 const currency = z.string().min(1);
 const amount = z.string().regex(/^-?\d+(?:\.\d+)?$/);
@@ -150,32 +144,19 @@ export interface AttemptUsage extends UncostedUsage {
   tokens_cached_offpeak: UncostedUsage["tokens_cached"];
 }
 
-/** Services whose configured base URL points at api.deepseek.com: their off-peak tokens bill at half
- * price. Both the deepseek and llm services sit on that endpoint here; a relay in LLM_BASE_URL would
- * drop the llm service from the list and its estimate stays at the peak price (conservative). */
+/** Historic attempts identify the service, not its endpoint. Mixed routes use the higher price. */
 export function deepseekServices() {
-  return [...new Set(Object.values(MODELS)
-    .filter((spec) => URL.parse(credential("models", spec.baseUrlEnv) ?? "")?.hostname?.endsWith("deepseek.com"))
-    .map((spec) => spec.service))];
+  const direct = new Set<string>(), other = new Set<string>();
+  for (const spec of Object.values(MODELS)) {
+    const url = credential("models", spec.baseUrlEnv);
+    if (url) (isDirectDeepSeek(url) ? direct : other).add(spec.service);
+  }
+  return [...direct].filter((service) => !other.has(service));
 }
 
 export function uncostedAttemptTotals(services: string[]) {
-  const localTime = sql`(a.started_at AT TIME ZONE 'Asia/Shanghai')`;
   const cached = sql`coalesce((a.usage->'prompt_tokens_details'->>'cached_tokens')::bigint, (a.usage->>'prompt_cache_hit_tokens')::bigint, 0)`;
-  const calendarYear = sql`EXTRACT(YEAR FROM ${localTime}) = 2026`;
-  const monthDay = sql`to_char(${localTime}, 'MM-DD')`;
-  const starts = HOLIDAY_RANGES_2026.map(([start]) => start);
-  const ends = HOLIDAY_RANGES_2026.map(([, end]) => end);
-  // Holiday and make-up workday overrides apply only to the published Beijing calendar year.
-  const offpeak = sql`a.cost IS NULL AND a.service = ANY(${services}) AND (
-    (${calendarYear} AND EXISTS (
-      SELECT 1 FROM unnest(${starts}::text[], ${ends}::text[]) AS holidays(first_day, last_day)
-      WHERE ${monthDay} BETWEEN first_day AND last_day
-    )) OR
-    (EXTRACT(ISODOW FROM ${localTime}) IN (6, 7)
-      AND NOT (${calendarYear} AND ${monthDay} = ANY(${ADJUSTED_WORKDAYS_2026}::text[]))) OR
-    (EXTRACT(HOUR FROM ${localTime}) NOT BETWEEN 9 AND 11 AND EXTRACT(HOUR FROM ${localTime}) NOT BETWEEN 14 AND 17)
-  )`;
+  const offpeak = sql`a.cost IS NULL AND a.service = ANY(${services}) AND ${deepSeekOffPeak(sql`a.started_at`)}`;
   return sql`
     sum((a.usage->>'prompt_tokens')::bigint) FILTER (WHERE a.cost IS NULL) AS tokens_in_uncosted,
     sum((a.usage->>'completion_tokens')::bigint) FILTER (WHERE a.cost IS NULL) AS tokens_out_uncosted,

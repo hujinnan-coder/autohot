@@ -5,6 +5,9 @@
 import type { ModelPreset } from "@aihot/contracts/site-config";
 export type { ModelPreset } from "@aihot/contracts/site-config";
 
+// 人民币。站点的日常控制目标和月末任务优先级，付费请求始终还受后台更严格的硬上限约束。
+export const SPEND_PLAN = { daily: 60, monthly: 1860, coreOnly: 1900, emergency: 1950 };
+
 /** 具名的模型示例（每个要配自己的密钥）。用不上可以删掉。 */
 export const PRESETS: Record<string, ModelPreset> = {
   // GLM 5.3 Flash always reasons; the lowest effort keeps short structured tasks fast.

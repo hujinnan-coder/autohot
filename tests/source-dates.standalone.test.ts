@@ -204,6 +204,26 @@ test('grouping distinguishes a publication day from an exact instant', () => {
   assert.doesNotMatch(text, /15:00/);
 });
 
+test('a selected report can reuse the candidate evidence only when every displayed field agrees', () => {
+  const at = new Date('2026-10-13T07:00:00Z');
+  const report = { title: '发布', source: '甲', firstParty: true, at, publicationTime: '2026-10-13', summary: '续航 620 公里' };
+  const query = { ...report, title: '新进展', summary: '增加配置' };
+  const candidate = {
+    factId: 1, storyId: 1, factTitle: '首次公布', members: 2, score: 1, storyRoot: true, selected: true,
+    report: { ...report, frame: { subject: '车企', action: '发布', object: 'A 系列' } },
+  };
+  const prompt = batchUser(query, [
+    { ...candidate, selectedReport: { ...report, at: new Date(at) } },
+    { ...candidate, factId: 2, selectedReport: { ...report, summary: '续航 625 公里' } },
+  ]);
+  assert.equal(prompt.split('续航 620 公里').length - 1, 2);
+  assert.match(prompt, /【已公开精选】[^\n]*\n[^\n]*C1/);
+  assert.match(prompt, /【候选 C2】[\s\S]*【已公开精选】[\s\S]*摘要：续航 625 公里/);
+  assert.equal(prompt.split('对象=A 系列').length - 1, 2);
+  const precise = batchUser(query, [{ ...candidate, selectedReport: { ...report, publicationTime: at.toISOString() } }]);
+  assert.match(precise, /原文仅有日期[\s\S]*15:00（北京时间）/);
+});
+
 // Evidence past the first 6,000 characters of a long body reaches grouping, for the new report and the selected reading alike.
 test('grouping sees late evidence in a long body on both sides', () => {
   const sourceText = '前'.repeat(6500) + '后半部的独立分析证据';

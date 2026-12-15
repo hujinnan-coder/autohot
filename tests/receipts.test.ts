@@ -9,7 +9,7 @@
 import { gate, stub, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { beijingDate } from "@aihot/contracts/time";
+import { beijingAt, beijingDate } from "@aihot/contracts/time";
 import { z } from "zod";
 import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
@@ -17,6 +17,7 @@ import { chatJson } from "@aihot/backend/providers/llm";
 import { embeddingsAvailable } from "@aihot/backend/providers/embeddings";
 import { assertAccepted, costCapMonthSpend, failureKind, FREE, HARD_CAP_REFUSED_KEY, ProviderRejectedError, BudgetExceededError, logicalKeyFor, markStalePendingReceipts, ModelOutputError, paidRequest, PER_REQUEST, pruneReceiptBodies, providerStopKey, readCostHardCap, ReceiptUnknownError, releaseUnknownReceipt, type CostCapRefusal } from "@aihot/backend/providers/receipts";
 import { autoReleaseUnknownReceipts } from "@aihot/backend/operations/recover";
+import { assessPace } from "@aihot/backend/operations/spend-pace";
 import { updateCostHardCap } from "@aihot/backend/admin/costs";
 import { Conflict } from "@aihot/backend/audit";
 
@@ -610,6 +611,74 @@ const attemptsOf = async (key: string) => (await sql<{ reserved_cny: number | nu
 const spend = async () => { const m = await costCapMonthSpend(); return [m.settledCNY, m.reservedCNY]; };
 const refusedByCap = (window: string) => (error: unknown) => error instanceof BudgetExceededError && error.window === window;
 
+test("pace uses whole Beijing days, keeps headroom for core work and returns to normal in the new month", () => {
+  const period = { start: beijingAt("2026-12-01", "00:00"), end: beijingAt("2027-01-01", "00:00") };
+  const pace = (total: number, recent = [60, 61, 61]) => assessPace(beijingAt("2026-12-16", "00:00"), 2000,
+    { ...period, settledCNY: total - 10, reservedCNY: 10 }, recent, false);
+  assert.equal(pace(900).conserve, false);
+  assert.equal(pace(900, [61, 61, 61]).conserve, true);
+  assert.equal(pace(910).conserve, true);
+  assert.equal(pace(1118).dailyCNY, 52);
+  assert.equal(pace(1118).tight, true);
+  assert.equal(pace(1900).coreOnly, true);
+  assert.equal(pace(1950).emergency, true);
+  assert.equal(pace(1990).dailyCNY, 0);
+  assert.equal(assessPace(period.start, 2000, { ...period, settledCNY: 0, reservedCNY: 0 }, [], false).dailyCNY, 60);
+  assert.equal(assessPace(period.start, 1000, { ...period, settledCNY: 0, reservedCNY: 0 }, [], false).tight, false);
+});
+
+test("a confirmed adjustment credits earlier settlements once, never the opening or a reserved call", async () => {
+  const service = `cap-reconcile-${tag()}`;
+  await clearCapSpend();
+  await setCap({ monthlyCNY: 10 });
+  await price({ service, perRequest: 6 });
+  const req = (k: number) => ({ service, purpose: "invariant_test", identity: { k }, costBound: PER_REQUEST });
+  const send = async () => ({ response: { ok: true } });
+  try {
+    await paidRequest(req(1), send);
+    const [clock] = await sql<{ now: Date }[]>`SELECT now() AS now`;
+    const now = clock!.now;
+    const credit = { month: beijingDate(now).slice(0, 7), through: now.toISOString(), grossCNY: 6, cny: 2 };
+    await sql`INSERT INTO settings (key, value) VALUES ('cost.hardCap.reconciliation', ${sql.json(credit)})`;
+    assert.deepEqual(await spend(), [4, 0]);
+    await paidRequest(req(2), send);
+    assert.deepEqual(await spend(), [10, 0]);
+    await assert.rejects(paidRequest(req(3), send), refusedByCap("month"));
+    const month = await costCapMonthSpend();
+    assert.equal((await costCapMonthSpend(sql, month.end)).creditCNY, 0);
+    await sql`UPDATE settings SET value = ${sql.json({ ...credit, grossCNY: 12 })} WHERE key = 'cost.hardCap.reconciliation'`;
+    assert.deepEqual(await spend(), [12, 0], "later charges cannot satisfy an earlier reconciliation");
+  } finally {
+    await sql`DELETE FROM settings WHERE key = 'cost.hardCap.reconciliation'`;
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(service);
+  }
+});
+
+test("paid lookups yield to ongoing reporting, then the hard cap applies even to reports", async () => {
+  const service = `cap-priority-${tag()}`;
+  await clearCapSpend();
+  await setCap({ monthlyCNY: 2000 });
+  await price({ service, perRequest: 1900 });
+  const req = (purpose: string, k: number) => ({ service, purpose, identity: { k }, costBound: PER_REQUEST });
+  const send = async () => ({ response: { ok: true } });
+  try {
+    await paidRequest(req("score_article", 1), send);
+    await price({ service, perRequest: 50 });
+    await assert.rejects(paidRequest(req("x_rename_check", 2), send), refusedByCap("priority"));
+    await paidRequest(req("mp_history", 3), send);
+    await assert.rejects(paidRequest(req("source_listing", 4), send), refusedByCap("priority"));
+    await paidRequest(req("report_daily", 5), send);
+    await assert.rejects(paidRequest(req("report_daily", 6), send), refusedByCap("month"));
+    assert.deepEqual(await spend(), [2000, 0]);
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(service);
+  }
+});
+
 test("the cost cap reserves the most a request can cost before sending and settles it to what it cost", async () => {
   const T = tag();
   const tokens = `cap-tokens-${T}`, each = `cap-each-${T}`;
@@ -812,6 +881,43 @@ test("a call the cap cannot price is not sent, USD needs the entered rate, and w
     await sql`DELETE FROM settings WHERE key = ${HARD_CAP_REFUSED_KEY}`;
     await clearCapSpend();
     await dropPrices(usd);
+  }
+});
+
+test("the cap reserves peak prices and settles direct DeepSeek usage at the attempt's verified Beijing tariff", async (t) => {
+  const service = `cap-direct-${tag()}`;
+  await clearCapSpend();
+  await price({ service, model: "m", input: 4, cached: 2, output: 6 });
+  await setCap({ monthlyCNY: 1_000 });
+  t.after(async () => {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(service);
+  });
+  const cases = [
+    ["2026-10-01", "10:00", true, 4], // holiday
+    ["2026-10-10", "10:00", true, 8], // adjusted working Saturday
+    ["2026-10-24", "10:00", true, 4],
+    ["2026-10-26", "09:00", true, 8],
+    ["2026-10-26", "12:00", true, 4],
+    ["2026-10-26", "14:00", true, 8],
+    ["2026-10-26", "18:00", true, 4],
+    ["2026-10-26", "18:00", false, 8], // relay
+    ["2027-01-02", "00:00", true, 8], // no verified calendar
+  ] as const;
+  for (const [day, time, directDeepSeek, settled] of cases) {
+    const request = {
+      service, model: "m", purpose: "invariant_test", identity: { day, time, directDeepSeek }, directDeepSeek,
+      costBound: { inputTokens: 1_500_000, maxOutputTokens: 500_000 },
+    };
+    const key = logicalKeyFor(request);
+    await paidRequest(request, async () => {
+      // Pin the persisted start, independent of the database clock when the response arrives.
+      await sql`UPDATE receipt_attempts SET started_at = ${beijingAt(day, time)}
+        WHERE receipt_id = (SELECT id FROM receipts WHERE logical_key = ${key})`;
+      return { response: {}, usage: { prompt_tokens: 1_500_000, prompt_cache_hit_tokens: 500_000, completion_tokens: 500_000 } };
+    });
+    assert.deepEqual(await attemptsOf(key), [{ reserved_cny: 9, settled_cny: settled, status: "received" }]);
   }
 });
 

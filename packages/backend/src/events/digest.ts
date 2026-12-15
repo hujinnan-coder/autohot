@@ -2,11 +2,14 @@
 // stated explicitly. Latest progress is bound to a current public report, not generated independently.
 import { z } from "zod";
 import { modelFor } from "../editorial/models.ts";
-import { beijingDate, beijingTime } from "@aihot/contracts/time";
+import { beijingAt, beijingDate, beijingTime } from "@aihot/contracts/time";
 import { sql } from "../db.ts";
 import { editorialPolicy } from "../modules.ts";
 import { chatJson } from "../providers/llm.ts";
 import { completeReceipt } from "../providers/receipts.ts";
+import { spendPace } from "../operations/spend-pace.ts";
+import { REPRESENTATIVE_COLUMNS, speaksWithAuthority, type RepresentativeIdentity } from "../publication/representative.ts";
+import { PICK_FLOOR } from "../reports/edition.ts";
 import { digestFactEvidence, digestInputsHash, digestReportHash, digestReports, type DigestReport } from "../publication/story-evidence.ts";
 import { promptText, promptVersion } from "../editorial/prompts.ts";
 
@@ -36,9 +39,42 @@ export function digestSelection<T extends Omit<DigestReport, "story_id" | "selec
   return reports.filter(r => picked.has(r.id));
 }
 
-/** A story of one report outside the selection is told on its page by that report's own summary (publication/stories.ts); its digest is written once a second report or a selected one joins it, or when an editor asks for it. */
+/** A single unselected report already has its own summary on the story page. */
 function digestEarned(selection: Pick<DigestReport, "selected">[], rewrite: boolean): boolean {
   return rewrite || selection.length > 1 || selection.some(r => r.selected);
+}
+
+// Both the hot list and the daily deduplicate by the product and major node extracted by the
+// digest call. Protect the daily's two paths outside the selection (picks and missed facts), plus
+// the last published hot list while the next ranking catches up with a change of selection.
+async function neededForEditionOrHot(storyId: number, reports: DigestReport[]): Promise<boolean> {
+  if (reports.some(r => r.selected || r.first_party) || !reports.some(r => r.summary?.trim())) return true;
+  const rows = await sql<Array<RepresentativeIdentity & { source_id: string; score: number | null; hot: boolean }>>`
+    SELECT p.source_id, p.score, ${REPRESENTATIVE_COLUMNS},
+      (SELECT entries @> ${sql.json([{ storyId }])} FROM hot_rankings WHERE published ORDER BY computed_at DESC LIMIT 1) AS hot
+    FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id
+    WHERE p.article_id = ANY(${reports.map(r => r.id)}::text[])`;
+  return rows.some(r => r.hot || (r.score !== null && r.score >= PICK_FLOOR) || speaksWithAuthority(r));
+}
+
+/**
+ * Less prominent stories open with the representative report's excerpt. Wait for a new fact,
+ * three reports for the first digest, or a doubling of coverage thereafter. Under pressure only
+ * new facts qualify, then only priority stories. The next report or promotion rechecks the story.
+ */
+export function routineDigestTime(storyId: number, reports: Pick<DigestReport, "id" | "fact_id">[], saved: string[],
+  pace: { conserve: boolean; tight: boolean; peak: boolean }, now: Date): "skip" | "write" | Date {
+  if (pace.tight) return "skip";
+  const known = new Set(saved);
+  const priorFacts = new Set(reports.filter(r => known.has(r.id)).map(r => r.fact_id));
+  const newFact = new Set(reports.map(r => r.fact_id)).size > Math.max(1, priorFacts.size);
+  if (!newFact && (pace.conserve || reports.length < Math.max(3, 2 * saved.length))) return "skip";
+  const time = beijingTime(now);
+  if (pace.peak && ((time >= "09:00" && time < "12:00") || (time >= "14:00" && time < "18:00"))) {
+    // Spread the deferred calls over the first quarter hour instead of hitting the minute limit.
+    return new Date(+beijingAt(beijingDate(now), time < "12:00" ? "12:00" : "18:00") + (storyId % 900) * 1000);
+  }
+  return "write";
 }
 
 /**
@@ -63,7 +99,7 @@ export function buildStoryDigestInput(story: { title: string; digest: string | n
  * as they are now with the current prompt, as after a correction: a new wording otherwise reaches a story
  * only when its reports change.
  */
-export async function composeStoryDigest(storyId: number, opts: { rewrite?: boolean } = {}): Promise<{ updated: boolean; version?: number }> {
+export async function composeStoryDigest(storyId: number, opts: { rewrite?: boolean; automatic?: boolean } = {}): Promise<{ updated: boolean; version?: number; deferUntil?: Date }> {
   const [story] = await sql<{ id: number; title: string; digest: string | null; version: number; origin: string }[]>`
     SELECT id, title, digest, version, origin FROM stories WHERE id = ${storyId} AND merged_into IS NULL`;
   if (!story) return { updated: false };
@@ -93,6 +129,17 @@ export async function composeStoryDigest(storyId: number, opts: { rewrite?: bool
   // digest, so a corrected or withdrawn fact does not survive as "earlier reports said".
   const dropped = !!last && last.article_ids.some((id) => !ids.includes(id));
   const corrected = opts.rewrite === true || legacyLongStory || changedIds.length > 0 || sameReports || dropped;
+  const reused = !opts.rewrite && !legacyLongStory && last?.inputs_hash === inputsHash;
+  // A report falling out of the 40 most recent reports is not a correction. Hold back only
+  // rewrites whose previous inputs still stand, even when one of those reports has aged out.
+  const saved = new Set(last?.article_ids);
+  if (opts.automatic && !opts.rewrite && !reused && !legacyLongStory && story.origin !== "manual" && reports.length > 1
+      && (!last ? story.digest === null : (story.digest === last.digest && last.inputs_hash === digestInputsHash(reports.filter(r => saved.has(r.id)))))
+      && !(await neededForEditionOrHot(storyId, reports))) {
+    const when = routineDigestTime(storyId, selection, last?.article_ids ?? [], await spendPace(), new Date());
+    if (when === "skip") return { updated: false };
+    if (when !== "write") return { updated: false, deferUntil: when };
+  }
   const user = buildStoryDigestInput(story, reports, { corrected, knownArticleIds: last?.article_ids, changedIds });
   const latest = reports[reports.length - 1]!.title;
   const fallbackDigest = reports
@@ -103,7 +150,6 @@ export async function composeStoryDigest(storyId: number, opts: { rewrite?: bool
     .slice(0, 2000) || latest;
   // A withdrawal clears the public projection but retains its history. Restoring exactly the same
   // evidence reuses that digest through the normal version/input checks, without another model call.
-  const reused = !opts.rewrite && !legacyLongStory && last?.inputs_hash === inputsHash;
   // One report that was not selected does not make an event read as one: its page opens with that report's
   // own summary (publication/stories.ts). Its digest waits for a second report or a selected one. An
   // editor's rewrite is written as asked, and one already paid for is set back. What is kept of an earlier

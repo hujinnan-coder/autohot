@@ -1,6 +1,7 @@
 // WeChat official accounts. Dajiala (极致了, a paid service) supplies each account's latest posts and
 // article bodies; every enabled account is checked once per source interval.
 import { sql } from "../db.ts";
+import { spendPace } from "../operations/spend-pace.ts";
 import { probeImageSize } from "../media/probe.ts";
 import { materialIdentityForUrl, upsertMaterial } from "../content/materials.ts";
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
@@ -148,7 +149,7 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
 /** Every enabled account is checked once per its interval (the paid list call is the cost). */
 export async function scheduleMpReconcile(now = new Date()) {
   // Without Dajiala there is nothing to check the accounts with.
-  if (!dajialaConfigured()) return { enqueued: 0 };
+  if (!dajialaConfigured() || (await spendPace()).emergency) return { enqueued: 0 };
   const rows = await sql<{ id: string; last: string | null; interval_minutes: number }[]>`
     SELECT id, cursor->>'lastCheckedAt' AS last, interval_minutes FROM sources WHERE kind = 'mp_account' AND enabled`;
   let enqueued = 0;

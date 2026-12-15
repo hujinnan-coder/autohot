@@ -464,10 +464,11 @@ export interface AdminCosts {
     openingCNY: number;
     /** Calls of that earlier spend whose tokens no price covered: they could not be put in a figure and are not in openingCNY. */
     openingUnpriced: number;
-    /**
-     * Settled this month in CNY at the entered prices, the opening included: a cached-price line applies
-     * to cached tokens, the off-peak discount never does. 0 while no cap is set.
-     */
+    /** Supplier reconciliation included in the settled amount. Never deducted from reservations. */
+    creditCNY: number;
+    pace: { dailyCNY: number; forecastCNY: number; targetCNY: number;
+      mode: "normal" | "conserve" | "tight" | "core" | "emergency" } | null;
+    /** Settled this month, including opening spend and verified pricing adjustments. */
     settledCNY: number;
     /**
      * Reserved this month and not settled yet: in flight, or of an unknown outcome, which stays reserved

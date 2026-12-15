@@ -12,7 +12,7 @@ const KEYS: Record<SourceRow["kind"], string[]> = {
   web_list: [
     ...COLLECTED, "url", "baseUrl", "parseMode", "htmlPath", "unwrapCdata", "uncompressedListing", "adapter", "cacheToleranceSeconds", "linksStartLine", "preserveUrlFragment",
     "itemSelector", "linkSelector", "titleSelector", "publishedAtSelector", "publishedAtRegex", "publishedAtUtcOffset", "publishedAtDayFirst", "publishedAtPageData",
-    "listSummarySelector", "listSummaryDropSelector",
+    "listSummarySelector", "listSummaryDropSelector", "maxListingIntervalMinutes",
   ],
   json_list: [
     ...COLLECTED, "url", "mode", "method", "headers", "bodyJson", "jsonKey", "windowVar", "itemsPath", "itemsObjectValues",
@@ -71,6 +71,8 @@ export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string
     else if (key === "publisherRequiresDiscovery" && (typeof value !== "boolean"
       || value && (!Array.isArray(config.publisherUrlPrefixes) || config.publisherUrlPrefixes.length === 0))) out.push(key);
     else if (key === "publishedAfter" && !utcInstant(value)) out.push(key);
+    else if (key === "maxListingIntervalMinutes" && (typeof value !== "number" || !Number.isInteger(value)
+      || value < 60 || value > 1440 || !String(config.url).startsWith("https://r.jina.ai/"))) out.push(key);
     else if (key === "htmlPath" && (typeof value !== "string" || !value.trim())) out.push(key);
     else if (key === "authorFollowersPath" && (typeof value !== "string" || !value.trim())) out.push(key);
     else if (key === "unwrapCdata" && typeof value !== "boolean") out.push(key);

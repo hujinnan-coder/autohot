@@ -12,6 +12,7 @@ import {
   type ReceiptRequest,
 } from "./receipts.ts";
 import { enterModelCircuit, recordModelHealth, type CircuitPermit } from "./circuit.ts";
+import { isDirectDeepSeek } from "./deepseek-pricing.ts";
 
 export interface ModelSpec extends ModelPreset {
   key: string;
@@ -212,7 +213,7 @@ async function chatOnce<S extends z.ZodType>(opts: ChatJsonOptions<S>, circuit =
   };
 
   const receipt = await paidRequest(
-    { ...request, fallbackFor },
+    { ...request, fallbackFor, directDeepSeek: isDirectDeepSeek(baseUrl) },
     async () => {
       const started = performance.now();
       let res: Response;

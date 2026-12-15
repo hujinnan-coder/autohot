@@ -162,7 +162,68 @@ test("an already released receipt wakes its failed grouping job once, with the o
   assert.equal((await boss.getJobById(QUEUES.group, jobId!))!.state, "failed", "the old release cannot create an endless retry loop");
 });
 
+test("only fresh automatic archive analysis waits for a discounted window, with its import transaction", async (t) => {
+  const archive = async (name: string) => {
+    const id = await article(name);
+    await sql`UPDATE articles SET published_at=discovered_at-interval '30 days',backfill=true WHERE id=${id}`;
+    return id;
+  };
+  const live = await article("live");
+  const morning = await archive("morning");
+  const due = await archive("first-body");
+  const afternoon = await archive("afternoon");
+  const weekend = await archive("weekend");
+  const retry = await archive("retrying");
+  const job = async (id: string | null) => {
+    assert.ok(id);
+    const [row] = await sql`SELECT data,start_after,start_after = created_on AS immediate FROM pgboss.job WHERE id=${id}`;
+    return row!;
+  };
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T10:10:00+08:00") });
+  await sql`INSERT INTO settings (key, value) VALUES ('cost.hardCap', ${sql.json({ monthlyCNY: 2000, usdCny: 6.7 })})`;
+  try {
+    await assert.rejects(sql.begin(async (tx) => {
+      assert.ok(await queueProcessing(morning, { db: tx }));
+      throw new Error("import aborted");
+    }), /import aborted/);
+    assert.equal((await sql`SELECT processing_queued_at FROM articles WHERE id=${morning}`)[0]!.processing_queued_at, null);
+    const repeats = await Promise.all([sql.begin(tx => queueProcessing(morning, { db: tx })), queueProcessing(morning)]);
+    assert.equal(repeats.filter(Boolean).length, 1, "concurrent imports queue a single paid evaluation");
+    const first = await job(repeats[0] ?? repeats[1]);
+    const noon = Date.parse("2026-12-15T12:00:00+08:00");
+    assert.ok(+first.start_after >= noon && +first.start_after < noon + 15 * 60_000);
+    await sql`UPDATE articles SET revision=2 WHERE id=${due}`;
+    const extracted = await job(await queueProcessing(due, { reason: "first-body" }));
+    assert.ok(+extracted.start_after >= noon && +extracted.start_after < noon + 15 * 60_000);
+    assert.equal(await queueProcessing(due), null, "a repeated discovery keeps the first body on its original schedule");
+    assert.ok((await job(await queueProcessing(live))).immediate, "today's backfill is live");
+    await sql`UPDATE articles SET processing_retry_at=now()-interval '1 minute' WHERE id=${retry}`;
+    assert.ok((await job(await queueProcessing(retry))).immediate);
+    const manual = await rerun(morning, "analyze", `manual-${T}`, "test");
+    assert.ok((await job(manual!.jobId)).immediate);
+    assert.equal((await processArticle(morning, first.data)).state, "stale");
+
+    t.mock.timers.setTime(Date.parse("2026-12-15T17:30:00+08:00"));
+    const later = await job(await queueProcessing(afternoon));
+    const evening = Date.parse("2026-12-15T18:00:00+08:00");
+    assert.ok(+later.start_after >= evening && +later.start_after < evening + 15 * 60_000);
+    await sql`UPDATE articles SET revision=revision+1,processing_queued_at=NULL WHERE id=${afternoon}`;
+    assert.ok((await job(await queueProcessing(afternoon))).immediate, "a revision does not wait for the old job");
+    assert.equal((await processArticle(afternoon, later.data)).state, "stale");
+    t.mock.timers.setTime(Date.parse("2026-12-19T10:10:00+08:00"));
+    assert.ok((await job(await queueProcessing(weekend))).immediate, "a weekend is already discounted");
+  } finally {
+    await sql`DELETE FROM settings WHERE key='cost.hardCap'`;
+  }
+  // The local mock provider has no price. Once due, run through the normal test provider.
+  t.mock.timers.reset();
+  const [ready] = await sql`SELECT data FROM pgboss.job WHERE name=${QUEUES.analyze} AND data->>'articleId'=${due}`;
+  assert.equal((await processArticle(due, ready!.data)).state, "block", "on time, the archive is evaluated normally");
+  assert.equal((await processArticle(due, ready!.data)).state, "stale", "a replay no longer owns the evaluation");
+});
+
 test("a temporary provider failure resumes the manual evaluation instead of reinstalling the old verdict", async () => {
+  calls.length = 0;
   const id = await article("retry");
   assert.equal((await processArticle(id)).state, "block");
   original = false;

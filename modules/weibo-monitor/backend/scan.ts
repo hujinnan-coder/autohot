@@ -1,4 +1,6 @@
 import { sql, type Db } from "@aihot/backend/db";
+import { credential } from "@aihot/backend/config";
+import { spendPace } from "@aihot/backend/operations/spend-pace";
 import { IngestError, ingestItems, MAX_ITEMS } from "@aihot/backend/ingest/items";
 import { runOwner } from "@aihot/backend/jobs/runs";
 import { shutdownSignal } from "@aihot/backend/lib/shutdown";
@@ -12,6 +14,13 @@ import { parseTimeline, selectFirstScanItems, weiboUrlForIngest } from "./timeli
 
 // About 500 accounts across the three tiers need ~1150 scans a day. Six per tick only allows 36 an hour.
 const MAX_ACCOUNTS_PER_TICK = 10;
+
+// Reader 按返回内容计费。只去掉播放器控件和帖子外的转评赞按钮，保留视频、媒体、时间和转发原文。
+export const TIMELINE_CHROME = [
+  ".video-player.mwb-layer .vjs-text-track-settings",
+  ".video-player.mwb-layer .vjs-control-bar",
+  "article.weibo-main + footer.m-ctrl-box > div.m-diy-btn",
+].join(", ");
 
 interface DueAccount {
   source_id: string;
@@ -78,6 +87,7 @@ async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "failed"
       subject: `weibo:${uid}`,
       round: row.next_due_at.toISOString(),
       waitForSelector: ".wb-item, .card-wrap, article",
+      removeSelector: TIMELINE_CHROME,
       renderTimeoutSeconds: 90,
       format: "html",
     });
@@ -137,6 +147,9 @@ async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "failed"
 }
 
 export async function scanDueAccounts() {
+  if (credential("collectors", "JINA_API_KEY") && (await spendPace()).emergency) {
+    return { checked: 0, failed: 0, budgetStopped: true };
+  }
   const tick = tickTime(new Date());
   // The worker's singleton schedule serializes these ticks across worker processes.
   const due = await sql<DueAccount[]>`

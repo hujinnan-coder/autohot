@@ -112,6 +112,7 @@ test("costs include services without a model or price", async () => {
 });
 
 test("daily costs group at Beijing midnight and combine charges and estimates by currency", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: beijingAt("2026-11-21", "12:00") });
   // The half-price rule follows the configured DeepSeek endpoint; pin it, since tests run without .env.
   const previous = process.env.DEEPSEEK_BASE_URL;
   t.after(() => {
@@ -184,6 +185,18 @@ test("DeepSeek usage and daily costs estimate Beijing off-peak tokens at half pr
   assert.deepEqual(row?.estimate, { amount: 28, currency: "CNY" });
   assert.equal(row?.wasteCost, 24);
   assert.equal(row?.failedCost, 4);
+
+  // A relay must not inherit the direct tariff, even when its hostname ends in "deepseek.com".
+  process.env.DEEPSEEK_BASE_URL = "https://notdeepseek.com/v1";
+  const relay = await costsOverview(90);
+  assert.deepEqual(relay.rows.find((r) => r.model === model)?.estimate, { amount: 40, currency: "CNY" });
+
+  // Saturday, but the next year's tariff and make-up days have not yet been verified.
+  process.env.DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1";
+  t.mock.timers.setTime(beijingAt("2027-01-03", "12:00").getTime());
+  await sql`UPDATE receipt_attempts SET started_at = ${beijingAt("2027-01-02", "12:00")} WHERE receipt_id = ${id}`;
+  const later = await costsOverview(7);
+  assert.deepEqual(later.rows.find((r) => r.model === model)?.estimate, { amount: 40, currency: "CNY" });
 });
 
 test("costs mark embeddings as local when the configured host is loopback", async (t) => {
@@ -335,6 +348,7 @@ test("the cost hard cap is set, cleared and audited, and the costs page shows th
   // Settled this month, plus what is still reserved (in flight, or unknown): last month's ¥99 is not counted.
   assert.deepEqual({ ...hardCap, blockers: hardCap.blockers.filter((b) => b.reason === "rate") }, {
     monthlyCNY: 3000, usdCny: 7.2, openingCNY: 0, openingUnpriced: 0, settledCNY: 2.5, reservedCNY: 1.5, refused: refusal, blockers: [],
+    creditCNY: 0, pace: { mode: "normal", dailyCNY: 60, targetCNY: 1800, forecastCNY: 4 * 30 / (11 + 10 / 24) },
   });
   await sql`UPDATE settings SET value = ${sql.json({ ...refusal, month: "2030-05" } as never)} WHERE key = 'cost.hardCap.refused'`;
   assert.equal((await costsOverview(1)).hardCap.refused, null, "an old month's refusals are not this month's");

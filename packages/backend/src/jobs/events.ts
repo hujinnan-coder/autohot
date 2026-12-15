@@ -3,7 +3,7 @@ import type { PgBoss } from "pg-boss";
 import { groupArticle } from "../events/group.ts";
 import { composeStoryDigest } from "../events/digest.ts";
 import { groupingPriority, settleNonEditorial } from "./content.ts";
-import { enqueue, ensureQueue, QUEUES, work } from "./queue.ts";
+import { enqueue, ensureQueue, QUEUES, work, type JobData } from "./queue.ts";
 import { sql } from "../db.ts";
 import { isHistorical, newsCondition } from "../content/materials.ts";
 import { storyTexts, type StoryText } from "../publication/story-text.ts";
@@ -18,7 +18,18 @@ export async function registerEventJobs(boss: PgBoss) {
     if (result.storyId && !result.verdict.startsWith("signal")) await enqueueDigest(result.storyId, regroup);
     return result;
   });
-  await work(boss, QUEUES.digest, { localConcurrency: 3, pollingIntervalSeconds: 5 }, ({ storyId }) => composeStoryDigest(storyId));
+  await work(boss, QUEUES.digest, { localConcurrency: 3, pollingIntervalSeconds: 5 }, runDigestJob);
+}
+
+export async function runDigestJob({ storyId, automatic }: JobData["events.digest"]) {
+  const result = await composeStoryDigest(storyId, { automatic });
+  if (result.deferUntil) {
+    // A correction, a selection or a regroup must never wait behind an off-peak job.
+    await enqueue(QUEUES.digest, { storyId, automatic: true }, {
+      singletonKey: `story:${storyId}:offpeak`, startAfter: result.deferUntil,
+    });
+  }
+  return result;
 }
 
 /**
@@ -63,9 +74,10 @@ export async function enqueueDigest(storyId: number, immediate?: boolean): Promi
   // runs at its own time: at worst it rewrites once ahead of the newer digest's schedule. It is never dropped
   // in favour of a later job — that job may end without a digest written (events/digest.ts).
   if (!immediate && text?.digest && text.digestVersion !== null && wait > 60) {
-    return enqueue(QUEUES.digest, { storyId }, { singletonKey: `story:${storyId}:later:${text.digestVersion}`, startAfter: wait });
+    return enqueue(QUEUES.digest, { storyId, automatic: true }, { singletonKey: `story:${storyId}:later:${text.digestVersion}`, startAfter: wait });
   }
-  return enqueue(QUEUES.digest, { storyId }, { singletonKey: `story:${storyId}`, startAfter: 60 });
+  return enqueue(QUEUES.digest, immediate ? { storyId } : { storyId, automatic: true },
+    { singletonKey: immediate ? `story:${storyId}:regroup` : `story:${storyId}`, startAfter: 60 });
 }
 
 /**

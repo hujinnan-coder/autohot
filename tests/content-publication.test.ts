@@ -1,6 +1,7 @@
 import { gate, stub, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { beijingDate } from "@aihot/contracts/time";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { holdSeatRepresentative, representativePriority } from "@aihot/backend/publication/representative";
@@ -12,11 +13,11 @@ import { toFeedItemSummary, type ItemRow } from "@aihot/backend/publication/item
 import { readerWeiboLink } from "@aihot/backend/publication/links";
 import { loadStoryDetail, v1HotTopics, v1Story } from "@aihot/backend/publication/stories";
 import { candidates } from "@aihot/backend/reports/edition";
-import { byReportTime, composeStoryDigest, digestSelection, DIGEST_PROMPT_VERSION, DIGEST_SYSTEM, DigestSchema } from "@aihot/backend/events/digest";
+import { byReportTime, composeStoryDigest, digestSelection, routineDigestTime, DIGEST_PROMPT_VERSION, DIGEST_SYSTEM, DigestSchema } from "@aihot/backend/events/digest";
 import { chatJson } from "@aihot/backend/providers/llm";
 import { computeHotRanking } from "@aihot/backend/events/hot";
 import { detachFromFact, moveToFact, rewriteStoryDigest } from "@aihot/backend/events/corrections";
-import { enqueueDigest } from "@aihot/backend/jobs/events";
+import { enqueueDigest, runDigestJob } from "@aihot/backend/jobs/events";
 import { overrideFields, setVisibility } from "@aihot/backend/admin/content";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { enqueue, QUEUES, stopBoss } from "@aihot/backend/jobs/queue";
@@ -315,10 +316,10 @@ const waitingDigests = async (storyId: number) => (await sql<{ minutes: number }
 const runDueDigests = async (storyId: number) => {
   await sql`UPDATE pgboss.job SET start_after = now() WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(storyId)}
     AND state = 'created' AND start_after <= now() + interval '70 seconds'`;
-  const due = await sql<{ story_id: string }[]>`DELETE FROM pgboss.job WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(storyId)}
-    AND state = 'created' AND start_after <= now() RETURNING data->>'storyId' AS story_id`;
+  const due = await sql<{ data: { storyId: number; automatic?: boolean } }[]>`DELETE FROM pgboss.job WHERE name = ${QUEUES.digest} AND data->>'storyId' = ${String(storyId)}
+    AND state = 'created' AND start_after <= now() RETURNING data`;
   const calls = provider.hits();
-  for (const row of due) await composeStoryDigest(Number(row.story_id));
+  for (const row of due) await runDigestJob(row.data);
   return [due.length, due.length ? provider.hits() - calls : 0] as const;
 };
 
@@ -457,6 +458,83 @@ test("a rewrite an earlier digest left waiting does not hold back a later one", 
   assert.equal(due.length, 2, `a rewrite is asked for under the newer digest: ${due} minutes`);
   assert.ok(due[0]! > 3 && due[0]! <= 5.5, `due in five minutes, not in ${due[0]} minutes`);
   assert.ok(due[1]! > 117, "and the job the earlier digest left is still waiting on its own");
+});
+
+test("routine digests wait for more coverage or a new fact and regrouping keeps all the public evidence", async () => {
+  const s = await source("digest-routine", "T2");
+  const g = await story();
+  const ordinary = { selected: false, score: 18 };
+  const a = await report(s, g, { ...ordinary, title: "普通报道", hours: 3 });
+  await report(s, g, { ...ordinary, title: "普通报道的跟进", hours: 2 });
+  await enqueueDigest(g.storyId);
+  assert.deepEqual(await runDueDigests(g.storyId), [1, 0], "the second report of the same fact costs no call");
+  const detail = (await loadStoryDetail(g.storyId, now))!;
+  assert.equal(detail.reportCount, 2);
+  assert.ok(detail.excerpt);
+  assert.equal(detail.latest, "普通报道的跟进");
+
+  await enqueueDigest(g.storyId, true);
+  assert.deepEqual(await runDueDigests(g.storyId), [1, 1], "the editor can ask for this story now");
+  await report(s, g, { ...ordinary, title: "又一家转述", hours: 1 });
+  const auto = () => composeStoryDigest(g.storyId, { automatic: true });
+  assert.deepEqual(await auto(), { updated: false });
+  assert.ok((await loadStoryDetail(g.storyId, now))!.digest, "a still supported digest remains visible");
+
+  await sql`UPDATE publications SET summary = '更正后的普通报道' WHERE article_id = ${a}`;
+  assert.equal((await auto()).updated, true, "a correction never waits for a larger event");
+  assert.ok(digestPrompt.includes("更正后的普通报道"));
+  await report(s, g, { ...ordinary, title: "后来入选", hours: 0.5, selected: true });
+  assert.equal((await auto()).updated, true, "a selected report brings the story back immediately");
+  assert.ok(digestPrompt.includes("后来入选"));
+});
+
+test("a daily highlight candidate outside the selection still gets product classification with its digest", async () => {
+  const s = await source("digest-high-score", "T2");
+  const g = await story();
+  await report(s, g, { selected: false, title: "高分候选", hours: 2, score: 78 });
+  await report(s, g, { selected: false, title: "低分跟进", hours: 1, score: 9 });
+  await enqueueDigest(g.storyId);
+  assert.deepEqual(await runDueDigests(g.storyId), [1, 1]);
+});
+
+test("a tight month keeps the story readable and a later selection still gets its digest", async () => {
+  const s = await source("digest-tight", "T2");
+  const g = await story();
+  const ids = [];
+  for (let i = 0; i < 3; i++) {
+    ids.push(await report(s, g, { title: `报道 ${i}`, hours: 4 - i, selected: false, score: 10 }));
+  }
+  await sql`UPDATE publications SET summary = NULL WHERE article_id = ${ids[0]!}`;
+  const month = beijingDate(now).slice(0, 7);
+  await sql`INSERT INTO settings (key, value) VALUES
+    ('cost.hardCap', ${sql.json({ monthlyCNY: 2000, usdCny: 6.7 })}),
+    ('cost.hardCap.opening', ${sql.json({ month, cny: 1920 })})`;
+  try {
+    await enqueueDigest(g.storyId);
+    assert.deepEqual(await runDueDigests(g.storyId), [1, 0]);
+    const detail = (await loadStoryDetail(g.storyId, now))!;
+    assert.equal(detail.reportCount, 3);
+    assert.equal(detail.excerpt?.text, "报道 2");
+    assert.equal(detail.excerpt?.sourceName, "digest-tight");
+  } finally {
+    await sql`DELETE FROM settings WHERE key IN ('cost.hardCap', 'cost.hardCap.opening')`;
+  }
+  await report(s, g, { title: "新增精选报道", hours: 1 });
+  await enqueueDigest(g.storyId);
+  assert.deepEqual(await runDueDigests(g.storyId), [1, 1]);
+});
+
+test("only routine digests wait for the cheaper window, then give way as the monthly budget gets tight", () => {
+  const three = ["a","b","c"].map(id => ({ id, fact_id: 1 }));
+  const more = [...three, { id: "d", fact_id: 2 }];
+  const normal = { conserve: false, tight: false, peak: false };
+  const conserve = { ...normal, conserve: true };
+  const deferred = routineDigestTime(21, three, [], { ...normal, peak: true }, new Date("2026-12-15T10:20:00+08:00"));
+  assert.ok(deferred instanceof Date && deferred >= new Date("2026-12-15T12:00:00+08:00") && deferred < new Date("2026-12-15T12:15:00+08:00"));
+  assert.equal(routineDigestTime(21, three, [], normal, now), "write");
+  assert.equal(routineDigestTime(21, three, [], conserve, now), "skip");
+  assert.equal(routineDigestTime(21, more, ["a","b","c"], conserve, now), "write");
+  assert.equal(routineDigestTime(21, more, ["a","b","c"], { ...conserve, tight: true }, now), "skip");
 });
 
 // One report that was not selected does not make an event read as one: its page opens with that report's

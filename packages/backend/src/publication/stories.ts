@@ -202,7 +202,7 @@ export async function loadStoryDetail(
   const otherReadFinished = Promise.race(reads).then(() => {}, () => {});
   const content = await storyContent(storyId, now, otherReadFinished);
   if (!content) return null;
-  const { s, reports, developments, latestReport, firstReportAt } = content;
+  const { s, reports, primaryReports, developments, latestReport, firstReportAt } = content;
   const [[why], ranking, heat, [partial], related, topics, texts] = await otherReads;
   const entry = ranking?.entries.find((e) => e.storyId === storyId) ?? null;
   const text = texts.get(storyId)!;
@@ -210,7 +210,8 @@ export async function loadStoryDetail(
   const latest = text.latest ?? latestReport;
   const latestAt = latest.at;
   // Without a digest or a summary of its own, the story opens with its first development's representative report.
-  const origin = developments[developments.length - 1]?.representative;
+  const first = developments[developments.length - 1]?.representative;
+  const origin = first?.summary?.trim() ? first : primaryReports.find(r => r.summary?.trim());
   const excerpt = !text.digest && !text.summary && origin?.summary ? { text: origin.summary, sourceName: publicSourceName(origin.source_name) } : null;
   const selectedReports = reports.filter((r) => r.selected);
   const { order, filter, page: requestedPage } = view === "export" ? DEFAULT_TIMELINE : view;

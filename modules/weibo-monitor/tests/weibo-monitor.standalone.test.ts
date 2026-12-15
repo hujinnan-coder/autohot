@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { contentDocument } from "@aihot/backend/lib/page-content";
 import { identityKeyForUrl } from "@aihot/backend/lib/url";
 import { accounts, initialDueAccounts, nextDueAt, tickTime } from "../backend/accounts.ts";
 import { classifyPostStatus } from "../backend/link-check.ts";
 import { matchMblog, matchRepost } from "../backend/resolve-links.ts";
+import { TIMELINE_CHROME } from "../backend/scan.ts";
 import { parseTimeline, parseWeiboDate, parseWeiboDisplayDate, selectFirstScanItems, weiboUrlForIngest } from "../backend/timeline.ts";
 
 const profile = readFileSync(new URL("../fixtures/sample-profile.html", import.meta.url), "utf8");
@@ -104,6 +106,19 @@ function timelinePost(time: string, own: string, reposted = "") {
     <article class="weibo-main"><div class="tips-box"></div>
     <div class="weibo-og"><div class="weibo-text">${own}</div></div>${reposted}</article>`;
 }
+
+test("the lean Reader response preserves the full timeline, including reposts and signed media", () => {
+  const html = profile.replace("</body>", timelinePost("11-26 12:13", '这条有更新<a href="/status/123">全文</a>', original) + "</body>");
+  const doc = contentDocument(html);
+  const before = doc.toString();
+  const media = () => Array.from(doc.querySelectorAll("video, source, img[src], a[href]"), el => el.outerHTML);
+  const originalMedia = media();
+  for (const el of doc.querySelectorAll(TIMELINE_CHROME)) el.remove();
+  const after = doc.toString();
+  assert.ok(after.length < before.length);
+  assert.deepEqual(media(), originalMedia);
+  assert.deepEqual(parseTimeline(after, { now: renderedAt }), parseTimeline(html, { now: renderedAt }));
+});
 
 test("a repost retains both texts and records the original's mid without taking its address", () => {
   const { items } = parseTimeline(`<div><div class="mod-fil-n">孙智戴</div>

@@ -17,10 +17,12 @@
 //    reserving or charging again. A request admitted while no cap was set and answered under one is
 //    accounted for when its answer arrives.
 import { addDays, beijingDate, beijingMidnight, monthRange } from "@aihot/contracts/time";
+import { SPEND_PLAN } from "@aihot/site/models";
 import { sql, type Db } from "../db.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { shutdownSignal } from "../lib/shutdown.ts";
 import { priceFor, type ServicePrice } from "./pricing.ts";
+import { deepSeekOffPeak } from "./deepseek-pricing.ts";
 
 /** The text of a spent budget's error; with `%` for both parts it is the LIKE pattern that finds every saved one. */
 export const budgetMessage = (service: string, window: string) => `Budget for ${service} exhausted (${window})`;
@@ -223,6 +225,8 @@ export interface ReceiptRequest {
   /** A backup request continues this logical request without resending its unknown primary (marked on the primary). */
   fallbackFor?: string;
   costBound?: CostBound;
+  /** Only this attempt's actual endpoint can establish the direct off-peak tariff. */
+  directDeepSeek?: boolean;
 }
 
 export interface ReceiptResult {
@@ -384,26 +388,39 @@ export const ceil6 = (amount: number) => (Number.isFinite(amount) && amount > 0 
  * had cost before the cap was switched on. started_at is written with the database clock too, so a
  * request is counted in the month its row names even when the two are written either side of midnight.
  */
-async function capMonth(db: Db, now?: Date): Promise<{ now: Date; start: Date; end: Date; openingCNY: number }> {
+async function capMonth(db: Db, now?: Date) {
   now ??= (await db<{ now: Date }[]>`SELECT now() AS now`)[0]!.now;
   const { start, end } = beijingMonth(now);
-  const [opening] = await db<{ value: { month: string; cny?: number } }[]>`SELECT value FROM settings WHERE key = ${HARD_CAP_OPENING_KEY}`;
-  const thisMonth = opening?.value.month === beijingDate(now).slice(0, 7) ? opening.value : null;
-  return { now, start, end, openingCNY: typeof thisMonth?.cny === "number" && thisMonth.cny > 0 ? ceil6(thisMonth.cny) : 0 };
+  const rows = await db<{ key: string; value: { month: string; cny?: number; through?: string; grossCNY?: number } }[]>`
+    SELECT key, value FROM settings WHERE key IN (${HARD_CAP_OPENING_KEY}, 'cost.hardCap.reconciliation')
+      AND value->>'month' = ${beijingDate(now).slice(0, 7)}`;
+  const opening = rows.find(r => r.key === HARD_CAP_OPENING_KEY)?.value.cny;
+  const openingCNY = typeof opening === "number" && opening > 0 ? ceil6(opening) : 0;
+  // A verified supplier discount on earlier, already settled receipts. One audited monthly
+  // adjustment, never a rewrite of usage, opening spend or reservations with an unknown outcome.
+  const credit = rows.find(r => r.key === "cost.hardCap.reconciliation")?.value;
+  const through = credit?.through && new Date(credit.through);
+  const discount = through && through > start && through <= now &&
+    typeof credit?.cny === "number" && credit.cny > 0 &&
+    typeof credit.grossCNY === "number" && credit.grossCNY >= 2 * credit.cny
+    ? sql`CASE WHEN sum(a.settled_cny) FILTER (WHERE a.started_at < ${through}) >= ${credit.grossCNY}::numeric
+          THEN ${credit.cny.toFixed(6)}::numeric ELSE 0 END` : sql`0::numeric`;
+  return { start, end, openingCNY, discount };
 }
 
 /**
  * The month's CNY so far: settled attempts at what they cost plus what was spent before the cap was
  * switched on, and the rest (in flight, or of unknown outcome) at what they reserved.
  */
-export async function costCapMonthSpend(db: Db = sql, now?: Date): Promise<{ start: Date; end: Date; openingCNY: number; settledCNY: number; reservedCNY: number }> {
-  const { start, end, openingCNY } = await capMonth(db, now);
-  const [row] = await db<{ settled: number; reserved: number }[]>`
+export async function costCapMonthSpend(db: Db = sql, now?: Date) {
+  const { start, end, openingCNY, discount } = await capMonth(db, now);
+  const [row] = await db<{ settled: number; reserved: number; credit: number }[]>`
     SELECT coalesce(sum(settled_cny), 0)::float8 AS settled,
+           (${discount})::float8 AS credit,
            coalesce(sum(reserved_cny) FILTER (WHERE settled_cny IS NULL), 0)::float8 AS reserved
-    FROM receipt_attempts
+    FROM receipt_attempts a
     WHERE origin = 'live' AND reserved_cny IS NOT NULL AND started_at >= ${start} AND started_at < ${end}`;
-  return { start, end, openingCNY, settledCNY: row!.settled + openingCNY, reservedCNY: row!.reserved };
+  return { start, end, openingCNY, creditCNY: row!.credit, settledCNY: row!.settled + openingCNY - row!.credit, reservedCNY: row!.reserved };
 }
 
 /**
@@ -447,9 +464,10 @@ function rateText(service: string, currency: string, usdCny: number | null): str
  * a yuan: the database's exact decimals, not a double's (10,000.10 × 7.9 comes out a hair above
  * 79,000.79 in binary, and a hair above is a refusal for a request that fits exactly).
  */
-async function cnyCeil6(tx: Db, terms: ReadonlyArray<readonly [number, string]>, rate: string): Promise<number> {
+async function cnyCeil6(tx: Db, terms: ReadonlyArray<readonly [number, string]>, rate: string, halfPrice = sql`false`): Promise<number> {
   const [row] = await tx<{ amount: number }[]>`
-    SELECT ceil(coalesce(sum(t.tokens::numeric * t.rate::numeric), 0) * ${rate}::numeric)::float8 / 1e6 AS amount
+    SELECT ceil(coalesce(sum(t.tokens::numeric * t.rate::numeric), 0) * ${rate}::numeric
+           * CASE WHEN ${halfPrice} THEN 0.5 ELSE 1 END)::float8 / 1e6 AS amount
     FROM unnest(${terms.map(([tokens]) => tokens)}::numeric[], ${terms.map(([, per]) => per)}::text[]) AS t(tokens, rate)`;
   return row!.amount;
 }
@@ -500,14 +518,31 @@ async function mostCny(tx: Db, req: Pick<ReceiptRequest, "service" | "model" | "
 async function reserveForCap(tx: Db, req: ReceiptRequest, cap: CostHardCap): Promise<number> {
   const reserved = await mostCny(tx, req, cap);
   if (reserved === 0) return 0;
-  const { start, end, openingCNY } = await capMonth(tx);
-  const [row] = await tx<{ over: boolean }[]>`
-    SELECT (coalesce(sum(a.settled_cny), 0) + coalesce(sum(a.reserved_cny) FILTER (WHERE a.settled_cny IS NULL), 0)
-            + ${openingCNY.toFixed(6)}::numeric + ${reserved.toFixed(6)}::numeric) > ${String(cap.monthlyCNY)}::numeric AS over
-    FROM receipt_attempts a
-    WHERE a.origin = 'live' AND a.reserved_cny IS NOT NULL AND a.started_at >= ${start} AND a.started_at < ${end}`;
+  const { start, end, openingCNY, discount } = await capMonth(tx);
+  // Keep the last part of the month available to finish reports already in the pipeline.
+  const ceiling = admissionCeiling(req.purpose, cap.monthlyCNY);
+  const [row] = await tx<{ over: boolean; deferred: boolean }[]>`
+    SELECT total > ${String(cap.monthlyCNY)}::numeric AS over, total > ${String(ceiling)}::numeric AS deferred
+    FROM (SELECT coalesce(sum(a.settled_cny), 0) - (${discount})
+            + coalesce(sum(a.reserved_cny) FILTER (WHERE a.settled_cny IS NULL), 0)
+            + ${openingCNY.toFixed(6)}::numeric + ${reserved.toFixed(6)}::numeric AS total
+          FROM receipt_attempts a
+          WHERE a.origin = 'live' AND a.reserved_cny IS NOT NULL AND a.started_at >= ${start} AND a.started_at < ${end}) spending`;
   if (row!.over) throw new BudgetExceededError(req.service, "month", 3600);
+  if (row!.deferred) throw new BudgetExceededError(req.service, "priority", 3600);
   return reserved;
+}
+
+function admissionCeiling(purpose: string, limit: number) {
+  switch (purpose) {
+    case "translate_body": case "translate_quoted": case "x_rename_check": case "judge_feedback":
+    case "body_fallback": case "source_detail": case "x_article":
+      return Math.min(limit, SPEND_PLAN.coreOnly);
+    case "source_listing": case "source_fetch": case "mp_history":
+      return Math.min(limit, SPEND_PLAN.emergency);
+    default:
+      return limit;
+  }
 }
 
 /**
@@ -570,9 +605,9 @@ async function savedUsdCny(tx: Db): Promise<number | null> {
  * which may be above the ceiling reserved for it: that ceiling is the operator's figure. A request the
  * provider did not take cost nothing.
  */
-async function settledCny(tx: Db, req: ReceiptRequest, reserved: number, outcome: CallOutcome, refused: boolean): Promise<number> {
+async function settledCny(tx: Db, req: ReceiptRequest, reserved: number, outcome: CallOutcome, attemptId: number): Promise<number> {
   const bound = req.costBound;
-  if (refused || !bound || "free" in bound) return 0;
+  if (!bound || "free" in bound) return 0;
   try {
     const usdCny = await savedUsdCny(tx);
     if ("perRequest" in bound) {
@@ -587,9 +622,13 @@ async function settledCny(tx: Db, req: ReceiptRequest, reserved: number, outcome
     if (!price?.input_text || (completion > 0 && !price.output_text)) return reserved;
     const cached = Math.min(prompt, Math.max(0, Number((usage.prompt_tokens_details as Record<string, unknown> | undefined)?.cached_tokens ?? usage.prompt_cache_hit_tokens) || 0));
     const cachedRate = price.cached_text && Number(price.cached_text) <= Number(price.input_text) ? price.cached_text : price.input_text;
+    // Keep the full reservation until usage is known. A request may finish in a different tariff window.
+    const halfPrice = req.directDeepSeek && !outcome.cost
+      ? sql`EXISTS (SELECT 1 FROM receipt_attempts a WHERE a.id = ${attemptId} AND ${deepSeekOffPeak(sql`a.started_at`)})`
+      : sql`false`;
     const estimate = await cnyCeil6(tx, [
       [prompt - cached, price.input_text], [cached, cachedRate], [completion, price.output_text ?? "0"],
-    ], rateText(req.service, price.currency, usdCny));
+    ], rateText(req.service, price.currency, usdCny), halfPrice);
     return Math.min(estimate, reserved);
   } catch (error) {
     if (error instanceof BudgetExceededError) return reserved;
@@ -729,7 +768,7 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
 
   await sql.begin(async (tx) => {
     const held = await reservationToSettle(tx, req, reserved);
-    const settled = held === null ? null : await settledCny(tx, req, held, outcome, false);
+    const settled = held === null ? null : await settledCny(tx, req, held, outcome, attemptId);
     await tx`
       UPDATE receipts SET
         status = 'received',

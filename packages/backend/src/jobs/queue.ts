@@ -17,10 +17,10 @@ let starting: Promise<PgBoss> | null = null;
 let refusingNewJobs = false;
 
 export interface JobData {
-  "content.analyze": { articleId: string; attemptTag?: string };
+  "content.analyze": { articleId: string; attemptTag?: string; deferredUntil?: number };
   "content.extract-body": { articleId: string };
   "events.group": { articleId: string; signalOnly?: boolean; regroup?: boolean };
-  "events.digest": { storyId: number };
+  "events.digest": { storyId: number; automatic?: boolean };
   "sources.fetch": { sourceId: string; force?: boolean };
   "sources.fetch-x": { key: string; sourceIds: string[] };
   "sources.mp": { sourceId: string; reason?: "schedule" | "manual" };

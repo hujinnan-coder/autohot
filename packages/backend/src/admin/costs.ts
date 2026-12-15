@@ -7,6 +7,7 @@ import { one, sql, type Db } from "../db.ts";
 import { balanceRunway, dailyAttemptCosts, deepseekServices, estimateAttemptUsage, platformBalances, uncostedAttemptTotals, type AttemptUsage } from "../operations/balances.ts";
 import { BudgetExceededError, ceil6, costCapMonthSpend, HARD_CAP_REFUSED_KEY, lockCostHardCap, reserveUnreservedAttempts, type CostCapRefusal } from "../providers/receipts.ts";
 import { PER_REQUEST_SERVICES, priceFor, type ServicePrice } from "../providers/pricing.ts";
+import { spendPace } from "../operations/spend-pace.ts";
 
 type Budget = Pick<AdminCosts["budget"], "monthlyCNY" | "monthlyUSD" | "alertBalance">;
 type HardCapSettings = Pick<AdminCosts["hardCap"], "monthlyCNY" | "usdCny">;
@@ -345,8 +346,14 @@ async function hardCapOverview(localServices: string[], now: number): Promise<Ad
     if (reason && !blockers.some((b) => b.service === service && b.model === model && b.reason === reason)) blockers.push({ service, model, reason });
   }
   const active = monthlyCNY !== null;
+  const pace = active ? await spendPace(new Date(now)) : null;
   return {
     monthlyCNY, usdCny,
+    creditCNY: active ? month.creditCNY : 0,
+    pace: pace?.dailyCNY == null ? null : {
+      dailyCNY: pace.dailyCNY, forecastCNY: pace.forecast, targetCNY: pace.target,
+      mode: pace.emergency ? "emergency" : pace.coreOnly ? "core" : pace.tight ? "tight" : pace.conserve ? "conserve" : "normal",
+    },
     openingCNY: active ? month.openingCNY : 0,
     openingUnpriced: active && opening[0]?.value.month === thisMonth ? opening[0].value.unpriced ?? 0 : 0,
     settledCNY: active ? month.settledCNY : 0, reservedCNY: active ? month.reservedCNY : 0,

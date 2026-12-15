@@ -8,6 +8,7 @@
 // same product or company. ROUNDUP: one side is a multi-topic digest. Asking for one of these relations
 // with both reports fully described is what makes the judge usable: a yes/no question with
 // "prefer no" refused half of the true merges (measured on labelled pairs).
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { describePublicationTime } from "../sources/dates.ts";
 import { promptText, promptVersion } from "../editorial/prompts.ts";
@@ -127,13 +128,22 @@ export function describeReport(r: ReportView, label: string, extra = "", summary
 
 export const candidateKey = (index: number) => `C${index + 1}`;
 
+function selectedCoverage(c: CandidateView, index: number): string {
+  if (!c.selected || !c.selectedReport) return "【尚无公开精选】该候选只用于身份判断。";
+  // The frame belongs to the fact. Compare the reports before truncating summaries or formatting dates.
+  const { frame: _frame, ...report } = c.report;
+  const note = "（增量只与这篇已展示的内容比较）";
+  if (isDeepStrictEqual(report, c.selectedReport)) {
+    return `【已公开精选】${note}\n标题、来源、发布时间和摘要均同候选 ${candidateKey(index)} 的代表报道。`;
+  }
+  return describeReport(c.selectedReport, "已公开精选", note);
+}
+
 export function batchUser(query: ReportView, cands: CandidateView[], queryLabel = "新报道", reading: ReadingContext[] = []): string {
   const list = cands
     .map((c, i) => [
       describeReport(c.report, `候选 ${candidateKey(i)}`, `（该事实已有 ${c.members} 篇报道；事实标题：${c.factTitle}）`),
-      queryLabel === "新报道" ? c.selected && c.selectedReport
-        ? describeReport(c.selectedReport, "已公开精选", "（增量只与这篇已展示的内容比较）")
-        : "【尚无公开精选】该候选只用于身份判断。" : null,
+      queryLabel === "新报道" ? selectedCoverage(c, i) : null,
     ].filter(Boolean).join("\n"))
     .join("\n\n");
   const background = reading.map(({ report, sourceText }, i) => [

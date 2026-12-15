@@ -335,7 +335,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
   return (
     <AdminPage
       title="成本"
-      subtitle="回答四个问题：钱还够用多久（余额跑道，15 分钟采样）、有没有超预算（月度金额预算与月底预测）、每天烧多快、花在哪一步值不值（次均成本、重试浪费、按内容归因）。估算按高峰价推算，空闲时段（周末全天、工作日夜间与午间、法定节假日）自动折半，调休上班日按工作日计；MiMo 按列表价估算（Token Plan 的夜间 0.8 倍折扣不计入）。月度预算只提醒，月度硬上限才拦：开着时付费调用发送前按牌价预留，超过上限就拒发。"
+      subtitle="平台余额每 15 分钟采样一次。月度预算用于提醒，硬上限用于拦截付费请求。直连 DeepSeek 按已核实的时段计价，其他情况按已录单价估算。"
       actions={
         <FilterChips
           param="days"
@@ -412,10 +412,20 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface ring-1 ring-line">
                 <span className={`block h-full ${capSpentUp ? "bg-hot" : "bg-accent"}`} style={{ width: `${Math.min(100, (capUsed / c.hardCap.monthlyCNY) * 100)}%` }} />
               </div>
+              {c.hardCap.pace && (
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+                  <Badge tone={c.hardCap.pace.mode === "normal" ? "ok" : "warn"}>
+                    {{normal: "正常", conserve: "减少普通综述", tight: "优先重点内容", core: "暂停辅助处理", emergency: "暂停付费查新"}[c.hardCap.pace.mode]}
+                  </Badge>
+                  <span>余下日均目标 {money(c.hardCap.pace.dailyCNY)}</span>
+                  <span>本月运行目标 {money(c.hardCap.pace.targetCNY)}</span>
+                  <span>按当前进度预计占用 {money(c.hardCap.pace.forecastCNY)}</span>
+                </div>
+              )}
               <div className="mt-1 text-[11px] text-ink-4">
-                已结算加仍占用占上限的比例。按单价表的牌价计，空闲时段的折半不算，所以会比上面的月度花费先到线；
-                仍占用的是在途请求和结果未知的请求，结果未知的一直占着，直到在“运行”页核对放行时选了“未计费”才退回。
-                保存硬上限时会把这个月开启之前的花费一并计入，再保存一次会按当时的单价重新算。
+                {c.hardCap.creditCNY > 0 && <>本月已结算金额已扣除核对过的历史价差 {money(c.hardCap.creditCNY)}。</>}
+                付费请求按配置的费用上界预留。直连 DeepSeek 在已核实的错峰时段按折扣结算。尚未确认费用的请求仍占用额度。
+                月底预测含预留，美元调用按保存的汇率换算。日均目标为核心任务留出余量。
               </div>
               {c.hardCap.refused && (
                 <div className="mt-3 text-[12.5px] text-hot">
@@ -562,7 +572,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                   </div>
                 ))}
               </div>
-              <div className="mt-2 text-[12px] text-ink-4">柱高按当日人民币消耗归一（含单价推算，空闲时段折半、法定节假日按放假计）；灰柱是没有调用的日子。悬停看各币种金额。</div>
+              <div className="mt-2 text-[12px] text-ink-4">柱高按当日人民币消耗归一，包含按单价推算的费用。灰柱表示当天没有调用。悬停查看各币种金额。</div>
             </div>
           ) : (
             <Empty>这个窗口内没有按日消耗可画</Empty>

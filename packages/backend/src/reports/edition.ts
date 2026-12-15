@@ -214,7 +214,7 @@ export function citedIn(content: Record<string, any>): Array<Record<string, any>
 }
 
 /** A report a thin issue's highlights are filled with scored at least what any source needs to be selected. */
-const PICK_FLOOR = Math.min(...Object.values(SELECTION.thresholds));
+export const PICK_FLOOR = Math.min(...Object.values(SELECTION.thresholds));
 
 /**
  * Reports to fill a thin issue's highlights with (a weekend's issue often carries a single entry): the

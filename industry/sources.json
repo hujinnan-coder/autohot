@@ -2590,7 +2590,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "公众号",
         "自媒体",
@@ -2627,7 +2627,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "公众号",
         "媒体"
@@ -2775,7 +2775,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "公众号",
         "智能汽车"
@@ -3387,7 +3387,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "媒体",
         "微信公众号"
@@ -3591,7 +3591,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "媒体",
         "微信公众号"
@@ -5731,11 +5731,12 @@
         },
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "maxListingIntervalMinutes": 360
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 60,
+      "interval_minutes": 360,
       "tags": [
         "官方",
         "中国车市"
@@ -5761,11 +5762,12 @@
         },
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "maxListingIntervalMinutes": 360
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 60,
+      "interval_minutes": 360,
       "tags": [
         "官方",
         "中国车市"
@@ -5793,11 +5795,12 @@
         },
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "maxListingIntervalMinutes": 360
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 60,
+      "interval_minutes": 360,
       "tags": [
         "官方",
         "中国车市"
@@ -5826,11 +5829,12 @@
         },
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "maxListingIntervalMinutes": 360
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 60,
+      "interval_minutes": 360,
       "tags": [
         "官方",
         "中国车市"
@@ -35820,7 +35824,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "公众号",
         "自媒体",
@@ -35844,7 +35848,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "公众号",
         "自媒体",

@@ -324,7 +324,7 @@ export interface StoryDetail {
   digestUpdatedAt: string | null;
   /** The story's own factual summary, when it has one. */
   summary: string | null;
-  /** Without a digest or summary: the summary of the report the story started from. */
+  /** Without a digest or summary: the opening report's summary, or another public report's if absent. */
   excerpt: { text: string; sourceName: string } | null;
   latest: string | null;
   /** The current public report supplying latest; never inferred from an independently generated digest. */

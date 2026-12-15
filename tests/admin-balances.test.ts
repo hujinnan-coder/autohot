@@ -130,6 +130,7 @@ test("platform spend sums adjacent pairs with both snapshots inside the window",
 });
 
 test("balance runway combines shared credentials and averages across Beijing days with calls", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: beijingAt("2026-11-21", "12:00") });
   const accounts = ["DEEPSEEK_API_KEY", "LLM_API_KEY"];
   for (const account of accounts) {
     const previous = process.env[account];
