@@ -1,3 +1,4 @@
+import { BEIJING_TIMEZONE } from "@aihot/contracts/time";
 import { sql } from "../db.ts";
 
 /** A relay or a similarly named host need not honour the direct endpoint's prices. */
@@ -14,7 +15,7 @@ const ADJUSTED_WORKDAYS_2026 = ["01-04", "02-14", "02-28", "05-09", "09-20", "10
 
 /** Both the costs page and settlement use the attempt's Beijing start time. */
 export function deepSeekOffPeak(startedAt: ReturnType<typeof sql>) {
-  const localTime = sql`(${startedAt} AT TIME ZONE 'Asia/Shanghai')`;
+  const localTime = sql`(${startedAt} AT TIME ZONE ${BEIJING_TIMEZONE})`;
   const monthDay = sql`to_char(${localTime}, 'MM-DD')`;
   const starts = HOLIDAY_RANGES_2026.map(([start]) => start);
   const ends = HOLIDAY_RANGES_2026.map(([, end]) => end);

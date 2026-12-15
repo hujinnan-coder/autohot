@@ -450,7 +450,8 @@
           "https://hai.stanford.edu/news/"
         ],
         "detail": {
-          "maxFetches": 10
+          "maxFetches": 10,
+          "publishedAtSelector": "[class*=\"DetailMeta_root\"] > [class*=\"DetailMeta_row\"]:first-child > :last-child"
         },
         "_aihot": {
           "initialBackfillLimit": 10
@@ -1859,8 +1860,7 @@
         ],
         "detail": {
           "maxFetches": 10,
-          "publishedAtRegex": "\"datePublished\":\"(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})?)\"",
-          "publishedAtAuthoritative": true
+          "publishedAtRegex": "\"datePublished\":\"(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})?)\""
         },
         "_aihot": {
           "initialBackfillLimit": 10
@@ -2536,17 +2536,36 @@
     {
       "id": "web-nfra-news",
       "name": "国家金融监督管理总局",
-      "kind": "web_list",
+      "kind": "json_list",
       "config": {
-        "url": "https://r.jina.ai/https://www.nfra.gov.cn/",
+        "url": "https://www.nfra.gov.cn/cbircweb/static/itemDoc/{section}/getDocListByItemid_18_1_PUBLISHDATE",
+        "sectionIds": [
+          915,
+          919,
+          954,
+          951,
+          928,
+          925,
+          4113,
+          917,
+          4110,
+          932,
+          933,
+          938,
+          921,
+          920,
+          922,
+          4289
+        ],
+        "itemsPath": "data.rows",
+        "titlePaths": [
+          "docSubtitle"
+        ],
+        "publishedAtPath": "publishDate",
+        "urlTemplate": "https://www.nfra.gov.cn/cn/view/pages/ItemDetail.html?docId={docId}&itemId={section}",
         "allowUrlPrefixes": [
           "https://www.nfra.gov.cn/cn/view/pages/ItemDetail.html"
         ],
-        "detail": {
-          "maxFetches": 10,
-          "publishedAtRegex": "发布时间[：:]\\s*(\\d{4}-\\d\\d-\\d\\d)",
-          "publishedAtAuthoritative": true
-        },
         "_aihot": {
           "initialBackfillLimit": 10
         }
@@ -15297,8 +15316,8 @@
         ],
         "detail": {
           "maxFetches": 10,
-          "publishedAtRegex": "(20\\d{2}-\\d{2}-\\d{2} \\d{2}:\\d{2})",
-          "publishedAtAuthoritative": true
+          "publishedAtSelector": "h1 + p > span:not([data-focus])",
+          "publishedAtRegex": "var publishedTime\\s*=\\s*['\"](20\\d{2}-\\d{2}-\\d{2} \\d{2}:\\d{2})"
         },
         "_aihot": {
           "initialBackfillLimit": 10
@@ -15403,7 +15422,8 @@
         "detail": {
           "maxFetches": 10,
           "publishedAtRegex": "(20\\d{2}\\s*年\\s*\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日\\s*\\d{1,2}\\s*:\\s*\\d{2})",
-          "publishedAtAuthoritative": true
+          "publishedAtAuthoritative": true,
+          "useListingUrl": true
         },
         "_aihot": {
           "initialBackfillLimit": 10
@@ -15465,7 +15485,9 @@
         },
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "itemSelector": "a[href*='details_']",
+        "titleSelector": "a:not(:has(*)), h1, h3, p"
       },
       "tier": "T2",
       "participation_mode": "editorial",
@@ -15519,7 +15541,7 @@
         ],
         "detail": {
           "maxFetches": 10,
-          "publishedAtRegex": "(20\\d{2}-\\d{2}-\\d{2} \\d{2}:\\d{2})",
+          "publishedAtRegex": "class=\"edit\">\\s*时间[：:]\\s*(20\\d{2}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})",
           "publishedAtAuthoritative": true
         },
         "_aihot": {
@@ -41283,17 +41305,25 @@
     {
       "id": "web-catarc-consultations",
       "name": "中汽中心·汽标委征求意见",
-      "kind": "web_list",
+      "kind": "json_list",
       "config": {
-        "url": "https://r.jina.ai/https://www.catarc.org.cn/bzzxd/zqyj/index.html",
-        "allowUrlPrefixes": [
-          "https://zxd.catarc.org.cn/"
-        ],
-        "detail": {
-          "maxFetches": 10,
-          "publishedAtRegex": "发布日期[：:]\\s*(\\d{4}-\\d{2}-\\d{2})",
-          "publishedAtAuthoritative": true
+        "url": "https://www.catarc.org.cn/prod-api/api/customform/getPageList",
+        "method": "POST",
+        "bodyJson": {
+          "formId": "615559851876421",
+          "pageSize": 15,
+          "pageNum": 1
         },
+        "itemsPath": "data.list",
+        "titlePaths": [
+          "title"
+        ],
+        "publishedAtPath": "zqyj_start_time",
+        "publishedAtUnit": "epoch_ms",
+        "urlTemplate": "{raw:url}",
+        "allowUrlPrefixes": [
+          "https://zxd.catarc.org.cn/zxd/portal/detail/zqyj/"
+        ],
         "_aihot": {
           "initialBackfillLimit": 5
         }

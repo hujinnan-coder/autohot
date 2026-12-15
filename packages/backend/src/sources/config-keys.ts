@@ -15,7 +15,7 @@ const KEYS: Record<SourceRow["kind"], string[]> = {
     "listSummarySelector", "listSummaryDropSelector", "maxListingIntervalMinutes",
   ],
   json_list: [
-    ...COLLECTED, "url", "mode", "method", "headers", "bodyJson", "jsonKey", "windowVar", "itemsPath", "itemsObjectValues",
+    ...COLLECTED, "url", "sectionIds", "mode", "method", "headers", "bodyJson", "jsonKey", "windowVar", "itemsPath", "itemsObjectValues",
     "titlePaths", "summaryPaths", "summaryIsBody", "authorPaths", "authorFollowersPath", "publishedAtPath", "publishedAtUnit", "publishedAtUtcOffset", "externalIdPath",
     "urlTemplate", "urlTemplateFallback", "publishedAtForFallbackUrl", "requireBoolean", "minNumeric",
   ],
@@ -34,7 +34,7 @@ const NESTED: Record<string, string[]> = {
   minNumeric: ["path", "min"],
   detail: [
     "maxFetches", "publishedAtSelector", "publishedAtRegex", "publishedAtUtcOffset", "publishedAtDayFirst", "publishedAtAuthoritative", "upgradeDatePrecision",
-    "titleSelector", "titleRegex", "titleAuthoritative", "summarySelector", "preserve", "bodyUrlSuffix",
+    "titleSelector", "titleRegex", "titleAuthoritative", "summarySelector", "preserve", "bodyUrlSuffix", "useListingUrl",
   ],
 };
 
@@ -71,6 +71,9 @@ export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string
     else if (key === "publisherRequiresDiscovery" && (typeof value !== "boolean"
       || value && (!Array.isArray(config.publisherUrlPrefixes) || config.publisherUrlPrefixes.length === 0))) out.push(key);
     else if (key === "publishedAfter" && !utcInstant(value)) out.push(key);
+    else if (key === "sectionIds" && (!Array.isArray(value) || !value.length || value.length > 20
+      || !value.every(n => Number.isSafeInteger(n) && n > 0) || new Set(value).size !== value.length
+      || !String(config.url).includes("{section}") || config.mode || config.bodyJson || config.method && config.method !== "GET")) out.push(key);
     else if (key === "maxListingIntervalMinutes" && (typeof value !== "number" || !Number.isInteger(value)
       || value < 60 || value > 1440 || !String(config.url).startsWith("https://r.jina.ai/"))) out.push(key);
     else if (key === "htmlPath" && (typeof value !== "string" || !value.trim())) out.push(key);
@@ -86,6 +89,8 @@ export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string
     else if (VALUES[key] && !VALUES[key]!.includes(String(value))) out.push(`${key}=${String(value)}`);
     else if (NESTED[key] && value && typeof value === "object") {
       for (const sub of Object.keys(value)) if (!NESTED[key]!.includes(sub)) out.push(`${key}.${sub}`);
+      if (key === "detail" && "useListingUrl" in value && (typeof value.useListingUrl !== "boolean"
+        || value.useListingUrl && !config.itemUrlPrefixRewrite)) out.push("detail.useListingUrl");
       if (key === "detail" && "preserve" in value && !preserveRules((value as { preserve: unknown }).preserve)) out.push("detail.preserve");
     }
   }

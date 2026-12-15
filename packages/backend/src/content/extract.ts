@@ -170,6 +170,7 @@ export interface PreserveRule {
  */
 export interface PageRules {
   utcOffset?: string;
+  publishedAtSelector?: string;
   preserve?: PreserveRule[];
   acceptLanguage?: string;
   /** A source's text alternate, such as a commit's .patch; the article keeps its original URL. */
@@ -177,7 +178,8 @@ export interface PageRules {
 }
 
 export const pageRules = (config: SourceRow["config"]): PageRules =>
-  ({ utcOffset: articleUtcOffset(config), preserve: config.detail?.preserve, acceptLanguage: config.acceptLanguage, bodyUrlSuffix: config.detail?.bodyUrlSuffix });
+  ({ utcOffset: articleUtcOffset(config), preserve: config.detail?.preserve, acceptLanguage: config.acceptLanguage,
+    bodyUrlSuffix: config.detail?.bodyUrlSuffix, publishedAtSelector: config.detail?.publishedAtSelector });
 
 type Doc = ReturnType<typeof parseHTML>["document"];
 type El = NonNullable<ReturnType<Doc["querySelector"]>>;
@@ -768,7 +770,12 @@ function dropLayoutClasses(document: Doc) {
 /** readable() on a page already parsed and checked (contentDocument). Readability changes the document. */
 export function readableDocument(document: Doc, url: string, rules: PageRules = {}): ExtractedBody | null {
   if (isVideoPageUrl(url)) return null;
-  const date = pagePublicationDate(document, rules.utcOffset);
+  let date = pagePublicationDate(document, rules.utcOffset);
+  // A short-lived listing can drop a link before its turn in the detail budget.
+  if (!date.publishedAt && rules.publishedAtSelector) {
+    const el = document.querySelector(rules.publishedAtSelector);
+    date = readPublicationDate(el?.getAttribute("datetime") ?? el?.getAttribute("content") ?? el?.textContent, rules.utcOffset);
+  }
   const declared = declaredCover(document, url);
   try {
     const base = document.createElement("base");

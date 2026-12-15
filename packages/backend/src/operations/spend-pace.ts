@@ -1,4 +1,4 @@
-import { addDays, beijingDate, beijingMidnight } from "@aihot/contracts/time";
+import { addDays, BEIJING_TIMEZONE, beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { SPEND_PLAN } from "@aihot/site/models";
 import { sql } from "../db.ts";
 import { deepSeekOffPeak } from "../providers/deepseek-pricing.ts";
@@ -38,7 +38,7 @@ async function readPace(now: Date) {
       SELECT sum(coalesce(settled_cny, reserved_cny))::float8 AS amount
       FROM receipt_attempts WHERE origin = 'live' AND reserved_cny IS NOT NULL
         AND started_at >= ${beijingMidnight(addDays(day, -3))} AND started_at < ${beijingMidnight(day)}
-      GROUP BY (started_at AT TIME ZONE 'Asia/Shanghai')::date`,
+      GROUP BY (started_at AT TIME ZONE ${BEIJING_TIMEZONE})::date`,
     sql<{ peak: boolean }[]>`SELECT NOT ${deepSeekOffPeak(sql`${now}::timestamptz`)}
       AND ${deepSeekOffPeak(sql`${beijingMidnight(day)}::timestamptz`)} AS peak`,
   ]);

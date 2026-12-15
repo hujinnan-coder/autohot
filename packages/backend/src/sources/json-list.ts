@@ -179,6 +179,20 @@ function notAnArray(data: unknown, items: unknown, path: string | undefined): st
 }
 
 export async function fetchJsonList(source: SourceRow): Promise<Candidate[]> {
+  const { sectionIds, url, urlTemplate } = source.config;
+  if (!sectionIds) return fetchPage(source);
+  // A section number titles the list and forms part of each article URL, but is absent
+  // from the rows. Keep the shared source identity and read one section at a time.
+  const candidates: Candidate[] = [];
+  for (const id of sectionIds) {
+    const config = { ...source.config, url: url.replaceAll("{section}", String(id)),
+      urlTemplate: urlTemplate?.replaceAll("{section}", String(id)) };
+    candidates.push(...await fetchPage({ ...source, config }));
+  }
+  return candidates;
+}
+
+async function fetchPage(source: SourceRow): Promise<Candidate[]> {
   const c = source.config;
   const url = String(c.url ?? "");
   const headers: Record<string, string> = { accept: "application/json, text/html;q=0.9", ...languageHeaders(c.acceptLanguage), ...(c.headers ?? {}) };

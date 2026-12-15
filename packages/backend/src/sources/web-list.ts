@@ -465,7 +465,10 @@ export async function fetchDetail(url: string, source: SourceRow, need: DetailNe
   if ((need.date && !dateInJina) || (need.title && !titleInJina) || need.summary) {
     // The rules read a page's head and byline. A page past the size limit (a long paper with inline
     // figures) is read up to it rather than failing on every run; a body cut there is not kept.
-    const res = requireOk(await guardedFetch(url, { headers: { ...languageHeaders(source.config.acceptLanguage), ...(source.config.browserUa ? { "user-agent": BROWSER_UA } : {}) }, timeoutMs: 20_000, truncate: true }), "detail");
+    const rewrite = source.config.itemUrlPrefixRewrite;
+    const readUrl = d.useListingUrl && rewrite?.to && url.startsWith(rewrite.to)
+      ? rewrite.from + url.slice(rewrite.to.length) : url;
+    const res = requireOk(await guardedFetch(readUrl, { headers: { ...languageHeaders(source.config.acceptLanguage), ...(source.config.browserUa ? { "user-agent": BROWSER_UA } : {}) }, timeoutMs: 20_000, truncate: true }), "detail");
     // A sign-in form is no detail page: its title, date and text are not the post's.
     if (isSignInRedirect(url, res.url)) throw new UnavailablePageError("redirected to a sign-in form");
     html = res.text();

@@ -21,6 +21,14 @@ let presentationHtml: string | null = null;
 let rssHtml = "";
 let hold: { entered: ReturnType<typeof gate<void>>; release: ReturnType<typeof gate<void>>; count: number; empty: boolean; failed?: boolean };
 const page = http.createServer(async (_req, res) => {
+  if (_req.url === "/section/1" || _req.url === "/section/2") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify([{ id: 7, title: "Report", date: "2026-12-08 13:45" }]));
+  }
+  if (_req.url === "/mobile/7") {
+    res.writeHead(200, { "content-type": "text/html" });
+    return res.end(`<html><head><title>Original</title></head><body><article><h1>Original</h1><div class="byline">November 15, 2026</div><p>${body}</p></article></body></html>`);
+  }
   if (_req.url === "/commit/abc?lang=en") {
     res.writeHead(200, { "content-type": "text/html" });
     return res.end(`<html><head><title>Commit title</title></head><body><article><h1>Commit title</h1><p>${body}</p></article></body></html>`);
@@ -63,6 +71,22 @@ before(async () => {
 after(async () => { page.close(); await socialdata.close(); await stopBoss(); await closeDb(); });
 const reset = (count = 1, empty = false) => { presentationHtml = null; hold = { entered: gate(), release: gate(), count, empty }; };
 const state = async (id: string) => ({ ...(await sql`SELECT title,body_text,body_status,revision,content_hash FROM articles WHERE id=${id}`)[0] });
+
+test("JSON sections preserve the section of a local document number", async () => {
+  const rows = await fetchJsonList({ config: { url: `${base}/section/{section}`, sectionIds: [1, 2],
+    titlePaths: ["title"], publishedAtPath: "date", urlTemplate: `${base}/{section}/{id}` } } as never);
+  assert.deepEqual(rows.map(r => r.url), [`${base}/1/7`, `${base}/2/7`]);
+  assert.equal(rows[0]!.publishedAt?.toISOString(), "2026-12-08T05:45:00.000Z");
+});
+
+test("a byline can be read at the original listing link and during independent body extraction", async () => {
+  const config = { itemUrlPrefixRewrite: { from: base + "/mobile/", to: base + "/desktop/" },
+    detail: { useListingUrl: true, publishedAtSelector: ".byline" } };
+  const detail = await fetchDetail(base + "/desktop/7", { config } as never, { date: true, title: false, summary: false, body: false });
+  assert.equal(detail.publicationTime, "2026-11-15");
+  const got = await extractFromUrl(base + "/mobile/7", "test-byline", pageRules(config), { paidFallback: false });
+  assert.equal(got?.publicationTime, detail.publicationTime);
+});
 
 test("a source can read a text alternate without losing patch lines or mistaking markup for HTML", async () => {
   const source = { config: { url: `${base}/commits.json`, titlePaths: ['title'], summaryPaths: ['summary'], summaryIsBody: true,
