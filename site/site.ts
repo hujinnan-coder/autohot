@@ -355,7 +355,7 @@ function spokenTime(time: string): string {
  */
 export const SEO_TITLES = {
   /** 热点（/hot）。 */
-  hot: "热点：今日热门事件排行",
+  hot: `${withSubject("热点榜")}｜过去 48 小时热门事件排行`,
   /** 全部动态（/all），不含搜索和筛选结果。 */
   all: `${subjectAfter("最新", "动态")}：实时更新`,
   /** Agent 接入页（/agent）。 */

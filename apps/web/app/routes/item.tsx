@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Await, isRouteErrorResponse, Link, useAsyncError, useLoaderData, useNavigate, useRevalidator, type ClientLoaderFunctionArgs } from "react-router";
 import type { Route } from "./+types/item";
 import { REPORT_NAMES, reportDateLabel, type FeedItemSummary, type SiteItemDetail, type StoryFollowupsResponse } from "@aihot/contracts/site";
-import { ITEM_COPY, SITE } from "@aihot/site";
+import { ITEM_COPY, SITE, withSubject } from "@aihot/site";
 import { linkMentions } from "@aihot/contracts/mentions";
 import { addressRuns } from "@aihot/contracts/addresses";
 import { cachedPage, loadOr404 } from "../lib/api.server";
@@ -29,7 +29,8 @@ import { ReaderToolbar } from "../features/item/ReaderTools";
 import { OutlineSheet } from "../components/ui/OutlineSheet";
 import { scrollToAnchor } from "../lib/motion";
 import { takePreview } from "../features/item/preview";
-import { IconArrowLeft, IconExternal, IconList } from "../components/icons";
+import { IconArrowLeft, IconDoc, IconExternal, IconFlame, IconList } from "../components/icons";
+import { inNav } from "../components/shell/nav";
 import { PhoneBar } from "../components/shell/PhoneBar";
 import { isPhone, type Screen } from "../components/shell/screens";
 
@@ -315,7 +316,13 @@ function ItemView({ item, followups }: Loaded) {
       <IconArrowLeft size={16} /> 返回
     </button>
   );
-  const target = { kind: "item", id: item.id, title: item.title, markdownAvailable: item.markdownAvailable } as const;
+  // Keep the source and any qualifications in the public summary when forwarded outside the site.
+  const summary = item.summary?.replace(/\s+/g, " ").trim();
+  const source = isX ? `${item.x!.authorName} (@${item.x!.handle}) · X` : item.source.name;
+  const brief = summary && summary !== item.title
+    ? `${item.title}\n${summaryOnly ? "摘要" : "AI 导读"}：${summary}\n来源：${source} · ${SITE.name}`
+    : undefined;
+  const target = { kind: "item", id: item.id, title: item.title, markdownAvailable: item.markdownAvailable, brief } as const;
   const share = usePhoneShare(target);
   const shareMenu = <ShareActions target={target} />;
   const originalLink = (className: string) => (
@@ -595,6 +602,17 @@ function ItemView({ item, followups }: Loaded) {
               </ul>
             </section>
           )}
+          {/* A shared article opens without the phone's main tab bar. */}
+          <nav aria-label="继续阅读" className="mt-8 flex flex-wrap gap-x-6 border-t border-line pt-2 text-[14px] font-medium lg:hidden">
+            {inNav("/hot") && (
+              <Link to="/hot" className="inline-flex min-h-11 items-center gap-1.5 text-ink-2 active:text-accent">
+                <IconFlame size={16} className="text-accent" />{withSubject("热点榜")}
+              </Link>
+            )}
+            <Link to="/daily" className="inline-flex min-h-11 items-center gap-1.5 text-ink-2 active:text-accent">
+              <IconDoc size={16} className="text-accent" />最新日报
+            </Link>
+          </nav>
         </article>
       </ArticleLayout>
 

@@ -1,14 +1,14 @@
 import { data, useLoaderData } from "react-router";
 import type { Route } from "./+types/report-detail";
-import { REPORT_NAMES, type ReportDetail, type ReportNavigationResponse, type ReportKind } from "@aihot/contracts/site";
-import { SITE, subjectAfter } from "@aihot/site";
+import { REPORT_NAMES, reportDateLabel, type ReportDetail, type ReportNavigationResponse, type ReportKind } from "@aihot/contracts/site";
+import { SITE, subjectAfter, withSubject } from "@aihot/site";
 import { apiGet, cachedPage, loadOr404 } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { pageMeta, reportDescription, reportLd, reportTitle, titled } from "../lib/seo";
 import { beijingDate } from "@aihot/contracts/time";
 import { ReportLayout } from "../features/report/ReportLayout";
 import { ReportPaper, reportOutline } from "../features/report/ReportPaper";
-import { PhoneShare, ShareActions } from "../features/share/ShareActions";
+import { PhoneShare, ShareActions, shareBrief } from "../features/share/ShareActions";
 import { feedLink, kindFromPath } from "../features/report/format";
 import type { Screen } from "../components/shell/screens";
 
@@ -49,9 +49,24 @@ export function meta({ loaderData }: Route.MetaArgs) {
   }), feedLink(r.kind)];
 }
 
+/** As in the paper, take the public lead first, then its visible highlights, then the inside pages. */
+function reportBrief(report: ReportDetail) {
+  const items = report.sections.flatMap((s) => s.items);
+  if (!items.length && !report.flashes.length) return;
+  const lead = report.leadItemId ? items.find((c) => c.itemId === report.leadItemId && c.available) : null;
+  const highlights = report.highlights.filter((c) => !lead || c.itemId !== lead.itemId).slice(0, 3);
+  const titles = new Map<string, string>();
+  for (const c of [...(lead ? [lead] : []), ...highlights, ...items, ...report.flashes]) {
+    const key = c.storyId ?? c.itemId ?? c.title;
+    if (c.available && !titles.has(key)) titles.set(key, c === lead ? report.lead?.title ?? c.title : c.title);
+  }
+  const heading = `${withSubject(REPORT_NAMES[report.kind])}｜${reportDateLabel(report.kind, report.key)}`;
+  return shareBrief(heading, [...titles.values()]);
+}
+
 export default function ReportDetailPage() {
   const { report, index, today } = useLoaderData<typeof loader>();
-  const target = report.kind === "daily" && { kind: "daily", id: report.key, title: reportTitle(report) } as const;
+  const target = { kind: report.kind, id: report.key, title: reportTitle(report), brief: reportBrief(report) };
   return (
     <ReportLayout
       kind={report.kind}
@@ -59,9 +74,9 @@ export default function ReportDetailPage() {
       current={report.key}
       today={today}
       outline={reportOutline(report)}
-      phoneActions={target && <PhoneShare key={report.key} target={target} />}
+      phoneActions={<PhoneShare key={report.key} target={target} />}
     >
-      <ReportPaper report={report} index={index} actions={target && <ShareActions key={report.key} target={target} />} />
+      <ReportPaper report={report} index={index} actions={<ShareActions key={report.key} target={target} />} />
     </ReportLayout>
   );
 }

@@ -15,7 +15,7 @@ import { IconChevronDown, IconInfo } from "../components/icons";
 import { Sparkline } from "../features/hot/Sparkline";
 import { Faces } from "../features/hot/Faces";
 import { Delta } from "../features/hot/Delta";
-import { PhoneShare, ShareActions } from "../features/share/ShareActions";
+import { PhoneShare, ShareActions, shareBrief } from "../features/share/ShareActions";
 import { PhoneBar } from "../components/shell/PhoneBar";
 import { Picture } from "../components/ui/Picture";
 import { navUp } from "../components/shell/nav";
@@ -255,7 +255,10 @@ export default function HotPage() {
   const [lead, ...rest] = hot.entries;
   const runners = rest.slice(0, 2);
   const others = rest.slice(2);
-  const target = { kind: "hot", title: SEO_TITLES.hot } as const;
+  const brief = hot.computedAt
+    ? shareBrief(`${withSubject("热点榜")}｜${monthDayTime(hot.computedAt)} 更新`, hot.entries.map((e) => e.story.title))
+    : undefined;
+  const target = { kind: "hot", title: SEO_TITLES.hot, brief } as const;
   return (
     <div className="pb-10">
       <PhoneBar

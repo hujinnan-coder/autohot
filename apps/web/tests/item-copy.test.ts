@@ -88,12 +88,15 @@ test("on a phone the article header and reading toolbar offer the same share act
     web = await startWebServer(api);
     const page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
     await visit(page, web.origin + "/items/phone-share");
+    const onward = page.getByRole("navigation", { name: "继续阅读" });
+    await expect(onward.getByRole("link", { name: /热点榜/ })).toHaveAttribute("href", "/hot");
+    await expect(onward.getByRole("link", { name: "最新日报" })).toHaveAttribute("href", "/daily");
     const sheet = page.getByRole("dialog", { name: "分享", exact: true });
     for (const bar of [page.locator("header"), page.getByRole("navigation", { name: "阅读工具" })]) {
       const trigger = bar.getByRole("button", { name: "分享", exact: true });
       await expect(trigger).toHaveText("分享", { useInnerText: true });
       await trigger.tap();
-      await expect(sheet.getByRole("listitem")).toHaveText(["分享链接", "生成分享海报", "复制链接", "导出 Markdown"]);
+      await expect(sheet.getByRole("listitem")).toHaveText(["分享链接", "生成分享海报", "复制摘要", "复制链接", "导出 Markdown"]);
       await expect(sheet.getByRole("link", { name: "导出 Markdown" })).toHaveAttribute("href", "/items/phone-share/markdown");
       await page.keyboard.press("Escape");
       await expect(sheet).toHaveCount(0);
@@ -167,6 +170,10 @@ test("in Safari, pressing the trigger of an open menu closes it", async () => {
 test("in WeChat, 复制 Markdown copies the article without the async clipboard", async () => {
   const api = fakeApi((url, res) => {
     if (url.pathname === "/api/site/items/wechat-copy") return itemDetail({ id: "wechat-copy", title: "复制检查" });
+    if (url.pathname === "/api/site/items/wechat-post") return itemDetail({
+      id: "wechat-post", title: "一则消息", channel: "x", summary: "据作者转述，尚未确认。",
+      x: { authorName: "记者", handle: "reporter", avatarUrl: null, quoted: null, media: [], article: false },
+    });
     if (url.pathname === "/items/wechat-copy/markdown") {
       res.setHeader("Content-Type", "text/markdown; charset=utf-8");
       return res.end(markdown);
@@ -192,9 +199,19 @@ test("in WeChat, 复制 Markdown copies the article without the async clipboard"
     const page = await context.newPage();
     await visit(page, web.origin + "/items/wechat-copy");
     await page.getByRole("button", { name: "分享", exact: true }).filter({ visible: true }).click();
+    await page.getByRole("menuitem", { name: "复制摘要" }).click();
+    await expect(page.getByRole("status")).toHaveText("摘要和链接已复制");
+    const copied = await page.evaluate(() => (window as { copied?: string }).copied);
+    assert.match(copied!, /^复制检查\nAI 导读：固定摘要\n来源：Fixture · .+\nhttps?:\/\/[^/]+\/items\/wechat-copy$/);
+    await page.getByRole("button", { name: "分享", exact: true }).filter({ visible: true }).click();
     await page.getByRole("menuitem", { name: "复制 Markdown" }).click();
     await expect(page.getByRole("status")).toHaveText("Markdown 已复制");
     assert.equal(await page.evaluate(() => (window as { copied?: string }).copied), markdown);
+    await visit(page, web.origin + "/items/wechat-post");
+    await page.getByRole("button", { name: "分享", exact: true }).filter({ visible: true }).click();
+    await page.getByRole("menuitem", { name: "复制摘要" }).click();
+    const post = await page.evaluate(() => (window as { copied?: string }).copied);
+    assert.match(post!, /据作者转述，尚未确认。\n来源：记者 \(@reporter\) · X · .+\nhttps?:\/\/[^/]+\/items\/wechat-post$/);
   } finally {
     await browser.close();
     await web?.stop();
@@ -212,6 +229,7 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
     ] };
     if (pathname === "/api/site/stories/launch") return {
       ...story, status: "active", reportCount: 2, selectedReportCount: 1, sourceCount: 2, latestAt: FIXTURE_AT,
+      excerpt: { text: "首批交付开始。", sourceName: "本地报纸" },
       whyHot: { rank: 1, participants48h: 2 }, developments: [], officialReports: [], heat: [], timeline: [],
       timelinePage: { page: 1, pageCount: 1, total: 1 }, related: [], topics: [], mentions: [],
     };
@@ -252,6 +270,13 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
       await page.getByRole("menuitem", { name: "复制链接" }).click();
       await expect(page.getByRole("status")).toHaveText("链接已复制");
       assert.equal(await page.evaluate(() => (window as { copied?: string }).copied), web.origin + path);
+      if (path.startsWith("/story")) {
+        await share.click();
+        await page.getByRole("menuitem", { name: "复制摘要" }).click();
+        const text = await page.evaluate(() => (window as { copied?: string }).copied);
+        assert.match(text!, /报道摘要：首批交付开始。\n摘自 本地报纸 · .+ · 2 个报道来源/);
+        assert.ok(text!.endsWith(web.origin + path));
+      }
       await share.click();
       const download = page.waitForEvent("download");
       await page.getByRole("menuitem", { name: "导出 Markdown" }).click();
@@ -280,6 +305,67 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
     await expect(image).toHaveCount(0);
     await expect(view).toBeFocused();
     await expect(page.getByRole("link", { name: "保存图片" })).toHaveAttribute("href", "/og/posters/daily/2026-10-03.png");
+  } finally {
+    await browser.close();
+    await web?.stop();
+  }
+});
+
+test("copied briefs use the displayed ranking or issue, skipping duplicates and withdrawn reports", async () => {
+  const daily = ["2026-10-04", "2026-10-03"].map((key, i) => ({ key, issueNumber: 2 - i, title: key }));
+  const api = fakeApi(({ pathname }) => {
+    if (pathname === "/api/site/hot") return {
+      computedAt: FIXTURE_AT, windowHours: 48,
+      entries: ["首个热点", " 首个热点 ", "快充合作", "整车出口", "第四条"].map((title, i) => ({
+        rank: i + 1, story: { title, publicId: `event-${i}` }, heat: 50 - i, trend: "flat", badges: [],
+        participants: [], participantCount: 2, sourceNames: [], sourceCount: 2, spark: [],
+      })),
+    };
+    const match = /^\/api\/site\/reports\/(daily|weekly|monthly)\/(navigation\/)?([^/]+)$/.exec(pathname);
+    if (!match) return;
+    const [, kind, navigation, key] = match;
+    if (navigation) return { items: kind === "daily" ? daily : [{ key, issueNumber: 1, title: key }] };
+    const cite = (itemId: string, title: string, available = true) => ({ itemId, title, available, sourceName: "测试", sourceUrl: "https://example.org/" });
+    const lead = cite("lead", "头条原题");
+    const highlight = cite("highlight", "新车上市");
+    const gone = cite("gone", "已撤稿件", false);
+    return {
+      kind, key, issueNumber: 1, generatedAt: FIXTURE_AT, leadItemId: "lead", lead: { title: `${key} 头条`, leadParagraph: "" },
+      highlights: [lead, gone, highlight], sections: [{ label: "要闻", items: [lead, gone, highlight, cite("third", "新工厂投产")] }],
+      flashes: [], metrics: {}, readingMinutes: 1, mentions: [],
+    };
+  });
+  const browser = await chromium.launch({ channel: "chromium" });
+  let web: WebServer | undefined;
+  try {
+    web = await startWebServer(api);
+    const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: (text: string) => { (window as { copied?: string }).copied = text; } } });
+    });
+    const share = page.getByRole("button", { name: "分享", exact: true });
+    const copied = () => page.evaluate(() => (window as { copied?: string }).copied ?? "");
+    await visit(page, web.origin + "/hot?from=timeline");
+    await share.click();
+    await page.getByRole("menuitem", { name: "复制要点" }).click();
+    const [heading, ...lines] = (await copied()).split("\n");
+    assert.match(heading, /10月4日 16:00/);
+    assert.deepEqual(lines, ["• 首个热点", "• 快充合作", "• 整车出口", web.origin + "/hot"]);
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const path of ["/daily/2026-10-03", "/weekly/2026-W40", "/monthly/2026-10"]) {
+      if (path.startsWith("/daily")) {
+        await visit(page, web.origin + "/daily/2026-10-04");
+        await page.getByRole("navigation", { name: "最近的日报" }).getByRole("link").last().click();
+        await page.waitForURL("**" + path);
+      } else {
+        await visit(page, web.origin + path);
+      }
+      await share.click();
+      const sheet = page.getByRole("dialog", { name: "分享", exact: true });
+      if (!path.startsWith("/daily")) await expect(sheet.getByRole("listitem")).toHaveText(["分享链接", "复制要点", "复制链接"]);
+      await sheet.getByRole("button", { name: "复制要点" }).click();
+      assert.deepEqual((await copied()).split("\n").slice(1), [`• ${path.split("/")[2]} 头条`, "• 新车上市", "• 新工厂投产", web.origin + path]);
+    }
   } finally {
     await browser.close();
     await web?.stop();

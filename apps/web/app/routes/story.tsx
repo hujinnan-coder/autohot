@@ -198,7 +198,11 @@ function StoryView({ story }: { story: StoryDetail }) {
         ? { label: "报道摘要", text: story.excerpt.text, note: `摘自 ${story.excerpt.sourceName}` }
         : null;
   const [overviewRuns] = useMemo(() => linkMentions([overview?.text], story.mentions), [overview?.text, story.mentions]);
-  const target = { kind: "story", id: story.publicId, title: story.title } as const;
+  const attribution = !story.digest && !story.summary && story.excerpt ? `摘自 ${story.excerpt.sourceName} · ` : "";
+  const brief = overview && overview.text !== story.title
+    ? `${story.title}\n${overview.label}：${overview.text}\n${attribution}${SITE.name} · ${story.sourceCount} 个报道来源`
+    : undefined;
+  const target = { kind: "story", id: story.publicId, title: story.title, brief } as const;
   return (
     <div className="mx-auto max-w-[var(--page-max-reading)] pb-10">
       <PhoneBar back={{ to: UP.to, label: UP.back }} title={story.title} actions={<PhoneShare target={target} />} />

@@ -2,6 +2,7 @@ import { REPORTS, SEO_TITLES, SITE } from "@aihot/site";
 import { Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/topic";
 import type { TopicPage } from "@aihot/contracts/site";
+import { shortAddresses } from "@aihot/contracts/addresses";
 import { cachedPage, loadOr404 } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { breadcrumbLd, pageMeta, titled, topicLd } from "../lib/seo";
@@ -46,16 +47,19 @@ function partsOf(data: TopicPage): Part[] {
   });
 }
 
-/**
- * The search snippet: what the topic covers, after when it last changed and its biggest recent events. People search
- * "{name} 最新动态"; the page showed for that query but was rarely clicked while the snippet was the bare definition.
- */
-function description(data: TopicPage, parts: Part[]): string {
-  const { topic } = data;
-  let text = topic.definition;
-  const news = parts.flatMap((p) => p.news(p.data)).slice(0, 2).map((title) => title.replace(/[。.]$/u, "")).join("；");
-  if (news && topic.latest) text = `${monthDay(beijingDate(topic.latest.at))}更新：${news}。${topic.definition}`;
-  return text.length > 150 ? `${text.slice(0, 149)}…` : text;
+/** FeedItem shows an X post's summary instead of its title. Use only the cards still visible on this page. */
+function cardTitles(items: TopicPage["items"]): string[] {
+  return items.map((item) => item.channel === "x" && item.x ? shortAddresses(item.summary ?? "") : item.title)
+    .map((title) => title.trim().replace(/\s+/gu, " ")).filter(Boolean);
+}
+
+/** Lead with the module highlights when present, then the newest distinct headlines from the feed. */
+function description(definition: string, updated: string | null, titles: string[]): string {
+  const headlines = new Set(titles.map((title) => title.trim().replace(/[。.]$/u, "")).filter(Boolean));
+  const news = [...headlines].slice(0, 2).join("；");
+  const text = news && updated ? `${updated}更新：${news}${/[！？!?]$/.test(news) ? "" : "。"}${definition}` : definition;
+  const chars = Array.from(text);
+  return chars.length > 150 ? `${chars.slice(0, 149).join("")}…` : text;
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {
@@ -63,13 +67,17 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const data = loaderData.data;
   const { topic, page } = data;
   const parts = partsOf(data);
+  const titles = page === 1 ? cardTitles(data.items) : [];
+  const latest = data.items[0]?.timelineAt ?? (parts.length ? topic.latest?.at : null);
+  const updated = latest ? monthDay(beijingDate(latest)) : null;
   const path = page > 1 ? `/topics/${topic.slug}/page/${page}` : `/topics/${topic.slug}`;
-  const text = page > 1 ? `${topic.name}的精选归档第 ${page} 页。${topic.definition}` : description(data, parts);
+  const text = page > 1 ? `${topic.name}的精选归档第 ${page} 页。${topic.definition}`
+    : description(topic.definition, updated, [...parts.flatMap((p) => p.news(p.data)), ...titles]);
   const crumbs = breadcrumbLd([{ name: SITE.name, path: "/" }, ...UP.crumbs, { name: topic.name, path: `/topics/${topic.slug}` }]);
   return pageMeta({
     title: page > 1
       ? `${topic.name} 精选 · 第 ${page} 页`
-      : SEO_TITLES.topic(topic.name, topic.group, topic.latest ? monthDay(beijingDate(topic.latest.at)) : null),
+      : SEO_TITLES.topic(topic.name, topic.group, updated),
     description: text,
     path,
     image: `/og/topics/${topic.slug}.png`,
@@ -81,8 +89,11 @@ export function meta({ loaderData }: Route.MetaArgs) {
             path,
             name: `${topic.name} 最新动态`,
             description: text,
-            dateModified: topic.latest?.at ?? null,
-            lists: parts.map((p) => ({ name: p.name, entries: p.entries(p.data) })),
+            dateModified: latest ?? null,
+            lists: [
+              ...parts.map((p) => ({ name: p.name, entries: p.entries(p.data) })),
+              { name: "精选", entries: titles.map((title) => ({ title, href: null })) },
+            ],
           }),
           crumbs,
         ],

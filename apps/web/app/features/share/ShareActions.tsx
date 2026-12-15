@@ -2,7 +2,8 @@
 // a filtered timeline or when the reader reached today's issue through /daily.
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { IconCopy, IconDownload, IconImage, IconShare } from "../../components/icons";
+import { SITE } from "@aihot/site";
+import { IconCopy, IconDownload, IconImage, IconList, IconShare } from "../../components/icons";
 import { Menu, MenuItem } from "../../components/ui/Menu";
 import { Sheet } from "../../components/ui/Sheet";
 import { copyText } from "../../lib/clipboard";
@@ -10,11 +11,25 @@ import { siteUrl } from "../../lib/seo";
 
 const PosterSheet = lazy(() => import("../item/PosterSheet"));
 
-type Target = { title: string } & (
+type Target = { title: string; brief?: string } & (
   | { kind: "item"; id: string; markdownAvailable: boolean }
-  | { kind: "story" | "daily"; id: string }
+  | { kind: "story" | "daily" | "weekly" | "monthly"; id: string }
   | { kind: "hot" }
 );
+
+/** A few headlines from the visible page, ready to paste into a conversation. */
+export function shareBrief(heading: string, titles: string[]): string | undefined {
+  const lines = new Set<string>();
+  for (const raw of titles) {
+    const title = raw.replace(/\s+/g, " ").trim();
+    if (!title) continue;
+    const chars = Array.from(title);
+    lines.add(chars.length > 60 ? chars.slice(0, 59).join("") + "…" : title);
+    if (lines.size === 3) break;
+  }
+  if (!lines.size) return;
+  return [`${SITE.name} · ${heading}`, ...Array.from(lines, (line) => `• ${line}`)].join("\n");
+}
 
 function links(target: Target) {
   switch (target.kind) {
@@ -26,6 +41,9 @@ function links(target: Target) {
       return { path: `/story/${target.id}`, poster: `stories/${target.id}`, markdown: `/api/site/stories/${target.id}/markdown` };
     case "daily":
       return { path: `/daily/${target.id}`, poster: `daily/${target.id}`, markdown: `/api/site/reports/daily/${target.id}/markdown` };
+    case "weekly":
+    case "monthly":
+      return { path: `/${target.kind}/${target.id}`, poster: null, markdown: null };
     case "hot":
       return { path: "/hot", poster: "hot", markdown: "/api/site/hot/markdown" };
   }
@@ -76,11 +94,21 @@ function useShareActions(target: Target, size: number) {
   const { path, poster, markdown } = links(target);
   const { share, copyLink, notify, toast } = useShareLink(target.title, path);
   const [posterOpen, setPosterOpen] = useState<boolean | null>(null);
-  const actions: Action[] = [
-    { label: "分享链接", icon: <IconShare size={size} />, onSelect: share },
-    { label: "生成分享海报", icon: <IconImage size={size} />, onSelect: () => setPosterOpen(true) },
-    { label: "复制链接", icon: <IconCopy size={size} />, onSelect: () => void copyLink() },
-  ];
+  const actions: Action[] = [{ label: "分享链接", icon: <IconShare size={size} />, onSelect: share }];
+  if (poster) actions.push({ label: "生成分享海报", icon: <IconImage size={size} />, onSelect: () => setPosterOpen(true) });
+  if (target.brief) {
+    const label = target.kind === "item" || target.kind === "story" ? "摘要" : "要点";
+    const copyBrief = async () => {
+      try {
+        await copyText(`${target.brief}\n${siteUrl()}${path}`);
+        notify(`${label}和链接已复制`);
+      } catch {
+        notify("复制失败，请尝试分享链接");
+      }
+    };
+    actions.push({ label: `复制${label}`, icon: <IconList size={size} />, onSelect: copyBrief });
+  }
+  actions.push({ label: "复制链接", icon: <IconCopy size={size} />, onSelect: () => void copyLink() });
   if (markdown) {
     // WeChat's in-app browser cannot save downloads.
     const copyMarkdown = async () => {
@@ -100,7 +128,7 @@ function useShareActions(target: Target, size: number) {
 
   const overlays = (
     <>
-      {posterOpen !== null && (
+      {poster && posterOpen !== null && (
         <Suspense fallback={null}>
           <PosterSheet key={poster} poster={poster} title={target.title} open={posterOpen} onClose={() => setPosterOpen(false)} />
         </Suspense>
