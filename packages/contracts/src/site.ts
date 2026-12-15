@@ -229,7 +229,8 @@ export interface HotParticipant {
 }
 
 
-export interface HotEntryView {
+/** Statistics shared by the top ten cards and the compact rows on the full board. */
+export interface HotBoardRow {
   rank: number;
   story: StoryRef;
   heat: number;
@@ -238,6 +239,9 @@ export interface HotEntryView {
   badges: Array<"surge" | "new" | "rising">;
   participantCount: number;
   sourceCount: number;
+}
+
+export interface HotEntryView extends HotBoardRow {
   sourceNames: string[];
   participants: HotParticipant[];
   /** Hourly heat over the 24 hours up to the ranking, oldest first; null where no comparable snapshot exists. */
@@ -254,6 +258,8 @@ export interface HotResponse {
   computedAt: string | null;
   windowHours: number;
   entries: HotEntryView[];
+  /** Only on the full board, following the top ten in the same snapshot. */
+  more?: HotBoardRow[];
 }
 
 export interface HeatPoint {
@@ -509,7 +515,7 @@ export interface ReportNavigationEntry { key: string; issueNumber: number; title
 
 // Topics
 
-export type TopicGroupKey = "company" | "field" | "genre";
+export type TopicGroupKey = "company" | "model" | "field" | "genre";
 
 export interface TopicGroup {
   key: TopicGroupKey;
@@ -561,6 +567,9 @@ export interface SearchSuggestions {
 
 export interface TopicPage {
   topic: TopicSummary & { groupName: string; /** Every listed report, selected or not. */ poolTotal: number };
+  /** Browse from a model to its brand, or from the brand to its model pages. */
+  brandTopic?: TopicLink;
+  models?: TopicLink[];
   /** The site's modules' parts of the page, under their names; each module's web part draws its own. */
   modules: Record<string, unknown>;
   items: FeedItemSummary[];

@@ -40,17 +40,20 @@ export function tierRank(tier: string | undefined): number {
   return i < 0 ? TIER_ORDER.length : i;
 }
 
+/** Ranks beyond the ten used by the digest scheduler and existing feeds. No public text is saved here. */
+type BoardEvidence = Pick<HotEntry, "rank" | "storyId" | "heat" | "trend" | "trendPct" | "badges" | "participantCount" | "sourceCount">;
+
 export interface HotRanking {
   id: number;
   computedAt: string;
   ruleVersion: string;
   entries: HotEntry[];
-  coverage: Record<string, unknown> | null;
+  coverage: (Record<string, unknown> & { board?: BoardEvidence[] }) | null;
 }
 
 /** Administrative invalidation needs the saved references, including ones already hidden publicly. */
 export async function storedHotRanking(db: Db = sql): Promise<HotRanking | null> {
-  const [row] = await db<{ id: number; computed_at: Date; rule_version: string; entries: HotEntry[]; evidence: Record<string, unknown> | null }[]>`
+  const [row] = await db<{ id: number; computed_at: Date; rule_version: string; entries: HotEntry[]; evidence: HotRanking["coverage"] }[]>`
     SELECT id, computed_at, rule_version, entries, evidence FROM hot_rankings WHERE published ORDER BY computed_at DESC LIMIT 1`;
   if (!row) return null;
   return { id: row.id, computedAt: row.computed_at.toISOString(), ruleVersion: row.rule_version, entries: row.entries, coverage: row.evidence };
@@ -185,6 +188,21 @@ export function heatIndex(heat: number): number {
   return Math.round(heat * 100) / 10; // one decimal on the 10× scale shown to readers
 }
 
+const BOARD_LIMIT = 50;
+
+// Fetch a batch at once even when many candidates fail the foreign-source rule. An article can
+// contribute to multiple stories, so the membership tie-breaker runs separately for each story.
+async function rankingReports(ids: number[], at: Date) {
+  const reports = await sql<Array<RepresentativeIdentity & { story_id: number; article_id: string; url: string; source_id: string; source_name: string; selected: boolean; score: number | null; at: Date; timeline_at: Date; body_mode: "full" | "summary"; fact_id: number; home_relevant: boolean }>>`
+    SELECT DISTINCT ON (f.story_id, p.article_id) f.story_id, p.article_id, p.url, s.id AS source_id, p.selected, p.score, p.timeline_at, p.body_mode,
+           f.id AS fact_id, ${REPRESENTATIVE_COLUMNS}, coalesce(p.published_at, p.discovered_at) AS at, ${homeRelevantCondition()} AS home_relevant
+    FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
+    JOIN sources s ON s.id = p.source_id
+    WHERE f.story_id = ANY(${ids}::bigint[]) AND ${evidenceCondition()} AND ${listedCondition(at)}
+    ORDER BY f.story_id, p.article_id, (fa.role = 'primary') DESC, f.id`;
+  return Map.groupBy(reports, (r) => r.story_id);
+}
+
 export async function computeHotRanking(at = new Date()): Promise<{ id: number; entries: number }> {
   // 外文源（tags 含“外文”）的报道沉到次级展示，与首页同一口径（scope.ts homeEligibleCondition）：不在中国销售
   // 且无进入中国计划的车型与技术，热点读者用不上（站长 2026-12-04）；讲国内的外文报道（如 FSD 入华）
@@ -205,21 +223,45 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
   const ranked = dedupByProduct(rows.filter((r) => eligible.has(r.story_id))
     .map((r) => ({ row: r, productKey: r.product_key, majorNode: r.major_node })));
   const entries: HotEntry[] = [];
-  for (const { row: r } of ranked) {
-    if (entries.length >= 10) break;
-    const reports = await sql<Array<RepresentativeIdentity & { id: string; url: string; title: string; source_id: string; source_name: string; selected: boolean; score: number | null; at: Date; timeline_at: Date; body_mode: "full" | "summary"; fact_id: number; home_relevant: boolean }>>`
-      SELECT DISTINCT ON (p.article_id) p.article_id, p.article_id AS id, p.url, p.title, s.id AS source_id, s.name AS source_name, p.selected, p.score, p.timeline_at, p.body_mode,
-             f.id AS fact_id, ${REPRESENTATIVE_COLUMNS}, coalesce(p.published_at, p.discovered_at) AS at, ${homeRelevantCondition()} AS home_relevant
-      FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
-      JOIN sources s ON s.id = p.source_id
-      WHERE f.story_id = ${r.story_id} AND ${evidenceCondition()} AND ${listedCondition(at)}
-      ORDER BY p.article_id, (fa.role = 'primary') DESC, f.id`;
+  const board: BoardEvidence[] = [];
+  let grouped: Awaited<ReturnType<typeof rankingReports>> | undefined;
+  for (const [i, { row: r }] of ranked.entries()) {
+    if (entries.length + board.length >= BOARD_LIMIT) break;
+    if (!grouped || i % BOARD_LIMIT === 0) grouped = await rankingReports(ranked.slice(i, i + BOARD_LIMIT).map(({ row }) => row.story_id), at);
+    const reports = grouped.get(r.story_id) ?? [];
     if (reports.length === 0) continue;
     // A story makes the board only when at least one of its reports is selected: heat from mere
     // overseas echo-chambers (many sources restating one another, none selected) does not qualify.
     if (!reports.some((report) => report.selected)) continue;
     // 事件的报道全是外文源、且没有一篇讲国内的不上榜；有中文源跟进或外文报道讲了国内，照常上榜。
     if (reports.every((report) => foreignSourceIds.has(report.source_id) && !report.home_relevant)) continue;
+    const heat = heatIndex(Number(r.heat));
+    // The change against six hours before compares only participants whose sources were observed
+    // throughout; with none of the earlier ones observed there is no comparison.
+    const prevAll = heatIndex(Number(r.heat_prev));
+    const [cur, prev] = Number(r.uncomparable) > 0 ? [heatIndex(Number(r.heat_obs)), heatIndex(Number(r.heat_prev_obs))] : [heat, prevAll];
+    const pct = prev > 0 ? (cur - prev) / prev : null;
+    const firstAt = r.first_report_at ?? reports[0]!.at;
+    const isNew = at.getTime() - firstAt.getTime() < 6 * 3600 * 1000;
+    const surge = Number(r.recent6h) >= 3 && Number(r.recent6h) / Number(r.participants) >= 0.5;
+    const badges: HotEntry["badges"] = [];
+    if (surge) badges.push("surge");
+    if (isNew) badges.push("new");
+    if (!surge && pct !== null && pct > 0.15) badges.push("rising");
+    const stats: BoardEvidence = {
+      rank: entries.length + board.length + 1,
+      storyId: r.story_id,
+      heat,
+      trend: prevAll <= 0 ? "new" : pct === null ? "unknown" : pct > 0.1 ? "up" : pct < -0.1 ? "down" : "flat",
+      trendPct: pct === null ? null : Math.round(pct * 1000) / 10,
+      badges,
+      participantCount: Number(r.participants),
+      sourceCount: Number(r.editorial_participants),
+    };
+    if (entries.length === 10) {
+      board.push(stats);
+      continue;
+    }
     // The event is shown under its own title, linked to the fact most sources report: the launch,
     // not the leak or teaser that came first. Between equally reported facts the earlier one stands,
     // so a single high-scoring follow-up cannot take the link.
@@ -238,37 +280,17 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
       ORDER BY cs.participant_key, (cs.kind = 'editorial') DESC, cs.observed_at DESC`;
     // The reporting sources of the window, latest first (signal participants are counted separately).
     const reporting = participants.filter((p) => p.kind === "editorial").sort((x, y) => y.at.getTime() - x.at.getTime());
-    const heat = heatIndex(Number(r.heat));
-    // The change against six hours before compares only participants whose sources were observed
-    // throughout; with none of the earlier ones observed there is no comparison.
-    const prevAll = heatIndex(Number(r.heat_prev));
-    const [cur, prev] = Number(r.uncomparable) > 0 ? [heatIndex(Number(r.heat_obs)), heatIndex(Number(r.heat_prev_obs))] : [heat, prevAll];
-    const pct = prev > 0 ? (cur - prev) / prev : null;
-    const firstAt = r.first_report_at ?? reports[0]!.at;
-    const isNew = at.getTime() - firstAt.getTime() < 6 * 3600 * 1000;
-    const surge = Number(r.recent6h) >= 3 && Number(r.recent6h) / Number(r.participants) >= 0.5;
-    const badges: HotEntry["badges"] = [];
-    if (surge) badges.push("surge");
-    if (isNew) badges.push("new");
-    if (!surge && pct !== null && pct > 0.15) badges.push("rising");
     const sourceNames = [...new Set(reporting.map((x) => x.name))].slice(0, 8);
     entries.push({
-      rank: entries.length + 1,
-      storyId: r.story_id,
+      ...stats,
       storyPublicId: r.public_id,
       title: r.title,
-      heat,
-      trend: prevAll <= 0 ? "new" : pct === null ? "unknown" : pct > 0.1 ? "up" : pct < -0.1 ? "down" : "flat",
-      trendPct: pct === null ? null : Math.round(pct * 1000) / 10,
-      badges,
-      participantCount: Number(r.participants),
-      sourceCount: Number(r.editorial_participants),
       signalCount: Number(r.signal_participants),
       reportCount: reports.length,
       sourceNames,
       latestAt: (r.latest_at ?? at).toISOString(),
       firstReportAt: firstAt.toISOString(),
-      representativeItemId: rep.id,
+      representativeItemId: rep.article_id,
       representativeUrl: rep.url,
       representativeSource: rep.source_name,
       // Faces go to the 精选组 by tier, the most recently active first within a tier (ordered before the cap).
@@ -280,7 +302,7 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
   const [row] = await sql<{ id: number }[]>`
     INSERT INTO hot_rankings (computed_at, rule_version, entries, evidence, published)
     VALUES (${at}, ${HOT_RULE_VERSION}, ${sql.json(entries as never)},
-            ${sql.json({ windowHours: HEAT_WINDOW_HOURS, halfLifeHours: HALF_LIFE_HOURS, minParticipants: MIN_PARTICIPANTS, candidates: rows.length } as never)}, true)
+            ${sql.json({ windowHours: HEAT_WINDOW_HOURS, halfLifeHours: HALF_LIFE_HOURS, minParticipants: MIN_PARTICIPANTS, candidates: rows.length, board } as never)}, true)
     RETURNING id`;
   // Keep a bounded history of rankings.
   await sql`DELETE FROM hot_rankings WHERE computed_at < now() - interval '30 days'`;

@@ -259,7 +259,7 @@ export function registerSite(app: FastifyInstance) {
   registerFeedback(app);
 
   app.get("/api/site/hot", siteHandler(async (req, reply) => {
-    const data = await loadHot();
+    const data = await loadHot(looseQuery(req).view === "board" ? "board" : "top");
     reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
     return sendJsonWithEtag(req, reply, data, { etagPrefix: "hot", cacheControl: "public, max-age=30, s-maxage=30" });
   }));

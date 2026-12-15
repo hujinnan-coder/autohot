@@ -6,6 +6,11 @@
       "blurb": "按品牌、集团和供应链公司追踪新车、价格、销量与企业动态"
     },
     {
+      "key": "model",
+      "name": "车型",
+      "blurb": "按车系追踪上市、价格、交付与用车反馈"
+    },
+    {
       "key": "field",
       "name": "方向",
       "blurb": "按方向深挖：智能驾驶、动力电池、出海、价格战……"
@@ -2384,6 +2389,209 @@
         "评测/体验"
       ],
       "definition": "有数据的评测、对比和长期使用报告。"
+    },
+    {
+      "slug": "aito-m7",
+      "name": "问界 M7",
+      "group": "model",
+      "modelOf": "aito",
+      "modelNames": [
+        "M7"
+      ],
+      "definition": "从上市定价到交付，追踪问界 M7 的版本变化、辅助驾驶和车主反馈。"
+    },
+    {
+      "slug": "aito-m8",
+      "name": "问界 M8",
+      "group": "model",
+      "modelOf": "aito",
+      "modelNames": [
+        "问界 M8",
+        "问界新 M8",
+        "AITO M8"
+      ],
+      "definition": "关注问界 M8 的改款、配置调整、购车权益和交付进展。"
+    },
+    {
+      "slug": "xiaomi-su7",
+      "name": "小米 SU7",
+      "group": "model",
+      "modelOf": "xiaomi",
+      "modelNames": [
+        "SU7"
+      ],
+      "definition": "跟进小米 SU7 的新版本、交付、安全话题和厂方回应。"
+    },
+    {
+      "slug": "xiaomi-yu7",
+      "name": "小米 YU7",
+      "group": "model",
+      "modelOf": "xiaomi",
+      "modelNames": [
+        "YU7"
+      ],
+      "definition": "追踪小米 YU7 的续航实测、交付、价格和用车反馈。"
+    },
+    {
+      "slug": "li-auto-i6",
+      "name": "理想 i6",
+      "group": "model",
+      "modelOf": "li-auto",
+      "modelNames": [
+        "i6"
+      ],
+      "definition": "关注理想 i6 的订单与交付、车主换购和产品更新。"
+    },
+    {
+      "slug": "nissan-nx7",
+      "name": "东风日产 NX7",
+      "group": "model",
+      "modelOf": "nissan",
+      "modelNames": [
+        "NX7"
+      ],
+      "definition": "对照东风日产 NX7 的上市信息、版本配置与购车权益。"
+    },
+    {
+      "slug": "geely-m8",
+      "name": "吉利银河 M8",
+      "group": "model",
+      "modelOf": "geely",
+      "modelNames": [
+        "银河 M8",
+        "Galaxy M8"
+      ],
+      "definition": "追踪吉利银河 M8 的动力系统、续航、预售和上市消息。"
+    },
+    {
+      "slug": "nio-es8",
+      "name": "蔚来 ES8",
+      "group": "model",
+      "modelOf": "nio",
+      "modelNames": [
+        "ES8"
+      ],
+      "definition": "跟进蔚来 ES8 的产品迭代、交付规模和市场表现。"
+    },
+    {
+      "slug": "nio-et5t",
+      "name": "蔚来 ET5T",
+      "group": "model",
+      "modelOf": "nio",
+      "modelNames": [
+        "ET5T"
+      ],
+      "definition": "从新车亮相到上市交付，追踪蔚来 ET5T 的设计与配置变化。"
+    },
+    {
+      "slug": "xpeng-l05",
+      "name": "小鹏 MONA L05",
+      "group": "model",
+      "modelOf": "xpeng",
+      "modelNames": [
+        "L05"
+      ],
+      "definition": "跟进小鹏 MONA L05 的上市节奏、交付数据和市场表现。"
+    },
+    {
+      "slug": "xpeng-g9l",
+      "name": "小鹏 G9L",
+      "group": "model",
+      "modelOf": "xpeng",
+      "modelNames": [
+        "G9L"
+      ],
+      "definition": "追踪小鹏 G9L 在各市场的上市价格、配置和交付进展。"
+    },
+    {
+      "slug": "zeekr-7x",
+      "name": "极氪 7X",
+      "group": "model",
+      "modelOf": "zeekr",
+      "modelNames": [
+        "7X"
+      ],
+      "definition": "关注极氪 7X 的年度改款、预售价、上市权益与技术升级。"
+    },
+    {
+      "slug": "tesla-model-y",
+      "name": "特斯拉 Model Y",
+      "group": "model",
+      "modelOf": "tesla",
+      "modelNames": [
+        "Model Y"
+      ],
+      "definition": "汇总特斯拉 Model Y 的销售变化、版本更新和同级车型对比。"
+    },
+    {
+      "slug": "bmw-i3",
+      "name": "宝马 i3",
+      "group": "model",
+      "modelOf": "bmw",
+      "modelNames": [
+        "i3"
+      ],
+      "definition": "关注宝马 i3 的产品规划、车型变化与国内外市场动态。"
+    },
+    {
+      "slug": "bmw-ix3",
+      "name": "宝马 iX3",
+      "group": "model",
+      "modelOf": "bmw",
+      "modelNames": [
+        "iX3"
+      ],
+      "definition": "跟进宝马 iX3 的平台升级、量产交付和市场表现。"
+    },
+    {
+      "slug": "audi-q9",
+      "name": "奥迪 Q9",
+      "group": "model",
+      "modelOf": "audi",
+      "modelNames": [
+        "Q9"
+      ],
+      "definition": "追踪奥迪 Q9 的全球发布、中国亮相和上市进展。"
+    },
+    {
+      "slug": "im-ls9",
+      "name": "智己 LS9",
+      "group": "model",
+      "modelOf": "im",
+      "modelNames": [
+        "LS9"
+      ],
+      "definition": "关注智己 LS9 的预售价格、底盘技术、辅助驾驶和车型更新。"
+    },
+    {
+      "slug": "avatr-t09",
+      "name": "阿维塔 T09",
+      "group": "model",
+      "modelOf": "avatr",
+      "modelNames": [
+        "T09"
+      ],
+      "definition": "追踪阿维塔 T09 的亮相、技术配置和上市定价。"
+    },
+    {
+      "slug": "xiangjie-g9",
+      "name": "享界 G9",
+      "group": "model",
+      "modelOf": "xiangjie",
+      "modelNames": [
+        "G9"
+      ],
+      "definition": "汇总享界 G9 的上市权益、交付情况与产品体验。"
+    },
+    {
+      "slug": "volkswagen-era-8x",
+      "name": "大众 ID.ERA 8X",
+      "group": "model",
+      "modelOf": "volkswagen",
+      "modelNames": [
+        "ERA 8X"
+      ],
+      "definition": "跟进上汽大众 ID.ERA 8X 的交付、动力表现和市场反馈。"
     }
   ]
 }

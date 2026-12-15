@@ -313,7 +313,11 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
 
 test("copied briefs use the displayed ranking or issue, skipping duplicates and withdrawn reports", async () => {
   const daily = ["2026-10-04", "2026-10-03"].map((key, i) => ({ key, issueNumber: 2 - i, title: key }));
-  const api = fakeApi(({ pathname }) => {
+  const api = fakeApi(({ pathname }, res) => {
+    if (pathname.startsWith("/og/posters/daily/")) {
+      res.setHeader("Content-Type", "image/svg+xml");
+      return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"/>');
+    }
     if (pathname === "/api/site/hot") return {
       computedAt: FIXTURE_AT, windowHours: 48,
       entries: ["首个热点", " 首个热点 ", "快充合作", "整车出口", "第四条"].map((title, i) => ({
@@ -357,6 +361,11 @@ test("copied briefs use the displayed ranking or issue, skipping duplicates and 
         await visit(page, web.origin + "/daily/2026-10-04");
         await page.getByRole("navigation", { name: "最近的日报" }).getByRole("link").last().click();
         await page.waitForURL("**" + path);
+        await page.getByRole("button", { name: "早报长图" }).click();
+        const poster = page.getByRole("dialog", { name: "分享海报" });
+        await expect(poster.getByRole("img")).toHaveAttribute("src", "/og/posters/daily/2026-10-03.png");
+        await poster.getByRole("button", { name: "关闭", exact: true }).click();
+        await expect(poster).toHaveCount(0);
       } else {
         await visit(page, web.origin + path);
       }
@@ -366,6 +375,49 @@ test("copied briefs use the displayed ranking or issue, skipping duplicates and 
       await sheet.getByRole("button", { name: "复制要点" }).click();
       assert.deepEqual((await copied()).split("\n").slice(1), [`• ${path.split("/")[2]} 头条`, "• 新车上市", "• 新工厂投产", web.origin + path]);
     }
+  } finally {
+    await browser.close();
+    await web?.stop();
+  }
+});
+
+test("the mobile hot board switches between the same snapshot's heat, comparable rises and first reports", async () => {
+  const event = (rank: number, title: string) => ({
+    rank, story: { title, publicId: `board-${rank}` }, heat: 50 - rank, trend: "up", trendPct: 20, badges: [],
+    participantCount: 5, sourceCount: 3,
+  });
+  let reads = 0;
+  const api = fakeApi(({ pathname, searchParams }) => {
+    if (pathname !== "/api/site/hot" || searchParams.get("view") !== "board") return;
+    reads++;
+    return {
+      computedAt: FIXTURE_AT, windowHours: 48,
+      entries: [{ ...event(1, "总榜首位"), participants: [], sourceNames: [], spark: [] }],
+      more: [
+        { ...event(11, "新车首发"), trend: "new", trendPct: null, badges: ["new"] },
+        { ...event(12, "讨论增长最快"), trendPct: 128 },
+        { ...event(13, "只有新上榜记录"), trend: "new", trendPct: null },
+        { ...event(14, "缺乏可比记录"), trend: "unknown", trendPct: null },
+      ],
+    };
+  });
+  const browser = await chromium.launch({ channel: "chromium" });
+  let web: WebServer | undefined;
+  try {
+    web = await startWebServer(api);
+    const page = await browser.newPage({ viewport: { width: 320, height: 750 } });
+    await visit(page, web.origin + "/hot");
+    const tabs = page.getByRole("navigation", { name: "热点筛选" });
+    const stories = page.locator('a[href^="/story/board-"]');
+    await expect(stories).toHaveCount(5);
+    await tabs.getByRole("link", { name: /快速上升/ }).click();
+    await expect(stories).toHaveText(["讨论增长最快", "总榜首位"]);
+    await tabs.getByRole("link", { name: /新事件/ }).click();
+    await expect(stories).toHaveText(["新车首发"]);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await tabs.getByRole("link", { name: /热度榜/ }).click();
+    await expect(stories).toHaveCount(5);
+    assert.equal(reads, 1);
   } finally {
     await browser.close();
     await web?.stop();

@@ -54,7 +54,7 @@ export function SearchOverlay() {
   const panel = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   // The field is uncontrolled: openSearch() fills and focuses it inside the tap, before React renders.
-  const [hasText, setHasText] = useState(false);
+  const [query, setQuery] = useState("");
   const recent = useRecentSearches();
   const navigation = useNavigation();
   const { key } = useLocation();
@@ -75,7 +75,7 @@ export function SearchOverlay() {
   useEffect(() => {
     if (!shown) return;
     let active = true;
-    setHasText(!!input.current?.value);
+    setQuery(input.current?.value ?? "");
     setMore(null);
     void loadSuggestions().then(value => { if (active) setMore(value); }).catch(() => {});
     // At the desktop breakpoint this layer is hidden by CSS; it must stop holding the page still too.
@@ -102,7 +102,11 @@ export function SearchOverlay() {
     setOpen(false);
   }
 
-  const companies = (more?.topics ?? []).filter((t) => t.group === "company").slice(0, 6);
+  const term = query.toLowerCase().replace(/[\s.-]+/gu, "");
+  const topics = more?.topics ?? [];
+  const suggested = term
+    ? topics.filter((t) => [t.name, t.slug].some((name) => name.toLowerCase().replace(/[\s.-]+/gu, "").includes(term))).slice(0, 6)
+    : [...topics.filter((t) => t.group === "company").slice(0, 4), ...topics.filter((t) => t.group === "model").slice(0, 2)];
   const chip = "inline-flex h-11 max-w-full items-center rounded-full px-3.5 text-[14px] transition-colors";
   return (
     <div
@@ -135,7 +139,7 @@ export function SearchOverlay() {
             ref={input}
             name="q"
             type="search"
-            onInput={(e) => setHasText(!!e.currentTarget.value)}
+            onInput={(e) => setQuery(e.currentTarget.value)}
             tabIndex={shown ? 0 : -1}
             placeholder="搜索标题、摘要…"
             maxLength={200}
@@ -143,14 +147,14 @@ export function SearchOverlay() {
             enterKeyHint="search"
             className="h-10 w-full rounded-full bg-surface pl-10 pr-9 text-[16px] text-ink outline-none ring-1 ring-inset ring-line-strong transition-shadow placeholder:text-ink-4 focus:ring-accent focus:shadow-[0_0_0_3px_var(--accent-soft)] [&::-webkit-search-cancel-button]:hidden"
           />
-          {hasText && (
+          {query && (
             <button
               type="button"
               aria-label="清空"
               tabIndex={shown ? 0 : -1}
               onClick={() => {
                 if (input.current) input.current.value = "";
-                setHasText(false);
+                setQuery("");
                 input.current?.focus();
               }}
               className="absolute right-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full text-ink-4"
@@ -184,11 +188,11 @@ export function SearchOverlay() {
             </section>
           )}
 
-          {companies.length > 0 && (
+          {suggested.length > 0 && (
             <section className="pt-6">
               <h2 className="text-[13px] font-semibold text-ink-3">按主题找</h2>
               <div className="mt-2.5 flex flex-wrap gap-2">
-                {companies.map((t) => (
+                {suggested.map((t) => (
                   <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} className={`${chip} bg-well text-ink-2 ring-1 ring-inset ring-line-soft active:bg-bg-muted`}>
                     <span className="truncate">{t.name}</span>
                   </Link>

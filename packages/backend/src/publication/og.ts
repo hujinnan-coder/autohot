@@ -2,12 +2,52 @@
 // loading bodies, translations, related stories or signed media that never appear on these cards.
 import { CATEGORY_LABELS, type CategoryKey } from '@aihot/contracts/taxonomy';
 import type { ReaderPreview } from '@aihot/contracts/reader';
+import type { ReportDetail } from '@aihot/contracts/site';
 import { beijingDate } from '@aihot/contracts/time';
-import { ITEM_COPY, withSubject } from '@aihot/site';
+import { EDITION_WHEN, ITEM_COPY, withSubject } from '@aihot/site';
 import type { OgCard } from '../media/og.ts';
+import type { PosterHeadline } from '../media/poster.ts';
 import { sql } from '../db.ts';
+import { dailyUrl } from './links.ts';
 import { hasItemPage, publicSourceName } from './rules.ts';
 import { seatedCondition } from './scope.ts';
+
+/** Read the issue as published. Its highlights also appear in the sections, sometimes under a different title. */
+export function dailyPoster(report: ReportDetail) {
+  const entries = report.sections.flatMap((s) => s.items);
+  const lead = report.leadItemId ? entries.find((c) => c.available && c.itemId === report.leadItemId) : null;
+  const title = report.lead?.title ?? lead?.title ?? report.title;
+  const headlineKey = (s: string) => s.replace(/\s+/gu, '').replace(/[。.]$/u, '').toLowerCase();
+  const seenTitles = new Set([headlineKey(title)]);
+  const seenStories = new Set<string>();
+  const seenItems = new Set<string>();
+  if (lead) {
+    seenTitles.add(headlineKey(lead.title));
+    if (lead.storyId) seenStories.add(lead.storyId);
+    if (lead.itemId) seenItems.add(lead.itemId);
+  }
+  const headlines: PosterHeadline[] = [];
+  for (const c of [...report.highlights, ...entries, ...report.flashes]) {
+    if (!c.available || (c.storyId && seenStories.has(c.storyId)) || (c.itemId && seenItems.has(c.itemId))) continue;
+    const key = headlineKey(c.title);
+    if (!key || seenTitles.has(key)) continue;
+    seenTitles.add(key);
+    if (c.itemId) seenItems.add(c.itemId);
+    if (c.storyId) seenStories.add(c.storyId);
+    headlines.push({ title: c.title, summary: c.summary && headlineKey(c.summary) !== key ? c.summary : null });
+    if (headlines.length === 4) break;
+  }
+  return {
+    url: dailyUrl(report.key),
+    kicker: withSubject('日报'),
+    issueNumber: report.issueNumber,
+    date: report.key,
+    title,
+    summary: report.lead?.leadParagraph || lead?.summary || null,
+    headlines,
+    hint: `${EDITION_WHEN.daily} 更新`,
+  };
+}
 
 /** Recent home selections, with one card per selection slot. */
 export async function loadLandingSamples(now = new Date()): Promise<ReaderPreview[]> {

@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { renderSVG } from "uqr";
 import { SITE } from "@aihot/site";
+import { beijingWeekday } from "@aihot/contracts/time";
 import { brandMark, clamp, FALLBACK_FONTS, h, nameMark, renderPng, SITE_HOST, type Node } from "./og.ts";
 
 export const POSTER_TEMPLATE_VERSION = "poster-2026-12-15.2";
@@ -21,13 +22,71 @@ export type Poster = {
 } & (
   | { source: string; score: number | null }
   | { meta: string | null; hint: string }
+  | { issueNumber: number; hint: string }
 );
 
 const INK = "#0e191b";
 const ACCENT = "#176b75";
 const textStyle = (lines: number) => ({ display: "block", wordBreak: "break-word", lineClamp: lines });
 
+/** The dated issue has its own masthead. Leave the QR's quiet zone and the footer intact even with five long stories. */
+async function dailyTree(p: Poster & { issueNumber: number; hint: string }, qr: string): Promise<Node> {
+  const lines = p.headlines ?? [];
+  const full = lines.length === 4;
+  const sparse = lines.length < 2;
+  const mint = "#92ecdc";
+  const lead = h("div", {
+    display: "flex", flexDirection: "column", justifyContent: "center", backgroundColor: "#103e45", color: "#ffffff",
+    padding: "32px 64px", flexGrow: 1, backgroundImage: "linear-gradient(115deg, #112e35, #13575f)",
+  }, [
+    h("div", { display: "flex", alignItems: "center", color: mint, fontWeight: 700, fontSize: 29 }, [
+      h("div", { width: 36, height: 6, backgroundColor: mint, marginRight: 17 }),
+      h("span", {}, lines.length ? "01   头条" : "本期导读"),
+    ]),
+    h("div", { ...textStyle(sparse ? 5 : 3), marginTop: 14, fontSize: sparse ? 62 : 54, fontWeight: 700, lineHeight: 1.26 }, clamp(p.title, 120)),
+    p.summary ? h("div", { ...textStyle(sparse ? 7 : full ? 3 : 4), marginTop: 18, fontSize: sparse ? 40 : 34, lineHeight: 1.42, color: "#dfefec" }, clamp(p.summary, 500)) : null,
+  ].filter(Boolean));
+  return h("div", {
+    width: WIDTH, height: HEIGHT, display: "flex", flexDirection: "column",
+    fontFamily: "Noto Sans SC", color: INK, backgroundColor: "#ffffff",
+  }, [
+    h("div", { display: "flex", flexDirection: "column", padding: "42px 64px 30px" }, [
+      h("div", { display: "flex", alignItems: "center", justifyContent: "space-between" }, [
+        (await brandMark("wordmark.svg", 50)) ?? nameMark(46, INK, ACCENT),
+        h("div", { display: "flex", fontSize: 30, color: "#506064" }, `第 ${p.issueNumber} 期`),
+      ]),
+      h("div", { display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 15 }, [
+        h("div", { display: "flex", fontSize: 72, fontWeight: 700, lineHeight: 1.1, letterSpacing: 2 }, p.kicker),
+        h("div", { display: "flex", fontSize: 36, fontWeight: 700, color: ACCENT }, `${p.date.replaceAll("-", ".")}  ${beijingWeekday(p.date)}`),
+      ]),
+    ]),
+    lead,
+    ...lines.map(({ title, summary }, i) => h("div", {
+      display: "flex", flexDirection: "column", justifyContent: "center", flexGrow: 1, margin: "0 64px", padding: "11px 0",
+      ...(i ? { borderTop: "2px solid #d8e4e3" } : {}),
+    }, h("div", { display: "flex", alignItems: "flex-start" }, [
+      h("div", { display: "flex", fontSize: 38, lineHeight: 1.27, fontWeight: 700, width: 80, color: ACCENT }, String(i + 2).padStart(2, "0")),
+      h("div", { display: "flex", flexDirection: "column", flex: 1 }, [
+        h("div", { ...textStyle(2), fontSize: full ? 40 : 44, fontWeight: 700, lineHeight: 1.27 }, clamp(title, 100)),
+        summary ? h("div", { ...textStyle(full ? 2 : 3), marginTop: 8, fontSize: full ? 32 : 34, lineHeight: 1.36, color: "#47595e" }, clamp(summary, 400)) : null,
+      ].filter(Boolean)),
+    ]))),
+    h("div", { display: "flex", alignItems: "center", padding: "22px 64px", backgroundColor: "#eaf4f2" }, [
+      h("div", { display: "flex", flexDirection: "column", flex: 1 }, [
+        h("div", { display: "flex", fontSize: 42, fontWeight: 700, color: INK }, "长按识别，阅读本期日报"),
+        h("div", { display: "flex", marginTop: 10, fontSize: 32, color: "#47595e" }, p.hint),
+        h("div", { display: "flex", marginTop: 22, fontSize: 30, fontWeight: 700, color: ACCENT }, SITE_HOST),
+      ]),
+      h("div", { display: "flex", padding: 32, backgroundColor: "#ffffff" }, [
+        h("img", { width: 196, height: 196 }, undefined, { src: qr, width: 196, height: 196 }),
+      ]),
+    ]),
+  ]);
+}
+
 async function tree(p: Poster): Promise<Node> {
+  const qr = `data:image/svg+xml;base64,${Buffer.from(renderSVG(p.url, { border: 0, ecc: "M", blackColor: INK, whiteColor: "#ffffff" })).toString("base64")}`;
+  if ("issueNumber" in p) return dailyTree(p, qr);
   const article = "source" in p;
   const headlines = p.headlines?.slice(0, 3) ?? [];
   const meta = article ? `来源：${p.source}` : p.meta;
@@ -42,7 +101,6 @@ async function tree(p: Poster): Promise<Node> {
   const summarySize = compact ? 36 : shortSummary ? 46 : 38;
   const summaryLines = shortSummary ? 7 : [13, 8, 6, 4][headlines.length]!;
   const detailLines = headlines.length === 3 ? 2 : 3;
-  const qr = `data:image/svg+xml;base64,${Buffer.from(renderSVG(p.url, { border: 0, ecc: "M", blackColor: INK, whiteColor: "#ffffff" })).toString("base64")}`;
   return h(
     "div",
     {

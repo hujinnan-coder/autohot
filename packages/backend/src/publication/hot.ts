@@ -1,13 +1,13 @@
 // The latest hot ranking through the public read layer. A stored entry is shown only while its
 // representative is still listed evidence of the story (regrouping or a withdrawal can undo it before
 // the next ranking); the web shows heat values, machine exits only ranks (stories.ts).
-import { HOT_FACE_LIMIT, type HotParticipant, type HotStripEntry } from "@aihot/contracts/site";
+import { HOT_FACE_LIMIT, type HotBoardRow, type HotParticipant, type HotStripEntry } from "@aihot/contracts/site";
 import { sql } from "../db.ts";
 import { storedHotRanking, tierRank, type HotEntry, type HotRanking } from "../events/hot.ts";
 import { shared } from "../lib/cache.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { publicSourceName } from "./rules.ts";
-import { evidenceCondition, listedCondition } from "./scope.ts";
+import { evidenceCondition, homeEligibleCondition, listedCondition } from "./scope.ts";
 import { storyTexts } from "./story-text.ts";
 
 // Concurrent reads are shared, nothing more: public words follow withdrawals and regrouping at once.
@@ -21,6 +21,25 @@ export function latestHotRanking(): Promise<HotRanking | null> {
 export async function hotSearchLinks() {
   const ranking = await latestHotRanking();
   return (ranking?.entries ?? []).slice(0, 5).map(e => ({ rank: e.rank, title: e.title, to: `/story/${e.storyPublicId}` }));
+}
+
+/** Compact rows link only to the event. Recheck the selected and home-eligible evidence together:
+ * each must still be public, but they need not be the same report. */
+export async function boardRows(ranking: HotRanking): Promise<HotBoardRow[]> {
+  const rows = ranking.coverage?.board;
+  if (!rows?.length) return [];
+  const current = await sql<{ id: number; public_id: string; title: string }[]>`
+    SELECT st.id, st.public_id, st.title
+    FROM stories st JOIN facts f ON f.story_id = st.id JOIN fact_articles fa ON fa.fact_id = f.id
+    JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
+    WHERE st.id = ANY(${rows.map((e) => e.storyId)}::bigint[]) AND st.merged_into IS NULL
+      AND ${evidenceCondition()} AND ${listedCondition(new Date())}
+    GROUP BY st.id HAVING bool_or(p.selected) AND bool_or(${homeEligibleCondition([])})`;
+  const visible = new Map(current.map((r) => [r.id, { publicId: r.public_id, title: r.title }]));
+  return rows.flatMap(({ storyId, rank, heat, trend, trendPct, badges, participantCount, sourceCount }) => {
+    const story = visible.get(storyId);
+    return story ? [{ rank, story, heat, trend, trendPct, badges, participantCount, sourceCount }] : [];
+  });
 }
 
 async function queryLatestHotRanking(): Promise<HotRanking | null> {

@@ -456,6 +456,9 @@ test("search carries exactly the existing topic links and five visible hot links
       representativeItemId: id, representativeUrl: "https://example.org/" + id, representativeSource: "Suggestions", participants: [] });
   }
   await sql`INSERT INTO hot_rankings (computed_at,rule_version,entries,published) VALUES (${at},'test',${sql.json(entries as never)},true)`;
+  const legacy = await loadHot("board");
+  assert.deepEqual(legacy.more, []);
+  assert.equal(legacy.entries.length, entries.length);
   const read = () => app!.inject({ method: "GET", url: "/api/site/search/suggestions" });
   const fullTopics = (await app!.inject({ method: "GET", url: "/api/site/topics" })).json();
   const first = await read();
@@ -470,4 +473,51 @@ test("search carries exactly the existing topic links and five visible hot links
   const next = await read();
   assert.deepEqual(next.json().hot, entries.slice(1, 6).map(e => ({ rank: e.rank, title: e.title, to: "/story/" + e.storyPublicId })));
   assert.notEqual(next.headers.etag, first.headers.etag);
+});
+
+test("the extended board shares the top ten's snapshot and keeps withdrawn evidence and internal IDs out", async () => {
+  app ??= await buildApp();
+  const a = await source("board-a");
+  const b = await source("board-b");
+  const at = new Date(AT.getTime() + 96 * H);
+  const stories = [];
+  for (let i = 0; i < 52; i++) {
+    const sid = await story();
+    const selected = await signal(sid, a, -96 + i / 2);
+    await signal(sid, b, -96 + i / 2);
+    await sql`UPDATE publications SET selected=true, visible_after='2020-01-01' WHERE article_id=${selected}`;
+    await sql`UPDATE stories SET title=${"事件 " + (i + 1)} WHERE id=${sid}`;
+    stories.push({ sid, selected });
+  }
+  await computeHotRanking(at);
+  const read = async () => {
+    const res = await app!.inject({ method: "GET", url: "/api/site/hot?view=board" });
+    assert.equal(res.statusCode, 200, res.body.slice(0, 300));
+    return res.json();
+  };
+  const top = await loadHot();
+  assert.equal("more" in top, false);
+  assert.equal(top.entries.length, 10);
+  assert.deepEqual((await app.inject({ method: "GET", url: "/api/site/hot" })).json(), top);
+  assert.equal((await v1HotTopics()).count, 10);
+  const board = await read();
+  assert.deepEqual(board.entries, top.entries);
+  assert.equal(board.computedAt, top.computedAt);
+  assert.equal(board.more.length, 40);
+  for (const [i, e] of board.more.entries()) {
+    assert.equal(e.rank, i + 11);
+    assert.equal(e.story.title, "事件 " + (i + 11));
+    assert.equal("storyId" in e, false);
+    assert.equal(e.participantCount, 2);
+  }
+  assert.ok(board.more[0].badges.includes("new"));
+  assert.ok(!board.more.at(-1).badges.includes("new"));
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${stories[10]!.selected}`;
+  await sql`UPDATE stories SET title='更新后的标题' WHERE id=${stories[11]!.sid}`;
+  await sql`UPDATE fact_articles SET role='mention' WHERE article_id=${stories[12]!.selected}`;
+  const changed = await read();
+  assert.equal(changed.more.length, 38);
+  assert.equal(changed.more[0].rank, 12);
+  assert.equal(changed.more[0].story.title, "更新后的标题");
+  assert.equal(changed.more[1].rank, 14);
 });

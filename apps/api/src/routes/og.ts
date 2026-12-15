@@ -5,8 +5,8 @@ import { reportDateLabel } from "@aihot/contracts/site";
 import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import { beijingDate, beijingTime, isValidDate } from "@aihot/contracts/time";
 import { latestHotRanking } from "@aihot/backend/publication/hot";
-import { dailyUrl, itemUrl, siteUrl, storyUrl } from "@aihot/backend/publication/links";
-import { loadItemOgCard, loadItemShare } from "@aihot/backend/publication/og";
+import { itemUrl, siteUrl, storyUrl } from "@aihot/backend/publication/links";
+import { dailyPoster, loadItemOgCard, loadItemShare } from "@aihot/backend/publication/og";
 import { loadReport, type ReportKind } from "@aihot/backend/publication/reports";
 import { findTopic, TOPIC_GROUPS, TOPICS } from "@aihot/backend/publication/topics";
 import { loadStoryDetail, resolveStory } from "@aihot/backend/publication/stories";
@@ -109,7 +109,7 @@ export function registerOg(app: FastifyInstance, summaryOnly = false) {
       title: first.title,
       summary: first.summary,
       headlines,
-      meta: `共 ${hot.entries.length} 个事件 · 按讨论热度排序`,
+      meta: `展示 ${entries.length} 个热点 · 按讨论热度排序`,
       hint: "查看实时榜单与热度走势",
     }, "public, max-age=30, s-maxage=30, must-revalidate");
   });
@@ -145,26 +145,7 @@ export function registerOg(app: FastifyInstance, summaryOnly = false) {
     if (!file.endsWith(".png") || !isValidDate(file.slice(0, -4))) return notFound(reply);
     const r = await loadReport("daily", file.slice(0, -4));
     if (!r) return notFound(reply);
-    const entries = r.sections.flatMap((s) => s.items).filter((c) => c.available);
-    const lead = r.leadItemId ? entries.find((c) => c.itemId === r.leadItemId) : null;
-    const title = r.lead?.title ?? lead?.title ?? r.title;
-    // Highlights can repeat section entries. Keep their order and omit withdrawn citations.
-    const others = new Map<string, string | null>();
-    for (const c of [...r.highlights, ...entries, ...r.flashes]) {
-      if (!c.available || (r.leadItemId && c.itemId === r.leadItemId) || c.title === title) continue;
-      others.set(c.title, c.summary);
-      if (others.size === 3) break;
-    }
-    return sendPoster(req, reply, {
-      url: dailyUrl(r.key),
-      kicker: `${REPORT_NAMES.daily} · 第 ${r.issueNumber} 期`,
-      date: r.key,
-      title,
-      summary: r.lead?.leadParagraph || lead?.summary || null,
-      headlines: [...others].map(([title, summary]) => ({ title, summary })),
-      meta: entries.length ? `${entries.length} ${REPORTS.shareUnit} · 约 ${r.readingMinutes} 分钟读完` : null,
-      hint: "阅读本期日报",
-    });
+    return sendPoster(req, reply, dailyPoster(r));
   });
 
   app.get("/og/reports/:kind/:file", async (req, reply) => {

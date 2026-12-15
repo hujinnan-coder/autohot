@@ -73,7 +73,12 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const path = page > 1 ? `/topics/${topic.slug}/page/${page}` : `/topics/${topic.slug}`;
   const text = page > 1 ? `${topic.name}的精选归档第 ${page} 页。${topic.definition}`
     : description(topic.definition, updated, [...parts.flatMap((p) => p.news(p.data)), ...titles]);
-  const crumbs = breadcrumbLd([{ name: SITE.name, path: "/" }, ...UP.crumbs, { name: topic.name, path: `/topics/${topic.slug}` }]);
+  const brand = data.brandTopic;
+  const crumbs = breadcrumbLd([
+    { name: SITE.name, path: "/" }, ...UP.crumbs,
+    ...(brand ? [{ name: brand.name, path: `/topics/${brand.slug}` }] : []),
+    { name: topic.name, path: `/topics/${topic.slug}` },
+  ]);
   return pageMeta({
     title: page > 1
       ? `${topic.name} 精选 · 第 ${page} 页`
@@ -124,6 +129,16 @@ export default function TopicRoute() {
             </span>
           </h1>
           <p className="mt-1.5 text-pretty text-[13.5px] leading-relaxed text-ink-3">{topic.definition}</p>
+          {(data.brandTopic || data.models?.length) ? (
+            <nav aria-label="相关专题" className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="text-ink-3">{data.brandTopic ? "所属品牌" : "按车型看"}</span>
+              {(data.brandTopic ? [data.brandTopic] : data.models!).map((link) => (
+                <Link key={link.slug} to={`/topics/${link.slug}`} className="inline-flex min-h-9 items-center rounded-full bg-accent-soft px-3 font-medium text-accent hover:underline">
+                  {link.name}
+                </Link>
+              ))}
+            </nav>
+          ) : null}
           <p className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-ink-4">
             <span>
               <span className="num font-semibold text-ink-2">{topic.total.toLocaleString("zh-CN")}</span>{` ${REPORTS.metricUnits.selectedCount}`}

@@ -15,11 +15,15 @@ import { editionAt, tag } from "./setup.ts";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
+import path from "node:path";
+import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { firstDaily, loadReport, v1Daily } from "@aihot/backend/publication/reports";
+import { dailyPoster } from "@aihot/backend/publication/og";
 import { composeDaily } from "@aihot/backend/reports/compose";
 import { mergeStoryInto } from "@aihot/backend/events/merge";
 import { buildApp } from "../apps/api/src/app.ts";
@@ -139,6 +143,14 @@ test("a thin issue fills its highlights with the window's best reports it left o
   assert.equal(c.metrics.sourcesCount, 1);
   assert.deepEqual(await firstDaily(best), { key: day, lead: false }, "its page names the daily that lists it, never as its lead");
 
+  // Publication already prepared the bytes that a reader about to share this issue will receive.
+  const dir = path.join(config.dataDir, "ogcache");
+  const prepared = await Promise.all((await readdir(dir)).map((file) => readFile(path.join(dir, file))));
+  const url = `/og/posters/daily/${day}.png`;
+  const first = await app.inject(url);
+  assert.equal(first.statusCode, 200);
+  assert.ok(prepared.some((bytes) => bytes.equals(first.rawPayload)), "the first reader gets the prepared PNG");
+
   // Withdrawn after the issue: struck through on the page, gone from v1 and the Agent answer.
   await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${second}`;
   const site = (await loadReport("daily", day))!;
@@ -146,6 +158,12 @@ test("a thin issue fills its highlights with the window's best reports it left o
   assert.deepEqual(site.highlights.map((h) => [h.itemId, h.available]), [[best, true], [second, false], [third, true]]);
   assert.equal(site.metrics.sourcesCount, 1);
   assert.equal(site.sections.flatMap((s) => s.items).length, 1);
+  const poster = dailyPoster(site);
+  assert.equal(poster.url, `${config.siteUrl}/daily/${day}`);
+  assert.deepEqual(poster.headlines.map((h) => h.title), ["最值得看的", "刚过门槛的"]);
+  const revised = await app.inject({ url, headers: { "if-none-match": first.headers.etag } });
+  assert.equal(revised.statusCode, 200);
+  assert.ok(!first.rawPayload.equals(revised.rawPayload), "a withdrawn highlight cannot stay on the prepared poster");
   const v1 = (await v1Daily(day))!.report as { highlights?: Array<{ title: string; links: { aihot: string | null } }>; sections: unknown[] };
   assert.deepEqual(v1.highlights?.map((h) => h.title), ["最值得看的", "刚过门槛的"]);
   assert.ok(v1.highlights?.[0]?.links.aihot?.endsWith(`/items/${best}`));
@@ -176,6 +194,16 @@ test("an issue's own entries come first; one with three highlights of its own, o
   const f = await content(full);
   assert.deepEqual(f.highlights, own.slice(1));
   assert.equal(f.picks, undefined);
+  const issue = (await loadReport("daily", full))!;
+  const first = issue.highlights[0]!;
+  const highlights = [
+    { ...first, storyId: "first-event" },
+    { ...first, storyId: "first-event", itemId: "other", title: "同一事件的另一条报道" },
+    { ...first, itemId: "another", title: first.title.replace(" ", "") + "。" },
+    { ...first, itemId: issue.leadItemId, title: "头条的另一个标题" },
+  ];
+  const poster = dailyPoster({ ...issue, highlights });
+  assert.deepEqual(poster.headlines.map((h) => h.title), ["大事 1", "大事 2", "大事 3"]);
 
   const quiet = "2021-04-20";
   const scored = await report("没有入选的", hoursBefore(quiet, 3), 75, false);
@@ -185,6 +213,7 @@ test("an issue's own entries come first; one with three highlights of its own, o
   assert.equal(q.leadItemId, null, "a quiet day");
   assert.deepEqual(q.highlights, []);
   assert.equal(q.picks, undefined, "a quiet day says nothing new happened: nothing is filled in");
+  assert.deepEqual(dailyPoster((await loadReport("daily", quiet))!).headlines, []);
 });
 
 test("the highlights never keep a selection out of the next issue, and never show an event twice in a week", async () => {

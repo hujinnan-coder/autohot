@@ -1,7 +1,8 @@
-import { useLoaderData } from "react-router";
+import { useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/hot";
 import { IntentLink } from "../components/ui/IntentLink";
-import type { HotEntryView, HotResponse } from "@aihot/contracts/site";
+import { PillTabs } from "../components/ui/Tabs";
+import type { HotBoardRow, HotEntryView, HotResponse } from "@aihot/contracts/site";
 import { beijingDate } from "@aihot/contracts/time";
 import { shortAddresses } from "@aihot/contracts/addresses";
 import { SEO_TITLES, subjectAfter, withSubject } from "@aihot/site";
@@ -24,24 +25,37 @@ import type { Screen } from "../components/shell/screens";
 
 export const handle: Screen = { tab: navUp("/hot").tab, name: "热点" };
 export { pageHeaders as headers } from "../lib/api.server";
-export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
+export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>((url) => url.pathname);
 
 export async function loader({ request }: { request: Request }) {
   const upstream = new Headers();
-  const hot = await loadOr404<HotResponse>("/api/site/hot", { responseHeaders: upstream, signal: request.signal });
+  const hot = await loadOr404<HotResponse>("/api/site/hot?view=board", { responseHeaders: upstream, signal: request.signal });
   return cachedPage(60, { hot }, upstream);
 }
 
-export function meta({ loaderData }: Route.MetaArgs) {
+function boardViews(hot: HotResponse, tab: string | null) {
+  const all = [...hot.entries, ...(hot.more ?? [])];
+  const rising = all.filter((e) => e.trend === "up" && e.trendPct !== null).sort((a, b) => b.trendPct! - a.trendPct! || a.rank - b.rank);
+  // A new listing can also be an old event without comparable heat. Use the first report instead.
+  const fresh = all.filter((e) => e.badges.includes("new"));
+  const views = [
+    { key: "all", label: "热度榜", to: "/hot", rows: all },
+    { key: "rising", label: "快速上升", to: "/hot?tab=rising", rows: rising },
+    { key: "new", label: "新事件", to: "/hot?tab=new", rows: fresh },
+  ];
+  return { views, active: views.find((v) => v.key === tab) ?? views[0]!, total: all.length };
+}
+
+export function meta({ loaderData, location }: Route.MetaArgs) {
   const hot = loaderData?.hot;
-  const entries = hot?.entries ?? [];
+  const entries = hot ? boardViews(hot, new URLSearchParams(location.search).get("tab")).active.rows : [];
   // A search result answers "what is hot today" with the three events the page leads with, dated by the ranking.
   const lead = hot?.computedAt && entries.length
     ? `${subjectAfter(monthDay(beijingDate(hot.computedAt)), "热点")}：${entries.slice(0, 3).map((e) => e.story.title).join("；")}。`
     : "";
   return pageMeta({
     title: SEO_TITLES.hot,
-    description: `${lead}${subjectAfter("过去 48 小时", "圈")}讨论最多的 10 个事件：热度、走势，以及都有谁在报道。`,
+    description: `${lead}查看过去 ${hot?.windowHours ?? 48} 小时的${withSubject("热点")}，按讨论热度、近 6 小时涨幅或首次报道时间筛选事件。`,
     path: "/hot",
     image: "/og/pages/hot.png",
     jsonLd: entries.length ? archiveLd("/hot", SEO_TITLES.hot, entries.map((e) => ({ path: `/story/${e.story.publicId}`, name: e.story.title }))) : undefined,
@@ -63,8 +77,7 @@ function Voices({ e }: { e: HotEntryView }) {
   const names = e.sourceNames.slice(0, 2);
   return (
     <span className="min-w-0 text-[12.5px] leading-snug text-ink-4">
-      {/* Lines break between the phrases, never inside one. */}
-      <span className="whitespace-nowrap">
+      <span className="break-words">
         {names.length > 0 && <span className="text-ink-3">{names.join("、")}</span>}
         {e.sourceCount > names.length ? ` 等 ${e.sourceCount} 个来源` : names.length ? " 报道" : `${e.sourceCount} 个来源`}
       </span>
@@ -76,7 +89,7 @@ function Voices({ e }: { e: HotEntryView }) {
   );
 }
 
-function Badges({ e }: { e: HotEntryView }) {
+function Badges({ e }: { e: HotBoardRow }) {
   return e.badges.map((b) => (
     <Badge key={b} tone={BADGES[b].tone} title={BADGES[b].hint}>
       {BADGES[b].label}
@@ -85,9 +98,9 @@ function Badges({ e }: { e: HotEntryView }) {
 }
 
 /** The whole card opens the event; the title carries the link and stretches over the card. */
-function StoryLink({ e, className }: { e: HotEntryView; className: string }) {
+function StoryLink({ e, className }: { e: HotBoardRow; className: string }) {
   return (
-    <IntentLink viewTransition to={`/story/${e.story.publicId}`} className={`transition-colors after:absolute after:inset-0 after:content-[''] ${className}`}>
+    <IntentLink viewTransition to={`/story/${e.story.publicId}`} className={`break-words transition-colors after:absolute after:inset-0 after:content-[''] ${className}`}>
       {e.story.title}
     </IntentLink>
   );
@@ -219,7 +232,7 @@ function Row({ e }: { e: HotEntryView }) {
           )}
         </h3>
         {e.summary && <p className="mt-0.5 line-clamp-2 text-[13px] leading-[1.65] text-ink-4 wide:line-clamp-1">{shortAddresses(e.summary)}</p>}
-        <div className="mt-2 flex items-center gap-2.5 wide:hidden">
+        <div className="mt-2 flex flex-wrap items-center gap-2.5 wide:hidden">
           <Faces participants={e.participants} total={e.participantCount} size={20} />
           <span className="text-[12px] text-ink-4">
             <span className="num">{e.sourceCount}</span> 个来源
@@ -242,6 +255,31 @@ function Row({ e }: { e: HotEntryView }) {
   );
 }
 
+function CompactList({ rows }: { rows: HotBoardRow[] }) {
+  return (
+    <ol className="card divide-y divide-line-soft overflow-hidden">
+      {rows.map((e) => (
+        <li key={e.story.publicId} className="group relative grid grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-x-2 px-3 py-3 transition-colors hover:bg-bg-sunk/70 sm:gap-x-4 sm:px-5 wide:grid-cols-[44px_minmax(0,1fr)_76px] wide:gap-x-6 wide:px-6 dark:hover:bg-bg-muted/40">
+          <span className={`mono text-[16px] font-semibold ${rankColor(e.rank)}`} aria-label={`热度排名第 ${e.rank} 位`}>{pad(e.rank)}</span>
+          <div className="min-w-0">
+            <h3 className="text-[15px] font-[650] leading-[1.55] text-ink">
+              <StoryLink e={e} className="group-hover:text-accent" />
+            </h3>
+            <div className="mt-1 flex flex-wrap items-center gap-1 text-[12px] text-ink-4">
+              <span>{e.sourceCount} 个来源 · {e.participantCount} 位参与者</span>
+              <Badges e={e} />
+            </div>
+          </div>
+          <div className="flex flex-col items-end gap-1">
+            <span className="mono text-[17px] font-semibold leading-none text-ink" aria-label={`热度指数 ${Math.round(e.heat)}`}>{Math.round(e.heat)}</span>
+            <Delta trend={e.trend} pct={e.trendPct} />
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** Opens "热度是怎么算的" at the foot of the page and brings it into view. */
 function showMethod() {
   const method = document.getElementById("hot-method") as HTMLDetailsElement | null;
@@ -252,6 +290,8 @@ function showMethod() {
 
 export default function HotPage() {
   const { hot } = useLoaderData<typeof loader>();
+  const [params] = useSearchParams();
+  const { views, active, total } = boardViews(hot, params.get("tab"));
   const [lead, ...rest] = hot.entries;
   const runners = rest.slice(0, 2);
   const others = rest.slice(2);
@@ -266,7 +306,7 @@ export default function HotPage() {
         large
         sub={
           <>
-            过去 {hot.windowHours}{`${subjectAfter(" 小时", "圈")}讨论最多的 `}{hot.entries.length || 10} 件事
+            过去 {hot.windowHours} 小时 · {total} 件热点
             {hot.computedAt && (
               <>
                 {" · "}
@@ -289,37 +329,59 @@ export default function HotPage() {
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-hot opacity-30" />
               <span className="relative inline-flex size-2 rounded-full bg-hot" />
             </span>
-            实时热度
+            讨论热度
           </div>
-          <h1 className="mt-1.5 text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">热点</h1>
-          <p className="mt-1.5 text-[13.5px] text-ink-3">过去 {hot.windowHours}{` 小时，${withSubject("圈")}讨论最多的 `}{hot.entries.length || 10} 件事</p>
+          <h1 className="mt-1.5 text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">{withSubject("热点榜")}</h1>
+          <p className="mt-1.5 text-[13.5px] text-ink-3">过去 {hot.windowHours} 小时 · 共 {total} 件热点</p>
         </div>
         <div className="flex items-center gap-4">
           {hot.computedAt && (
             <p className="text-[12px] text-ink-4">
-              <span className="num">{monthDayTime(hot.computedAt)}</span> 更新 · 按讨论热度排序
+              <span className="num">{monthDayTime(hot.computedAt)}</span> 更新 · 北京时间
             </p>
           )}
           {lead && <ShareActions target={target} />}
         </div>
       </header>
 
-      {!lead ? (
+      {total > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <PillTabs items={views.map(({ key, label, to, rows }) => ({ key, label, to, count: rows.length }))} active={active.key} label="热点筛选" layoutId="hot-views" size="xs" />
+          <p className="text-[12px] leading-relaxed text-ink-3">
+            {active.key === "rising" ? "按近 6 小时热度涨幅排序，序号为总榜名次。" :
+             active.key === "new" ? "近 6 小时首次报道的事件，按总榜名次排列。" :
+             "按讨论热度排序，最多展示 50 件。"}
+            {active.key !== "all" && "分享取自总榜。"}
+          </p>
+        </div>
+      )}
+
+      {!total ? (
         <div className="card rounded-sheet">
           <EmptyState title="暂时没有热点">还没有足够多来源共同讨论的事件。</EmptyState>
         </div>
+      ) : active.key !== "all" ? (
+        active.rows.length ? <CompactList rows={active.rows} /> : (
+          <div className="card rounded-sheet">
+            <EmptyState title={`暂无${active.label}${active.key === "rising" ? "的事件" : ""}`}>
+              {active.key === "rising" ? "当前没有可与 6 小时前比较、热度涨幅超过 10% 的事件。" : "本期热度榜中，没有在近 6 小时内首次报道的事件。"}
+            </EmptyState>
+          </div>
+        )
       ) : (
         <>
-          <section aria-label="热度前三" className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:gap-4">
-            <div className="grid grid-cols-1 lg:col-span-7 lg:row-span-2 xl:col-span-8">
-              <Lead e={lead} />
-            </div>
-            {runners.map((e) => (
-              <div key={e.story.publicId} className="grid grid-cols-1 lg:col-span-5 xl:col-span-4">
-                <Runner e={e} />
+          {lead && (
+            <section aria-label="领先热点" className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:gap-4">
+              <div className={runners.length ? "grid grid-cols-1 lg:col-span-7 lg:row-span-2 xl:col-span-8" : "lg:col-span-12"}>
+                <Lead e={lead} />
               </div>
-            ))}
-          </section>
+              {runners.map((e) => (
+                <div key={e.story.publicId} className="grid grid-cols-1 lg:col-span-5 xl:col-span-4">
+                  <Runner e={e} />
+                </div>
+              ))}
+            </section>
+          )}
 
           {others.length > 0 && (
             <section aria-label="其余热点" className="mt-6 lg:mt-7">
@@ -336,6 +398,12 @@ export default function HotPage() {
               </ol>
             </section>
           )}
+          {hot.more && hot.more.length > 0 && (
+            <section aria-label="更多热点" className="mt-6 lg:mt-7">
+              <h2 className="mb-3 px-1 text-[15px] font-semibold text-ink">更多热点</h2>
+              <CompactList rows={hot.more} />
+            </section>
+          )}
         </>
       )}
 
@@ -350,11 +418,10 @@ export default function HotPage() {
           </span>
         </summary>
         <div className="max-w-[760px] space-y-2 pb-2 pl-[21px] pt-2 leading-[1.75] text-ink-3">
-          <p>热度看的是有多少账号和机构在讨论同一件事：同一家重复发只算一次，越近的讨论分量越重，每过 24 小时减半。它反映讨论有多热闹，不代表报道质量。</p>
-          <p>榜单只看过去 48 小时。走势只拿同一批一直在看的来源比较，反映的是我们看得到的范围，不代表全网人数；没有可比的历史时，不画走势线。</p>
-          <p>
-            来源名单只列能公开阅读的报道；参与讨论的还有一些不在名单里展示的账号和机构。同一家机构在不同平台发帖合并算一家，所以参与者可能比来源还少。点进事件，可以看各方的报道和观点。
-          </p>
+          <p>榜单以标注的北京时间为准，统计此前 {hot.windowHours} 小时的讨论。入榜事件至少有一篇精选报道，同一账号或机构重复发布只算一次，讨论的权重每过 24 小时减半。</p>
+          <p>热度反映本站跟踪范围内的讨论活跃度，无法代表全网搜索量或报道质量。来源名单仅展示可公开阅读的报道，参与者还包括其他发声的账号和机构，同一机构的多个平台账号会合并计算。</p>
+          <p>快速上升只收录热度较 6 小时前上涨超过 10% 的事件，按涨幅排序。对比仅使用持续跟踪的来源，缺少可比记录的事件不参与。新事件按首次报道时间筛选。</p>
+          <p>总榜最多展示 50 件，撤稿等情况可能导致名次空缺。分享链接指向总榜，海报取总榜前 4 条，Markdown 导出总榜前 10 名，均以实际可见内容为准。</p>
           <dl className="flex flex-wrap gap-x-5 gap-y-1.5 pt-1">
             {Object.values(BADGES).map((b) => (
               <div key={b.label} className="flex items-center gap-1.5">

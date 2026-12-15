@@ -38,8 +38,9 @@ const api=fakeApi((url,res,req)=>{
   if(p==='/api/admin/me')return {};
   hits.push(req.url!);
   if(p===failing){res.statusCode=503;return {code:'unavailable'};}
-  if(p==='/api/site/search/suggestions')return {topics:[{slug:'openai',name:'OpenAI',group:'company'}],hot:[{rank:1,title:'建议版本 '+suggestionsVersion,to:'/story/fixture'}]};
-  if(p==='/api/site/topics')return {groups:[],topics:[{slug:'openai',name:'OpenAI',group:'company',definition:'Fixture',brand:null,total:0,recent:0,indexable:false,latest:null}]};
+  const topics = [{slug:'xiaomi',name:'小米汽车',group:'company'},{slug:'xiaomi-su7',name:'小米 SU7',group:'model'}];
+  if(p==='/api/site/search/suggestions')return {topics,hot:[{rank:1,title:'建议版本 '+suggestionsVersion,to:'/story/fixture'}]};
+  if(p==='/api/site/topics')return {groups:[{key:'company',name:'品牌与公司'},{key:'model',name:'车型'}],topics:topics.map(t=>({...t,definition:'Fixture',brand:null,total:1,recent:1,indexable:false,latest:null}))};
   if(p==='/api/site/hot')return {computedAt:at,windowHours:48,entries:[{rank:1,story:{publicId:'fixture',title:'建议版本 '+suggestionsVersion},heat:10,trend:'flat',trendPct:0,badges:[],participantCount:0,sourceCount:0,sourceNames:[],participants:[],spark:[],summary:null,latest:null,cover:null}]};
   if(p==='/api/site/timeline'){
     res.setHeader('X-Accel-Expires','@'+(Math.floor(Date.now()/1000)+ttl));
@@ -248,6 +249,9 @@ test('phone suggestions load only on opening, use one small read, retry failures
     let start=hits.length;
     await page.getByRole('button',{name:'搜索',exact:true}).click();
     await expect(page.getByRole('link',{name:'1 建议版本 1',exact:true})).toBeVisible();
+    await page.getByRole('searchbox').fill('su7');
+    await expect(page.getByRole('link',{name:'小米 SU7'})).toHaveAttribute('href','/topics/xiaomi-su7');
+    await expect(page.getByRole('link',{name:'小米汽车'})).toHaveCount(0);
     assert.deepEqual(hits.slice(start),['/api/site/search/suggestions']);
     await page.getByRole('button',{name:'取消',exact:true}).click();
     suggestionsVersion=2;start=hits.length;
@@ -261,6 +265,22 @@ test('phone suggestions load only on opening, use one small read, retry failures
     await page.getByRole('button',{name:'搜索',exact:true}).click();
     await expect(page.getByRole('link',{name:'1 建议版本 3',exact:true})).toBeVisible();
   }finally{failing='';await context.close();}
+});
+
+test('topic directory filters by group and model locally without losing the brand link',async()=>{
+  const page = await chrome.newPage({viewport:{width:375,height:812}});
+  try {
+    await visit(page,origin+'/topics');
+    const start = hits.length;
+    await page.getByRole('button',{name:'车型',exact:true}).click();
+    await expect(page.getByRole('link',{name:/小米汽车/})).toHaveCount(0);
+    await page.getByRole('searchbox',{name:'查找主题'}).fill('小米su7');
+    await expect(page.getByRole('link',{name:/小米 SU7/})).toHaveAttribute('href','/topics/xiaomi-su7');
+    await page.getByRole('searchbox',{name:'查找主题'}).fill('');
+    await page.getByRole('group',{name:'主题分组'}).getByRole('button',{name:'全部'}).click();
+    await expect(page.getByRole('link',{name:/小米汽车/})).toHaveAttribute('href','/topics/xiaomi');
+    assert.deepEqual(hits.slice(start),[]);
+  } finally { await page.close(); }
 });
 
 test('reader enhancements wait for visible code and update only the picture that loaded',async()=>{

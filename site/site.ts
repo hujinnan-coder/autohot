@@ -29,7 +29,7 @@ export const SITE = {
   /** 首页的完整标题（浏览器标签、搜索结果）。 */
   homeTitle: "AUTOHOT — 汽车行业热点 · 每日精选与日报",
   /** 主题目录页（/topics）的标题。 */
-  topicsTitle: "汽车主题：品牌与公司、方向、内容类型的最新动态",
+  topicsTitle: "汽车主题：品牌、车型、行业方向与最新动态",
   /** 反馈表单输入框里的示例。 */
   feedbackExample: "例如：这条消息选得不对，因为……；我想看到的是……",
   /** 反馈页标题下面的一句话。 */
@@ -366,6 +366,6 @@ export const SEO_TITLES = {
   latestReport: (kind: "daily" | "weekly" | "monthly", date: string): string =>
     ({ daily: `${withSubject("日报")}：${subjectAfter("每日", "新闻")}（${date}）`, weekly: `${withSubject("周报")}：一周大事回顾（${date}）`, monthly: `${withSubject("月报")}：${date} 大事回顾` })[kind],
   /** 主题页第一页：公司搜“最新消息”，方向和内容类型搜“最新进展”；updated 是最新一篇精选的日期（“11月7日”），没有时为 null。 */
-  topic: (name: string, group: "company" | "field" | "genre", updated: string | null): string =>
-    `${name} ${group === "company" ? "最新消息与动态" : "最新动态与进展"}${updated ? `（${updated}更新）` : ""}`,
+  topic: (name: string, group: "company" | "model" | "field" | "genre", updated: string | null): string =>
+    `${name} ${group === "company" || group === "model" ? "最新消息与动态" : "最新动态与进展"}${updated ? `（${updated}更新）` : ""}`,
 };

@@ -1,4 +1,4 @@
-// Topics: stable slugs in three groups (companies, directions, content forms), defined by the industry
+// Topics: stable slugs for companies, models, directions and content forms, defined by the industry
 // pack (industry/topics.json) and read from there when the process starts. Which reports a topic takes
 // is one SQL predicate, `membership`: a direction or a form takes its tags; a company takes the reports
 // it is a subject of, but not those that only mention it — among several subject companies, its name must
@@ -26,9 +26,11 @@ export interface Topic {
   definition: string;
   /** Companies: the subject id (industry/taxonomy.ts ENTITIES). */
   entityId: string | null;
+  /** A model uses the parent company's subject tag but requires its own name in the headline. */
+  modelOf?: string;
   /** Tags that put a report in the topic: a company's subject tag, a direction's or a form's tags. */
   tags: string[];
-  /** Companies: a title naming the company by any of its names (a PostgreSQL regular expression). */
+  /** Company or model names in the title (a PostgreSQL regular expression). */
   pattern: string | null;
   /** Companies: what a whole search query may call it. */
   aliases: string[];
@@ -38,6 +40,7 @@ interface TopicFile {
   groups: TopicGroup[];
   topics: Array<{
     slug: string; name: string; group: TopicGroupKey; entityId?: string; aliases?: string[]; tags?: string[]; definition: string;
+    modelOf?: string; modelNames?: string[];
   }>;
 }
 
@@ -55,16 +58,31 @@ const file = JSON.parse(readFileSync(path.join(REPO_ROOT, "industry/topics.json"
 
 export const TOPIC_GROUPS: TopicGroup[] = file.groups;
 
-export const TOPICS: Topic[] = file.topics.map((t) => ({
-  slug: t.slug,
-  name: t.name,
-  group: t.group,
-  definition: t.definition,
-  entityId: t.entityId ?? null,
-  tags: t.entityId ? [`entity:${t.entityId}`] : (t.tags ?? []),
-  pattern: t.entityId ? titlePattern(t.name, t.entityId) : null,
-  aliases: t.entityId ? [t.slug, t.name, ...nameParts(t.name), ...(t.aliases ?? [])] : [],
-}));
+export const TOPICS: Topic[] = file.topics.map((t) => {
+  if (t.group === "model") {
+    const parent = file.topics.find((p) => p.group === "company" && p.slug === t.modelOf);
+    if (!parent?.entityId || !t.modelNames?.length || t.modelNames.some((name) => !name.trim())) {
+      throw new Error(`Invalid model topic: ${t.slug}`);
+    }
+    // Model Y / ModelY are equivalent. Distinguish i3 from iX3 and M7 from M70.
+    const names = t.modelNames.map((name) => name.trim().split(/\s+/).map(escape).join("[[:space:]]*"));
+    return {
+      slug: t.slug, name: t.name, group: t.group, definition: t.definition, modelOf: parent.slug,
+      tags: [`entity:${parent.entityId}`], pattern: `(?<![A-Za-z0-9])(${names.join("|")})(?![A-Za-z0-9])`,
+      entityId: null, aliases: [],
+    };
+  }
+  return {
+    slug: t.slug,
+    name: t.name,
+    group: t.group,
+    definition: t.definition,
+    entityId: t.entityId ?? null,
+    tags: t.entityId ? [`entity:${t.entityId}`] : (t.tags ?? []),
+    pattern: t.entityId ? titlePattern(t.name, t.entityId) : null,
+    aliases: t.entityId ? [t.slug, t.name, ...nameParts(t.name), ...(t.aliases ?? [])] : [],
+  };
+});
 
 const BY_SLUG = new Map(TOPICS.map((t, position) => [t.slug, { topic: t, position }]));
 
@@ -80,6 +98,7 @@ export function topicLinks(slugs: string[]): TopicLink[] {
 
 /** The tags readers see that are a topic's own: a direction's or a form's, and the tag cards show for a company (never its subject tag). */
 const TAG_TOPIC = new Map(TOPICS.flatMap((t) => {
+  if (t.modelOf) return [];
   const shown = t.entityId ? [ENTITIES[t.entityId]?.displayTag ?? null] : t.tags;
   return shown.flatMap((tag) => (tag ? [[tag, t.slug] as const] : []));
 }));
@@ -98,9 +117,11 @@ export function topicBrowseLinks() {
 }
 
 /** One membership rule for topic discovery and a single topic's page and count. */
-function topicMatch(tags: ReturnType<typeof sql>, pattern: ReturnType<typeof sql>) {
-  return sql`p.tags && ${tags} AND (${pattern} IS NULL OR p.title ~* ${pattern} OR coalesce(p.original_title, '') ~* ${pattern}
-    OR (SELECT count(*) FROM unnest(p.tags) AS e(tag) WHERE e.tag LIKE 'entity:%') = 1)`;
+function topicMatch(tags: ReturnType<typeof sql>, pattern: ReturnType<typeof sql>, model: ReturnType<typeof sql>) {
+  // A social post's original title can contain the entire post, including unrelated models.
+  return sql`p.tags && ${tags} AND (${pattern} IS NULL OR p.title ~* ${pattern} OR (NOT ${model} AND (
+    coalesce(p.original_title, '') ~* ${pattern}
+    OR (SELECT count(*) FROM unnest(p.tags) AS e(tag) WHERE e.tag LIKE 'entity:%') = 1)))`;
 }
 
 /**
@@ -108,17 +129,17 @@ function topicMatch(tags: ReturnType<typeof sql>, pattern: ReturnType<typeof sql
  * title names it or it is the report's only subject company.
  */
 export function topicMembership(topics: Topic[] = TOPICS) {
-  const rows = topics.map((t) => ({ slug: t.slug, tags: t.tags, pattern: t.pattern, position: position(t.slug) }));
+  const rows = topics.map((t) => ({ slug: t.slug, tags: t.tags, pattern: t.pattern, model: !!t.modelOf, position: position(t.slug) }));
   return sql`ARRAY(
-    SELECT t.slug FROM jsonb_to_recordset(${sql.json(rows)}::jsonb) AS t(slug text, tags text[], pattern text, position int)
-    WHERE ${topicMatch(sql`t.tags`, sql`t.pattern`)}
+    SELECT t.slug FROM jsonb_to_recordset(${sql.json(rows)}::jsonb) AS t(slug text, tags text[], pattern text, model boolean, position int)
+    WHERE ${topicMatch(sql`t.tags`, sql`t.pattern`, sql`t.model`)}
     ORDER BY t.position)`;
 }
 
 /** Report `p` is in topic `t`; the tag overlap comes first, for the tags index. */
 function inTopic(t: Topic) {
   const pattern: ReturnType<typeof sql> = t.pattern === null ? sql`NULL::text` : sql`${t.pattern}::text`;
-  return topicMatch(sql`${t.tags}::text[]`, pattern);
+  return topicMatch(sql`${t.tags}::text[]`, pattern, t.modelOf ? sql`true` : sql`false`);
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -357,8 +378,11 @@ export async function loadTopicPage(slug: string, page: number, now?: Date): Pro
     currentSeats(recheck, at, [topic]),
   ]);
   const groupName = TOPIC_GROUPS.find((g) => g.key === topic.group)?.name ?? "";
+  const models = TOPICS.filter((t) => t.modelOf === topic.slug && index.bySlug.get(t.slug)?.length);
   return {
     topic: { ...summarize(topic, seats, index.at, brands, live), groupName, poolTotal: pool },
+    ...(topic.modelOf ? { brandTopic: topicLinks([topic.modelOf])[0] } : {}),
+    ...(models.length ? { models: topicLinks(models.map((t) => t.slug)) } : {}),
     modules: Object.fromEntries(parts.map((part) => [part.name, part.part(live)])),
     items: rows.map(toFeedItemSummary),
     page,

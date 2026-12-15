@@ -13,6 +13,9 @@ import { addDays, beijingAt, beijingDate, beijingTime, isoWeekLabel, isoWeekRang
 import { config } from "../config.ts";
 import { sql } from "../db.ts";
 import { logError } from "../lib/log-error.ts";
+import { renderPoster } from "../media/poster.ts";
+import { dailyPoster } from "../publication/og.ts";
+import { loadReport } from "../publication/reports.ts";
 import { chatJson } from "../providers/llm.ts";
 import { completeReceipt } from "../providers/receipts.ts";
 import { shutdownSignal } from "../jobs/queue.ts";
@@ -157,7 +160,16 @@ export async function composeDaily(date: string, reason?: string): Promise<{ key
     windowEnd: end.toISOString(),
     generator: { version: REPORT_VERSION, ...edition.stats, ...issue.stats },
   };
-  await saveReport("daily", date, start, end, content, reason, []);
+  // Warm the same content-addressed PNG readers get, only after the issue commits. A failed
+  // render leaves the published issue intact; the first share request can still prepare it.
+  if (await saveReport("daily", date, start, end, content, reason, [])) {
+    try {
+      const report = await loadReport("daily", date);
+      if (report) await renderPoster(dailyPoster(report));
+    } catch (error) {
+      console.warn(JSON.stringify({ level: "warn", msg: "daily poster preparation failed", date, err: logError(error) }));
+    }
+  }
   return { key: date, entries: issue.main.length };
 }
 

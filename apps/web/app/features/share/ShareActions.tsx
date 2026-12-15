@@ -11,6 +11,24 @@ import { siteUrl } from "../../lib/seo";
 
 const PosterSheet = lazy(() => import("../item/PosterSheet"));
 
+/** Keep the daily's image one tap away without fetching it for every reader. */
+export function DailyPosterButton({ issue, title }: { issue: string; title: string }) {
+  const [open, setOpen] = useState<boolean | null>(null);
+  return (
+    <>
+      <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+        className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap text-[13px] font-medium text-accent hover:underline">
+        <IconImage size={16} />早报长图
+      </button>
+      {open !== null && (
+        <Suspense fallback={null}>
+          <PosterSheet poster={`daily/${issue}`} title={title} open={open} onClose={() => setOpen(false)} />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
 type Target = { title: string; brief?: string } & (
   | { kind: "item"; id: string; markdownAvailable: boolean }
   | { kind: "story" | "daily" | "weekly" | "monthly"; id: string }

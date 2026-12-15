@@ -20,6 +20,7 @@ import { SourceAvatar } from "../../components/ui/SourceAvatar";
 import { Halftone } from "./Halftone";
 import { Nameplate } from "./Nameplate";
 import { IssueDots } from "./IssueDots";
+import { DailyPosterButton } from "../share/ShareActions";
 import { Picture } from "../../components/ui/Picture";
 import { monthDay } from "../../lib/format.ts";
 import { EDITION, MOTTO, dateLine, dateMark, headline, metricItems, neighbourLabel, reportPath, shortDay } from "./format";
@@ -81,7 +82,12 @@ function Masthead({ report, index, quiet, actions }: { report: ReportDetail; ind
               <span className="text-[12px] text-ink-4">{m.unit}</span>
             </span>
           ))}
-          <span className="ml-auto whitespace-nowrap text-[12px] text-ink-4">约 {report.readingMinutes} 分钟读完</span>
+          <div className="ml-auto flex items-center gap-4">
+            <span className="whitespace-nowrap text-[12px] text-ink-4">约 {report.readingMinutes} 分钟读完</span>
+            {report.kind === "daily" && (
+              <DailyPosterButton key={report.key} issue={report.key} title={`${SITE.name} · ${report.key} 日报`} />
+            )}
+          </div>
         </div>
       )}
     </header>

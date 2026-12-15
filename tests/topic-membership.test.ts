@@ -21,6 +21,14 @@ test("topic lists and pool counts share the exact membership predicate", async (
     { title: "Unrelated", original: null, tags: ["entity:tesla", "entity:nio"], topics: [] },
     { title: "Unrelated", original: "TESLA launches a car", tags: ["entity:tesla", "entity:nio"], topics: ["tesla"] },
     { title: "Smartphone", original: null, tags: ["entity:smart", "entity:nio"], topics: [] },
+    { title: "特斯拉 modelY 发布", original: null, tags: ["entity:tesla"], topics: ["tesla", "tesla-model-y"] },
+    { title: "特斯拉 Model YL 发布", original: null, tags: ["entity:tesla"], topics: ["tesla"] },
+    { title: "对比 Model Y", original: null, tags: ["entity:nio"], topics: [] },
+    { title: "问界新M7到店", original: "M8", tags: ["entity:aito"], topics: ["aito", "aito-m7"] },
+    { title: "问界 M70", original: null, tags: ["entity:aito"], topics: ["aito"] },
+    { title: "问界 M7 与银河M8对比", original: null, tags: ["entity:geely", "entity:aito"], topics: ["aito", "aito-m7", "geely-m8"] },
+    { title: "问界 M8 上市", original: null, tags: ["entity:aito"], topics: ["aito", "aito-m8"], visibility: "withdrawn" },
+    { title: "问界 M7 新版", original: null, tags: ["entity:aito"], topics: ["aito", "aito-m7"], selected: false },
     { title: "发布smart的新车", original: null, tags: ["entity:smart", "entity:nio"], topics: ["smart"] },
     { title: "Unselected", original: null, tags: ["智能驾驶", "entity:tesla"], topics: ["smart-driving", "tesla"], selected: false },
     { title: "Withdrawn", original: null, tags: ["智能驾驶", "entity:tesla"], topics: ["smart-driving", "tesla"], visibility: "withdrawn" },
@@ -36,7 +44,7 @@ test("topic lists and pool counts share the exact membership predicate", async (
       VALUES (${id}, ${prefix}, ${row.title}, ${row.original}, ${`https://example.org/${id}`}, ${at}, ${at},
         ${at}, ${row.future ? new Date(+now + 1) : at}, ${row.selected ?? true}, true, ${row.visibility ?? "public"}, 'news', ${row.tags})`;
   }
-  const topics = ["tesla", "smart", "smart-driving"].map(slug => findTopic(slug)!);
+  const topics = ["tesla", "smart", "smart-driving", "tesla-model-y", "aito", "aito-m7", "aito-m8", "geely-m8"].map(slug => findTopic(slug)!);
   const membership = new Map((await sql<{ id: string; topics: string[] }[]>`
     SELECT p.article_id AS id, ${topicMembership(topics)} AS topics FROM publications p WHERE p.source_id = ${prefix}`)
     .map(row => [row.id, row.topics]));
@@ -44,6 +52,8 @@ test("topic lists and pool counts share the exact membership predicate", async (
   for (const topic of topics) {
     const page = await loadTopicPage(topic.slug, 1, now);
     assert.ok(page);
+    if (topic.slug === "aito") assert.deepEqual(page.models?.map((m) => m.slug), ["aito-m7"]);
+    if (topic.slug === "aito-m7") assert.equal(page.brandTopic?.slug, "aito");
     const visible = cases.map((row, i) => ({ ...row, id: `${prefix}-${i}` }))
       .filter(row => row.topics.includes(topic.slug) && !row.visibility && !row.future);
     assert.equal(page.topic.poolTotal, visible.length, `${topic.slug} pool`);
