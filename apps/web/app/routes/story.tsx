@@ -16,6 +16,7 @@ import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { byBeijingDay, monthDay, monthDayTime, relativeTime } from "../lib/format";
 import { useCurrentSection } from "../lib/motion";
 import { HeatChart } from "../features/story/HeatChart";
+import { ShareActions } from "../features/share/ShareActions";
 import { Badge, SelectedBadge } from "../components/ui/Badge";
 import { PillTabs } from "../components/ui/Tabs";
 import { Select } from "../components/ui/Controls";
@@ -197,15 +198,17 @@ function StoryView({ story }: { story: StoryDetail }) {
         ? { label: "报道摘要", text: story.excerpt.text, note: `摘自 ${story.excerpt.sourceName}` }
         : null;
   const [overviewRuns] = useMemo(() => linkMentions([overview?.text], story.mentions), [overview?.text, story.mentions]);
+  const target = { kind: "story", id: story.publicId, title: story.title } as const;
   return (
     <div className="mx-auto max-w-[var(--page-max-reading)] pb-10">
-      <PhoneBar back={{ to: UP.to, label: UP.back }} title={story.title} />
-      <nav aria-label="位置" className="hidden items-center gap-2.5 pb-5 pt-4 text-[12px] text-ink-4 lg:flex">
+      <PhoneBar back={{ to: UP.to, label: UP.back }} title={story.title} actions={<ShareActions target={target} phone />} />
+      <nav aria-label="位置" className="hidden items-center gap-2.5 pb-3 pt-2 text-[12px] text-ink-4 lg:flex">
         <Link to={UP.to} className="inline-flex items-center gap-1.5 transition-colors hover:text-ink">
           <IconArrowLeft size={15} /> {UP.name}
         </Link>
         <span className="h-3 w-px bg-line-strong" aria-hidden="true" />
-        <span>事件详情</span>
+        <span className="mr-auto">事件详情</span>
+        <ShareActions target={target} />
       </nav>
 
       <header className="max-w-[960px] pt-3 lg:pt-0">

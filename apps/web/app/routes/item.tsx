@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Await, isRouteErrorResponse, Link, useAsyncError, useLoaderData, useNavigate, useRevalidator, type ClientLoaderFunctionArgs } from "react-router";
 import type { Route } from "./+types/item";
 import { REPORT_NAMES, reportDateLabel, type FeedItemSummary, type SiteItemDetail, type StoryFollowupsResponse } from "@aihot/contracts/site";
@@ -10,15 +10,14 @@ import { loadFollowups } from "../features/item/followups.server";
 import { loadReaderPreview } from "../lib/reader-preview.server";
 import { ReaderPreview } from "../components/ReaderPreview";
 import { pageReuse } from "../lib/page-reuse";
-import { articleLd, breadcrumbLd, pageMeta, siteUrl, titled } from "../lib/seo";
+import { articleLd, breadcrumbLd, pageMeta, titled } from "../lib/seo";
 import { fullDateTime, timeAgo } from "../lib/format";
 import { markRead } from "../lib/local-state";
-import { copyText } from "../lib/clipboard";
+import { ShareActions, useShareLink } from "../features/share/ShareActions";
 import { SameEventBadge, SelectedBadge } from "../components/ui/Badge";
 import { ScoreLabel, shownScore } from "../components/ui/Score";
 import { PillTabs } from "../components/ui/Tabs";
 import { ArticleLayout, RailSection, useContainedScroll } from "../components/ui/Page";
-import { Menu, MenuItem } from "../components/ui/Menu";
 import { SourceLine, StarButton } from "../features/feed/parts";
 import { GroupButton, GroupSources } from "../features/feed/ReadingGroup";
 import { StoryFollowups } from "../features/item/StoryFollowups";
@@ -26,18 +25,16 @@ import { MediaGallery } from "../features/item/MediaGallery";
 import { QuotedPost } from "../features/item/QuotedPost";
 import { ArticleBody } from "../features/item/ArticleBody";
 import { MentionText } from "../components/ui/MentionText";
-import { ActionsSheet, ReaderToolbar, type ActionRow } from "../features/item/ReaderTools";
+import { ReaderToolbar } from "../features/item/ReaderTools";
 import { OutlineSheet } from "../components/ui/OutlineSheet";
 import { scrollToAnchor } from "../lib/motion";
 import { takePreview } from "../features/item/preview";
-import { IconArrowLeft, IconCopy, IconDownload, IconExternal, IconImage, IconList, IconMenu, IconMore, IconShare } from "../components/icons";
-import { BarButton, PhoneBar } from "../components/shell/PhoneBar";
+import { IconArrowLeft, IconExternal, IconList } from "../components/icons";
+import { PhoneBar } from "../components/shell/PhoneBar";
 import { isPhone, type Screen } from "../components/shell/screens";
 
 export const handle: Screen = { home: "featured", toolbar: true };
 export { pageHeaders as headers } from "../lib/api.server";
-
-const PosterSheet = lazy(() => import("../features/item/PosterSheet"));
 
 export async function loader({ params, request, context }: Route.LoaderArgs) {
   const share = await loadReaderPreview(context, request, "items", params.id);
@@ -152,11 +149,6 @@ function ArticleOutline({ outline }: { outline: SiteItemDetail["outline"] }) {
   );
 }
 
-/** WeChat's in-app browser cannot save downloads: there the Markdown is copied instead. */
-function inWeChat(): boolean {
-  return typeof navigator !== "undefined" && /MicroMessenger/i.test(navigator.userAgent);
-}
-
 function hostOf(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -192,40 +184,6 @@ function tagChips(item: SiteItemDetail): Array<{ tag: string; to: string }> {
   });
 }
 
-async function shareOrCopy(item: Pick<SiteItemDetail, "id" | "title">): Promise<"shared" | "copied" | null> {
-  const url = `${siteUrl()}/items/${item.id}`;
-  try {
-    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
-      await navigator.share({ title: item.title, url });
-      return "shared";
-    }
-    await copyText(`${item.title}\n${url}`);
-    return "copied";
-  } catch {
-    return null;
-  }
-}
-
-/** A short line over the page's foot, gone after a moment. */
-function useToast(): [string | null, (text: string) => void] {
-  const [toast, setToast] = useState<string | null>(null);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 1600);
-    return () => clearTimeout(t);
-  }, [toast]);
-  return [toast, setToast];
-}
-
-function Toast({ text }: { text: string | null }) {
-  if (!text) return null;
-  return (
-    <div role="status" className="fixed bottom-[calc(80px+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-[13px] text-bg shadow-[var(--shadow-pop)] lg:bottom-8">
-      {text}
-    </div>
-  );
-}
-
 export default function ItemPage() {
   const data = useLoaderData<typeof clientLoader>();
   if ("readerPreview" in data) return <ReaderPreview preview={data.readerPreview} returnTo={data.returnTo} />;
@@ -243,7 +201,7 @@ export default function ItemPage() {
 
 /** Phones, while the article loads: what the card showed, in the article's own places. */
 function ItemPreview({ preview }: { preview: FeedItemSummary }) {
-  const [toast, setToast] = useToast();
+  const { share, toast } = useShareLink(preview.title, `/items/${preview.id}`);
   const isX = preview.channel === "x" && !!preview.x;
   // A post reads under its author; one that publishes a long X Article reads like an article, under its headline.
   const isPost = isX && !preview.x!.article;
@@ -289,11 +247,9 @@ function ItemPreview({ preview }: { preview: FeedItemSummary }) {
       <ReaderToolbar
         item={preview}
         originalLabel={isX ? "原推" : "原文"}
-        onShare={async () => {
-          if ((await shareOrCopy(preview)) === "copied") setToast("链接已复制");
-        }}
+        onShare={share}
       />
-      <Toast text={toast} />
+      {toast}
     </div>
   );
 }
@@ -323,39 +279,9 @@ function ItemView({ item, followups }: Loaded) {
   const navigate = useNavigate();
   const hasTranslation = item.hasTranslation;
   const lang = item.bodyLanguage;
-  const [posterRequested, setPosterRequested] = useState(false);
-  const [posterOpen, setPosterOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
-  const [actionsOpen, setActionsOpen] = useState(false);
-  const [toast, setToast] = useToast();
+  const { share, toast } = useShareLink(item.title, `/items/${item.id}`);
   useEffect(() => { markRead(item.id); }, [item.id]);
-  const closePoster = useCallback(() => setPosterOpen(false), []);
-  const openPoster = () => {
-    setPosterRequested(true);
-    setPosterOpen(true);
-  };
-  const share = async () => {
-    const r = await shareOrCopy(item);
-    if (r === "copied") setToast("链接已复制");
-  };
-  const copyLink = async () => {
-    try {
-      await copyText(`${siteUrl()}/items/${item.id}`);
-      setToast("链接已复制");
-    } catch {
-      // clipboard unavailable
-    }
-  };
-  const copyMarkdown = async () => {
-    try {
-      const res = await fetch(`/items/${item.id}/markdown`);
-      if (!res.ok) throw new Error(String(res.status));
-      await copyText(await res.text());
-      setToast("Markdown 已复制");
-    } catch {
-      setToast("复制失败，请在浏览器中打开后导出");
-    }
-  };
 
   const bodyHtml = lang === "zh" ? (item.body?.zh ?? item.body?.original) : (item.body?.original ?? item.body?.zh);
   const bodyLabel = !item.body ? null : lang === "zh" && item.body.zhKind === "translation" ? "正文 · AI 翻译" : lang === "original" ? "正文 · 原文" : "正文";
@@ -387,35 +313,8 @@ function ItemView({ item, followups }: Loaded) {
       <IconArrowLeft size={16} /> 返回
     </button>
   );
-  const moreMenu = (
-    <Menu label="更多操作" trigger={<IconMenu size={17} />}>
-      {(close) => (
-        <>
-          <MenuItem icon={<IconShare size={15} />} onSelect={() => { close(); void share(); }}>分享链接</MenuItem>
-          <MenuItem icon={<IconImage size={15} />} onSelect={() => { close(); openPoster(); }}>生成分享海报</MenuItem>
-          <MenuItem icon={<IconCopy size={15} />} onSelect={() => { close(); void copyLink(); }}>复制链接</MenuItem>
-          {item.markdownAvailable &&
-            (inWeChat() ? (
-              <MenuItem icon={<IconDownload size={15} />} onSelect={() => { close(); void copyMarkdown(); }}>复制 Markdown</MenuItem>
-            ) : (
-              <MenuItem icon={<IconDownload size={15} />} href={`/items/${item.id}/markdown`} download onSelect={close}>
-                导出 Markdown
-              </MenuItem>
-            ))}
-        </>
-      )}
-    </Menu>
-  );
-  // Phones: the same actions as a sheet from the bar (分享 and 原文 are on the toolbar).
-  const phoneActions: ActionRow[] = [
-    { key: "poster", label: "生成分享海报", icon: <IconImage size={20} />, onSelect: openPoster },
-    { key: "copy", label: "复制链接", icon: <IconCopy size={20} />, onSelect: () => void copyLink() },
-    ...(item.markdownAvailable
-      ? [inWeChat()
-        ? { key: "markdown", label: "复制 Markdown", icon: <IconDownload size={20} />, onSelect: () => void copyMarkdown() }
-        : { key: "markdown", label: "导出 Markdown", icon: <IconDownload size={20} />, href: `/items/${item.id}/markdown`, download: true }]
-      : []),
-  ];
+  const target = { kind: "item", id: item.id, title: item.title, markdownAvailable: item.markdownAvailable } as const;
+  const moreMenu = <ShareActions target={target} />;
   const originalLink = (className: string) => (
     <a
       href={item.links.original}
@@ -511,11 +410,7 @@ function ItemView({ item, followups }: Loaded) {
       <PhoneBar
         back={{ to: item.selected ? "/" : "/all", label: item.selected ? "精选" : "全部" }}
         title={isPost ? item.x!.authorName : item.title}
-        actions={
-          <BarButton label="更多操作" onClick={() => setActionsOpen(true)}>
-            <IconMore size={22} />
-          </BarButton>
-        }
+        actions={<ShareActions target={target} phone />}
       />
 
       {/* The text on the page in one column; back and the facts in the left rail, actions and notes in the right. */}
@@ -705,17 +600,10 @@ function ItemView({ item, followups }: Loaded) {
         originalUrl={item.links.original}
         originalLabel={isX ? "原推" : "原文"}
         onOutline={showOutline ? () => setOutlineOpen(true) : undefined}
-        onShare={() => void share()}
+        onShare={share}
       />
       {showOutline && <OutlineSheet open={outlineOpen} onClose={() => setOutlineOpen(false)} outline={item.outline} />}
-      <ActionsSheet open={actionsOpen} onClose={() => setActionsOpen(false)} rows={phoneActions} />
-
-      {posterRequested && (
-        <Suspense fallback={null}>
-          <PosterSheet id={item.id} title={item.title} open={posterOpen} onClose={closePoster} />
-        </Suspense>
-      )}
-      <Toast text={toast} />
+      {toast}
     </div>
   );
 }

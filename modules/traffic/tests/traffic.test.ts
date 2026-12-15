@@ -304,15 +304,15 @@ test("the api's own answers are counted by the hour: who asked, of what, and how
 
   const usage = await apiUsage(7, NOW);
   assert.deepEqual([usage.from, usage.to, usage.hits], ["2024-01-03", DAY, 7]);
-  assert.deepEqual(usage.exits.map((e) => [e.label, e.pv]), [["公开 API", 5], ["条目 Markdown", 1], ["RSS 订阅", 1]]);
+  assert.deepEqual(usage.exits.map((e) => [e.label, e.pv]), [["公开 API", 5], ["Markdown 导出", 1], ["RSS 订阅", 1]]);
   assert.deepEqual(usage.clients.map((c) => [c.label, c.pv]), [["脚本与监控", 5], ["AI 产品", 1], ["订阅阅读器", 1]]);
   assert.deepEqual(usage.statuses.map((s) => [s.label, s.pv]), [["2xx", 6], ["4xx", 1]]);
   assert.deepEqual(usage.paths.map((p) => [p.label, p.exit, p.pv]), [["/api/v1/items", "api", 5], ["/items/*/markdown", "markdown", 1], ["/feed.xml", "rss", 1]]);
   assert.deepEqual(usage.byExit, [
-    { exit: "api", exitLabel: "公开 API", client: "脚本与监控", hits: 5 }, { exit: "markdown", exitLabel: "条目 Markdown", client: "AI · OpenAI 爬虫", hits: 1 },
+    { exit: "api", exitLabel: "公开 API", client: "脚本与监控", hits: 5 }, { exit: "markdown", exitLabel: "Markdown 导出", client: "AI · OpenAI 爬虫", hits: 1 },
     { exit: "rss", exitLabel: "RSS 订阅", client: "订阅阅读器", hits: 1 },
   ]);
-  assert.deepEqual(usage.paths.map((p) => p.exitLabel), ["公开 API", "条目 Markdown", "RSS 订阅"]);
+  assert.deepEqual(usage.paths.map((p) => p.exitLabel), ["公开 API", "Markdown 导出", "RSS 订阅"]);
   // A week is read by day, the last two days by hour; hours are Beijing ones.
   assert.deepEqual(usage.series, [{ at: DAY, hits: 7 }]);
   assert.deepEqual((await apiUsage(1, NOW)).series, [{ at: "2024-01-09T02:00:00.000Z", hits: 7 }]);

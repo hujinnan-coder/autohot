@@ -12,7 +12,7 @@ import { KindSwitch, ReportArchive, ReportPhoneNav } from "./ReportNav";
  * leading back instead. The paper is centred beside the archive, on a faintly toned paper in the light
  * theme, up to 1160px.
  */
-export function ReportLayout({ kind, index, current, today, outline = [], back, title, children }: {
+export function ReportLayout({ kind, index, current, today, outline = [], back, title, phoneActions, children }: {
   kind: ReportKind;
   index: ReportNavigationEntry[];
   current: string | null;
@@ -22,6 +22,7 @@ export function ReportLayout({ kind, index, current, today, outline = [], back, 
   /** Below the reports: where the phone bar leads back, and the page's name. */
   back?: BackTarget;
   title?: string;
+  phoneActions?: ReactNode;
   children: ReactNode;
 }) {
   const [outlineOpen, setOutlineOpen] = useState(false);
@@ -36,11 +37,14 @@ export function ReportLayout({ kind, index, current, today, outline = [], back, 
             <PhoneBar
               center={<KindSwitch kind={kind} phone />}
               actions={
-                outline.length > 0 && (
-                  <BarButton label="本期目录" onClick={() => setOutlineOpen(true)}>
-                    <IconList size={21} />
-                  </BarButton>
-                )
+                <>
+                  {outline.length > 0 && (
+                    <BarButton label="本期目录" onClick={() => setOutlineOpen(true)}>
+                      <IconList size={21} />
+                    </BarButton>
+                  )}
+                  {phoneActions}
+                </>
               }
             />
             <div className="hidden w-full max-w-[1160px] items-center justify-between gap-4 lg:flex side:hidden">

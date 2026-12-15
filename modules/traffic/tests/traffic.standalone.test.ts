@@ -102,6 +102,9 @@ test("an api answer is counted by its exit with the address taken out; what the 
   assert.deepEqual(api("/openapi-v1.json"), { exit: "api", path: "/openapi-v1.json" });
   assert.deepEqual(api("/api/mcp"), { exit: "mcp", path: "/api/mcp" });
   assert.deepEqual(api("/items/ava3fkvunfb8qso052mri4345/markdown"), { exit: "markdown", path: "/items/*/markdown" });
+  assert.deepEqual(api("/api/site/hot/markdown"), { exit: "markdown", path: "/api/site/hot/markdown" });
+  assert.deepEqual(api("/api/site/stories/3f2a9c1e-8b7d-4e6f-9a0b-1c2d3e4f5a6b/markdown"), { exit: "markdown", path: "/api/site/stories/*/markdown" });
+  assert.deepEqual(api("/api/site/reports/daily/2026-12-10/markdown"), { exit: "markdown", path: "/api/site/reports/daily/*/markdown" });
   assert.deepEqual(api("/feed.xml"), { exit: "rss", path: "/feed.xml" });
   assert.deepEqual(api("/feed/full.xml"), { exit: "rss", path: "/feed/full.xml" });
   assert.deepEqual(api("/feed/category/byd.xml"), { exit: "rss", path: "/feed/category/*" });

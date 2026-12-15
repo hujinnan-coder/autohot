@@ -3,15 +3,17 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { reportDateLabel } from "@aihot/contracts/site";
 import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
-import { beijingDate } from "@aihot/contracts/time";
+import { beijingDate, beijingTime, isValidDate } from "@aihot/contracts/time";
+import { latestHotRanking } from "@aihot/backend/publication/hot";
+import { dailyUrl, itemUrl, siteUrl, storyUrl } from "@aihot/backend/publication/links";
 import { loadItemOgCard, loadItemShare } from "@aihot/backend/publication/og";
 import { loadReport, type ReportKind } from "@aihot/backend/publication/reports";
 import { findTopic, TOPIC_GROUPS, TOPICS } from "@aihot/backend/publication/topics";
 import { loadStoryDetail, resolveStory } from "@aihot/backend/publication/stories";
+import { storyTexts } from "@aihot/backend/publication/story-text";
 import { ogEtag, renderOg, type OgCard } from "@aihot/backend/media/og";
-import { posterEtag, renderPoster, type Poster } from "@aihot/backend/media/poster";
+import { posterEtag, renderPoster, type Poster, type PosterHeadline } from "@aihot/backend/media/poster";
 import { CARDS, ITEM_COPY, REPORTS, subjectAfter, withSubject } from "@aihot/site";
-import { config } from "@aihot/backend/config";
 
 /** The pages' share cards: the site's texts, and the topic count of the topic list. */
 const PAGES: Record<string, OgCard> = {
@@ -34,6 +36,19 @@ async function send(req: FastifyRequest, reply: FastifyReply, card: OgCard, maxA
 
 function notFound(reply: FastifyReply) {
   return reply.code(404).header("Cache-Control", "public, max-age=300").type("text/plain; charset=utf-8").send("Not found");
+}
+
+async function sendPoster(req: FastifyRequest, reply: FastifyReply, poster: Poster, cacheControl = CONTENT_IMAGE_CACHE) {
+  const tag = `"poster-${posterEtag(poster)}"`;
+  reply.header("ETag", tag).header("Cache-Control", cacheControl);
+  if (String(req.headers["if-none-match"] ?? "").split(",").some((t) => t.trim().replace(/^W\//, "") === tag)) return reply.code(304).send();
+  return reply.type("image/png").send((await renderPoster(poster)).png);
+}
+
+async function storyForImage(file: string) {
+  if (!file.endsWith(".png")) return null;
+  const found = await resolveStory(file.slice(0, -4));
+  return found.kind === "found" ? loadStoryDetail(found.storyId) : null;
 }
 
 const REPORT_NAMES: Record<ReportKind, string> = { daily: withSubject("日报"), weekly: withSubject("周报"), monthly: withSubject("月报") };
@@ -59,25 +74,97 @@ export function registerOg(app: FastifyInstance, summaryOnly = false) {
     return sendCard(req, reply, card, 3600, CONTENT_IMAGE_CACHE);
   });
 
-  // Phone share poster for an article (1080×1440), generated on first request and cached by content.
+  // Phone share posters carry details and stay behind the reader wall when enabled.
   app.get("/og/posters/:file", async (req, reply) => {
     const file = (req.params as { file: string }).file;
     if (!file.endsWith(".png")) return notFound(reply);
     const d = await loadItemShare(file.slice(0, -4));
     if (!d) return notFound(reply);
-    const poster: Poster = {
-      url: `${config.siteUrl}/items/${d.id}`,
+    return sendPoster(req, reply, {
+      url: itemUrl(d.id),
       kicker: d.category ? CATEGORY_LABELS[d.category] : withSubject("动态"),
       title: d.title,
       summary: d.summary,
+      headlines: d.reason && d.reason !== d.summary ? [{ title: ITEM_COPY.reasonLabel, summary: d.reason }] : [],
       source: d.source.name,
       date: beijingDate(d.timelineAt),
       score: d.selected && ITEM_COPY.showScore ? d.score : null,
-    };
-    const tag = `"poster-${posterEtag(poster)}"`;
-    reply.header("ETag", tag).header("Cache-Control", CONTENT_IMAGE_CACHE);
-    if (String(req.headers["if-none-match"] ?? "").split(",").some((t) => t.trim().replace(/^W\//, "") === tag)) return reply.code(304).send();
-    return reply.type("image/png").send((await renderPoster(poster)).png);
+    });
+  });
+
+  app.get("/og/posters/hot.png", async (req, reply) => {
+    const hot = await latestHotRanking();
+    if (!hot?.entries.length) return notFound(reply);
+    const entries = hot.entries.slice(0, 4);
+    const texts = await storyTexts(entries.map((e) => e.storyId));
+    const [first, ...headlines] = entries.map(({ rank, title, storyId }) => {
+      const text = texts.get(storyId);
+      const summary = text?.digest ?? text?.summary ?? text?.latest?.summary ?? text?.latest?.title;
+      return { rank, title, summary: summary && summary !== title ? summary : null };
+    });
+    return sendPoster(req, reply, {
+      url: siteUrl("/hot"),
+      kicker: `${withSubject("热点榜")} · 第 ${first.rank} 名`,
+      date: `${beijingDate(hot.computedAt)} ${beijingTime(hot.computedAt)} 更新`,
+      title: first.title,
+      summary: first.summary,
+      headlines,
+      meta: `共 ${hot.entries.length} 个事件 · 按讨论热度排序`,
+      hint: "查看实时榜单与热度走势",
+    }, "public, max-age=30, s-maxage=30, must-revalidate");
+  });
+
+  app.get("/og/posters/stories/:file", async (req, reply) => {
+    const s = await storyForImage((req.params as { file: string }).file);
+    if (!s) return notFound(reply);
+    const summary = s.digest ?? s.summary ?? s.excerpt?.text ?? (s.latest !== s.title ? s.latest : null);
+    // Each development has a representative report. The introduction may already quote one.
+    const seen = new Set([s.title, summary]);
+    const headlines: PosterHeadline[] = [];
+    for (const { representative: report } of s.developments) {
+      if (!report.summary || seen.has(report.title) || seen.has(report.summary)) continue;
+      headlines.push({ title: report.title, summary: report.summary });
+      seen.add(report.title);
+      seen.add(report.summary);
+      if (headlines.length === 2) break;
+    }
+    return sendPoster(req, reply, {
+      url: storyUrl(s.publicId),
+      kicker: s.whyHot.rank ? `热点第 ${s.whyHot.rank} · 事件` : "事件追踪",
+      date: s.latestAt ? `${beijingDate(s.latestAt)} 更新` : "",
+      title: s.title,
+      summary,
+      headlines,
+      meta: `${s.sourceCount} 个来源 · ${s.reportCount} 篇报道`,
+      hint: "查看事件进展与各方报道",
+    });
+  });
+
+  app.get("/og/posters/daily/:file", async (req, reply) => {
+    const file = (req.params as { file: string }).file;
+    if (!file.endsWith(".png") || !isValidDate(file.slice(0, -4))) return notFound(reply);
+    const r = await loadReport("daily", file.slice(0, -4));
+    if (!r) return notFound(reply);
+    const entries = r.sections.flatMap((s) => s.items).filter((c) => c.available);
+    const lead = r.leadItemId ? entries.find((c) => c.itemId === r.leadItemId) : null;
+    const title = r.lead?.title ?? lead?.title ?? r.title;
+    // Highlights can repeat section entries. Keep their order and omit withdrawn citations.
+    const others = new Map<string, string | null>();
+    for (const c of [...r.highlights, ...entries, ...r.flashes]) {
+      if (!c.available || (r.leadItemId && c.itemId === r.leadItemId) || c.title === title) continue;
+      others.set(c.title, c.summary);
+      if (others.size === 3) break;
+    }
+    return sendPoster(req, reply, {
+      url: dailyUrl(r.key),
+      kicker: `${REPORT_NAMES.daily} · 第 ${r.issueNumber} 期`,
+      date: r.key,
+      title,
+      summary: r.lead?.leadParagraph || lead?.summary || null,
+      headlines: [...others].map(([title, summary]) => ({ title, summary })),
+      meta: entries.length ? `${entries.length} ${REPORTS.shareUnit} · 约 ${r.readingMinutes} 分钟读完` : null,
+      hint: "阅读本期日报",
+    });
   });
 
   app.get("/og/reports/:kind/:file", async (req, reply) => {
@@ -105,11 +192,7 @@ export function registerOg(app: FastifyInstance, summaryOnly = false) {
   });
 
   app.get("/og/stories/:file", async (req, reply) => {
-    const file = (req.params as { file: string }).file;
-    if (!file.endsWith(".png")) return notFound(reply);
-    const found = await resolveStory(file.slice(0, -4));
-    if (found.kind !== "found") return notFound(reply);
-    const s = await loadStoryDetail(found.storyId);
+    const s = await storyForImage((req.params as { file: string }).file);
     if (!s) return notFound(reply);
     return sendCard(req, reply, {
       kicker: s.whyHot.rank ? `热点第 ${s.whyHot.rank} · 事件` : "事件",

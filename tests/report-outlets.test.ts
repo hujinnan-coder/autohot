@@ -249,6 +249,12 @@ test('an article page names the first daily that carries it anywhere, and leads 
   assert.deepEqual(await dailyOf(related.itemId), { key: first, lead: false });
   assert.deepEqual(await dailyOf(flash.itemId), { key: first, lead: false });
   assert.equal(await dailyOf(periodic.itemId), null, 'weeklies and monthlies are not dailies');
+  const markdown = (await app.inject(`/api/site/reports/daily/${first}/markdown`)).body;
+  for (const c of [lead, entry, related, flash]) {
+    assert.equal(markdown.split(`/items/${c.itemId}`).length - 1, 1, `the download links to ${c.title} once`);
+  }
+  assert.ok(markdown.includes(lead.summary) && markdown.includes(entry.summary));
+  assert.ok(!markdown.includes(periodic.itemId));
   await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${lead.itemId}`;
   assert.equal((await loadReport('daily', first))!.leadItemId, entry.itemId, 'the issue leads with the next public candidate');
   assert.deepEqual(await dailyOf(entry.itemId), { key: first, lead: true }, 'and that article says so');

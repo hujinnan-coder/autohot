@@ -275,7 +275,16 @@ test("concurrent cold OG and poster requests all succeed with identical cached b
   const poster = { url: "https://example.com/items/test", kicker: SITE.name, title: "海报并发验证", summary: null, source: SITE.name, date: "2026-09-28", score: null };
   const posters = await Promise.all(Array.from({ length: 2 }, () => renderPoster(poster)));
   for (const result of posters) assert.deepEqual(result, posters[0]);
-  assert.equal((await sharp(posters[0]!.png).metadata()).width, 1080);
+  const { width, height } = await sharp(posters[0]!.png).metadata();
+  assert.deepEqual([width, height], [1080, 1920]);
+});
+
+test("article posters show changes beyond the old summary cutoff", async () => {
+  const poster = { url: "https://example.com/items/test", kicker: "精选", title: "平台更新", source: SITE.name, date: "2026-12-15", score: null };
+  const intro = "本次更新的主要内容如下。".repeat(16);
+  const first = await renderPoster({ ...poster, summary: intro + "今天开始。" });
+  const revised = await renderPoster({ ...poster, summary: intro + "下周开始。" });
+  assert.notDeepEqual(first.png, revised.png);
 });
 
 test("share images take added fonts only from <name>-400/-700.ttf beside Noto Sans SC", () => {

@@ -8,6 +8,7 @@ import { pageMeta, reportDescription, reportLd, reportTitle, titled } from "../l
 import { beijingDate } from "@aihot/contracts/time";
 import { ReportLayout } from "../features/report/ReportLayout";
 import { ReportPaper, reportOutline } from "../features/report/ReportPaper";
+import { ShareActions } from "../features/share/ShareActions";
 import { feedLink, kindFromPath } from "../features/report/format";
 import type { Screen } from "../components/shell/screens";
 
@@ -50,9 +51,17 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
 export default function ReportDetailPage() {
   const { report, index, today } = useLoaderData<typeof loader>();
+  const target = report.kind === "daily" && { kind: "daily", id: report.key, title: reportTitle(report) } as const;
   return (
-    <ReportLayout kind={report.kind} index={index} current={report.key} today={today} outline={reportOutline(report)}>
-      <ReportPaper report={report} index={index} />
+    <ReportLayout
+      kind={report.kind}
+      index={index}
+      current={report.key}
+      today={today}
+      outline={reportOutline(report)}
+      phoneActions={target && <ShareActions key={report.key} target={target} phone />}
+    >
+      <ReportPaper report={report} index={index} actions={target && <ShareActions key={report.key} target={target} />} />
     </ReportLayout>
   );
 }

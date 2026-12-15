@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { chromium, expect, webkit } from "@playwright/test";
-import { fakeApi, itemDetail, startWebServer, visit, type WebServer } from "./web-server.ts";
+import { fakeApi, FIXTURE_AT, itemDetail, startWebServer, visit, type WebServer } from "./web-server.ts";
 
 const markdown = "# 复制检查\n\n固定正文";
 
@@ -168,6 +168,87 @@ test("in WeChat, 复制 Markdown copies the article without the async clipboard"
     await page.getByRole("menuitem", { name: "复制 Markdown" }).click();
     await expect(page.getByRole("status")).toHaveText("Markdown 已复制");
     assert.equal(await page.evaluate(() => (window as { copied?: string }).copied), markdown);
+  } finally {
+    await browser.close();
+    await web?.stop();
+  }
+});
+
+// A link shared from a filtered event or an older daily must still open the same event or issue.
+// The poster and download must follow that choice, including after client-side issue navigation.
+test("the board, event and dated daily share their own URLs, posters and Markdown", async () => {
+  const issues = ["2026-10-04", "2026-10-03"].map((key, i) => ({ key, issueNumber: 2 - i, title: key }));
+  const story = { publicId: "launch", title: "新车发布" };
+  const api = fakeApi(({ pathname }, res) => {
+    if (pathname === "/api/site/hot") return { computedAt: FIXTURE_AT, windowHours: 48, entries: [
+      { rank: 1, story, heat: 42, trend: "flat", badges: [], participants: [], participantCount: 2, sourceNames: [], sourceCount: 2, spark: [] },
+    ] };
+    if (pathname === "/api/site/stories/launch") return {
+      ...story, status: "active", reportCount: 2, selectedReportCount: 1, sourceCount: 2, latestAt: FIXTURE_AT,
+      whyHot: { rank: 1, participants48h: 2 }, developments: [], officialReports: [], heat: [], timeline: [],
+      timelinePage: { page: 1, pageCount: 1, total: 1 }, related: [], topics: [], mentions: [],
+    };
+    if (pathname.startsWith("/api/site/reports/daily/navigation/")) return { items: issues };
+    const issue = issues.find(({ key }) => pathname === `/api/site/reports/daily/${key}`);
+    if (issue) return {
+      ...issue, kind: "daily", generatedAt: FIXTURE_AT, lead: { title: issue.key, leadParagraph: "本期导读" },
+      highlights: [], sections: [], flashes: [], metrics: {}, readingMinutes: 1, mentions: [],
+    };
+    if (pathname.endsWith("/markdown")) {
+      res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+      return res.end(`# ${pathname}`);
+    }
+    if (pathname.startsWith("/og/posters/")) {
+      res.setHeader("Content-Type", "image/svg+xml");
+      return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"/>');
+    }
+  });
+  const browser = await chromium.launch({ channel: "chromium" });
+  let web: WebServer | undefined;
+  try {
+    web = await startWebServer(api);
+    const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: (text: string) => { (window as { copied?: string }).copied = text; } } });
+    });
+    const share = page.getByRole("button", { name: "分享", exact: true });
+    for (const [path, poster, markdown] of [
+      ["/hot", "hot", "hot"],
+      ["/story/launch", "stories/launch", "stories/launch"],
+      ["/daily/2026-10-04", "daily/2026-10-04", "reports/daily/2026-10-04"],
+    ] as const) {
+      await visit(page, web.origin + path + (path.startsWith("/story") ? "?filter=selected&order=asc" : ""));
+      await share.click();
+      await page.getByRole("menuitem", { name: "复制链接" }).click();
+      await expect(page.getByRole("status")).toHaveText("链接已复制");
+      assert.equal(await page.evaluate(() => (window as { copied?: string }).copied), web.origin + path);
+      await share.click();
+      const download = page.waitForEvent("download");
+      await page.getByRole("menuitem", { name: "导出 Markdown" }).click();
+      assert.equal(await readFile((await (await download).path())!, "utf8"), `# /api/site/${markdown}/markdown`);
+      await share.click();
+      await page.getByRole("menuitem", { name: "生成分享海报" }).click();
+      const dialog = page.getByRole("dialog", { name: "分享海报" });
+      await expect(dialog.getByRole("link", { name: "保存图片" })).toHaveAttribute("href", `/og/posters/${poster}.png`);
+      await dialog.getByRole("button", { name: "关闭" }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(share).toBeFocused();
+    }
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.getByRole("navigation", { name: "最近的日报" }).getByRole("link").last().click();
+    await page.waitForURL("**/daily/2026-10-03");
+    await share.click();
+    const sheet = page.getByRole("dialog", { name: "分享", exact: true });
+    await expect(sheet.getByRole("link", { name: "导出 Markdown" })).toHaveAttribute("href", "/api/site/reports/daily/2026-10-03/markdown");
+    await sheet.getByRole("button", { name: "生成分享海报" }).click();
+    const view = page.getByRole("button", { name: "全屏查看海报" });
+    await view.click();
+    const image = page.getByRole("dialog", { name: "图片", exact: true });
+    await expect(image.getByRole("img")).toHaveAttribute("src", "/og/posters/daily/2026-10-03.png");
+    await page.keyboard.press("Escape");
+    await expect(image).toHaveCount(0);
+    await expect(view).toBeFocused();
+    await expect(page.getByRole("link", { name: "保存图片" })).toHaveAttribute("href", "/og/posters/daily/2026-10-03.png");
   } finally {
     await browser.close();
     await web?.stop();

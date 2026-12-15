@@ -1,8 +1,7 @@
 // Phones: the article's own bottom toolbar in place of the tab bar — 收藏,
 // 目录 for long reads (components/ui/OutlineSheet), 分享 and 原文 — sliding away while reading down and
-// back on the way up or at the end; and the sheet of the article's further actions.
+// back on the way up or at the end.
 import { useEffect, useState, type ReactNode } from "react";
-import { Sheet } from "../../components/ui/Sheet";
 import { IconBookmark, IconExternal, IconList, IconShare } from "../../components/icons";
 import { useStar } from "../feed/parts";
 import type { FeedItemSummary } from "@aihot/contracts/site";
@@ -86,47 +85,5 @@ export function ReaderToolbar({ item, originalUrl, originalLabel, onOutline, onS
         {originalUrl ? <Tool href={originalUrl} label={originalLabel} icon={<IconExternal size={22} />} /> : <Tool label={originalLabel} icon={<IconExternal size={22} />} />}
       </div>
     </nav>
-  );
-}
-
-export interface ActionRow {
-  key: string;
-  label: string;
-  icon: ReactNode;
-  onSelect?: () => void;
-  href?: string;
-  download?: boolean;
-}
-
-/** The article's further actions as a sheet of rows (phones; desktop keeps its menu). */
-export function ActionsSheet({ open, onClose, rows }: { open: boolean; onClose: () => void; rows: ActionRow[] }) {
-  const row = "flex h-[52px] w-full items-center gap-3.5 rounded-tile px-3 text-left text-[16px] text-ink transition-colors active:bg-bg-sunk";
-  return (
-    <Sheet open={open} onClose={onClose} label="更多操作">
-      <ul className="px-2 pt-2">
-        {rows.map((r) => (
-          <li key={r.key}>
-            {r.href ? (
-              <a href={r.href} download={r.download} onClick={onClose} className={row}>
-                <span className="text-ink-3">{r.icon}</span>
-                {r.label}
-              </a>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  r.onSelect?.();
-                }}
-                className={row}
-              >
-                <span className="text-ink-3">{r.icon}</span>
-                {r.label}
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </Sheet>
   );
 }

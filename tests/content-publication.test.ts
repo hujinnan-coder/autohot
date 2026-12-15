@@ -876,6 +876,8 @@ test("story timeline orders, filters and paginates all public reports", async ()
   assert.deepEqual(newest.timelinePage, { order: "desc", filter: "all", page: 1, pageCount: 2, total: 101 });
   assert.equal(newest.reportCount, 101);
   assert.equal(newest.selectedReportCount, selectedIds.length);
+  const download = (await loadStoryDetail(g.storyId, now, "export"))!;
+  assert.deepEqual(download.timeline.map((r) => r.id), ids.toReversed(), "the export includes every page of reports");
 
   const oldest = (await loadStoryDetail(g.storyId, now, { order: "asc", filter: "all", page: 1 }))!;
   assert.deepEqual(oldest.timeline.map((r) => r.id), ids.slice(0, 100));

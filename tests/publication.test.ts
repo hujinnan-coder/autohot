@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import * as cheerio from "cheerio";
 import { marked } from "marked";
+import sharp from "sharp";
 import { after, before, test } from "node:test";
 import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
@@ -71,6 +72,27 @@ const released = () => ({ releasedAt: new Date(Date.now() - 60_000) });
 async function get(url: string, headers: Record<string, string> = {}) {
   const res = await app.inject({ method: "GET", url, headers });
   return { status: res.statusCode, body: res.body, etag: res.headers.etag as string | undefined };
+}
+
+async function checkMarkdown(url: string, text: string, link: string) {
+  const response = await app.inject(url);
+  assert.equal(response.statusCode, 200, url);
+  assert.match(String(response.headers["content-type"]), /^text\/markdown\b/);
+  assert.match(String(response.headers["content-disposition"]), /^attachment;.*\.md\b/);
+  const $ = cheerio.load(marked.parse(response.body, { async: false }));
+  assert.ok($.text().includes(text), url);
+  assert.ok($(`a[href="${config.siteUrl}${link}"]`).length, `${url} links to ${link}`);
+}
+
+async function checkPoster(url: string) {
+  const response = await app.inject(url);
+  assert.equal(response.statusCode, 200, url);
+  assert.equal(response.headers["content-type"], "image/png");
+  const { format, width, height } = await sharp(response.rawPayload).metadata();
+  assert.deepEqual([format, width, height], ["png", 1080, 1920], url);
+  const headers = { "if-none-match": String(response.headers.etag) };
+  assert.equal((await get(url, headers)).status, 304, url);
+  return headers;
 }
 
 // Failure modes: a revoked score falls back to the erroneous model score, zero is treated as
@@ -232,17 +254,27 @@ test("revoking only redistribution keeps the website body and removes it from fu
 test("a withdrawn item leaves every report exit", async () => {
   const id = await article();
   await publishArticle(id, released());
+  const summary = `QUOTED-${T} **原文符号**`;
   const content = {
-    sections: [{ label: "模型", items: [{ itemId: id, title: `LEAD-${T}`, summary: `QUOTED-${T}`, sourceUrl: `https://example.com/original-${T}`, sourceName: "Test" }] }],
-    flashes: [],
+    sections: [{ label: "模型", items: [{ itemId: id, title: `LEAD-${T}`, summary, sourceUrl: `https://example.com/original-${T}`, sourceName: "Test" }] }],
+    flashes: [{ title: "简讯", summary: "本月发布" }],
   };
   await sql`INSERT INTO reports (kind, key, window_start, window_end, content, generated_at)
             VALUES ('daily', ${REPORT_KEY}, now() - interval '1 day', now(), ${sql.json(content as never)}, now())
             ON CONFLICT (kind, key) DO UPDATE SET content = EXCLUDED.content`;
   assert.ok((await get(`/api/v1/dailies/${REPORT_KEY}`)).body.includes(`QUOTED-${T}`), "the report quotes the item before");
+  const markdown = `/api/site/reports/daily/${REPORT_KEY}/markdown`;
+  const poster = `/og/posters/daily/${REPORT_KEY}.png`;
+  await checkMarkdown(markdown, summary, `/items/${id}`);
+  const validator = await checkPoster(poster);
+  content.flashes[0]!.summary = "明年发布";
+  await sql`UPDATE reports SET content = ${sql.json(content)} WHERE kind = 'daily' AND key = ${REPORT_KEY}`;
+  const revised = await get(poster, validator);
+  assert.equal(revised.status, 200, "a non-lead summary changes the daily poster");
 
   await setVisibility(id, { visibility: "withdrawn", reason: "test", version: 0 }, "test");
-  const reports = [`/api/v1/dailies/${REPORT_KEY}`, `/api/site/reports/daily/${REPORT_KEY}`, `/api/v1/agent/daily/${REPORT_KEY}`, "/api/v1/agent/daily"];
+  assert.equal((await get(poster, { "if-none-match": revised.etag! })).status, 200, "the issue stays available with a new poster");
+  const reports = [`/api/v1/dailies/${REPORT_KEY}`, `/api/site/reports/daily/${REPORT_KEY}`, `/api/v1/agent/daily/${REPORT_KEY}`, "/api/v1/agent/daily", markdown];
   for (const url of reports) {
     const res = await get(url);
     assert.equal(res.status, 200, url);
@@ -274,6 +306,10 @@ test("story changes refresh share images and a withdrawal takes down only the st
   assert.equal(corrected.statusCode, 200);
   assert.notEqual(corrected.headers.etag, image.headers.etag, "the earlier image validator cannot retain a corrected title");
   assert.notDeepEqual(corrected.rawPayload, image.rawPayload);
+  const markdown = `/api/site/stories/${stories[0]}/markdown`;
+  const poster = `/og/posters/stories/${stories[0]}.png`;
+  await checkMarkdown(markdown, "Corrected event identity", `/items/${id}`);
+  const validator = await checkPoster(poster);
   for (const [index, story] of stories.entries()) {
     for (const prefix of ["/api/site/stories/", "/api/v1/stories/", "/api/v1/agent/stories/"]) {
       const response = await get(`${prefix}${story}`);
@@ -284,6 +320,8 @@ test("story changes refresh share images and a withdrawal takes down only the st
 
   await setVisibility(id, { visibility: "withdrawn", reason: "test", version: 0 }, "test");
   assert.equal((await get(imageUrl, { "if-none-match": String(corrected.headers.etag) })).status, 404, "the old image validator cannot bypass withdrawal");
+  assert.equal((await get(poster, validator)).status, 404);
+  assert.equal((await get(markdown)).status, 404);
   for (const story of stories) {
     assert.equal((await get(`/api/site/stories/${story}`)).status, 404);
     assert.equal((await get(`/api/v1/stories/${story}`)).status, 404);
@@ -314,10 +352,17 @@ test("a withdrawn item leaves the hot board and the hot APIs at once, not at the
   const exits = ["/api/v1/hot-topics", "/api/v1/agent/hot?limit=3"];
   for (const url of exits) assert.ok((await get(url)).body.includes(rep!), `${url} shows the item before`);
   assert.ok((await get("/api/site/hot")).body.includes(publicId), "/api/site/hot shows the event before");
+  await checkMarkdown("/api/site/hot/markdown", `HOT-${T}`, `/story/${publicId}`);
+  const validator = await checkPoster("/og/posters/hot.png");
+  await sql`UPDATE publications SET summary = '更新后的公开摘要' WHERE article_id IN
+    (SELECT article_id FROM fact_articles WHERE fact_id = ${fact!.id})`;
+  assert.equal((await get("/og/posters/hot.png", validator)).status, 200, "updated evidence changes the poster without a new ranking");
 
   await setVisibility(rep!, { visibility: "withdrawn", reason: "test", version: 0 }, "test");
   for (const url of exits) assert.ok(!(await get(url)).body.includes(rep!), `${url} still shows the withdrawn item`);
   assert.ok(!(await get("/api/site/hot")).body.includes(publicId), "/api/site/hot still shows the event of the withdrawn item");
+  assert.equal((await get("/api/site/hot/markdown")).status, 404);
+  assert.equal((await get("/og/posters/hot.png", validator)).status, 404);
 });
 
 test("item pages follow one rule: unsummarised editorial items keep one, hot_signal items have none", async () => {
@@ -478,6 +523,9 @@ test("a merged event's old public id answers 308 to the surviving event", async 
   const site = await app.inject({ method: "GET", url: `/api/site/stories/${merged}?filter=nope` });
   assert.equal(site.statusCode, 308);
   assert.equal(site.headers.location, `/api/site/stories/${current}`);
+  const markdown = await app.inject(`/api/site/stories/${merged}/markdown`);
+  assert.equal(markdown.statusCode, 308);
+  assert.equal(markdown.headers.location, `/api/site/stories/${current}/markdown`);
 });
 
 test('event neighbors disappear when their last readable evidence is withdrawn', async () => {
@@ -542,6 +590,7 @@ test("summary-only detail and sharing keep neutral metadata without a selected v
   const before = JSON.parse((await get(`/api/site/items/${id}`)).body);
   assert.equal(before.selected, true);
   assert.ok(before.story);
+  assert.equal((await loadItemShare(id))!.reason, "理由");
   await setVisibility(id, { visibility: "summary-only", reason: "neutral summary", version: 0 }, "test");
   for (const suffix of ["", "/original"]) {
     const item = JSON.parse((await get(`/api/site/items/${id}${suffix}`)).body);
@@ -556,6 +605,7 @@ test("summary-only detail and sharing keep neutral metadata without a selected v
   }
   const share = (await loadItemShare(id))!;
   assert.equal(share.selected, false);
+  assert.equal(share.reason, null);
   assert.equal(share.score, null);
   assert.equal(share.category, null);
   assert.equal(share.summary, before.summary);

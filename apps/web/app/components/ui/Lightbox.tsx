@@ -15,7 +15,7 @@ export interface LightboxImage {
  * between pictures; closing puts focus back where it was. On touch screens a picture follows the finger:
  * sideways to the next or previous one, down to close; two fingers zoom as the browser does.
  */
-export function Lightbox({ images, index, onIndex, onClose }: { images: LightboxImage[]; index: number | null; onIndex: (i: number) => void; onClose: () => void }) {
+export function Lightbox({ images, index, onIndex, onClose, fullScreen = false }: { images: LightboxImage[]; index: number | null; onIndex: (i: number) => void; onClose: () => void; fullScreen?: boolean }) {
   const open = index !== null && !!images[index];
   const dialog = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -112,13 +112,13 @@ export function Lightbox({ images, index, onIndex, onClose }: { images: Lightbox
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
         onTouchCancel={cancelDrag}
-        className="fixed inset-0 z-[80] grid cursor-zoom-out touch-pinch-zoom place-items-center bg-black/85 p-4 sm:p-10"
+        className={`fixed inset-0 z-[80] grid cursor-zoom-out touch-pinch-zoom place-items-center ${fullScreen ? "bg-black pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]" : "bg-black/85 p-4 sm:p-10"}`}
       >
         {current && (
-          <img ref={img} key={current.src} src={current.src} decoding="async" alt={current.alt ?? ""} className="lightbox-img anim-zoom-in min-h-0 min-w-0 max-h-[calc(100dvh-5rem)] max-w-full rounded-control object-contain shadow-2xl" />
+          <img ref={img} key={current.src} src={current.src} decoding="async" alt={current.alt ?? ""} className={`lightbox-img anim-zoom-in min-h-0 min-w-0 max-w-full object-contain ${fullScreen ? "max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))]" : "max-h-[calc(100dvh-5rem)] rounded-control shadow-2xl"}`} />
         )}
-        <button ref={closeButton} type="button" aria-label="关闭" onClick={(e) => { e.stopPropagation(); onClose(); }} className="absolute right-[max(16px,env(safe-area-inset-right))] top-[max(16px,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20">
-          <IconClose size={18} />
+        <button ref={closeButton} type="button" aria-label="关闭" onClick={(e) => { e.stopPropagation(); onClose(); }} className={`absolute grid size-11 place-items-center rounded-full text-white transition-colors ${fullScreen ? "right-[env(safe-area-inset-right)] top-[env(safe-area-inset-top)]" : "right-[max(16px,env(safe-area-inset-right))] top-[max(16px,env(safe-area-inset-top))] bg-white/10 hover:bg-white/20"}`}>
+          <span className={fullScreen ? "rounded-full bg-black/45 p-1 max-sm:m-1 max-sm:self-start max-sm:justify-self-end max-sm:p-0.5" : undefined}><IconClose size={18} /></span>
         </button>
         {many && index !== null && (
           <>

@@ -31,14 +31,17 @@ const LINK = "inline-flex min-h-7 items-center gap-0.5 font-medium transition-co
 /** What comes before `noun` at the end of `phrase` ("往期 AI " of "往期 AI 周报"), so the kind's name is its own text. */
 const before = (phrase: string, noun: string) => phrase.slice(0, -noun.length);
 
-function Masthead({ report, index, quiet }: { report: ReportDetail; index: ReportNavigationEntry[]; quiet: boolean }) {
+function Masthead({ report, index, quiet, actions }: { report: ReportDetail; index: ReportNavigationEntry[]; quiet: boolean; actions?: ReactNode }) {
   const mark = dateMark(report.kind, report.key);
   return (
     <header className="pt-5 lg:pt-0">
       <div className="flex items-center justify-between gap-4 text-[12px] text-ink-4">
         <span className="num">{dateLine(report.kind, report.key)}</span>
         <span className="hidden tracking-[0.3em] @[640px]:inline">{MOTTO[report.kind]}</span>
-        <span>{EDITION[report.kind]}</span>
+        <div className="flex items-center gap-4">
+          <span>{EDITION[report.kind]}</span>
+          {actions && <div className="hidden lg:block">{actions}</div>}
+        </div>
       </div>
 
       <div className="flex items-stretch justify-between gap-5 py-6 @[880px]:gap-10 @[880px]:py-8">
@@ -483,7 +486,7 @@ export function reportOutline(report: ReportDetail): OutlineEntry[] {
   ];
 }
 
-export function ReportPaper({ report, index }: { report: ReportDetail; index: ReportNavigationEntry[] }) {
+export function ReportPaper({ report, index, actions }: { report: ReportDetail; index: ReportNavigationEntry[]; actions?: ReactNode }) {
   const daily = report.kind === "daily";
   const leadStory = leadStoryOf(report);
   const pages = pagesOf(report, leadStory);
@@ -501,7 +504,7 @@ export function ReportPaper({ report, index }: { report: ReportDetail; index: Re
   return (
     <Linked.Provider value={linked}>
     <article className="@container [overflow-wrap:anywhere]">
-      <Masthead report={report} index={index} quiet={quiet} />
+      <Masthead report={report} index={index} quiet={quiet} actions={actions} />
       {quiet ? (
         report.lead && <QuietFront lead={report.lead} />
       ) : (

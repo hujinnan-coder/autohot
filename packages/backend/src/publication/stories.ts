@@ -163,11 +163,12 @@ async function relatedStories(storyId: number, now: Date) {
 }
 
 const TIMELINE_PAGE_SIZE = 100;
+const DEFAULT_TIMELINE: StoryTimelineView = { order: "desc", filter: "all", page: 1 };
 
 export async function loadStoryDetail(
   storyId: number,
   now = new Date(),
-  view: StoryTimelineView = { order: "desc", filter: "all", page: 1 },
+  view: StoryTimelineView | "export" = DEFAULT_TIMELINE,
 ): Promise<StoryDetail | null> {
   const whyRead = sql<{ p48: number; p6: number; r24: number }[]>`
     WITH cs AS (SELECT * FROM ${currentSignals()} c WHERE story_id = ${storyId} AND observed_at <= ${now})
@@ -212,12 +213,14 @@ export async function loadStoryDetail(
   const origin = developments[developments.length - 1]?.representative;
   const excerpt = !text.digest && !text.summary && origin?.summary ? { text: origin.summary, sourceName: publicSourceName(origin.source_name) } : null;
   const selectedReports = reports.filter((r) => r.selected);
-  const { order, filter } = view;
+  const { order, filter, page: requestedPage } = view === "export" ? DEFAULT_TIMELINE : view;
   const matchingReports = filter === "selected" ? selectedReports : reports;
   const total = matchingReports.length;
-  const pageCount = Math.max(1, Math.ceil(total / TIMELINE_PAGE_SIZE));
-  const page = Math.min(Math.max(1, Math.trunc(view.page) || 1), pageCount);
-  const start = (page - 1) * TIMELINE_PAGE_SIZE;
+  // A download includes the complete public timeline, already read above.
+  const pageSize = view === "export" ? reports.length : TIMELINE_PAGE_SIZE;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, Math.trunc(requestedPage) || 1), pageCount);
+  const start = (page - 1) * pageSize;
   const orderedReports = order === "asc" ? matchingReports.toReversed() : matchingReports;
   return {
     publicId: s.public_id,
@@ -244,7 +247,7 @@ export async function loadStoryDetail(
     developments: developments.map((d) => ({ factId: d.factId, title: d.title, firstReportAt: d.firstReportAt, reportCount: d.reportCount,
       track: d.track, representative: reportView(d.representative), chain: d.chain.map(reportView) })),
     officialReports: reports.filter((r) => r.role !== "mention" && r.first_party).slice(0, 12).map(reportView),
-    timeline: orderedReports.slice(start, start + TIMELINE_PAGE_SIZE).map(reportView),
+    timeline: orderedReports.slice(start, start + pageSize).map(reportView),
     timelinePage: { order, filter, page, pageCount, total },
     heat: heat.map((h): HeatPoint => ({ hour: h.hour.toISOString(), heat: Number(h.heat), participants: h.participants })),
     related: related.map((r) => ({ publicId: r.public_id, title: r.title, relation: r.relation })),

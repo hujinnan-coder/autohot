@@ -293,6 +293,9 @@ function leading(pathname: string, keep: number): string {
 const API_EXITS: ReadonlyArray<readonly [RegExp, string, string, number]> = [
   [/^\/api\/mcp/, "mcp", "/api/mcp", 0], [/^\/api\/v1\/agent(?:\/|$)/, "agent", "", 4], [/^\/api\/v1\//, "api", "", 3],
   [/^\/openapi-v1\.json$/, "api", "/openapi-v1.json", 0], [/^\/items\/[^/]+\/markdown$/, "markdown", "/items/*/markdown", 0],
+  [/^\/api\/site\/hot\/markdown$/, "markdown", "/api/site/hot/markdown", 0],
+  [/^\/api\/site\/stories\/[^/]+\/markdown$/, "markdown", "/api/site/stories/*/markdown", 0],
+  [/^\/api\/site\/reports\/daily\/[^/]+\/markdown$/, "markdown", "/api/site/reports/daily/*/markdown", 0],
   [/^\/feed\/(?:full\/)?category\//, "rss", "/feed/category/*", 0], [/^\/feed(?:\.xml|\/|$)/, "rss", "", 0], [/^\/(?:rss|rss\.xml|atom\.xml)$/, "rss", "/feed.xml", 0],
   [/^\/llms\.txt$/, "llms", "/llms.txt", 0], [/^\/sitemap\.xml$|^\/sitemaps\//, "sitemap", "/sitemap.xml", 0], [/^\/robots\.txt$/, "robots", "/robots.txt", 0],
   [/^\/api\/img-proxy/, "media", "/api/img-proxy", 0], [/^\/og\//, "og", "", 2], [/^\/contact\//, "og", "/contact", 0], [/^\/api\/site\/csp-report$/, "csp", "/api/site/csp-report", 0],
@@ -317,7 +320,7 @@ export function classifyApi(pathname: string): { exit: string; path: string } | 
 }
 
 export const EXIT_LABELS: Readonly<Record<string, string>> = {
-  api: "公开 API", agent: "Agent 接口", mcp: "MCP", markdown: "条目 Markdown", rss: "RSS 订阅", llms: "llms.txt", sitemap: "站点地图", robots: "robots.txt",
+  api: "公开 API", agent: "Agent 接口", mcp: "MCP", markdown: "Markdown 导出", rss: "RSS 订阅", llms: "llms.txt", sitemap: "站点地图", robots: "robots.txt",
   media: "图片代理", og: "分享图", csp: "CSP 报告", site: "页面数据", health: "健康检查", admin: "后台", ingest: "推送入口", reader: "读者账号",
   static: "站点文件", other: "其他接口",
 };

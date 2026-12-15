@@ -33,7 +33,7 @@
 
 生产环境和显式配置了 SMTP 的开发环境共用 SMTP 驱动，四项缺一时驱动返回未配置。部署到服务器时，将本机 `.env` 中这四行 SMTP 配置复制到服务器的 `.env`。启用邮件时，确保 API 和 worker 都读取到这四项及 `READER_MAIL_ENABLED=true`。投递失败时，服务端记录失败类型，例如连接失败、认证失败或 SMTP 拒绝收件地址。
 
-API 登录墙默认拦截全部内容路由，包括 RSS、MCP、Agent、Markdown、媒体代理、`llms.txt` 和站点地图。活动读者会话和内部令牌可通过 API 门禁。站点通过 `@aihot/site` 的 `ADMIN` 启用后台时，真实管理员会话也可通行。开墙后，内容门禁和读者管理接口均拒绝 `DEV_AUTH_ROLE=admin` 提供的开发管理员身份。`x-aihot-ssr` 只是现有 SSR 标记。例外路径集中在 [gate-policy.ts](../modules/reader-accounts/backend/gate-policy.ts)，包括健康检查、账号、管理员及其登录入口、使用独立令牌的 ingest、静态文件和精简 OG 图。日报、周报、月报的分享图仅显示报告名与日期，主题和事件分享图仅显示标题，条目分享图可显示标题与摘要，静态页面分享图可显示栏目说明。含评分或其他详情的文章海报受墙保护。读者 API 与受墙保护的响应均禁止共享缓存，写请求需提供与 Host 和协议匹配的 `Origin`。
+API 登录墙默认拦截全部内容路由，包括 RSS、MCP、Agent、Markdown、媒体代理、`llms.txt` 和站点地图。活动读者会话和内部令牌可通过 API 门禁。站点通过 `@aihot/site` 的 `ADMIN` 启用后台时，真实管理员会话也可通行。开墙后，内容门禁和读者管理接口均拒绝 `DEV_AUTH_ROLE=admin` 提供的开发管理员身份。`x-aihot-ssr` 只是现有 SSR 标记。例外路径集中在 [gate-policy.ts](../modules/reader-accounts/backend/gate-policy.ts)，包括健康检查、账号、管理员及其登录入口、使用独立令牌的 ingest、静态文件和精简 OG 图。日报、周报、月报的分享图仅显示报告名与日期，主题和事件分享图仅显示标题，条目分享图可显示标题与摘要，静态页面分享图可显示栏目说明。文章、热点榜、事件和日报的分享海报与 Markdown 导出均受登录墙保护。读者 API 与受墙保护的响应均禁止共享缓存，写请求需提供与 Host 和协议匹配的 `Origin`。
 
 开墙后 `robots.txt` 禁止全部抓取且不再声明站点地图，匿名访问站点地图返回 401。条目和事件的分享页对匿名读者提供精简预览，并使用 `X-Robots-Tag: noindex, nofollow`。其余内容页要求登录，待确认读者可打开 `/account` 和 `/account/pending`。Web 页面响应使用 `Cache-Control: private, no-store` 和 `X-Accel-Expires: 0`。生产切换时清除已有的 HTML、API 和 OG 缓存，并保持搜索主动推送开关关闭。
 

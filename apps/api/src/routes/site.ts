@@ -2,11 +2,13 @@
 // Reads through the same public read layer as v1; no cookies are read or set.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isCategoryKey, isChannelKey, type CategoryKey, type ChannelKey } from "@aihot/contracts/taxonomy";
+import { isValidDate } from "@aihot/contracts/time";
 import type { ReportIndexResponse, ReportLatestPage, ReportNavigationResponse, SearchSuggestions, SiteContact } from "@aihot/contracts/site";
 import { InvalidCursorError } from "@aihot/backend/lib/cursor";
 import { standby } from "@aihot/backend/lib/cache";
 import { keepCspReport } from "@aihot/backend/operations/csp";
 import { exportMarkdown, loadItemDetail } from "@aihot/backend/publication/detail";
+import { dailyMarkdown, hotMarkdown, storyMarkdown } from "@aihot/backend/publication/markdown";
 import { itemUrl } from "@aihot/backend/publication/links";
 import { loadPool, SearchBusyError } from "@aihot/backend/publication/pool";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
@@ -82,6 +84,17 @@ export function parseFilters(q: Record<string, string>): FilterParams {
   if (category !== null && !isCategoryKey(category)) throw new BadRequest("invalid category");
   const tag = q.tag?.trim() ? q.tag.trim().slice(0, 60) : null;
   return { channel, category: category as CategoryKey | null, tag };
+}
+
+function sendMarkdown(reply: FastifyReply, md: { filename: string; url: string; body: string } | null, maxAge: number) {
+  if (!md) return reply.code(404).header("Cache-Control", "public, max-age=60").type("text/plain; charset=utf-8").send("Not found");
+  return reply
+    .header("Content-Type", "text/markdown; charset=utf-8")
+    .header("Content-Disposition", `attachment; filename="${md.filename}"`)
+    .header("Cache-Control", `public, max-age=${maxAge}, s-maxage=${maxAge}`)
+    .header("X-Robots-Tag", "noindex")
+    .header("Link", `<${md.url}>; rel="canonical"`)
+    .send(md.body);
 }
 
 export function registerSite(app: FastifyInstance) {
@@ -321,13 +334,25 @@ export function registerSite(app: FastifyInstance) {
     const id = (req.params as { id: string }).id;
     if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
     const md = await exportMarkdown(id);
-    if (!md) return reply.code(404).header("Cache-Control", "public, max-age=60").type("text/plain; charset=utf-8").send("Not found");
-    return reply
-      .header("Content-Type", "text/markdown; charset=utf-8")
-      .header("Content-Disposition", `attachment; filename="${md.filename}"`)
-      .header("Cache-Control", "public, max-age=300, s-maxage=300")
-      .header("X-Robots-Tag", "noindex")
-      .header("Link", `<${itemUrl(id)}>; rel="canonical"`)
-      .send(md.body);
+    return sendMarkdown(reply, md && { ...md, url: itemUrl(id) }, 300);
+  }));
+
+  app.get("/api/site/hot/markdown", siteHandler(async (_req, reply) => {
+    return sendMarkdown(reply, hotMarkdown(await loadHot()), 30);
+  }));
+
+  app.get("/api/site/stories/:publicId/markdown", siteHandler(async (req, reply) => {
+    const found = await resolveStory((req.params as { publicId: string }).publicId);
+    if (found.kind === "merged") {
+      return reply.code(308).header("Location", `/api/site/stories/${found.target}/markdown`).header("Cache-Control", "public, max-age=300").send();
+    }
+    const story = found.kind === "found" ? await loadStoryDetail(found.storyId, undefined, "export") : null;
+    return sendMarkdown(reply, story && storyMarkdown(story), 60);
+  }));
+
+  app.get("/api/site/reports/daily/:key/markdown", siteHandler(async (req, reply) => {
+    const { key } = req.params as { key: string };
+    const report = isValidDate(key) ? await loadReport("daily", key) : null;
+    return sendMarkdown(reply, report && dailyMarkdown(report), 60);
   }));
 }

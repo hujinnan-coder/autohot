@@ -15,6 +15,7 @@ import { IconChevronDown, IconInfo } from "../components/icons";
 import { Sparkline } from "../features/hot/Sparkline";
 import { Faces } from "../features/hot/Faces";
 import { Delta } from "../features/hot/Delta";
+import { ShareActions } from "../features/share/ShareActions";
 import { PhoneBar } from "../components/shell/PhoneBar";
 import { Picture } from "../components/ui/Picture";
 import { navUp } from "../components/shell/nav";
@@ -254,6 +255,7 @@ export default function HotPage() {
   const [lead, ...rest] = hot.entries;
   const runners = rest.slice(0, 2);
   const others = rest.slice(2);
+  const target = { kind: "hot", title: SEO_TITLES.hot } as const;
   return (
     <div className="pb-10">
       <PhoneBar
@@ -265,15 +267,18 @@ export default function HotPage() {
             {hot.computedAt && (
               <>
                 {" · "}
-                <span className="num">{monthDayTime(hot.computedAt)}</span> 更新
+                <span className="num whitespace-nowrap">{monthDayTime(hot.computedAt)} 更新</span>
               </>
             )}
           </>
         }
         actions={
-          <button type="button" onClick={showMethod} className="flex h-11 items-center gap-1 px-3 text-[14px] text-accent active:opacity-50">
-            <IconInfo size={17} /> 怎么算
-          </button>
+          <>
+            <button type="button" onClick={showMethod} className="flex h-11 shrink-0 items-center gap-1 px-2 text-[14px] text-accent active:opacity-50">
+              <IconInfo size={17} /> 怎么算
+            </button>
+            {lead && <ShareActions target={target} phone />}
+          </>
         }
       />
       <header className="hidden flex-wrap items-end justify-between gap-x-6 gap-y-2 pb-5 pt-1 lg:flex">
@@ -288,11 +293,14 @@ export default function HotPage() {
           <h1 className="mt-1.5 text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">热点</h1>
           <p className="mt-1.5 text-[13.5px] text-ink-3">过去 {hot.windowHours}{` 小时，${withSubject("圈")}讨论最多的 `}{hot.entries.length || 10} 件事</p>
         </div>
-        {hot.computedAt && (
-          <p className="text-[12px] text-ink-4">
-            <span className="num">{monthDayTime(hot.computedAt)}</span> 更新 · 按讨论热度排序
-          </p>
-        )}
+        <div className="flex items-center gap-4">
+          {hot.computedAt && (
+            <p className="text-[12px] text-ink-4">
+              <span className="num">{monthDayTime(hot.computedAt)}</span> 更新 · 按讨论热度排序
+            </p>
+          )}
+          {lead && <ShareActions target={target} />}
+        </div>
       </header>
 
       {!lead ? (

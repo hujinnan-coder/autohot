@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Presence } from "./Presence";
 
 /** A small dropdown anchored to a trigger; closes on outside click, Escape or choosing an entry. */
-export function Menu({ trigger, label, children }: { trigger: ReactNode; label: string; children: (close: () => void) => ReactNode }) {
+export function Menu({ trigger, label, showLabel = false, children }: { trigger: ReactNode; label: string; showLabel?: boolean; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -53,9 +53,10 @@ export function Menu({ trigger, label, children }: { trigger: ReactNode; label: 
             (e.key === "ArrowUp" ? items?.[items.length - 1] : items?.[0])?.focus();
           }
         }}
-        className={`inline-flex size-8 items-center justify-center rounded-control transition-colors touch:size-11 ${open ? "bg-bg-sunk text-ink" : "text-ink-3 hover:bg-bg-sunk hover:text-ink"}`}
+        className={`inline-flex items-center justify-center transition-colors ${showLabel ? "h-8 gap-1.5 whitespace-nowrap rounded-full border border-line-strong px-3 text-[13px] font-medium touch:h-11" : "size-8 rounded-control touch:size-11"} ${open ? "bg-bg-sunk text-ink" : "text-ink-3 hover:bg-bg-sunk hover:text-ink"}`}
       >
         {trigger}
+        {showLabel && label}
       </button>
       <div inert={!open} aria-hidden={!open || undefined}>
         <Presence show={open} enter="anim-drop-in" exit="anim-drop-out" duration={140}>
