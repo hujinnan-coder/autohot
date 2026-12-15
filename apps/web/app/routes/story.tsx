@@ -16,7 +16,7 @@ import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { byBeijingDay, monthDay, monthDayTime, relativeTime } from "../lib/format";
 import { useCurrentSection } from "../lib/motion";
 import { HeatChart } from "../features/story/HeatChart";
-import { ShareActions } from "../features/share/ShareActions";
+import { PhoneShare, ShareActions } from "../features/share/ShareActions";
 import { Badge, SelectedBadge } from "../components/ui/Badge";
 import { PillTabs } from "../components/ui/Tabs";
 import { Select } from "../components/ui/Controls";
@@ -201,7 +201,7 @@ function StoryView({ story }: { story: StoryDetail }) {
   const target = { kind: "story", id: story.publicId, title: story.title } as const;
   return (
     <div className="mx-auto max-w-[var(--page-max-reading)] pb-10">
-      <PhoneBar back={{ to: UP.to, label: UP.back }} title={story.title} actions={<ShareActions target={target} phone />} />
+      <PhoneBar back={{ to: UP.to, label: UP.back }} title={story.title} actions={<PhoneShare target={target} />} />
       <nav aria-label="位置" className="hidden items-center gap-2.5 pb-3 pt-2 text-[12px] text-ink-4 lg:flex">
         <Link to={UP.to} className="inline-flex items-center gap-1.5 transition-colors hover:text-ink">
           <IconArrowLeft size={15} /> {UP.name}

@@ -13,7 +13,7 @@ import { pageReuse } from "../lib/page-reuse";
 import { articleLd, breadcrumbLd, pageMeta, titled } from "../lib/seo";
 import { fullDateTime, timeAgo } from "../lib/format";
 import { markRead } from "../lib/local-state";
-import { ShareActions, useShareLink } from "../features/share/ShareActions";
+import { ShareActions, usePhoneShare } from "../features/share/ShareActions";
 import { SameEventBadge, SelectedBadge } from "../components/ui/Badge";
 import { ScoreLabel, shownScore } from "../components/ui/Score";
 import { PillTabs } from "../components/ui/Tabs";
@@ -201,7 +201,7 @@ export default function ItemPage() {
 
 /** Phones, while the article loads: what the card showed, in the article's own places. */
 function ItemPreview({ preview }: { preview: FeedItemSummary }) {
-  const { share, toast } = useShareLink(preview.title, `/items/${preview.id}`);
+  const share = usePhoneShare({ kind: "item", id: preview.id, title: preview.title, markdownAvailable: false });
   const isX = preview.channel === "x" && !!preview.x;
   // A post reads under its author; one that publishes a long X Article reads like an article, under its headline.
   const isPost = isX && !preview.x!.article;
@@ -209,7 +209,11 @@ function ItemPreview({ preview }: { preview: FeedItemSummary }) {
   const shownAt = preview.publishedAt ?? preview.timelineAt;
   return (
     <div className="mx-auto max-w-[var(--page-max-reading)] pb-8">
-      <PhoneBar back={{ to: preview.selected ? "/" : "/all", label: preview.selected ? "精选" : "全部" }} title={isPost ? preview.x!.authorName : preview.title} />
+      <PhoneBar
+        back={{ to: preview.selected ? "/" : "/all", label: preview.selected ? "精选" : "全部" }}
+        title={isPost ? preview.x!.authorName : preview.title}
+        actions={share.button}
+      />
       <article className="pb-6 pt-3" aria-busy="true">
         <div className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-ink-3 ${isPost ? "" : "mb-3"}`}>
           {isX ? <span className="font-semibold text-ink-2">{preview.x!.authorName}</span>
@@ -247,9 +251,8 @@ function ItemPreview({ preview }: { preview: FeedItemSummary }) {
       <ReaderToolbar
         item={preview}
         originalLabel={isX ? "原推" : "原文"}
-        onShare={share}
+        onShare={share.show}
       />
-      {toast}
     </div>
   );
 }
@@ -280,7 +283,6 @@ function ItemView({ item, followups }: Loaded) {
   const hasTranslation = item.hasTranslation;
   const lang = item.bodyLanguage;
   const [outlineOpen, setOutlineOpen] = useState(false);
-  const { share, toast } = useShareLink(item.title, `/items/${item.id}`);
   useEffect(() => { markRead(item.id); }, [item.id]);
 
   const bodyHtml = lang === "zh" ? (item.body?.zh ?? item.body?.original) : (item.body?.original ?? item.body?.zh);
@@ -314,7 +316,8 @@ function ItemView({ item, followups }: Loaded) {
     </button>
   );
   const target = { kind: "item", id: item.id, title: item.title, markdownAvailable: item.markdownAvailable } as const;
-  const moreMenu = <ShareActions target={target} />;
+  const share = usePhoneShare(target);
+  const shareMenu = <ShareActions target={target} />;
   const originalLink = (className: string) => (
     <a
       href={item.links.original}
@@ -330,7 +333,7 @@ function ItemView({ item, followups }: Loaded) {
     <div className="flex items-center gap-1">
       {originalLink("flex-1 touch:h-11")}
       <StarButton item={item} className="size-8 touch:size-11" />
-      {moreMenu}
+      {shareMenu}
     </div>
   );
   const verdict = (item.selected || shownScore(item.score) !== null) && (
@@ -406,11 +409,11 @@ function ItemView({ item, followups }: Loaded) {
     <div className="mx-auto max-w-[var(--page-max-reading)] pb-8">
       {item.body && <ReadingProgress />}
 
-      {/* Phones: back to where the reader came from, the title once it has scrolled away, more actions. */}
+      {/* Phones: back, the title once it has scrolled away, and sharing. */}
       <PhoneBar
         back={{ to: item.selected ? "/" : "/all", label: item.selected ? "精选" : "全部" }}
         title={isPost ? item.x!.authorName : item.title}
-        actions={<ShareActions target={target} phone />}
+        actions={share.button}
       />
 
       {/* The text on the page in one column; back and the facts in the left rail, actions and notes in the right. */}
@@ -442,7 +445,7 @@ function ItemView({ item, followups }: Loaded) {
             )}
             {originalLink("touch:h-11")}
             <StarButton item={item} className="size-8 touch:size-11" />
-            {moreMenu}
+            {shareMenu}
           </div>
         </div>
         <article className="pb-6 pt-3 lg:pt-2 2xl:pt-1">
@@ -600,10 +603,9 @@ function ItemView({ item, followups }: Loaded) {
         originalUrl={item.links.original}
         originalLabel={isX ? "原推" : "原文"}
         onOutline={showOutline ? () => setOutlineOpen(true) : undefined}
-        onShare={share}
+        onShare={share.show}
       />
       {showOutline && <OutlineSheet open={outlineOpen} onClose={() => setOutlineOpen(false)} outline={item.outline} />}
-      {toast}
     </div>
   );
 }

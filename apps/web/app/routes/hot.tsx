@@ -15,7 +15,7 @@ import { IconChevronDown, IconInfo } from "../components/icons";
 import { Sparkline } from "../features/hot/Sparkline";
 import { Faces } from "../features/hot/Faces";
 import { Delta } from "../features/hot/Delta";
-import { ShareActions } from "../features/share/ShareActions";
+import { PhoneShare, ShareActions } from "../features/share/ShareActions";
 import { PhoneBar } from "../components/shell/PhoneBar";
 import { Picture } from "../components/ui/Picture";
 import { navUp } from "../components/shell/nav";
@@ -272,14 +272,12 @@ export default function HotPage() {
             )}
           </>
         }
-        actions={
-          <>
-            <button type="button" onClick={showMethod} className="flex h-11 shrink-0 items-center gap-1 px-2 text-[14px] text-accent active:opacity-50">
-              <IconInfo size={17} /> 怎么算
-            </button>
-            {lead && <ShareActions target={target} phone />}
-          </>
+        leading={
+          <button type="button" onClick={showMethod} className="flex h-11 shrink-0 items-center gap-1 px-2 text-[14px] text-accent active:opacity-50">
+            <IconInfo size={17} /> 怎么算
+          </button>
         }
+        actions={lead && <PhoneShare target={target} />}
       />
       <header className="hidden flex-wrap items-end justify-between gap-x-6 gap-y-2 pb-5 pt-1 lg:flex">
         <div>

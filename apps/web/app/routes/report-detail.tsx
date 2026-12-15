@@ -8,7 +8,7 @@ import { pageMeta, reportDescription, reportLd, reportTitle, titled } from "../l
 import { beijingDate } from "@aihot/contracts/time";
 import { ReportLayout } from "../features/report/ReportLayout";
 import { ReportPaper, reportOutline } from "../features/report/ReportPaper";
-import { ShareActions } from "../features/share/ShareActions";
+import { PhoneShare, ShareActions } from "../features/share/ShareActions";
 import { feedLink, kindFromPath } from "../features/report/format";
 import type { Screen } from "../components/shell/screens";
 
@@ -59,7 +59,7 @@ export default function ReportDetailPage() {
       current={report.key}
       today={today}
       outline={reportOutline(report)}
-      phoneActions={target && <ShareActions key={report.key} target={target} phone />}
+      phoneActions={target && <PhoneShare key={report.key} target={target} />}
     >
       <ReportPaper report={report} index={index} actions={target && <ShareActions key={report.key} target={target} />} />
     </ReportLayout>

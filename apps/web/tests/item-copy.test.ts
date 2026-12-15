@@ -22,7 +22,8 @@ test("article actions support keyboard navigation and return focus on Escape", a
     web = await startWebServer(api);
     const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
     await visit(page, web.origin + "/items/keyboard-menu");
-    const trigger = page.getByRole("button", { name: "更多操作", exact: true }).filter({ visible: true });
+    const trigger = page.getByRole("button", { name: "分享", exact: true }).filter({ visible: true });
+    await expect(trigger).toHaveText("分享", { useInnerText: true });
     const first = page.getByRole("menuitem", { name: "分享链接", exact: true });
     const second = page.getByRole("menuitem", { name: "生成分享海报", exact: true });
     const last = page.getByRole("menuitem", { name: "导出 Markdown", exact: true });
@@ -71,6 +72,32 @@ test("article actions support keyboard navigation and return focus on Escape", a
     await poster.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(poster).toHaveCount(0);
     await expect(trigger).toBeFocused();
+  } finally {
+    await browser.close();
+    await web?.stop();
+  }
+});
+
+test("on a phone the article header and reading toolbar offer the same share actions", async () => {
+  const api = fakeApi(({ pathname }) => {
+    if (pathname === "/api/site/items/phone-share") return itemDetail({ id: "phone-share", title: "手机分享检查" });
+  });
+  const browser = await chromium.launch({ channel: "chromium" });
+  let web: WebServer | undefined;
+  try {
+    web = await startWebServer(api);
+    const page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
+    await visit(page, web.origin + "/items/phone-share");
+    const sheet = page.getByRole("dialog", { name: "分享", exact: true });
+    for (const bar of [page.locator("header"), page.getByRole("navigation", { name: "阅读工具" })]) {
+      const trigger = bar.getByRole("button", { name: "分享", exact: true });
+      await expect(trigger).toHaveText("分享", { useInnerText: true });
+      await trigger.tap();
+      await expect(sheet.getByRole("listitem")).toHaveText(["分享链接", "生成分享海报", "复制链接", "导出 Markdown"]);
+      await expect(sheet.getByRole("link", { name: "导出 Markdown" })).toHaveAttribute("href", "/items/phone-share/markdown");
+      await page.keyboard.press("Escape");
+      await expect(sheet).toHaveCount(0);
+    }
   } finally {
     await browser.close();
     await web?.stop();
@@ -126,7 +153,7 @@ test("in Safari, pressing the trigger of an open menu closes it", async () => {
     web = await startWebServer(api);
     const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
     await visit(page, web.origin + "/items/safari-menu");
-    const trigger = page.getByRole("button", { name: "更多操作", exact: true }).filter({ visible: true });
+    const trigger = page.getByRole("button", { name: "分享", exact: true }).filter({ visible: true });
     await trigger.click();
     await expect(page.getByRole("menuitem", { name: "分享链接", exact: true })).toBeFocused();
     await trigger.click();
@@ -164,7 +191,7 @@ test("in WeChat, 复制 Markdown copies the article without the async clipboard"
     });
     const page = await context.newPage();
     await visit(page, web.origin + "/items/wechat-copy");
-    await page.getByRole("button", { name: "更多操作" }).filter({ visible: true }).click();
+    await page.getByRole("button", { name: "分享", exact: true }).filter({ visible: true }).click();
     await page.getByRole("menuitem", { name: "复制 Markdown" }).click();
     await expect(page.getByRole("status")).toHaveText("Markdown 已复制");
     assert.equal(await page.evaluate(() => (window as { copied?: string }).copied), markdown);
@@ -207,7 +234,8 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
   let web: WebServer | undefined;
   try {
     web = await startWebServer(api);
-    const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+    const desktop = { width: 1366, height: 900 };
+    const page = await browser.newPage({ viewport: desktop });
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "clipboard", { value: { writeText: (text: string) => { (window as { copied?: string }).copied = text; } } });
     });
@@ -217,7 +245,9 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
       ["/story/launch", "stories/launch", "stories/launch"],
       ["/daily/2026-10-04", "daily/2026-10-04", "reports/daily/2026-10-04"],
     ] as const) {
+      await page.setViewportSize(desktop);
       await visit(page, web.origin + path + (path.startsWith("/story") ? "?filter=selected&order=asc" : ""));
+      await expect(share).toHaveText("分享", { useInnerText: true });
       await share.click();
       await page.getByRole("menuitem", { name: "复制链接" }).click();
       await expect(page.getByRole("status")).toHaveText("链接已复制");
@@ -233,8 +263,9 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
       await dialog.getByRole("button", { name: "关闭" }).click();
       await expect(dialog).toHaveCount(0);
       await expect(share).toBeFocused();
+      await page.setViewportSize({ width: 375, height: 812 });
+      await expect(page.locator("header").getByRole("button", { name: "分享", exact: true })).toHaveText("分享", { useInnerText: true });
     }
-    await page.setViewportSize({ width: 375, height: 812 });
     await page.getByRole("navigation", { name: "最近的日报" }).getByRole("link").last().click();
     await page.waitForURL("**/daily/2026-10-03");
     await share.click();
