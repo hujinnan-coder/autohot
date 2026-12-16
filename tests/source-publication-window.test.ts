@@ -393,3 +393,16 @@ test("a detail date rule wins over the page's generic publication metadata", asy
   assert.equal(row!.body_status, "ok", "the body came from the same page");
   assert.equal(row!.published_at.toISOString(), dates.fresh);
 });
+
+test("a required article marker excludes unmatched, failed and unread pages in preview and collection", async () => {
+  const id = `marker-${T}`;
+  const rule = { url: base + "/list/marker?keys=fresh,old,broken,future", itemSelector: "li",
+    detail: { maxFetches: 3, requiredSelector: "article h1:contains(fresh), article h1:contains(future)" } };
+  await sql`INSERT INTO sources(id,name,kind,participation_mode,config,next_fetch_at)
+    VALUES(${id},${id},'web_list','editorial',${sql.json(rule)},'2100-01-01')`;
+  assert.deepEqual((await previewStoredSource(id))!.items.map(x => x.title), ["An article fresh"]);
+  assert.equal((await collectSource(id)).created, 1);
+  assert.equal((await collectSource(id)).created, 1);
+  const saved = await sql`SELECT title FROM articles WHERE source_id=${id} ORDER BY title`;
+  assert.deepEqual(saved.map(x => x.title), ["An article fresh", "An article future"]);
+});

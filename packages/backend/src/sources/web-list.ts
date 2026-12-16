@@ -463,8 +463,7 @@ export async function fetchWebList(source: SourceRow): Promise<Candidate[]> {
   // A populated section may have no in-house reporting this time.
   if (!out.length && mode === "html" && source.config.itemFilterSelector && cheerio.load(text)(source.config.itemSelector).length) return [];
   if (out.length === 0) throw new FetchError(`no items matched (${mode})`);
-  const keywords: string[] | undefined = source.config.titleIncludes;
-  return keywords ? out.filter(item => keywords.some(word => item.title.includes(word))) : out;
+  return out;
 }
 
 export interface DetailNeed {
@@ -481,7 +480,7 @@ export interface DetailNeed {
  * text ("Published Time: …", "# Heading"), so that paid rendering is bought only when such a rule is
  * needed; selectors and page metadata read the page's own HTML.
  */
-export async function fetchDetail(url: string, source: SourceRow, need: DetailNeed): Promise<PublicationDate & { title: string | null; summary: string | null; body: ExtractedBody | null }> {
+export async function fetchDetail(url: string, source: SourceRow, need: DetailNeed): Promise<PublicationDate & { excluded?: true; title: string | null; summary: string | null; body: ExtractedBody | null }> {
   const d = source.config.detail ?? {};
   const offset = articleUtcOffset(source.config);
   const jinaListing = String(source.config.url ?? "").startsWith(JINA_PREFIX);
@@ -492,7 +491,7 @@ export async function fetchDetail(url: string, source: SourceRow, need: DetailNe
   const jina = dateInJina || titleInJina ? (await jinaRead(url, { purpose: "source_detail", subject: `source:${source.id}`, format: "html" })).raw : null;
   let html: string | null = null;
   let page: { document: ReturnType<typeof contentDocument>; url: string; whole: boolean } | null = null;
-  if ((need.date && !dateInJina) || (need.title && !titleInJina) || need.summary) {
+  if ((need.date && !dateInJina) || (need.title && !titleInJina) || need.summary || d.requiredSelector) {
     // The rules read a page's head and byline. A page past the size limit (a long paper with inline
     // figures) is read up to it rather than failing on every run; a body cut there is not kept.
     const rewrite = source.config.itemUrlPrefixRewrite;
@@ -505,6 +504,9 @@ export async function fetchDetail(url: string, source: SourceRow, need: DetailNe
     page = { document: contentDocument(html), url: res.url, whole: !res.truncated && /html/.test(res.headers.get("content-type") ?? "") };
   }
   const $ = html === null ? null : cheerio.load(html);
+  if (d.requiredSelector && !$?.(d.requiredSelector).length) {
+    return { excluded: true, publishedAt: null, publicationTime: null, title: null, summary: null, body: null };
+  }
 
   let date: PublicationDate = { publishedAt: null, publicationTime: null };
   if (need.date) {

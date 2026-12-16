@@ -247,6 +247,12 @@ http.createServer((req, res) => {
 
 新信源第一次导入时，只取列表里前 `_aihot.initialBackfillLimit` 条（默认 30）、`_aihot.initialBackfillMonths` 个月以内（默认 12）的条目。之后的抓取只收发布时间在信源第一次导入前 48 小时以内或之后的条目，列表里更早的存量不再进来，不会为整个订阅存档付费；第一次导入以后发布的条目，排在长列表第几条都会收。列表上没有发布时间的条目照收，按上面的规则等读到日期再判断。X 账号按抓取位置往后读，不受这条限制。
 
+### 只采集指定主题和署名
+
+- RSS、网页列表和 JSON 列表的 `titleIncludes` 可指定一组标题关键词。命中任意一个就保留，忽略大小写，在读取详情前执行。
+- 混合转载的列表可用 `detail.requiredSelector` 核对详情页署名，例如 `.date-source .source:contains(新浪科技)`。同时设置正整数 `detail.maxFetches`。未读、读取失败或未匹配的文章不进入预览和入库结果。
+- JSONP 列表用 `jsonpCallback` 指定回调名。例如 `news({"data":{"list":[]}})` 使用 `"jsonpCallback": "news"` 和 `"itemsPath": "data.list"`。只解析 JSON 参数，不执行脚本，不能与 `mode` 同用。
+
 如果只想从一个固定时间之后开始监控，可在 RSS、网页列表、JSON 配置中设置 `publishedAfter`，例如 `"2026-10-01T00:00:00.000Z"`。必须是完整的 UTC 时间，可省略毫秒；预览、首次和后续采集都只接受**严格晚于**它且发布日期可信的条目，未知日期也会排除。起点当天的单页更新章节若仍使用同一发布日期，之后追加的内容也不会被纳入；选择起点时要把这个限制考虑进去。
 
 ## 外部推送接口

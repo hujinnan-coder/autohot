@@ -166,7 +166,7 @@ function detailNeed(c: CollectionCandidate, stored: StoredDetail | undefined, so
     summary: !!d.summarySelector && !(stored?.excerpt || c.excerpt),
     body: readsWhole(source) && stored?.body_status !== "ok" && !c.bodyText && (!c.bodyStatus || c.bodyStatus === "pending"),
   };
-  return need.date || need.title || need.summary ? need : null;
+  return need.date || need.title || need.summary || d.requiredSelector ? need : null;
 }
 
 /** A detail page's findings. A body comes from the same Readability path as extraction, using bytes already fetched. */
@@ -211,6 +211,8 @@ export async function enrichDetails(candidates: CollectionCandidate[], source: S
   opts: { budget: number; after?: string; datedOut: DatedOut; retries: Retries; admits: (c: Candidate) => boolean }): Promise<DetailReads> {
   const rules = detailRulesOf(source);
   const reads: DetailReads = { attempts: 0, pending: 0, failures: [], refused: [], listed: new Map(), retries: {} };
+  // A required byline must be confirmed before storage or preview, including when reads fail or are deferred.
+  const confirmed = source.config.detail?.requiredSelector ? new Set<CollectionCandidate>() : null;
   let providerBudgetSpent = false;
   const start = candidates.findIndex(c => c.identityKey === opts.after) + 1;
   const ordered = [...candidates.slice(start), ...candidates.slice(0, start)];
@@ -218,7 +220,10 @@ export async function enrichDetails(candidates: CollectionCandidate[], source: S
     const stored = known.get(c.identityKey!);
     if (stored && stored.source_id !== source.id) continue;
     const listingTitle = c.title;
-    if (stored && fromStored(c, stored, source, rules)) continue;
+    if (stored && fromStored(c, stored, source, rules)) {
+      confirmed?.add(c);
+      continue;
+    }
     const need = rules === null ? null : detailNeed(c, stored, source, listingTitle);
     if (!need) continue;
     const listed = c.publishedAt?.toISOString() ?? null;
@@ -238,6 +243,8 @@ export async function enrichDetails(candidates: CollectionCandidate[], source: S
       reads.after = c.identityKey;
       try {
         const got = await fetchDetail(c.url, source, need);
+        if (got.excluded) continue;
+        confirmed?.add(c);
         if (got.publishedAt) c.publishedAt = listed ? new Date(listed) : null;
         await applyDetail(c, got, rules!);
         reads.listed.set(c.identityKey!, [listed, c.publishedAt?.toISOString() ?? null, Date.now()]);
@@ -261,6 +268,9 @@ export async function enrichDetails(candidates: CollectionCandidate[], source: S
         }
       }
     }
+  }
+  if (confirmed) {
+    for (let i = candidates.length - 1; i >= 0; i--) if (!confirmed.has(candidates[i]!)) candidates.splice(i, 1);
   }
   return reads;
 }

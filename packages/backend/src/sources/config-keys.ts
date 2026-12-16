@@ -5,17 +5,17 @@ import type { SourceRow } from "./types.ts";
 
 // Rules applied in collect.ts to every kind read through collectSource.
 const PUBLISHER = ["publisherRole", "publisherUrlPrefixes", "publisherRequiresDiscovery"];
-const COLLECTED = [...PUBLISHER, "_aihot", "allowUrlPrefixes", "denyUrlPrefixes", "ingestNoiseFilter", "itemUrlPrefixRewrite", "sortByPublishedAt", "detail", "fetchPublicContent", "publishedAfter", "acceptLanguage", "browserUa"];
+const COLLECTED = [...PUBLISHER, "_aihot", "titleIncludes", "allowUrlPrefixes", "denyUrlPrefixes", "ingestNoiseFilter", "itemUrlPrefixRewrite", "sortByPublishedAt", "detail", "fetchPublicContent", "publishedAfter", "acceptLanguage", "browserUa"];
 
 const KEYS: Record<SourceRow["kind"], string[]> = {
   rss: [...COLLECTED, "feedUrl", "summaryIsBody", "preserveUrlFragment", "allowCategories", "denyCategories", "publishedAtUtcOffset"],
   web_list: [
     ...COLLECTED, "url", "baseUrl", "parseMode", "htmlPath", "unwrapCdata", "uncompressedListing", "adapter", "cacheToleranceSeconds", "linksStartLine", "preserveUrlFragment",
     "itemSelector", "linkSelector", "titleSelector", "publishedAtSelector", "publishedAtRegex", "publishedAtUtcOffset", "publishedAtDayFirst", "publishedAtPageData",
-    "titleIncludes", "itemFilterSelector", "listSummarySelector", "listSummaryDropSelector", "maxListingIntervalMinutes",
+    "itemFilterSelector", "listSummarySelector", "listSummaryDropSelector", "maxListingIntervalMinutes",
   ],
   json_list: [
-    ...COLLECTED, "url", "sectionIds", "mode", "method", "headers", "bodyJson", "jsonKey", "windowVar", "itemsPath", "itemsObjectValues",
+    ...COLLECTED, "url", "sectionIds", "jsonpCallback", "mode", "method", "headers", "bodyJson", "jsonKey", "windowVar", "itemsPath", "itemsObjectValues",
     "titlePaths", "summaryPaths", "summaryIsBody", "authorPaths", "authorFollowersPath", "publishedAtPath", "publishedAtUnit", "publishedAtUtcOffset", "externalIdPath",
     "urlTemplate", "urlTemplateFallback", "publishedAtForFallbackUrl", "requireBoolean", "minNumeric",
   ],
@@ -33,7 +33,7 @@ const NESTED: Record<string, string[]> = {
   requireBoolean: ["path", "equals"],
   minNumeric: ["path", "min"],
   detail: [
-    "maxFetches", "publishedAtSelector", "publishedAtRegex", "publishedAtUtcOffset", "publishedAtDayFirst", "publishedAtAuthoritative", "upgradeDatePrecision",
+    "maxFetches", "requiredSelector", "publishedAtSelector", "publishedAtRegex", "publishedAtUtcOffset", "publishedAtDayFirst", "publishedAtAuthoritative", "upgradeDatePrecision",
     "titleSelector", "titleRegex", "titleAuthoritative", "summarySelector", "preserve", "bodyUrlSuffix", "useListingUrl",
   ],
 };
@@ -72,6 +72,7 @@ export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string
       || value && (!Array.isArray(config.publisherUrlPrefixes) || config.publisherUrlPrefixes.length === 0))) out.push(key);
     else if (key === "publishedAfter" && !utcInstant(value)) out.push(key);
     else if (key === "titleIncludes" && (!Array.isArray(value) || !value.length || !value.every(v => typeof v === "string" && v.trim()))) out.push(key);
+    else if (key === "jsonpCallback" && (typeof value !== "string" || !/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(value) || config.mode)) out.push(key);
     else if (key === "sectionIds" && (!Array.isArray(value) || !value.length || value.length > 20
       || !value.every(n => Number.isSafeInteger(n) && n > 0) || new Set(value).size !== value.length
       || !String(config.url).includes("{section}") || config.mode || config.bodyJson || config.method && config.method !== "GET")) out.push(key);
@@ -90,6 +91,8 @@ export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string
     else if (VALUES[key] && !VALUES[key]!.includes(String(value))) out.push(`${key}=${String(value)}`);
     else if (NESTED[key] && value && typeof value === "object") {
       for (const sub of Object.keys(value)) if (!NESTED[key]!.includes(sub)) out.push(`${key}.${sub}`);
+      if (key === "detail" && "requiredSelector" in value && (typeof value.requiredSelector !== "string" || !value.requiredSelector.trim()
+        || !("maxFetches" in value) || !Number.isSafeInteger(value.maxFetches) || Number(value.maxFetches) < 1)) out.push("detail.requiredSelector");
       if (key === "detail" && "useListingUrl" in value && (typeof value.useListingUrl !== "boolean"
         || value.useListingUrl && !config.itemUrlPrefixRewrite)) out.push("detail.useListingUrl");
       if (key === "detail" && "preserve" in value && !preserveRules((value as { preserve: unknown }).preserve)) out.push("detail.preserve");

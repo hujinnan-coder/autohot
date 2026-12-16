@@ -44282,6 +44282,586 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-wsj-business",
+      "name": "华尔街日报·商业",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness",
+        "allowUrlPrefixes": [
+          "https://www.wsj.com/"
+        ],
+        "titleIncludes": [
+          "Automaker",
+          "Car Maker",
+          "Auto Industry",
+          "Auto Supplier",
+          "Auto Sales",
+          "Car Sales",
+          "Auto Tariff",
+          "Self-Driving",
+          "Electric Car",
+          "Vehicle",
+          "Robotaxi",
+          "Driverless",
+          "Car Industry",
+          "Tesla",
+          "BYD",
+          "Xpeng",
+          "Geely",
+          "Volkswagen",
+          "Toyota",
+          "General Motors",
+          "Ford Motor",
+          "Stellantis",
+          "Rivian",
+          "Waymo",
+          "Audi ",
+          "Porsche",
+          "SUV"
+        ],
+        "publishedAfter": "2026-12-14T14:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-lemonde-auto",
+      "name": "法国世界报·汽车",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.lemonde.fr/automobile/rss_full.xml",
+        "allowUrlPrefixes": [
+          "https://www.lemonde.fr/"
+        ],
+        "publishedAfter": "2026-12-14T14:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-mydrivers-auto",
+      "name": "快科技·汽车",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://rss.mydrivers.com/Rss.aspx?Tid=1",
+        "allowUrlPrefixes": [
+          "https://news.mydrivers.com/"
+        ],
+        "allowCategories": [
+          "汽车",
+          "传统汽车",
+          "电动汽车",
+          "新能源汽车",
+          "无人驾驶汽车",
+          "车载系统",
+          "自动驾驶",
+          "智能汽车"
+        ],
+        "publishedAtUtcOffset": "+08:00",
+        "publishedAfter": "2026-12-14T14:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-sina-finance-auto",
+      "name": "新浪财经·汽车快讯",
+      "kind": "web_list",
+      "config": {
+        "url": "https://finance.sina.com.cn/stock/auto/",
+        "allowUrlPrefixes": [
+          "https://finance.sina.com.cn/7x24/"
+        ],
+        "itemSelector": "a[href*=\"/doc-\"]",
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "乘用车",
+          "商用车",
+          "整车",
+          "新车",
+          "车市",
+          "车展",
+          "车厂",
+          "电动车",
+          "油车",
+          "智驾",
+          "自动驾驶",
+          "辅助驾驶",
+          "智能座舱",
+          "动力电池",
+          "充电桩",
+          "换电站",
+          "新能源车",
+          "比亚迪",
+          "特斯拉",
+          "小鹏",
+          "蔚来",
+          "理想汽车",
+          "小米SU",
+          "小米YU",
+          "赛力斯",
+          "鸿蒙智行",
+          "问界",
+          "吉利",
+          "长安汽车",
+          "长城汽车",
+          "广汽",
+          "一汽",
+          "上汽",
+          "奇瑞",
+          "宝马",
+          "奔驰",
+          "奥迪",
+          "丰田",
+          "福特",
+          "宁德时代",
+          "Robotaxi",
+          "Cybercab",
+          "无人驾驶",
+          "车载系统",
+          "智能驾驶",
+          "新能源商用车"
+        ],
+        "publishedAtRegex": "/(20\\d{2}-\\d{2}-\\d{2})/",
+        "publishedAtUtcOffset": "+08:00",
+        "detail": {
+          "maxFetches": 10,
+          "publishedAtSelector": "meta[property=\"bytedance:published_time\"]",
+          "upgradeDatePrecision": true,
+          "summarySelector": "meta[name=\"description\"]"
+        },
+        "publishedAfter": "2026-12-14T14:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "库车市"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-sina-tech",
+      "name": "新浪科技·汽车",
+      "kind": "web_list",
+      "config": {
+        "url": "https://tech.sina.com.cn/",
+        "allowUrlPrefixes": [
+          "https://finance.sina.com.cn/"
+        ],
+        "itemSelector": "a[href*=\"/doc-\"]",
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "乘用车",
+          "商用车",
+          "整车",
+          "新车",
+          "车市",
+          "车展",
+          "车厂",
+          "电动车",
+          "油车",
+          "智驾",
+          "自动驾驶",
+          "辅助驾驶",
+          "智能座舱",
+          "动力电池",
+          "充电桩",
+          "换电站",
+          "新能源车",
+          "比亚迪",
+          "特斯拉",
+          "小鹏",
+          "蔚来",
+          "理想汽车",
+          "小米SU",
+          "小米YU",
+          "赛力斯",
+          "鸿蒙智行",
+          "问界",
+          "吉利",
+          "长安汽车",
+          "长城汽车",
+          "广汽",
+          "一汽",
+          "上汽",
+          "奇瑞",
+          "宝马",
+          "奔驰",
+          "奥迪",
+          "丰田",
+          "福特",
+          "宁德时代",
+          "Robotaxi",
+          "Cybercab",
+          "无人驾驶",
+          "车载系统",
+          "智能驾驶",
+          "新能源商用车"
+        ],
+        "publishedAtRegex": "/(20\\d{2}-\\d{2}-\\d{2})/",
+        "publishedAtUtcOffset": "+08:00",
+        "detail": {
+          "maxFetches": 10,
+          "publishedAtSelector": "meta[property=\"bytedance:published_time\"]",
+          "upgradeDatePrecision": true,
+          "summarySelector": "meta[name=\"description\"]",
+          "requiredSelector": ".date-source .source:contains(新浪科技)"
+        },
+        "publishedAfter": "2026-12-14T14:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "库车市"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "json-cls-depth",
+      "name": "财联社·深度",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.cls.cn/",
+        "allowUrlPrefixes": [
+          "https://www.cls.cn/detail/"
+        ],
+        "mode": "html_json_key",
+        "jsonKey": "depth_list",
+        "urlTemplate": "https://www.cls.cn/detail/{id}",
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "brief"
+        ],
+        "authorPaths": [
+          "source"
+        ],
+        "publishedAtPath": "ctime",
+        "publishedAtUnit": "epoch_s",
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "乘用车",
+          "商用车",
+          "整车",
+          "新车",
+          "车市",
+          "车展",
+          "车厂",
+          "电动车",
+          "油车",
+          "智驾",
+          "自动驾驶",
+          "辅助驾驶",
+          "智能座舱",
+          "动力电池",
+          "充电桩",
+          "换电站",
+          "新能源车",
+          "比亚迪",
+          "特斯拉",
+          "小鹏",
+          "蔚来",
+          "理想汽车",
+          "小米SU",
+          "小米YU",
+          "赛力斯",
+          "鸿蒙智行",
+          "问界",
+          "吉利",
+          "长安汽车",
+          "长城汽车",
+          "广汽",
+          "一汽",
+          "上汽",
+          "奇瑞",
+          "宝马",
+          "奔驰",
+          "奥迪",
+          "丰田",
+          "福特",
+          "宁德时代",
+          "Robotaxi",
+          "Cybercab",
+          "无人驾驶",
+          "车载系统",
+          "智能驾驶",
+          "新能源商用车"
+        ],
+        "fetchPublicContent": true,
+        "publishedAfter": "2026-12-14T14:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "库车市"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "json-lanjinger",
+      "name": "蓝鲸新闻",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.lanjinger.com/",
+        "allowUrlPrefixes": [
+          "https://www.lanjinger.com/d/"
+        ],
+        "mode": "html_json_key",
+        "jsonKey": "Article",
+        "urlTemplate": "https://www.lanjinger.com/d/{tid}",
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "abstract_info"
+        ],
+        "publishedAtPath": "r_time",
+        "publishedAtUnit": "epoch_s",
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "乘用车",
+          "商用车",
+          "整车",
+          "新车",
+          "车市",
+          "车展",
+          "车厂",
+          "电动车",
+          "油车",
+          "智驾",
+          "自动驾驶",
+          "辅助驾驶",
+          "智能座舱",
+          "动力电池",
+          "充电桩",
+          "换电站",
+          "新能源车",
+          "比亚迪",
+          "特斯拉",
+          "小鹏",
+          "蔚来",
+          "理想汽车",
+          "小米SU",
+          "小米YU",
+          "赛力斯",
+          "鸿蒙智行",
+          "问界",
+          "吉利",
+          "长安汽车",
+          "长城汽车",
+          "广汽",
+          "一汽",
+          "上汽",
+          "奇瑞",
+          "宝马",
+          "奔驰",
+          "奥迪",
+          "丰田",
+          "福特",
+          "宁德时代",
+          "Robotaxi",
+          "Cybercab",
+          "无人驾驶",
+          "车载系统",
+          "智能驾驶",
+          "新能源商用车"
+        ],
+        "detail": {
+          "maxFetches": 5,
+          "summarySelector": ".content p:not(:empty):not(:contains(图片来源))"
+        },
+        "publishedAfter": "2026-12-14T14:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "库车市"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "json-cctv-news",
+      "name": "央视新闻",
+      "kind": "json_list",
+      "config": {
+        "url": "https://news.cctv.com/2019/07/gaiban/cmsdatainterface/page/news_1.jsonp",
+        "allowUrlPrefixes": [
+          "https://news.cctv.com/"
+        ],
+        "jsonpCallback": "news",
+        "itemsPath": "data.list",
+        "urlTemplate": "{raw:url}",
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "brief"
+        ],
+        "publishedAtPath": "focus_date",
+        "publishedAtUtcOffset": "+08:00",
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "乘用车",
+          "商用车",
+          "整车",
+          "新车",
+          "车市",
+          "车展",
+          "车厂",
+          "电动车",
+          "油车",
+          "智驾",
+          "自动驾驶",
+          "辅助驾驶",
+          "智能座舱",
+          "动力电池",
+          "充电桩",
+          "换电站",
+          "新能源车",
+          "比亚迪",
+          "特斯拉",
+          "小鹏",
+          "蔚来",
+          "理想汽车",
+          "小米SU",
+          "小米YU",
+          "赛力斯",
+          "鸿蒙智行",
+          "问界",
+          "吉利",
+          "长安汽车",
+          "长城汽车",
+          "广汽",
+          "一汽",
+          "上汽",
+          "奇瑞",
+          "宝马",
+          "奔驰",
+          "奥迪",
+          "丰田",
+          "福特",
+          "宁德时代",
+          "Robotaxi",
+          "Cybercab",
+          "无人驾驶",
+          "车载系统",
+          "智能驾驶",
+          "新能源商用车"
+        ],
+        "detail": {
+          "maxFetches": 6,
+          "requiredSelector": ".source:contains(央视新闻)",
+          "summarySelector": "meta[name=\"description\"]"
+        },
+        "publishedAfter": "2026-12-14T14:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "库车市"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }

@@ -214,8 +214,16 @@ async function fetchPage(source: SourceRow): Promise<Candidate[]> {
   let data: unknown;
   if (embedded) data = embeddedJson(text, source);
   else {
+    let payload = text;
+    if (c.jsonpCallback) {
+      // Only decode the named callback's JSON argument. Never evaluate the script.
+      const call = text.trim().replace(/;$/, "").trimEnd();
+      const prefix = c.jsonpCallback + "(";
+      if (!call.startsWith(prefix) || !call.endsWith(")")) throw new FetchError("unexpected JSONP callback");
+      payload = call.slice(prefix.length, -1);
+    }
     try {
-      data = JSON.parse(text);
+      data = JSON.parse(payload);
     } catch {
       throw new FetchError("response is not JSON");
     }

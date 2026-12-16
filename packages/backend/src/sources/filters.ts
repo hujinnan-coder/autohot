@@ -10,7 +10,9 @@ import { allowed } from "./web-list.ts";
  * after article-page enrichment, because a listing need not carry the article's publication date.
  */
 export function admitListing<C extends Candidate>(candidates: C[], source: SourceRow): C[] {
-  return candidates.filter((c) => allowed(c.url, source)).map((c) => rewriteUrl(c, source)).filter((c) => !noiseFiltered(c, source));
+  const keywords: string[] | undefined = source.config.titleIncludes?.map((word: string) => word.toLowerCase());
+  return candidates.filter(c => !keywords || keywords.some(word => c.title.toLowerCase().includes(word)))
+    .filter((c) => allowed(c.url, source)).map((c) => rewriteUrl(c, source)).filter((c) => !noiseFiltered(c, source));
 }
 
 /** The config keys noiseFiltered reads; mp.ts passes its narrow source row (MpSource). */

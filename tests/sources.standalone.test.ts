@@ -17,7 +17,7 @@ import { unsupportedConfig } from "@aihot/backend/sources/config-keys";
 import { fetchDetail, fetchWebList, fromHtml, fromMarkdown } from "@aihot/backend/sources/web-list";
 import { fetchRss } from "@aihot/backend/sources/rss";
 import { fetchJsonList } from "@aihot/backend/sources/json-list";
-import { noiseFiltered } from "@aihot/backend/sources/filters";
+import { admitListing, noiseFiltered } from "@aihot/backend/sources/filters";
 import { FetchError } from "@aihot/backend/sources/types";
 
 const source = (config: Record<string, unknown>) => ({ id: "test-list", config }) as never;
@@ -607,7 +607,7 @@ test("newspaper listings follow the issue directory and can have no matching ori
   pages["/edition"] = () => '<base href="/issues/16/"><li><a href="one.htm">汽车报道</a><span>本报</span></li><li><a href="two.htm">汽车消息</a><span>转载</span></li>';
   const rule = { url: site + "/edition", itemSelector: "li", itemFilterSelector: ":has(span:contains(本报))" };
   assert.deepEqual((await fetchWebList(source(rule))).map(c => c.url), [site + "/issues/16/one.htm"]);
-  assert.deepEqual(await fetchWebList(source({ ...rule, titleIncludes: ["航运"] })), []);
+  assert.deepEqual(admitListing(await fetchWebList(source(rule)), source({ ...rule, titleIncludes: ["航运"] })), []);
   assert.deepEqual(await fetchWebList(source({ ...rule, itemFilterSelector: ":has(em)" })), []);
   assert.equal(fromHtml('<base href="https://elsewhere.test/"><a href="a">标题</a>', site, source({}))[0]?.url, site + "/a");
 });
@@ -619,8 +619,21 @@ test("company index reads dated local files and skips syndicated and off-topic s
     { ...item, miOrigin: "转载" }, { ...item, title: "航运" }, { ...item, external_link: "https://example.org" }]);
   const rule = { url: site + "/index.js", adapter: "cs_company", titleIncludes: ["汽车"] };
   assert.deepEqual(unsupportedConfig("web_list", rule), []);
-  const reports = await fetchWebList(source(rule));
+  const reports = admitListing(await fetchWebList(source(rule)), source(rule));
   assert.deepEqual(reports.map(c => [c.title, c.publishedAt?.toISOString()]), [["汽车出口", "2026-12-16T00:12:00.000Z"]]);
   pages["/index.js"] = () => 'PAGE_INDEX_MAP = {"1":"../other.js"}';
   await assert.rejects(fetchWebList(source(rule)), /invalid company news file/);
+});
+
+test("JSONP accepts only the named callback wrapping JSON and admits matching news", async () => {
+  const rule = { url: site + "/news.jsonp", jsonpCallback: "news", itemsPath: "data.list", titlePaths: ["title"],
+    urlTemplate: "{raw:url}", titleIncludes: ["EV"] };
+  const items = JSON.stringify({ data: { list: [{ title: "New ev", url: site + "/ev" }, { title: "Other", url: site + "/other" }] } });
+  pages["/news.jsonp"] = () => `news(${items});`;
+  assert.deepEqual(unsupportedConfig("json_list", rule), []);
+  assert.deepEqual(admitListing(await fetchJsonList(source(rule)), source(rule)).map(x => x.title), ["New ev"]);
+  for (const script of [`other(${items})`, `news(${items});other(1)`]) {
+    pages["/news.jsonp"] = () => script;
+    await assert.rejects(fetchJsonList(source(rule)), FetchError);
+  }
 });
