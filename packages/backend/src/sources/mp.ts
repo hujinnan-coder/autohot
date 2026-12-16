@@ -1,5 +1,7 @@
-// WeChat official accounts. Dajiala (极致了, a paid service) supplies each account's latest posts and
-// article bodies; every enabled account is checked once per source interval.
+// Dajiala supplies WeChat lists. Prefer a verified public article for the body, then the existing paid detail.
+import { load } from "cheerio";
+import { guardedFetch } from "../lib/http-fetch.ts";
+import { wechatPostUrl } from "../lib/url.ts";
 import { sql } from "../db.ts";
 import { spendPace } from "../operations/spend-pace.ts";
 import { probeImageSize } from "../media/probe.ts";
@@ -7,9 +9,9 @@ import { materialIdentityForUrl, upsertMaterial } from "../content/materials.ts"
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { runOwner } from "../jobs/runs.ts";
 import { queueProcessing } from "../jobs/content.ts";
-import { stripTags } from "../lib/text.ts";
+import { collapseWhitespace, stripTags } from "../lib/text.ts";
 import { sanitizeBody } from "../content/sanitize.ts";
-import { dajialaConfigured, mpArticle, mpHistory, type MpArticle } from "../providers/dajiala.ts";
+import { dajialaConfigured, mpArticle, mpHistory, type MpArticle, type MpPost } from "../providers/dajiala.ts";
 import { failureKind } from "../providers/receipts.ts";
 import { noiseFiltered, type NoiseFilterSource } from "./filters.ts";
 
@@ -19,6 +21,56 @@ const FIRST_CHECK_WINDOW_MS = 7 * 86400_000;
 /** A body missing for a passing reason is fetched again on later checks: this often, while the post is this recent. */
 const BODY_RETRIES = 3;
 const BODY_RETRY_WINDOW_MS = 3 * 86400_000;
+
+/** Only ordinary public articles with a matching WeChat identity and title can replace a paid detail. */
+export async function readPublicMpBody(post: MpPost): Promise<(Pick<MpArticle, "content" | "author" | "desc"> & { html: string }) | null> {
+  const url = URL.parse(post.url);
+  const identity = wechatPostUrl(post.url);
+  if (!identity || !url || url.origin !== "https://mp.weixin.qq.com" || url.pathname !== "/s"
+      || !url.searchParams.get("sn") || String(post.item_show_type) !== "0") return null;
+  try {
+    const res = await guardedFetch(post.url, {
+      route: "direct", maxRedirects: 0, timeoutMs: 12_000, maxBytes: 8 * 1024 * 1024,
+    });
+    if (res.status !== 200 || res.truncated) return null;
+    const $ = load(res.text());
+    const canonical = $('meta[property="og:url"]').attr("content");
+    if (!canonical || wechatPostUrl(canonical) !== identity || !$("#js_name").text().trim()
+        || collapseWhitespace($("#activity-name").text()) !== collapseWhitespace(post.title)) return null;
+    const body = $("#js_content");
+    if (body.length !== 1 || $("#js_pay_area, #js_pay_preview, #js_pay_content").length) return null;
+    body.find("script, style, noscript, template, iframe").remove();
+    body.find("img[data-src]").each((_, image) => {
+      const src = $(image).attr("data-src");
+      if (src?.startsWith("https://mmbiz.qpic.cn/")) $(image).attr("src", src);
+    });
+    const content = body.html() ?? "";
+    const text = stripTags(content);
+    if (text.length < 100 || /付费后阅读|付费阅读全文|剩余内容付费|此内容因违规无法查看/.test(text)) return null;
+    // Some WeChat layouts lose linked illustrations during sanitization. Keep the paid copy in that case.
+    const html = sanitizeBody(content, post.url);
+    if (!html || (html.match(/<img\b/g) ?? []).length < body.find("img").length) return null;
+    const author = $('meta[name="author"]').attr("content")?.trim() || $("#js_author_name").text().trim() || null;
+    return { content, html, author, desc: $('meta[name="description"]').attr("content")?.trim() || null };
+  } catch {
+    return null;
+  }
+}
+
+// A budget interruption after the list was paid for can cross a ten-minute boundary.
+// Reuse its original receipt for up to two more slots, never an earlier successful round.
+async function listWindow(sourceId: string, reason: "schedule" | "manual") {
+  const slot = Math.floor(Date.now() / 600_000);
+  if (reason === "manual") return `m:${slot}`;
+  const [last] = await sql<{ retry: string | null }[]>`
+    SELECT detail->>'mpRetryWindow' AS retry FROM fetch_runs WHERE source_id = ${sourceId} ORDER BY id DESC LIMIT 1`;
+  const prior = last?.retry;
+  if (prior && /^s:\d+$/.test(prior)) {
+    const age = slot - Number(prior.slice(2));
+    if (age >= 0 && age <= 2) return prior;
+  }
+  return `s:${slot}`;
+}
 
 /** The article body, and when it is missing for a reason that may pass (rate limit, server error, lost answer), that reason. */
 async function fetchBody(url: string, sourceId: string, identity: string): Promise<{ body: MpArticle | null; passing: string | null }> {
@@ -48,13 +100,15 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
   if (!source.enabled && reason !== "manual") return { sourceId, status: "paused" as const };
   const ghid = source.config.ghid ?? source.config.wxid;
   if (!ghid) return { sourceId, status: "unconfigured" as const };
+  const window = await listWindow(sourceId, reason);
   const [run] = await sql<{ id: number }[]>`INSERT INTO fetch_runs (source_id, detail) VALUES (${sourceId}, ${sql.json({ reason, owner: await runOwner() })}) RETURNING id`;
   const firstCheck = !source.cursor?.lastCheckedAt;
   let created = 0;
+  let publicBodies = 0;
+  let listReceived = false;
   try {
-    // One paid list call per account per 10-minute window, whoever asks.
-    const window = `${reason === "schedule" ? "s" : "m"}:${Math.floor(Date.now() / 600_000)}`;
     const history = await mpHistory(ghid, { subject: sourceId, window });
+    listReceived = true;
     const posts = [...history.posts].sort((a, b) => b.post_time - a.post_time);
     let fetched = 0;
     for (const p of posts) {
@@ -74,14 +128,17 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
       if (known && !retryBody) continue;
       fetched += 1;
       // Without a body the post is listed anyway; analysis works from title and digest.
-      const { body, passing } = await fetchBody(p.url, sourceId, p.sn ?? p.url);
+      const direct = await readPublicMpBody(p);
+      shutdownSignal.signal.throwIfAborted();
+      if (direct) publicBodies += 1;
+      const { body, passing } = direct ? { body: direct, passing: null } : await fetchBody(p.url, sourceId, p.sn ?? p.url);
       if (known && !body?.content) {
         const retry = passing ? sql`jsonb_set(raw, '{dajiala,bodyRetry}', ${sql.json({ attempts: known.retry!.attempts + 1, error: passing })})` : sql`raw #- '{dajiala,bodyRetry}'`;
         await sql`UPDATE articles SET raw = ${retry} WHERE id = ${known.id}`;
         continue;
       }
       // Mode 1 bodies are light HTML (paragraphs and image tags).
-      const html = body?.content ? sanitizeBody(body.content, p.url) : null;
+      const html = direct?.html ?? (body?.content ? sanitizeBody(body.content, p.url) : null);
       const text = body?.content ? stripTags(body.content) : null;
       // 引用性配图口径（同 og:image 先例，2026-11-29 站长批准）：列表层给的文章封面优先，
       // 正文首图兜底。只作卡片封面，不代表正文可全文展示（公众号仍是 C 档版权口径）。
@@ -104,6 +161,7 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
         backfill: firstCheck ? "first-import" : null,
         raw: {
           dajiala: {
+            ...(direct ? { bodySource: "wechat" } : {}),
             position: p.position, sn: p.sn ?? null, original: p.original ?? null, itemShowType: p.item_show_type ?? null, cover: p.cover_url ?? null,
             ...(passing ? { bodyRetry: { attempts: 1, error: passing } } : {}),
           },
@@ -116,7 +174,8 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
     }
     const cursor = { ...(source.cursor ?? {}), lastCheckedAt: new Date().toISOString(), lastPostTime: posts[0]?.post_time ?? source.cursor?.lastPostTime ?? null, remainMoney: history.remainMoney };
     await sql.begin(async tx => {
-      const changed = await tx`UPDATE fetch_runs SET status = 'ok', finished_at = now(), found_count = ${posts.length}, new_count = ${created} WHERE id = ${run!.id} AND status = 'running'`;
+      const changed = await tx`UPDATE fetch_runs SET status = 'ok', finished_at = now(),
+        detail = detail || ${tx.json({ publicBodies, listReused: history.reused })}, found_count = ${posts.length}, new_count = ${created} WHERE id = ${run!.id} AND status = 'running'`;
       if (!changed.count) return;
       await tx`
         UPDATE sources SET last_fetch_at = now(), last_ok_at = now(), fail_count = 0, last_error = NULL, health = CASE WHEN enabled THEN 'ok' ELSE 'paused' END, cursor = ${tx.json(cursor as never)},
@@ -134,7 +193,9 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
     const kind = failureKind(error);
     const soft = kind === "budget" || kind === "outage";
     await sql.begin(async tx => {
-      const changed = await tx`UPDATE fetch_runs SET status = 'failed', finished_at = now(), new_count = ${created}, error = ${message} WHERE id = ${run!.id} AND status = 'running'`;
+      const changed = await tx`UPDATE fetch_runs SET status = 'failed', finished_at = now(), new_count = ${created},
+        detail = detail || ${tx.json(kind === "budget" && listReceived && reason === "schedule" ? { mpRetryWindow: window, publicBodies } : { publicBodies })},
+        error = ${message} WHERE id = ${run!.id} AND status = 'running'`;
       if (changed.count) await tx`
         UPDATE sources SET last_fetch_at = now(), last_error = ${message},
           fail_count = CASE WHEN ${soft} THEN fail_count ELSE fail_count + 1 END,

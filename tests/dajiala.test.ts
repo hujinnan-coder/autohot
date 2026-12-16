@@ -9,7 +9,9 @@ import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { mpArticle } from "@aihot/backend/providers/dajiala";
-import { checkMpAccount } from "@aihot/backend/sources/mp";
+import { getGlobalDispatcher, MockAgent, setGlobalDispatcher } from "undici";
+import { BudgetExceededError } from "@aihot/backend/providers/receipts";
+import { checkMpAccount, readPublicMpBody } from "@aihot/backend/sources/mp";
 
 const T = tag();
 const MP_SOURCE = `test-mp-${T}`;
@@ -114,5 +116,82 @@ test("the Dajiala key never follows a redirect to another origin; a same-origin 
     process.env.DAJIALA_BASE_URL = saved;
     await provider.close();
     await elsewhere.close();
+  }
+});
+
+test("WeChat public articles must match the post, preserve attribution and not spend a detail call", async () => {
+  const sourceId = `${MP_SOURCE}-public`;
+  const url = `https://mp.weixin.qq.com/s?__biz=public${T}&mid=123&idx=1&sn=example`;
+  const post = { position: 1, url, sn: `public-${T}`, title: "新车发布", digest: "摘要", post_time: Math.floor(Date.now() / 1000), item_show_type: 0 };
+  const text = "这是一篇正常发布的公开图文内容。".repeat(12);
+  const html = `<meta property="og:url" content="${url}"><meta name="author" content="作者"><h1 id="activity-name">新车发布</h1>
+    <span id="js_name">汽车资讯</span><div id="js_content"><p>${text}</p><script>bad()</script></div>`;
+  const previous = getGlobalDispatcher();
+  const reader = new MockAgent();
+  reader.disableNetConnect();
+  reader.enableNetConnect(/^127\.0\.0\.1:/);
+  const page = (body: string) => reader.get("https://mp.weixin.qq.com").intercept({ method: "GET", path: new URL(url).pathname + new URL(url).search }).reply(200, body);
+  setGlobalDispatcher(reader);
+  try {
+    for (const invalid of [html.replace("mid=123", "mid=456"), html.replace("新车发布", "其他新闻"),
+      html.replace("</p>", '</p><div class="promo"><img data-src="https://mmbiz.qpic.cn/figure"></div>'),
+      html.replace(text, "仅摘要"), html + '<div id="js_pay_area"></div>', "<title>请在微信客户端打开链接</title>"]) {
+      page(invalid);
+      assert.equal(await readPublicMpBody(post), null);
+    }
+    page(html.replace("</p>", '</p><img data-src="https://mmbiz.qpic.cn/cover">'));
+    const preview = await readPublicMpBody(post);
+    assert.ok(preview);
+    assert.ok(preview.content.includes(' src="https://mmbiz.qpic.cn/cover"'));
+    assert.ok(!preview.content.includes("bad()"));
+    await sql`INSERT INTO sources (id,name,kind,config,tier,participation_mode) VALUES
+      (${sourceId}, 'mp public', 'mp_account', ${sql.json({ ghid: sourceId })}, 'T2', 'editorial')`;
+    historyPosts = [post];
+    const before = bodyCalls;
+    page(html);
+    const result = await checkMpAccount(sourceId, "schedule");
+    assert.equal(result.created, 1);
+    assert.equal(bodyCalls, before);
+    const [stored] = await sql`SELECT author,body_text,body_status FROM articles WHERE source_id=${sourceId}`;
+    assert.deepEqual({ ...stored }, { author: "作者", body_text: text, body_status: "ok" });
+    reader.assertNoPendingInterceptors();
+  } finally {
+    historyPosts = null;
+    setGlobalDispatcher(previous);
+    await reader.close();
+  }
+});
+
+test("a budget retry across a ten-minute boundary reuses only the unfinished WeChat list", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const sourceId = `${MP_SOURCE}-resume`;
+  let lists = 0;
+  const saved = process.env.DAJIALA_BASE_URL;
+  const provider = await stub(async (_hit, req) => {
+    if (req.url.includes("post_history")) {
+      if (++lists === 1) await sql`UPDATE budgets SET per_minute=0 WHERE service='dajiala'`;
+      return { code: 0, data: [{ url: `${MP_URL}-resume`, sn: sourceId, title: "新车简报", post_time: Math.floor(Date.now()/1000) }] };
+    }
+    return { code: 0, content: "<p>付费兜底正文</p>" };
+  });
+  process.env.DAJIALA_BASE_URL = provider.url;
+  try {
+    await sql`INSERT INTO sources (id,name,kind,config,tier,participation_mode) VALUES
+      (${sourceId}, 'mp resume', 'mp_account', ${sql.json({ ghid: sourceId })}, 'T2', 'editorial')`;
+    await checkMpAccount(sourceId, "schedule").catch(error => { if (!(error instanceof BudgetExceededError)) throw error; });
+    assert.equal((await sql`SELECT id FROM articles WHERE source_id=${sourceId}`).length, 0);
+    await sql`UPDATE budgets SET per_minute=1000 WHERE service='dajiala'`;
+    t.mock.timers.tick(14 * 60_000);
+    const retry = await checkMpAccount(sourceId, "schedule");
+    assert.equal(retry.created, 1);
+    assert.equal(retry.reused, true);
+    assert.equal(lists, 1);
+    t.mock.timers.tick(12 * 3600_000);
+    assert.equal((await checkMpAccount(sourceId, "schedule")).status, "ok");
+    assert.equal(lists, 2);
+  } finally {
+    await sql`UPDATE budgets SET per_minute=1000 WHERE service='dajiala'`;
+    process.env.DAJIALA_BASE_URL = saved;
+    await provider.close();
   }
 });
