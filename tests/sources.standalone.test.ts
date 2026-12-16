@@ -602,3 +602,25 @@ test("generic detail metadata does not promote modified or unlabelled time eleme
   const published = await fetchDetail(site + "/date-published", detailSource, { date: true, title: false, summary: false });
   assert.equal(published.publishedAt?.toISOString(), "2020-02-15T00:00:00.000Z");
 });
+
+test("newspaper listings follow the issue directory and can have no matching original articles", async () => {
+  pages["/edition"] = () => '<base href="/issues/16/"><li><a href="one.htm">汽车报道</a><span>本报</span></li><li><a href="two.htm">汽车消息</a><span>转载</span></li>';
+  const rule = { url: site + "/edition", itemSelector: "li", itemFilterSelector: ":has(span:contains(本报))" };
+  assert.deepEqual((await fetchWebList(source(rule))).map(c => c.url), [site + "/issues/16/one.htm"]);
+  assert.deepEqual(await fetchWebList(source({ ...rule, titleIncludes: ["航运"] })), []);
+  assert.deepEqual(await fetchWebList(source({ ...rule, itemFilterSelector: ":has(em)" })), []);
+  assert.equal(fromHtml('<base href="https://elsewhere.test/"><a href="a">标题</a>', site, source({}))[0]?.url, site + "/a");
+});
+
+test("company index reads dated local files and skips syndicated and off-topic stories", async () => {
+  pages["/index.js"] = () => 'var PAGE_INDEX_MAP16=PAGE_INDEX_MAP = {"1":"mi4_sub_articles_20261216.js"}';
+  const item = { title: "汽车出口", miOrigin: "中国证券报", pub_date: "2026-12-16 08:12", url: site + "/report" };
+  pages["/mi4_sub_articles_20261216.js"] = () => "var MI4_PAGE_ARTICLE = " + JSON.stringify([item,
+    { ...item, miOrigin: "转载" }, { ...item, title: "航运" }, { ...item, external_link: "https://example.org" }]);
+  const rule = { url: site + "/index.js", adapter: "cs_company", titleIncludes: ["汽车"] };
+  assert.deepEqual(unsupportedConfig("web_list", rule), []);
+  const reports = await fetchWebList(source(rule));
+  assert.deepEqual(reports.map(c => [c.title, c.publishedAt?.toISOString()]), [["汽车出口", "2026-12-16T00:12:00.000Z"]]);
+  pages["/index.js"] = () => 'PAGE_INDEX_MAP = {"1":"../other.js"}';
+  await assert.rejects(fetchWebList(source(rule)), /invalid company news file/);
+});

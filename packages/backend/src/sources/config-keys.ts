@@ -12,7 +12,7 @@ const KEYS: Record<SourceRow["kind"], string[]> = {
   web_list: [
     ...COLLECTED, "url", "baseUrl", "parseMode", "htmlPath", "unwrapCdata", "uncompressedListing", "adapter", "cacheToleranceSeconds", "linksStartLine", "preserveUrlFragment",
     "itemSelector", "linkSelector", "titleSelector", "publishedAtSelector", "publishedAtRegex", "publishedAtUtcOffset", "publishedAtDayFirst", "publishedAtPageData",
-    "listSummarySelector", "listSummaryDropSelector", "maxListingIntervalMinutes",
+    "titleIncludes", "itemFilterSelector", "listSummarySelector", "listSummaryDropSelector", "maxListingIntervalMinutes",
   ],
   json_list: [
     ...COLLECTED, "url", "sectionIds", "mode", "method", "headers", "bodyJson", "jsonKey", "windowVar", "itemsPath", "itemsObjectValues",
@@ -48,7 +48,7 @@ const preserveRules = (value: unknown) => Array.isArray(value) && value.every((r
 
 const VALUES: Record<string, string[]> = {
   publisherRole: ["organization", "person"],
-  adapter: ["mimo_home"],
+  adapter: ["mimo_home", "cs_company"],
   parseMode: ["html", "markdown", "docusaurus_changelog", "markdown_changelog", "intercom_changelog"],
 };
 
@@ -71,6 +71,7 @@ export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string
     else if (key === "publisherRequiresDiscovery" && (typeof value !== "boolean"
       || value && (!Array.isArray(config.publisherUrlPrefixes) || config.publisherUrlPrefixes.length === 0))) out.push(key);
     else if (key === "publishedAfter" && !utcInstant(value)) out.push(key);
+    else if (key === "titleIncludes" && (!Array.isArray(value) || !value.length || !value.every(v => typeof v === "string" && v.trim()))) out.push(key);
     else if (key === "sectionIds" && (!Array.isArray(value) || !value.length || value.length > 20
       || !value.every(n => Number.isSafeInteger(n) && n > 0) || new Set(value).size !== value.length
       || !String(config.url).includes("{section}") || config.mode || config.bodyJson || config.method && config.method !== "GET")) out.push(key);

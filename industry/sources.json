@@ -44125,6 +44125,163 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "web-cs-company",
+      "name": "中国证券报·中证网",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.cs.com.cn/js/16/mi4_page_articles_guide.js",
+        "allowUrlPrefixes": [
+          "https://www.cs.com.cn/ssgs/01/"
+        ],
+        "adapter": "cs_company",
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "车市",
+          "车展",
+          "整车",
+          "乘用车",
+          "商用车",
+          "新车",
+          "车厂",
+          "车联",
+          "自动驾驶",
+          "智能驾驶",
+          "辅助驾驶",
+          "智驾收费",
+          "智驾分层",
+          "动力电池",
+          "充电桩",
+          "换电站",
+          "比亚迪",
+          "特斯拉",
+          "蔚来",
+          "小鹏",
+          "赛力斯",
+          "问界",
+          "吉利",
+          "上汽",
+          "广汽",
+          "长城汽车",
+          "长安汽车",
+          "宁德时代"
+        ],
+        "detail": {
+          "maxFetches": 5,
+          "summarySelector": ".cont_article section p:not(:empty)"
+        },
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-cnstock-paper",
+      "name": "上海证券报·电子报",
+      "kind": "web_list",
+      "config": {
+        "url": "https://paper.cnstock.com/",
+        "allowUrlPrefixes": [
+          "https://paper.cnstock.com/html/"
+        ],
+        "itemSelector": ".section:not(:has(h2:contains(信息披露))):not(:has(h2:contains(路演))) h3 a[href^=\"content_\"]:not(:contains(公告))",
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "车市",
+          "车展",
+          "整车",
+          "乘用车",
+          "商用车",
+          "新车",
+          "车厂",
+          "车联",
+          "自动驾驶",
+          "智能驾驶",
+          "辅助驾驶",
+          "智驾收费",
+          "智驾分层",
+          "动力电池",
+          "充电桩",
+          "换电站",
+          "比亚迪",
+          "特斯拉",
+          "蔚来",
+          "小鹏",
+          "赛力斯",
+          "问界",
+          "吉利",
+          "上汽",
+          "广汽",
+          "长城汽车",
+          "长安汽车",
+          "宁德时代"
+        ],
+        "publishedAtUtcOffset": "+08:00",
+        "detail": {
+          "maxFetches": 5,
+          "publishedAtRegex": "(20\\d\\d-\\d\\d-\\d\\d)",
+          "summarySelector": ".content_article > p:not(:empty):not(:contains(◎))"
+        },
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-stcn-auto",
+      "name": "证券时报网·汽车",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.stcn.com/article/list/cjqc.html",
+        "allowUrlPrefixes": [
+          "https://www.stcn.com/article/detail/"
+        ],
+        "itemSelector": "ul.infinite-list > li",
+        "itemFilterSelector": ":has(.info span:first-child:contains(证券时报))",
+        "linkSelector": ".tt a",
+        "listSummarySelector": ".text",
+        "publishedAtUtcOffset": "+08:00",
+        "detail": {
+          "maxFetches": 5,
+          "publishedAtSelector": ".detail-info > span:last-of-type"
+        },
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }

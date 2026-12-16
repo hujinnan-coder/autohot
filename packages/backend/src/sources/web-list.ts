@@ -168,10 +168,14 @@ export function fromHtml(html: string, base: string, source: SourceRow): Candida
   const listing = String(c.url ?? base).replace(JINA_PREFIX, "");
   // Sections of the listing page are posts only for sources that keep fragments as identity.
   const sectionsArePosts = c.preserveUrlFragment === true;
+  // Daily editions change directory with each issue. Only trust a same-origin document base.
+  const edition = absolute($("base[href]").first().attr("href"), base);
+  if (!c.baseUrl && edition && new URL(edition).origin === new URL(base).origin) base = edition;
   const itemSel: string | undefined = c.itemSelector;
   const nodes = itemSel ? $(itemSel).toArray() : $("a[href]").toArray();
   for (const node of nodes) {
     const el = $(node);
+    if (c.itemFilterSelector && !el.is(c.itemFilterSelector)) continue;
     const linkEl = c.linkSelector ? (el.is(c.linkSelector) ? el : el.find(c.linkSelector).first()) : el.is("a") ? el : el.find("a[href]").first();
     const url = absolute(linkEl.attr("href"), base);
     if (!url || seen.has(url) || !allowed(url, source)) continue;
@@ -419,22 +423,48 @@ async function fromMimoHome(html: string, base: string, source: SourceRow): Prom
   throw new FetchError("mimo_home: no Blog list in the homepage's chunks");
 }
 
+// 中证网按日切分公司要闻。只读索引里的同目录数据文件，不执行网页脚本。
+async function csCompany(guide: string, base: string): Promise<Candidate[]> {
+  const index = /PAGE_INDEX_MAP\s*=\s*(\{.*\})/.exec(guide);
+  if (!index) throw new FetchError("missing company news index");
+  const files = JSON.parse(index[1]!);
+  const out: Candidate[] = [];
+  for (const key of ["1", "2", "3"]) {
+    const name = files[key];
+    if (!name && key !== "1") break;
+    if (typeof name !== "string" || !/^mi4_sub_articles_\d{8}\.js$/.test(name)) throw new FetchError("invalid company news file");
+    const script = await fetchScript(new URL(name, base).href);
+    const data = /MI4_PAGE_ARTICLE\s*=\s*(\[.*\])/.exec(script);
+    if (!data) throw new FetchError("missing company news list");
+    for (const row of JSON.parse(data[1]!)) {
+      if (!["中国证券报", "中国证券报·中证网"].includes(row.miOrigin) || row.external_link) continue;
+      if (!row.title || !row.url) continue;
+      out.push({ title: row.title, url: row.url, ...readPublicationDate(row.pub_date, "+08:00") });
+    }
+  }
+  return out;
+}
+
 export async function fetchWebList(source: SourceRow): Promise<Candidate[]> {
   const { text: raw, viaJina, base } = await fetchListingText(source);
-  const mode = source.config.adapter === "mimo_home" ? "mimo_home" : source.config.parseMode ?? (viaJina ? "markdown" : "html");
+  const mode = source.config.adapter ?? source.config.parseMode ?? (viaJina ? "markdown" : "html");
   const htmlPath = source.config.htmlPath;
   let text = mode === "html" && typeof htmlPath === "string" ? htmlAtPath(raw, htmlPath) : raw;
   if (mode === "html" && source.config.unwrapCdata === true) text = text.replaceAll("<![CDATA[", "").replaceAll("]]>", "");
-  if (!viaJina) contentDocument(text);
+  if (!viaJina && mode !== "cs_company") contentDocument(text);
   let out: Candidate[];
-  if (mode === "mimo_home") out = await fromMimoHome(text, base, source);
+  if (mode === "cs_company") out = await csCompany(text, base);
+  else if (mode === "mimo_home") out = await fromMimoHome(text, base, source);
   else if (mode === "markdown") out = fromMarkdown(text, base, source);
   else if (mode === "docusaurus_changelog") out = fromDocusaurusChangelog(text, base, source);
   else if (mode === "markdown_changelog") out = fromMarkdownChangelog(text, base, source);
   else if (mode === "intercom_changelog") out = fromIntercomChangelog(text, base, source);
   else out = fromHtml(text, base, source);
+  // A populated section may have no in-house reporting this time.
+  if (!out.length && mode === "html" && source.config.itemFilterSelector && cheerio.load(text)(source.config.itemSelector).length) return [];
   if (out.length === 0) throw new FetchError(`no items matched (${mode})`);
-  return out;
+  const keywords: string[] | undefined = source.config.titleIncludes;
+  return keywords ? out.filter(item => keywords.some(word => item.title.includes(word))) : out;
 }
 
 export interface DetailNeed {
