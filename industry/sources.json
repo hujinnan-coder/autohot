@@ -45013,6 +45013,511 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "json-bsky-freep",
+      "name": "Detroit Free Press（Bluesky）",
+      "kind": "json_list",
+      "config": {
+        "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=did:plc:c7lzsq6djrsjglznmbrihch6&limit=100&filter=posts_no_replies",
+        "itemsPath": "feed",
+        "urlTemplate": "{raw:post.uri}",
+        "allowUrlPrefixes": [
+          "at://did:plc:c7lzsq6djrsjglznmbrihch6/app.bsky.feed.post/"
+        ],
+        "itemUrlPrefixRewrite": {
+          "from": "at://did:plc:c7lzsq6djrsjglznmbrihch6/app.bsky.feed.post/",
+          "to": "https://bsky.app/profile/did:plc:c7lzsq6djrsjglznmbrihch6/post/"
+        },
+        "titlePaths": [
+          "post.record.embed.external.title",
+          "post.record.text",
+          "post.record.embed.images.0.alt"
+        ],
+        "summaryPaths": [
+          "post.record.text",
+          "post.record.embed.external.description",
+          "post.record.embed.images.0.alt"
+        ],
+        "authorPaths": [
+          "post.author.displayName",
+          "post.author.handle"
+        ],
+        "publishedAtPath": "post.record.createdAt",
+        "sortByPublishedAt": true,
+        "titleIncludes": [
+          "automaker",
+          "auto industry",
+          "automotive",
+          "auto trend",
+          "auto show",
+          "autoworker",
+          "auto worker",
+          "auto plant",
+          "auto sales",
+          "auto supplier",
+          "auto parts",
+          "auto tariff",
+          "auto loan",
+          "dealership",
+          "new car",
+          "used car",
+          "electric car",
+          "car sales",
+          "car deals",
+          "car maker",
+          "carmaker",
+          "vehicle",
+          "electric truck",
+          "pickup truck",
+          "self-driving",
+          "driverless",
+          "autonomous",
+          "battery",
+          "charging",
+          " EV ",
+          " EVs",
+          "UAW",
+          "NHTSA",
+          "Ford Motor",
+          "Ford CEO",
+          "Ford plant",
+          "Ford F-",
+          "Ford recalls",
+          "Ford Mustang",
+          "GM ",
+          "General Motors",
+          "Stellantis",
+          "Chrysler",
+          "Jeep ",
+          "Dodge ",
+          "Cadillac",
+          "Chevy",
+          "Chevrolet",
+          "Buick",
+          "Ram 1",
+          "Tesla",
+          "Rivian",
+          "Waymo",
+          "robotaxi",
+          "Toyota",
+          "Honda",
+          "Nissan",
+          "Hyundai",
+          "Volkswagen",
+          "Porsche",
+          "Volvo",
+          "Mercedes",
+          "BMW",
+          "BYD",
+          "Audi ",
+          "Mazda",
+          "Subaru",
+          "Lucid Motors",
+          "Kia ",
+          "Lexus",
+          "Maserati",
+          "EV sales",
+          "EV tax",
+          "Detroit Three",
+          "Big Three",
+          "Ford and GM",
+          "Ford,",
+          "Ford plans",
+          "auto workers",
+          "automobile",
+          "cars sold",
+          "car ban",
+          "driver assistance",
+          "Cruise LLC",
+          "GM’s",
+          "GM's"
+        ],
+        "publishedAfter": "2026-12-09T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "isolated",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "外文",
+        "Bluesky"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "json-bsky-detroitnews",
+      "name": "The Detroit News（Bluesky）",
+      "kind": "json_list",
+      "config": {
+        "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=did:plc:ax7hyxuychp2tqbauseifsgl&limit=100&filter=posts_no_replies",
+        "itemsPath": "feed",
+        "urlTemplate": "{raw:post.uri}",
+        "allowUrlPrefixes": [
+          "at://did:plc:ax7hyxuychp2tqbauseifsgl/app.bsky.feed.post/"
+        ],
+        "itemUrlPrefixRewrite": {
+          "from": "at://did:plc:ax7hyxuychp2tqbauseifsgl/app.bsky.feed.post/",
+          "to": "https://bsky.app/profile/did:plc:ax7hyxuychp2tqbauseifsgl/post/"
+        },
+        "titlePaths": [
+          "post.record.embed.external.title",
+          "post.record.text",
+          "post.record.embed.images.0.alt"
+        ],
+        "summaryPaths": [
+          "post.record.text",
+          "post.record.embed.external.description",
+          "post.record.embed.images.0.alt"
+        ],
+        "authorPaths": [
+          "post.author.displayName",
+          "post.author.handle"
+        ],
+        "publishedAtPath": "post.record.createdAt",
+        "sortByPublishedAt": true,
+        "titleIncludes": [
+          "automaker",
+          "auto industry",
+          "automotive",
+          "auto trend",
+          "auto show",
+          "autoworker",
+          "auto worker",
+          "auto plant",
+          "auto sales",
+          "auto supplier",
+          "auto parts",
+          "auto tariff",
+          "auto loan",
+          "dealership",
+          "new car",
+          "used car",
+          "electric car",
+          "car sales",
+          "car deals",
+          "car maker",
+          "carmaker",
+          "vehicle",
+          "electric truck",
+          "pickup truck",
+          "self-driving",
+          "driverless",
+          "autonomous",
+          "battery",
+          "charging",
+          " EV ",
+          " EVs",
+          "UAW",
+          "NHTSA",
+          "Ford Motor",
+          "Ford CEO",
+          "Ford plant",
+          "Ford F-",
+          "Ford recalls",
+          "Ford Mustang",
+          "GM ",
+          "General Motors",
+          "Stellantis",
+          "Chrysler",
+          "Jeep ",
+          "Dodge ",
+          "Cadillac",
+          "Chevy",
+          "Chevrolet",
+          "Buick",
+          "Ram 1",
+          "Tesla",
+          "Rivian",
+          "Waymo",
+          "robotaxi",
+          "Toyota",
+          "Honda",
+          "Nissan",
+          "Hyundai",
+          "Volkswagen",
+          "Porsche",
+          "Volvo",
+          "Mercedes",
+          "BMW",
+          "BYD",
+          "Audi ",
+          "Mazda",
+          "Subaru",
+          "Lucid Motors",
+          "Kia ",
+          "Lexus",
+          "Maserati",
+          "EV sales",
+          "EV tax",
+          "Detroit Three",
+          "Big Three",
+          "Ford and GM",
+          "Ford,",
+          "Ford plans",
+          "auto workers",
+          "automobile",
+          "cars sold",
+          "car ban",
+          "driver assistance",
+          "Cruise LLC",
+          "GM’s",
+          "GM's"
+        ],
+        "publishedAfter": "2026-12-09T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "isolated",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "外文",
+        "Bluesky"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "json-bsky-electricfelix",
+      "name": "Felix Hamer（Bluesky）",
+      "kind": "json_list",
+      "config": {
+        "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=did:plc:xf53ujprnmfktaxb77fztor6&limit=100&filter=posts_no_replies",
+        "itemsPath": "feed",
+        "urlTemplate": "{raw:post.uri}",
+        "allowUrlPrefixes": [
+          "at://did:plc:xf53ujprnmfktaxb77fztor6/app.bsky.feed.post/"
+        ],
+        "itemUrlPrefixRewrite": {
+          "from": "at://did:plc:xf53ujprnmfktaxb77fztor6/app.bsky.feed.post/",
+          "to": "https://bsky.app/profile/did:plc:xf53ujprnmfktaxb77fztor6/post/"
+        },
+        "titlePaths": [
+          "post.record.embed.external.title",
+          "post.record.text",
+          "post.record.embed.images.0.alt"
+        ],
+        "summaryPaths": [
+          "post.record.text",
+          "post.record.embed.external.description",
+          "post.record.embed.images.0.alt"
+        ],
+        "authorPaths": [
+          "post.author.displayName",
+          "post.author.handle"
+        ],
+        "publishedAtPath": "post.record.createdAt",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-09T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "isolated",
+      "interval_minutes": 60,
+      "tags": [
+        "个人",
+        "外文",
+        "Bluesky"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "json-bsky-realdanodowd",
+      "name": "Dan O'Dowd（Bluesky）",
+      "kind": "json_list",
+      "config": {
+        "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=did:plc:kwcvfly5uzxk7g7o6y2kh6ak&limit=100&filter=posts_no_replies",
+        "itemsPath": "feed",
+        "urlTemplate": "{raw:post.uri}",
+        "allowUrlPrefixes": [
+          "at://did:plc:kwcvfly5uzxk7g7o6y2kh6ak/app.bsky.feed.post/"
+        ],
+        "itemUrlPrefixRewrite": {
+          "from": "at://did:plc:kwcvfly5uzxk7g7o6y2kh6ak/app.bsky.feed.post/",
+          "to": "https://bsky.app/profile/did:plc:kwcvfly5uzxk7g7o6y2kh6ak/post/"
+        },
+        "titlePaths": [
+          "post.record.embed.external.title",
+          "post.record.text",
+          "post.record.embed.images.0.alt"
+        ],
+        "summaryPaths": [
+          "post.record.text",
+          "post.record.embed.external.description",
+          "post.record.embed.images.0.alt"
+        ],
+        "authorPaths": [
+          "post.author.displayName",
+          "post.author.handle"
+        ],
+        "publishedAtPath": "post.record.createdAt",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-09T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "isolated",
+      "interval_minutes": 60,
+      "tags": [
+        "个人",
+        "外文",
+        "Bluesky"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "json-bsky-alanisnking",
+      "name": "Alanis King（Bluesky）",
+      "kind": "json_list",
+      "config": {
+        "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=did:plc:fch5y3vmi6ls5ce2qpjnpb5r&limit=100&filter=posts_no_replies",
+        "itemsPath": "feed",
+        "urlTemplate": "{raw:post.uri}",
+        "allowUrlPrefixes": [
+          "at://did:plc:fch5y3vmi6ls5ce2qpjnpb5r/app.bsky.feed.post/"
+        ],
+        "itemUrlPrefixRewrite": {
+          "from": "at://did:plc:fch5y3vmi6ls5ce2qpjnpb5r/app.bsky.feed.post/",
+          "to": "https://bsky.app/profile/did:plc:fch5y3vmi6ls5ce2qpjnpb5r/post/"
+        },
+        "titlePaths": [
+          "post.record.embed.external.title",
+          "post.record.text",
+          "post.record.embed.images.0.alt"
+        ],
+        "summaryPaths": [
+          "post.record.text",
+          "post.record.embed.external.description",
+          "post.record.embed.images.0.alt"
+        ],
+        "authorPaths": [
+          "post.author.displayName",
+          "post.author.handle"
+        ],
+        "publishedAtPath": "post.record.createdAt",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-09T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "isolated",
+      "interval_minutes": 60,
+      "tags": [
+        "个人",
+        "外文",
+        "Bluesky"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "json-bsky-davidzipper",
+      "name": "David Zipper（Bluesky）",
+      "kind": "json_list",
+      "config": {
+        "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=did:plc:pchnq7klmm3ejqduuqaqrsd6&limit=100&filter=posts_no_replies",
+        "itemsPath": "feed",
+        "urlTemplate": "{raw:post.uri}",
+        "allowUrlPrefixes": [
+          "at://did:plc:pchnq7klmm3ejqduuqaqrsd6/app.bsky.feed.post/"
+        ],
+        "itemUrlPrefixRewrite": {
+          "from": "at://did:plc:pchnq7klmm3ejqduuqaqrsd6/app.bsky.feed.post/",
+          "to": "https://bsky.app/profile/did:plc:pchnq7klmm3ejqduuqaqrsd6/post/"
+        },
+        "titlePaths": [
+          "post.record.embed.external.title",
+          "post.record.text",
+          "post.record.embed.images.0.alt"
+        ],
+        "summaryPaths": [
+          "post.record.text",
+          "post.record.embed.external.description",
+          "post.record.embed.images.0.alt"
+        ],
+        "authorPaths": [
+          "post.author.displayName",
+          "post.author.handle"
+        ],
+        "publishedAtPath": "post.record.createdAt",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-09T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "isolated",
+      "interval_minutes": 60,
+      "tags": [
+        "个人",
+        "外文",
+        "Bluesky"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "json-bsky-sokane1",
+      "name": "Sean O'Kane（Bluesky）",
+      "kind": "json_list",
+      "config": {
+        "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=did:plc:4jphg72g3zncjlbpvvagqvbs&limit=100&filter=posts_no_replies",
+        "itemsPath": "feed",
+        "urlTemplate": "{raw:post.uri}",
+        "allowUrlPrefixes": [
+          "at://did:plc:4jphg72g3zncjlbpvvagqvbs/app.bsky.feed.post/"
+        ],
+        "itemUrlPrefixRewrite": {
+          "from": "at://did:plc:4jphg72g3zncjlbpvvagqvbs/app.bsky.feed.post/",
+          "to": "https://bsky.app/profile/did:plc:4jphg72g3zncjlbpvvagqvbs/post/"
+        },
+        "titlePaths": [
+          "post.record.embed.external.title",
+          "post.record.text",
+          "post.record.embed.images.0.alt"
+        ],
+        "summaryPaths": [
+          "post.record.text",
+          "post.record.embed.external.description",
+          "post.record.embed.images.0.alt"
+        ],
+        "authorPaths": [
+          "post.author.displayName",
+          "post.author.handle"
+        ],
+        "publishedAtPath": "post.record.createdAt",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-09T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "isolated",
+      "interval_minutes": 60,
+      "tags": [
+        "个人",
+        "外文",
+        "Bluesky"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }

@@ -31,6 +31,8 @@ const tweet = (p: { id: bigint; handle: string }) => ({
 let failNext = false;
 let failPage2 = 0;
 const queries: string[] = [];
+const repostHandle = `rt${T}`;
+const repostId = (BigInt(Date.now()) - 1288834974657n) << 22n;
 const socialdata = await stub((_hit, req) => {
   const q = new URL(req.url, "http://stub").searchParams.get("query") ?? "";
   queries.push(q);
@@ -40,6 +42,12 @@ const socialdata = await stub((_hit, req) => {
   }
   const handles = new Set([...q.matchAll(/from:(\w+)/g)].map((m) => m[1]!.toLowerCase()));
   const since = BigInt(/since_id:(\d+)/.exec(q)?.[1] ?? "0");
+  if (handles.has(repostHandle.toLowerCase())) {
+    const post = (id: bigint) => tweet({ id, handle: repostHandle });
+    return { tweets: since ? [post(repostId + 1n)] : [repostId - 1n, repostId].map(id => ({
+      ...post(id), retweeted_status: tweet({ id: id - 100n, handle: "other" }),
+    })) };
+  }
   // Two posts a page; `cursor` is the page number.
   const page = Number(new URL(req.url, "http://stub").searchParams.get("cursor") ?? 0);
   if (page === 1 && failPage2 > 0) {
@@ -212,6 +220,21 @@ test("due accounts are scheduled by shard, not one by one", async () => {
   assert.ok(IDS.every((id) => jobs.some((j) => j.data.sourceIds?.includes(id))), "all its accounts are read together");
 });
 
+
+test("a repost-only first page joins shared incremental search and still collects the next original", async () => {
+  const id = `test-xs-${repostHandle}`;
+  await sql`INSERT INTO sources (id, name, kind, config, tier, participation_mode)
+    VALUES (${id}, ${repostHandle}, 'x_search', ${sql.json({ query: `from:${repostHandle} -filter:replies` })}, 'T2', 'editorial')`;
+  const first = await collectSource(id);
+  assert.equal(first.status, "ok");
+  assert.equal(first.found, 0);
+  assert.equal((await cursorOf(id)).lastTweetId, String(repostId));
+  const next = await collectXShard(`editorial:reposts-${T}`, [id]);
+  assert.ok(queries.at(-1)?.endsWith(`since_id:${repostId}`));
+  assert.equal(next.created, 1);
+  assert.equal((await cursorOf(id)).lastTweetId, String(repostId + 1n));
+  assert.equal((await sql`SELECT id FROM articles WHERE source_id = ${id}`).length, 1);
+});
 
 test("verified publishers include self-thread announcements in both single and shared searches", async () => {
   await sql`UPDATE sources SET config = config || '{"publisherRole":"organization"}'::jsonb,

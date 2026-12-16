@@ -334,7 +334,10 @@ export async function readXSearch(base: string, opts: { lastId: string | null; b
 
   const seen = new Set<string>();
   const tweets = all.filter((t) => !t.retweeted_status && !seen.has(t.id_str) && !!seen.add(t.id_str));
-  const maxId = tweets.reduce<string | null>((m, t) => (m === null || BigInt(t.id_str) > BigInt(m) ? t.id_str : m), lastId);
+  // A first page of only reposts still covers those IDs. Use the wrapper's ID, never the
+  // older embedded original, so the account can join a shard without importing reposts.
+  const covered = !lastId && !tweets.length && opts.type !== "Top" ? all : tweets;
+  const maxId = covered.reduce<string | null>((m, t) => (m === null || BigInt(t.id_str) > BigInt(m) ? t.id_str : m), lastId);
   return { tweets, receiptIds: [...receiptIds], lastId: maxId, backlog, pages, truncated, backlogPages, dropped };
 }
 
