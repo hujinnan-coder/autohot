@@ -256,6 +256,26 @@ test("document theme classes do not remove the article's plain text paragraphs",
   assert.doesNotMatch(body.text, /HIDDEN_CONTENT|SIDEBAR_CONTENT/);
 });
 
+test("a dated brief with a matching publisher description keeps its own text and publication time", () => {
+  const brief = "早间快讯 新一轮试点今天开始。首批参与者将分两组完成试用，意见汇总后统一公布。";
+  const read = (text: string, description: string, date = "2026-12-15 13:51", title = "试点启动") => readable(
+    `<html><head><title>试点启动 - 本地新闻</title><meta name="description" content="${description}"></head>
+    <body><nav>登录 | 首页 | 联系我们</nav><header><h1>${title}</h1><div class="byline">${date}</div></header>
+    <article><div><p>${text}</p></div></article><aside>热新闻</aside></body></html>`,
+    "https://publisher.example/brief", { publishedAtSelector: ".byline" });
+  const result = read(brief, brief);
+  assert.equal(result?.text, brief);
+  assert.equal(result.publicationTime, "2026-12-15T05:51:00.000Z");
+  const longer = brief + "志愿者可以在服务站提交书面反馈，工作组将在每周五汇总数据并发布下一步安排。".repeat(3);
+  assert.equal(read(longer, longer.slice(0, 100) + "...")?.text, longer);
+  assert.equal(read(brief, "网站首页"), null);
+  assert.equal(read(brief, brief, "日期待定"), null);
+  assert.equal(read(brief, brief, undefined, "其他新闻"), null);
+  assert.equal(read(brief + "延伸阅读", brief), null);
+  assert.equal(read(brief, brief.slice(0, 12) + "..."), null);
+  assert.equal(read(longer + "...", longer.slice(0, 100) + "..."), null);
+});
+
 test("navigation and browser upgrade banners stay out of the extracted body", () => {
   const introduction = "记者沿相同路线完成了三轮测试，记录了车辆在连续弯道和碎石路面的表现。".repeat(8);
   const article = `<article><h1>试驾实录</h1><p>${introduction}</p><p>新款车型的报价也在当天公开。</p></article>`;

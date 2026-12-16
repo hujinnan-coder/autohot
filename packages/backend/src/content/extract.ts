@@ -767,14 +767,36 @@ function dropLayoutClasses(document: Doc) {
   }
 }
 
+/**
+ * Short bulletins can be the whole article. Check the extracted prose against the publisher's
+ * description, never Readability's generated excerpt. Some descriptions stop at 100 characters
+ * and an ellipsis. A short teaser, link list or a truncated body still needs the normal fallback.
+ */
+function confirmedBrief(text: string, html: string, description: string | null | undefined): boolean {
+  if (!description || !/[。！？.!?]$/u.test(text) || /(?:\.{2,}|…)$/.test(text) || /<a\b/i.test(html)) return false;
+  const compact = (s: string) => s.replace(/\s+/g, "");
+  const prose = compact(text);
+  const summary = collapsed(description);
+  if (compact(summary) === prose) return true;
+  const prefix = summary.replace(/(?:\.{3}|…)$/, "");
+  return prefix !== summary && prefix.length >= 100 && /[。！？.!?]/u.test(prefix) && prose.startsWith(compact(prefix));
+}
+
 /** readable() on a page already parsed and checked (contentDocument). Readability changes the document. */
 export function readableDocument(document: Doc, url: string, rules: PageRules = {}): ExtractedBody | null {
   if (isVideoPageUrl(url)) return null;
   let date = pagePublicationDate(document, rules.utcOffset);
   // A short-lived listing can drop a link before its turn in the detail budget.
-  if (!date.publishedAt && rules.publishedAtSelector) {
+  let briefDescription: string | null | undefined;
+  if (rules.publishedAtSelector) {
     const el = document.querySelector(rules.publishedAtSelector);
-    date = readPublicationDate(el?.getAttribute("datetime") ?? el?.getAttribute("content") ?? el?.textContent, rules.utcOffset);
+    const byline = readPublicationDate(el?.getAttribute("datetime") ?? el?.getAttribute("content") ?? el?.textContent, rules.utcOffset);
+    if (!date.publishedAt) date = byline;
+    const headline = collapsed(document.querySelector("h1")?.textContent);
+    if (byline.publishedAt && byline.publishedAt.getTime() === date.publishedAt?.getTime()
+        && headline && collapsed(document.title).includes(headline)) {
+      briefDescription = document.head?.querySelector('meta[name="description"]')?.getAttribute("content");
+    }
   }
   const declared = declaredCover(document, url);
   try {
@@ -805,7 +827,7 @@ export function readableDocument(document: Doc, url: string, rules: PageRules = 
   if (!article?.content) return null;
   const clean = trimTrailingChrome(sanitizeBody(withoutScreenReaderLinkText(article.content), url));
   const text = stripTags(clean);
-  if (text.length < MIN_BODY_CHARS) return null;
+  if (text.length < MIN_BODY_CHARS && !confirmedBrief(text, clean, briefDescription)) return null;
   try { assertPageContent(article.title ?? "", text); }
   catch (error) {
     if (error instanceof UnavailablePageError) return null;

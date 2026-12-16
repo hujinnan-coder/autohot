@@ -4074,13 +4074,13 @@
         "itemSelector": ".news_list",
         "linkSelector": ".news_text h1 a",
         "titleSelector": ".news_text h1 a",
+        "publishedAtSelector": ".news_text > span",
         "allowUrlPrefixes": [
           "https://www.sinotruk.com/sinotruk/"
         ],
         "detail": {
           "maxFetches": 10,
-          "publishedAtRegex": "(20\\d{2}-\\d{2}-\\d{2})",
-          "publishedAtAuthoritative": true
+          "publishedAtSelector": "meta[name=\"PubDate\"]"
         },
         "_aihot": {
           "initialBackfillLimit": 10
