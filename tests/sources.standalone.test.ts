@@ -429,6 +429,24 @@ test("a Chinese closing sentence about a reprint or a copyright is the article's
   );
 });
 
+test("news digests are dropped at listing admission while single events stay", () => {
+  const source = { config: { ingestNoiseFilter: { keepIfMatches: ["沃尔沃"] } } };
+  const drop = (title: string) => noiseFiltered({ title, url: "https://example.org/a" }, source);
+  for (const title of [
+    "【国际快讯】曝沃尔沃汽车与吉利洽谈工厂相关交易；欧洲议会表决弱化2035年汽车减排目标；斯凯孚出售汽车密封件业务",
+    "汽车早报｜奔驰辟谣召回短信 广汽公布月销量", "车企发布财报；新车亮相丨汽车早参",
+    "新闻早班车 | 客车交付 | 新品牌上市", "【行业政策】一周要闻回顾-20261214",
+    "IT早报 1205：消息甲；消息乙", "2026广州车展重点新车盘点——自主品牌篇",
+    "12月重点上市新车汇总 问界新M7/领克900L领衔", "【汽车新闻综述】多家车企发布新动向",
+    "吉利银河M8、新款岚图泰山上市｜一周车闻", "新能源汽车周报（11月第三周）",
+  ]) assert.equal(drop(title), true, title);
+  for (const title of [
+    "【快讯】领克900L上市", "【国际快讯】沃尔沃确认与吉利洽谈工厂交易",
+    "沃尔沃发布会要点汇总", "单车配置盘点", "车展速递丨新车上市", "上市一周年回顾",
+    "时代周报：车企回应传闻", "产销数据：销量增长；出口创新高；库存下降",
+  ]) assert.equal(drop(title), false, title);
+});
+
 test("noise words match whatever their case", () => {
   // 笔记本 is noise, but the lower-case exemption agent keeps a post about an Agent product.
   const source = { config: { ingestNoiseFilter: { dropMarkers: ["笔记本", "iphone"], keepIfMatches: ["agent"] } } } as never;

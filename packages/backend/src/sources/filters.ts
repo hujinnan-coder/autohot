@@ -1,4 +1,5 @@
 // Source-list admission rules shared by collection and the administrator's preview.
+import { isNewsRoundup } from "@aihot/industry/roundups";
 import { FUTURE_TOLERANCE_MS } from "../content/materials.ts";
 import type { Candidate, SourceRow } from "./types.ts";
 import { allowed } from "./web-list.ts";
@@ -18,6 +19,7 @@ export interface NoiseFilterSource {
 }
 
 export function noiseFiltered(c: Candidate, source: NoiseFilterSource): boolean {
+  if (isNewsRoundup(c.title)) return true;
   const f = source.config.ingestNoiseFilter;
   const cats: string[] = c.categories ?? [];
   if (source.config.denyCategories?.some((d: string) => cats.includes(d))) return true;
