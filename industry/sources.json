@@ -44862,6 +44862,157 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "json-bsky-reuters",
+      "name": "路透社（Bluesky）",
+      "kind": "json_list",
+      "config": {
+        "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=did:plc:jbvnehrrdqoulco4rf5gxg5r&limit=100&filter=posts_no_replies",
+        "itemsPath": "feed",
+        "urlTemplate": "{raw:post.record.embed.external.uri}",
+        "allowUrlPrefixes": [
+          "https://reut.rs/",
+          "https://www.reuters.com/"
+        ],
+        "titlePaths": [
+          "post.record.embed.external.title"
+        ],
+        "summaryPaths": [
+          "post.record.embed.external.description"
+        ],
+        "publishedAtPath": "post.record.createdAt",
+        "sortByPublishedAt": true,
+        "titleIncludes": [
+          "automaker",
+          "auto maker",
+          "car maker",
+          "carmaker",
+          "automotive",
+          "auto industr",
+          "auto tariff",
+          "auto sector",
+          "auto supplier",
+          "auto sales",
+          "car sales",
+          "auto parts",
+          "car industr",
+          "electric car",
+          "electric truck",
+          "vehicle",
+          "robotaxi",
+          "self-driving",
+          "autonomous driving",
+          "driverless",
+          " EV ",
+          " EVs",
+          " EV,",
+          "EV battery",
+          " EV-",
+          "Tesla",
+          "BYD",
+          "Xpeng",
+          "Nio Inc",
+          "Li Auto",
+          "Geely",
+          "SAIC Motor",
+          "Great Wall Motor",
+          "Volkswagen",
+          " VW ",
+          "Mercedes-Benz",
+          "BMW",
+          "Renault",
+          "Volvo",
+          "Toyota",
+          "Nissan",
+          "Honda Motor",
+          "Ford Motor",
+          "Ford recalls",
+          "Hyundai Motor",
+          "General Motors",
+          "Stellantis",
+          "Porsche",
+          "Rivian",
+          "Waymo",
+          "CATL",
+          " SUV",
+          "Jeep ",
+          "Chery Auto",
+          " Audi ",
+          " GM ",
+          "Mercedes Benz",
+          "Mercedes’",
+          "Auto exports",
+          "car exports",
+          "EV sales",
+          "Auto production",
+          "motor show",
+          "hybrid cars",
+          "self driving",
+          "auto plant",
+          "car factory",
+          "electric vans",
+          "truck maker",
+          "electric pickup",
+          "EV maker",
+          "VW Group",
+          "VW's",
+          "VW’s",
+          "Audi AG",
+          "Audi Q",
+          "Audi e-tron",
+          "Audi CEO",
+          "Audi plant"
+        ],
+        "publishedAfter": "2026-12-14T16:30:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": [
+        "媒体",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "json-bsky-ane",
+      "name": "Automotive News Europe（Bluesky）",
+      "kind": "json_list",
+      "config": {
+        "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=did:plc:v3rvqtivcdhd3qwivvngnj32&limit=100&filter=posts_no_replies",
+        "itemsPath": "feed",
+        "urlTemplate": "{raw:post.record.embed.external.uri}",
+        "allowUrlPrefixes": [
+          "https://www.autonews.com/",
+          "https://europe.autonews.com/"
+        ],
+        "titlePaths": [
+          "post.record.embed.external.title"
+        ],
+        "summaryPaths": [
+          "post.record.text"
+        ],
+        "publishedAtPath": "post.record.createdAt",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-14T16:30:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
