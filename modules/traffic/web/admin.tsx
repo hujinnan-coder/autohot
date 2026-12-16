@@ -1,20 +1,22 @@
 // 流量：读者从哪里来、读了什么、用什么读。数字来自页面自己的上报（web/tracker.js），只算浏览器里的阅读。
 import { useEffect, useState, type ReactNode } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useNavigate, useRevalidator, useSearchParams } from "react-router";
 import { SITE } from "@aihot/site";
 import { addDays, beijingDate, isValidDate } from "@aihot/contracts/time";
 import { adminPageGet, GRAY_HEADERS } from "@aihot/web/lib/admin.server";
 import { num, pct } from "@aihot/web/features/admin/format";
 import { AdminPage, Button, Card, Empty, FilterChips, Stat } from "@aihot/web/features/admin/ui";
-import type { TrafficApi, TrafficAudience, TrafficOverview, TrafficPages, TrafficSources, TrafficStatus } from "../types.ts";
+import type { TrafficApi, TrafficAudience, TrafficBrowsers, TrafficOverview, TrafficPages, TrafficSources, TrafficStatus } from "../types.ts";
 import { ApiPanel, AudiencePanel, PagesPanel, RankList, SourcesPanel, StatusCard } from "./panels.tsx";
 import { Bars, Delta } from "./charts.tsx";
+import { BrowserPanel } from "./browsers.tsx";
 import { ChinaMap } from "./china-map.tsx";
 import { clock, dayLabel, minute } from "./show.ts";
 
 const RANGES = [7, 30, 90] as const;
-type Range = (typeof RANGES)[number];
-const TABS = [["overview", "总览"], ["pages", "页面"], ["sources", "来源"], ["audience", "受众"], ["api", "接口"]] as const;
+const BROWSER_RANGES = [1, ...RANGES] as const;
+type Range = (typeof BROWSER_RANGES)[number];
+const TABS = [["overview", "总览"], ["pages", "页面"], ["sources", "来源"], ["audience", "受众"], ["browsers", "浏览器"], ["api", "接口"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 interface Data {
@@ -23,35 +25,37 @@ interface Data {
   date: string;
   page: string | null;
   today: string;
-  overview: TrafficOverview;
+  overview: TrafficOverview | null;
   status: TrafficStatus;
   pages: TrafficPages | null;
   sources: TrafficSources | null;
   audience: TrafficAudience | null;
+  browsers: TrafficBrowsers | null;
   api: TrafficApi | null;
 }
 
 export async function loader({ request }: { request: Request }) {
   const sp = new URL(request.url).searchParams;
-  const range = RANGES.find((r) => String(r) === sp.get("range")) ?? 7;
   const tab = TABS.find(([key]) => key === sp.get("tab"))?.[0] ?? "overview";
+  const range = (tab === "browsers" ? BROWSER_RANGES : RANGES).find((r) => String(r) === sp.get("range")) ?? 7;
   const today = beijingDate(new Date());
   const asked = sp.get("date") ?? "";
   const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && isValidDate(asked) ? asked : today;
   const wanted = sp.get("page") ?? "";
   const page = tab === "pages" && wanted.startsWith("/") && wanted.length <= 200 ? wanted : null;
-  // The overview shows today's own most read pages and where today's visits came from; the other tabs read the day asked for.
+  // The overview also shows today’s most read pages and where today’s visits came from.
   const day = tab === "overview" ? today : tab === "pages" || tab === "sources" ? date : null;
   const read = <T,>(path: string) => adminPageGet<T>(request, path);
-  const [overview, status, pages, sources, audience, api] = await Promise.all([
-    read<TrafficOverview>(`/api/admin/traffic/overview?days=${range}`),
+  const [overview, status, pages, sources, audience, browsers, api] = await Promise.all([
+    tab === "browsers" ? null : read<TrafficOverview>(`/api/admin/traffic/overview?days=${range}`),
     read<TrafficStatus>("/api/admin/traffic/status"),
     day ? read<TrafficPages>(`/api/admin/traffic/pages?date=${day}${page ? `&page=${encodeURIComponent(page)}` : ""}`) : Promise.resolve(null),
     day ? read<TrafficSources>(`/api/admin/traffic/sources?date=${day}`) : Promise.resolve(null),
     tab === "audience" ? read<TrafficAudience>(`/api/admin/traffic/audience?date=${date}`) : Promise.resolve(null),
+    tab === "browsers" ? read<TrafficBrowsers>(`/api/admin/traffic/browsers?days=${range}`) : null,
     tab === "api" ? read<TrafficApi>(`/api/admin/traffic/api?days=${range}`) : Promise.resolve(null),
   ]);
-  return Response.json({ tab, range, date, page, today, overview, status, pages, sources, audience, api }, { headers: GRAY_HEADERS });
+  return Response.json({ tab, range, date, page, today, overview, status, pages, sources, audience, browsers, api }, { headers: GRAY_HEADERS });
 }
 
 export const headers = () => GRAY_HEADERS;
@@ -59,12 +63,14 @@ export const headers = () => GRAY_HEADERS;
 export const meta = () => [{ title: `流量 · ${SITE.name} 后台` }, { name: "robots", content: "noindex, nofollow" }];
 
 /** The overview read again every half minute while the page is in front of the reader: the figures and charts follow. */
-function useLive(initial: TrafficOverview, range: Range) {
+function useLive(initial: TrafficOverview | null, range: Range) {
+  const { revalidate, state } = useRevalidator();
   const [live, setLive] = useState(initial);
   useEffect(() => setLive(initial), [initial]);
   useEffect(() => {
     const read = async () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || state !== "idle") return;
+      if (!initial) return revalidate();
       try {
         const res = await fetch(`/api/admin/traffic/overview?days=${range}`, { credentials: "same-origin", headers: { accept: "application/json" } });
         if (res.ok) setLive((await res.json()) as TrafficOverview);
@@ -74,8 +80,8 @@ function useLive(initial: TrafficOverview, range: Range) {
     };
     const timer = window.setInterval(() => void read(), 30_000);
     return () => window.clearInterval(timer);
-  }, [range]);
-  return live;
+  }, [range, initial, revalidate, state]);
+  return initial && (live ?? initial);
 }
 
 /** A bounce rate's change in points of a hundred: the rate's own change in percent would mislead. */
@@ -153,7 +159,7 @@ function DayPicker({ date, today, first, go }: { date: string; today: string; fi
 export default function Traffic({ loaderData }: { loaderData: Data }) {
   const [sp] = useSearchParams();
   const navigate = useNavigate();
-  const { tab, range, date, today, status, pages, sources, audience, api } = loaderData;
+  const { tab, range, date, today, status, pages, sources, audience, browsers, api } = loaderData;
   const live = useLive(loaderData.overview, range);
   const go = (changes: Record<string, string | null>) => {
     const next = new URLSearchParams(sp);
@@ -163,16 +169,16 @@ export default function Traffic({ loaderData }: { loaderData: Data }) {
     }
     navigate(`?${next}`, { preventScrollReset: true });
   };
-  const byHour = new Map(live.hours.map((h) => [h.hour, h]));
+  const byHour = new Map(live?.hours.map((h) => [h.hour, h]));
   // The last hour back from the moment this was read, a bar for each minute, quiet minutes included.
-  const end = Math.floor(Date.parse(live.now) / 60_000);
-  const byMinute = new Map(live.minutes.map((m) => [Math.floor(Date.parse(m.at) / 60_000), m]));
+  const end = live ? Math.floor(Date.parse(live.now) / 60_000) : 0;
+  const byMinute = new Map(live?.minutes.map((m) => [Math.floor(Date.parse(m.at) / 60_000), m]));
   const ranges = (
-    <div className="flex gap-1.5">
-      {RANGES.map((r) => (
+    <div className="flex flex-wrap gap-1.5">
+      {(tab === "browsers" ? BROWSER_RANGES : RANGES).map((r) => (
         <button key={r} type="button" aria-pressed={range === r} onClick={() => go({ range: r === 7 ? null : String(r) })}
           className={`rounded-full px-3 py-1 text-[12.5px] transition-colors ${range === r ? "bg-ink text-bg" : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"}`}>
-          近 {r} 天
+          {r === 1 ? "今天" : `近 ${r} 天`}
         </button>
       ))}
     </div>
@@ -181,13 +187,13 @@ export default function Traffic({ loaderData }: { loaderData: Data }) {
     <AdminPage title="流量" subtitle="读者从哪里来、读了什么、用什么读。只算浏览器里的阅读，程序和爬虫不计。" actions={ranges}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <FilterChips param="tab" options={TABS.map(([key, label]) => ({ value: key === "overview" ? "" : key, label }))} />
-        <span className="num text-[12.5px] text-ink-3">
+        {live && <span className="num text-[12.5px] text-ink-3">
           近 5 分钟 {live.active.five} 位读者 · 近 15 分钟 {live.active.fifteen} 位 · 更新于 {live.updated}
-        </span>
+        </span>}
       </div>
-      {live.firstDay === null && tab === "overview" ? (
+      {live?.firstDay === null && tab === "overview" ? (
         <Card><Empty>还没有收到任何页面上报。读者打开页面后这里就有了。</Empty></Card>
-      ) : tab === "overview" ? (
+      ) : live && tab === "overview" ? (
         <>
           <Figures live={live} />
           <div className="mb-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -243,22 +249,27 @@ export default function Traffic({ loaderData }: { loaderData: Data }) {
           </div>
           <div className="mt-3"><StatusCard status={status} /></div>
         </>
-      ) : tab === "pages" && pages ? (
+      ) : live && tab === "pages" && pages ? (
         <>
           <DayPicker date={date} today={today} first={live.firstDay} go={go} />
           <PagesPanel data={pages} onOpen={(path) => go({ page: path })} />
           <div className="mt-3"><StatusCard status={status} /></div>
         </>
-      ) : tab === "sources" && sources ? (
+      ) : live && tab === "sources" && sources ? (
         <>
           <DayPicker date={date} today={today} first={live.firstDay} go={go} />
           <SourcesPanel data={sources} />
           <div className="mt-3"><StatusCard status={status} /></div>
         </>
-      ) : tab === "audience" && audience ? (
+      ) : live && tab === "audience" && audience ? (
         <>
           <DayPicker date={date} today={today} first={live.firstDay} go={go} />
           <AudiencePanel data={audience} />
+          <div className="mt-3"><StatusCard status={status} /></div>
+        </>
+      ) : tab === "browsers" && browsers ? (
+        <>
+          <BrowserPanel key={range} data={browsers} />
           <div className="mt-3"><StatusCard status={status} /></div>
         </>
       ) : tab === "api" && api ? (

@@ -4,10 +4,10 @@
 import { addDays, beijingDate, beijingMidnight, beijingTime } from "@aihot/contracts/time";
 import { sql } from "@aihot/backend/db";
 import { findTopic } from "@aihot/backend/publication/topics";
-import { activeReaders, NAV_KIND, RAW_DAYS, recentMinutes, rollupDay, trafficHealth } from "./collect.ts";
+import { activeReaders, KIND, NAV_KIND, RAW_DAYS, recentMinutes, rollupDay, trafficHealth } from "./collect.ts";
 import { AI_LABELS, APP_LABELS, BROWSER_LABELS, CLIENT_LABELS, DEVICE_LABELS, EXIT_LABELS, OS_LABELS, PAGE_TYPES, REF_LABELS, classifyPath, languageLabel, refHostLabel, type RefGroup } from "./classify.ts";
 import { geoLoaded } from "./geo.ts";
-import type { TrafficApi, TrafficAudience, TrafficOverview, TrafficPages, TrafficRow, TrafficSources, TrafficStatus, TrafficTotals } from "../types.ts";
+import type { TrafficApi, TrafficAudience, TrafficBrowsers, TrafficOverview, TrafficPages, TrafficRow, TrafficSources, TrafficStatus, TrafficTotals } from "../types.ts";
 
 const FRESH_MS = 30_000;
 const TOP = 100;
@@ -197,6 +197,49 @@ export async function audience(date: string, now = new Date()): Promise<TrafficA
     apps: at("app").filter((r) => r.key !== "").map((r) => ({ ...r, label: APP_LABELS[r.key] ?? r.key })).slice(0, TOP),
     languages: at("lang").map((r) => ({ ...r, label: r.key ? languageLabel(r.key) : "未知" })), screens: labeled(at("screen"), { "<360": "不到 360", "≥1920": "1920 及以上" }),
     countries: labeled(at("country"), COUNTRY_LABELS), regions: labeled(at("region"), {}), cities: labeled(at("city"), {}), networks: labeled(at("isp"), {}),
+  };
+}
+
+/** Browser totals come from the daily browser rows, never the overlapping version or app counts. */
+export async function browsers(days: number, now = new Date()): Promise<TrafficBrowsers> {
+  const to = beijingDate(now);
+  const from = addDays(to, 1 - days);
+  const updated = await fresh(to, now);
+  const [rows, active] = await Promise.all([
+    sql<{ dim: string; key: string; stamp: string; pv: number; uv: number }[]>`
+      SELECT dim, key, CASE WHEN dim IN ('browser', 'total') THEN to_char(day, 'YYYY-MM-DD') ELSE '' END AS stamp,
+             sum(pv)::int AS pv, sum(uv)::int AS uv
+      FROM analytics_daily WHERE day BETWEEN ${from} AND ${to} AND dim IN ('browser', 'browser_version', 'app', 'total')
+      GROUP BY 1, 2, 3 ORDER BY stamp, pv DESC, key`,
+    sql<{ key: string; uv: number }[]>`
+      SELECT browser AS key, count(DISTINCT visitor)::int AS uv FROM analytics_events
+      WHERE at > ${new Date(now.getTime() - 15 * 60_000)} AND at <= ${now} AND kind IN (${KIND.pageview}, ${KIND.engage})
+      GROUP BY browser ORDER BY uv DESC, browser`,
+  ]);
+  const byBrowser = new Map<string, TrafficBrowsers["browsers"][number]>();
+  const versions: TrafficBrowsers["versions"] = [];
+  const apps: TrafficBrowsers["apps"] = [];
+  const countedDays: string[] = [];
+  for (const { dim, key, stamp, pv, uv } of rows) {
+    if (dim === "total") countedDays.push(stamp);
+    if (dim === "browser") {
+      const entry: TrafficBrowsers["browsers"][number] = byBrowser.get(key) ?? { key, label: BROWSER_LABELS[key] ?? key, pv: 0, uv: 0, daily: [] };
+      entry.daily.push({ day: stamp, pv, uv });
+      entry.pv += pv;
+      entry.uv += uv;
+      byBrowser.set(key, entry);
+    }
+    if (dim === "browser_version") {
+      const [browser = "", version] = key.split(" ");
+      versions.push({ key, browser: browser, label: `${BROWSER_LABELS[browser] ?? browser} ${version || "版本未知"}`, pv });
+    }
+    if (dim === "app" && key) apps.push({ key, label: APP_LABELS[key] ?? key, pv });
+  }
+  return {
+    from, to, updated: beijingTime(updated), days: countedDays,
+    browsers: [...byBrowser.values()].sort((a, b) => b.pv - a.pv || a.key.localeCompare(b.key)),
+    versions, apps,
+    active: active.map(({ key, uv }) => ({ key, label: BROWSER_LABELS[key] ?? key, uv })),
   };
 }
 

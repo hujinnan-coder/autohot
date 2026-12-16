@@ -98,6 +98,23 @@ export interface TrafficAudience {
   networks: TrafficRow[];
 }
 
+export interface TrafficBrowsers {
+  from: string;
+  to: string;
+  updated: string;
+  /** Only days with counts for the site, including today while it grows. */
+  days: string[];
+  browsers: Array<{
+    key: string; label: string; pv: number; uv: number;
+    daily: Array<{ day: string; pv: number; uv: number }>;
+  }>;
+  /** Updating a browser does not change the visitor id, so only views are additive across versions. */
+  versions: Array<{ key: string; label: string; browser: string; pv: number }>;
+  apps: Array<{ key: string; label: string; pv: number }>;
+  /** Readers with page views or engagement in the last 15 minutes, independent of the selected range. */
+  active: Array<{ key: string; label: string; uv: number }>;
+}
+
 export interface TrafficApi {
   from: string;
   to: string;

@@ -19,7 +19,7 @@ import { navId, visitorId } from "../backend/visitor.ts";
 import { agentOf } from "../backend/classify.ts";
 import { geoReady } from "../backend/geo.ts";
 import { trafficAlerts, trafficFollowUps, todayAgainstLastWeek } from "../backend/alerts.ts";
-import { apiUsage, audience, overview, pages, sources, status } from "../backend/read.ts";
+import { apiUsage, audience, browsers, overview, pages, sources, status } from "../backend/read.ts";
 
 const T = tag();
 const DAY = "2024-01-09";
@@ -272,6 +272,29 @@ test("the back office reads the day: the range, each page by its own title, wher
     [{ pv: 0, uv: 0, sessions: 0, bounced: 0, durationMs: 0 }, 7, [], [], { five: 0, fifteen: 0 }, DAY, { load: 0, spa: 0, reload: 0 }]);
 });
 
+test("browser monitoring separates app opens and versions from daily readers, even after retention", async () => {
+  const today = await browsers(1, NOW);
+  assert.deepEqual(today.days, [DAY]);
+  assert.deepEqual(today.browsers.map((b) => [b.label, b.pv, b.uv]), [["Chrome", 5, 2], ["Firefox", 1, 1], ["Safari", 1, 1]]);
+  assert.deepEqual(today.active, [{ key: "chrome", label: "Chrome", uv: 1 }]);
+  assert.deepEqual(today.apps, [{ key: "wechat", label: "微信", pv: 1 }]);
+  assert.deepEqual(today.versions.filter((v) => v.browser === "chrome").map((v) => [v.label, v.pv]), [["Chrome 131", 4], ["Chrome 122", 1]]);
+
+  // One reader updated Chrome on the first day. No individual reports remain.
+  await sql`INSERT INTO analytics_daily (day, dim, key, pv, uv) VALUES
+    ('2024-06-01', 'total', '', 3, 1), ('2024-06-01', 'browser', 'chrome', 3, 1),
+    ('2024-06-01', 'browser_version', 'chrome 121', 2, 1), ('2024-06-01', 'browser_version', 'chrome 122', 1, 1),
+    ('2024-06-02', 'total', '', 5, 3), ('2024-06-02', 'browser', 'chrome', 4, 2),
+    ('2024-06-02', 'browser_version', 'chrome 122', 4, 2), ('2024-06-02', 'browser', 'webview', 1, 1),
+    ('2024-06-02', 'browser_version', 'webview ', 1, 1), ('2024-06-02', 'sealed', '', 0, 0)`;
+  const history = await browsers(7, new Date("2024-06-01T16:30:00Z"));
+  assert.deepEqual(history.days, ["2024-06-01", "2024-06-02"]);
+  assert.deepEqual(history.browsers[0], { key: "chrome", label: "Chrome", pv: 7, uv: 3,
+    daily: [{ day: "2024-06-01", pv: 3, uv: 1 }, { day: "2024-06-02", pv: 4, uv: 2 }] });
+  assert.deepEqual(history.versions.map((v) => [v.label, v.pv]), [["Chrome 122", 5], ["Chrome 121", 2], ["内置浏览器 版本未知", 1]]);
+  assert.deepEqual(history.active, []);
+});
+
 test("the api's own answers are counted by the hour: who asked, of what, and how it was answered", async () => {
   const call = (url: string, statusCode: number, headers: Record<string, string>, when = NOW) =>
     noteApiAnswer({ headers, raw: { url } } as unknown as FastifyRequest, { statusCode } as unknown as FastifyReply, url.split("?")[0]!, when);
@@ -385,6 +408,11 @@ test("the page's own report is answered at once with nothing to read, is believe
 test("the back office's routes answer a signed-in admin and nobody else", async () => {
   const cookie = await adminCookie();
   assert.equal((await app.inject({ url: "/api/admin/traffic/overview" })).statusCode, 401);
+  assert.equal((await app.inject({ url: "/api/admin/traffic/browsers" })).statusCode, 401);
+  const report = await app.inject({ url: "/api/admin/traffic/browsers?days=7", headers: { cookie } });
+  assert.equal(report.statusCode, 200);
+  assert.equal(report.headers["cache-control"], "no-store");
+  assert.deepEqual(report.json().browsers, (await browsers(7)).browsers);
   const range = await app.inject({ url: "/api/admin/traffic/overview?days=7", headers: { cookie } });
   assert.equal(range.statusCode, 200);
   assert.equal(range.headers["cache-control"], "no-store");
@@ -406,7 +434,7 @@ test("the back office's routes answer a signed-in admin and nobody else", async 
   assert.deepEqual([health.geo, health.rawDays, health.firstDay, health.waiting], [true, 30, DAY, 0]);
   assert.deepEqual(Object.keys(health.refused).sort(), ["bot", "dup", "origin", "overflow", "path", "rate", "shape"]);
   assert.ok(health.accepted > 0 && health.strangers.length > 0);
-  for (const url of ["/api/admin/traffic/overview?days=0", "/api/admin/traffic/overview?days=91", "/api/admin/traffic/pages?date=2026-13-40", "/api/admin/traffic/pages?date=20261210", "/api/admin/traffic/api?days=x"]) {
+  for (const url of ["/api/admin/traffic/overview?days=0", "/api/admin/traffic/overview?days=91", "/api/admin/traffic/browsers?days=91", "/api/admin/traffic/pages?date=2026-13-40", "/api/admin/traffic/pages?date=20261210", "/api/admin/traffic/api?days=x"]) {
     assert.equal((await app.inject({ url, headers: { cookie } })).statusCode, 400, url);
   }
 });

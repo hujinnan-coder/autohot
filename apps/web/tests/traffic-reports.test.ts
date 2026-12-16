@@ -7,8 +7,9 @@
 // - a report says more of where a reader came from or went than the count needs: a search's own words, a link's query.
 import assert from "node:assert/strict";
 import { after, test, type TestContext } from "node:test";
-import { chromium, webkit, type Browser } from "@playwright/test";
+import { chromium, expect, webkit, type Browser } from "@playwright/test";
 import type { DataRouter } from "react-router";
+import { ADMIN } from "@aihot/site";
 import { fakeApi, firefoxOrSkip, itemDetail, startWebServer, visit, type WebServer } from "./web-server.ts";
 
 /** One report as the api receives it: the visit's token and what happened on its pages. */
@@ -141,6 +142,47 @@ test("a browser driven by automation, and one that says not to be tracked, repor
       assert.deepEqual(reports, [], `a browser ${how} was counted`);
       await context.close();
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("on a phone the admin can filter browser versions and change the reporting range", { skip: !ADMIN }, async () => {
+  const day = "2026-10-07";
+  const api = fakeApi(({ pathname, searchParams }) => {
+    if (pathname === "/api/admin/me" || pathname === "/api/admin/page-access") return { name: "站长", csrf: "fixture", dev: false };
+    if (pathname === "/api/admin/nav-counts") return {};
+    if (pathname === "/api/admin/traffic/status") return { firstDay: day, accepted: 8, waiting: 0, refused: {}, strangers: [], rawDays: 30, geo: true };
+    if (pathname !== "/api/admin/traffic/browsers") return;
+    const days = searchParams.get("days");
+    if (days === "30") return { from: "2026-09-08", to: day, updated: "10:00", days: [], browsers: [], versions: [], apps: [], active: [] };
+    if (days === "7") return {
+      from: "2026-10-01", to: day, updated: "10:00", days: Array.from({ length: 7 }, (_, i) => `2026-10-0${i + 1}`),
+      browsers: [
+        { key: "chrome", label: "Chrome", pv: 5, uv: 2, daily: [{ day, pv: 5, uv: 2 }] },
+        { key: "safari", label: "Safari", pv: 3, uv: 1, daily: [{ day, pv: 3, uv: 1 }] },
+      ],
+      versions: [
+        { key: "chrome 131", label: "Chrome 131", browser: "chrome", pv: 5 },
+        { key: "safari 17", label: "Safari 17", browser: "safari", pv: 3 },
+      ],
+      apps: [{ key: "wechat", label: "微信", pv: 2 }], active: [{ key: "chrome", label: "Chrome", uv: 1 }],
+    };
+  });
+  const web = await startWebServer(api);
+  servers.push(web);
+  const browser = await chromium.launch({ channel: "chromium" });
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
+    await visit(page, `${web.origin}/admin/traffic?tab=browsers`);
+    await expect(page.getByText("Safari 17", { exact: true })).toBeVisible();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.getByRole("button", { name: "Chrome", exact: true }).click();
+    await expect(page.getByText("Safari 17", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Chrome 131", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "近 30 天", exact: true }).click();
+    await expect(page.getByText("所选时段暂无浏览器数据")).toBeVisible();
+    await expect(page.getByText("Chrome 131", { exact: true })).toHaveCount(0);
   } finally {
     await browser.close();
   }

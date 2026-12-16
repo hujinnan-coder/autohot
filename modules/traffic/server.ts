@@ -9,7 +9,7 @@ import { beijingDate, isValidDate } from "@aihot/contracts/time";
 import { geoReady } from "./backend/geo.ts";
 import { beaconRoute, flushTraffic, noteApiAnswer, pendingDays, rollupDay, trafficRetention } from "./backend/collect.ts";
 import { trafficAlerts, trafficFollowUps } from "./backend/alerts.ts";
-import { apiUsage, audience, overview, pages, sources, status } from "./backend/read.ts";
+import { apiUsage, audience, browsers, overview, pages, sources, status } from "./backend/read.ts";
 
 const range = z.object({ days: z.coerce.number().int().min(1).max(90).default(7) });
 const day = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidDate).default(() => beijingDate(new Date())) });
@@ -24,6 +24,7 @@ export default defineServerModule({
     app.get("/api/admin/traffic/pages", adminHandler(async (req) => { const q = one.parse(req.query); return pages(q.date, q.page ?? null); }));
     app.get("/api/admin/traffic/sources", adminHandler(async (req) => sources(day.parse(req.query).date)));
     app.get("/api/admin/traffic/audience", adminHandler(async (req) => audience(day.parse(req.query).date)));
+    app.get("/api/admin/traffic/browsers", adminHandler(async (req) => browsers(range.parse(req.query).days)));
     app.get("/api/admin/traffic/api", adminHandler(async (req) => apiUsage(range.parse(req.query).days)));
     app.get("/api/admin/traffic/status", adminHandler(async () => status()));
     // What is waiting is written before the app goes; a failure here must not keep it from closing.
