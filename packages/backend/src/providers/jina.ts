@@ -82,7 +82,7 @@ export async function jinaRead(
       assertAccepted("jina", res.status, text, readerNotBilled(relay === null, res.status, text));
       // Billed in tokens; estimated at about ¥0.36 per million. Without the usage header nothing is guessed.
       const tokens = Number(res.headers.get("x-usage-tokens")) || null;
-      const cost = tokens ? { amount: (tokens / 1e6) * 0.36, currency: "CNY", basis: "estimated" as const } : null;
+      const cost = key && tokens ? { amount: (tokens / 1e6) * 0.36, currency: "CNY", basis: "estimated" as const } : null;
       return { response: { text: text.slice(0, 2_000_000), status: res.status }, requestId: res.headers.get("x-request-id"), usage: { bytes: res.body.length, tokens }, cost };
     },
   );

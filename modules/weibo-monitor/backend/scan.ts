@@ -1,3 +1,4 @@
+import { chromium } from "playwright-core";
 import { sql, type Db } from "@aihot/backend/db";
 import { credential } from "@aihot/backend/config";
 import { spendPace } from "@aihot/backend/operations/spend-pace";
@@ -35,15 +36,16 @@ interface Outcome {
 
 const errorMessage = (error: unknown) => String(error instanceof Error ? error.message : error).slice(0, 1000);
 
-async function finishRun(db: Db, runId: number, status: "ok" | "failed" | "skipped", outcome: Outcome) {
+async function finishRun(db: Db, runId: number, status: "ok" | "failed" | "skipped", outcome: Outcome, reader?: string) {
   return db`UPDATE fetch_runs SET status = ${status}, finished_at = now(),
+    detail = detail || ${sql.json(reader ? { reader } : {})},
     found_count = ${outcome.found}, new_count = ${outcome.created}, error = ${outcome.error}
     WHERE id = ${runId} AND status = 'running'`;
 }
 
 async function recordResult(db: Db, runId: number, sourceId: string, dueAt: Date, outcome: Outcome, receiptId?: number) {
   const ok = outcome.error === null;
-  const changed = await finishRun(db, runId, ok ? "ok" : "failed", outcome);
+  const changed = await finishRun(db, runId, ok ? "ok" : "failed", outcome, receiptId === undefined && ok ? "browser" : "jina");
   if (!changed.count) return false;
   await db`UPDATE sources SET last_fetch_at = now(), last_ok_at = CASE WHEN ${ok} THEN now() ELSE last_ok_at END,
     last_error = ${outcome.error}, fail_count = CASE WHEN ${ok} THEN 0 ELSE fail_count + 1 END,
@@ -65,6 +67,46 @@ async function canShow(avatar: string): Promise<boolean> {
   }
 }
 
+// 仅访问公开移动主页。页面未完整加载时交给原有 Reader 处理，不把访客页当作空时间线。
+async function publicProfile(uid: string): Promise<string> {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", headless: true, timeout: 10_000,
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, serviceWorkers: "block" });
+    await page.route("**/*", route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      // 解析图片地址即可。普通访客页只需微博自身的页面与脚本。
+      const allowed = /^(?:m\.weibo\.cn|(?:visitor\.)?passport\.weibo\.cn|passport\.weibo\.com|[a-z0-9.-]+\.sinaimg\.cn|js\.t\.sinajs\.cn|static\.geetest\.com|cstaticdun\.126\.net)$/;
+      if (url.protocol !== "https:" || url.port || !allowed.test(url.hostname)
+          || ["media", "image", "font"].includes(request.resourceType())) return route.abort();
+      return route.continue();
+    });
+    const url = "https://m.weibo.cn/u/" + uid;
+    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 12_000 });
+    if (!response?.ok()) throw new Error("Weibo profile unavailable");
+    await page.locator("body:has(.mod-fil-n):has(article.weibo-main)").waitFor({ state: "attached", timeout: 8_000 });
+    if (page.url() !== url) throw new Error("Unexpected Weibo profile URL");
+    await page.locator(TIMELINE_CHROME).evaluateAll(nodes => nodes.forEach(node => node.remove()));
+    return await page.content();
+  } finally {
+    await browser.close();
+  }
+}
+
+export async function readPublicTimeline(uid: string, load = publicProfile) {
+  if (!/^[1-9]\d+$/.test(uid)) return null;
+  try {
+    // 不传预期 UID，让解析器从主页自身读取，避免把跳转或错位页面记到当前作者。
+    const timeline = parseTimeline(await load(uid));
+    if (timeline.profileUid !== uid || !timeline.items.some(item => item.author && item.publishedAt)) return null;
+    return timeline;
+  } catch {
+    return null;
+  }
+}
+
 async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "failed" | "budget" | "skipped"> {
   const sourceId = row.source_id;
   const account = accounts.get(sourceId);
@@ -81,18 +123,23 @@ async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "failed"
   let receiptId: number | undefined;
   let timeline: ReturnType<typeof parseTimeline>;
   try {
-    const url = `https://m.weibo.cn/u/${uid}`;
-    const page = await jinaRead(url, {
-      purpose: "source_listing",
-      subject: `weibo:${uid}`,
-      round: row.next_due_at.toISOString(),
-      waitForSelector: ".wb-item, .card-wrap, article",
-      removeSelector: TIMELINE_CHROME,
-      renderTimeoutSeconds: 90,
-      format: "html",
-    });
-    receiptId = page.receiptId;
-    timeline = parseTimeline(page.markdown, { uid });
+    const direct = await readPublicTimeline(uid);
+    shutdownSignal.signal.throwIfAborted();
+    if (direct) {
+      timeline = direct;
+    } else {
+      const page = await jinaRead("https://m.weibo.cn/u/" + uid, {
+        purpose: "source_listing",
+        subject: "weibo:" + uid,
+        round: row.next_due_at.toISOString(),
+        waitForSelector: ".wb-item, .card-wrap, article",
+        removeSelector: TIMELINE_CHROME,
+        renderTimeoutSeconds: 90,
+        format: "html",
+      });
+      receiptId = page.receiptId;
+      timeline = parseTimeline(page.markdown, { uid });
+    }
   } catch (error) {
     const budget = error instanceof BudgetExceededError;
     const outcome = { found: 0, created: 0, error: errorMessage(error) };

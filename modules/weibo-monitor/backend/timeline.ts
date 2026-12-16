@@ -39,7 +39,7 @@ export function parseWeiboDisplayDate(value: string, now = new Date()): Date | n
   // 微博的时分和月日均以北京时间显示。
   const today = beijingDate(now);
   if (/^\d{1,2}:\d{2}$/.test(text)) return clampToReadTime(parseLooseDate(today + " " + text, WEIBO_UTC_OFFSET), now);
-  if (!/^\d{2}-\d{2}(?: \d{1,2}:\d{2})?$/.test(text)) return null;
+  if (!/^\d{1,2}-\d{1,2}(?: \d{1,2}:\d{2})?$/.test(text)) return null;
   const year = Number(today.slice(0, 4));
   const date = parseLooseDate(year + "-" + text, WEIBO_UTC_OFFSET);
   return date && date.getTime() - now.getTime() > DAY_MS
@@ -142,7 +142,7 @@ export function parseTimeline(html: string, { now = new Date(), uid }: { now?: D
       },
     }];
   });
-  return { items, avatar };
+  return { items, avatar, profileUid };
 }
 
 /** 入库去重会去掉 URL 片段，短微博的哈希也放进查询参数。 */

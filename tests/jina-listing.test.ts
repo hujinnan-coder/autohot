@@ -206,6 +206,19 @@ test("Jina sends authorization only when an API key is configured", async () => 
   assert.deepEqual(receipt, { status: "received", cost: null, cost_basis: null });
 });
 
+test("anonymous Reader usage headers count tokens without adding a charge", async () => {
+  delete process.env.JINA_API_KEY;
+  try {
+    const result = await jinaRead("https://example.org/nul-response", { purpose: "source_listing", subject: "anonymous-" + T, perRead: true });
+    const [row] = await sql`SELECT usage, cost, cost_basis FROM receipts WHERE id = ${result.receiptId}`;
+    assert.equal(row!.usage.tokens, 100);
+    assert.equal(row!.cost, null);
+    assert.equal(row!.cost_basis, null);
+  } finally {
+    process.env.JINA_API_KEY = "test-key";
+  }
+});
+
 // The two answers the platform Reader runs on gives when the application never answered, as production has them.
 const GATEWAY_503 = "upstream connect error or disconnect/reset before headers. reset reason: connection termination";
 const PLATFORM_500 = '<html><head>\n<meta http-equiv="content-type" content="text/html;charset=utf-8">\n<title>500 Server Error</title>\n</head>\n<body text=#000000 bgcolor=#ffffff>\n<h1>Error: Server Error</h1>\n<h2>The server encountered an error and could not complete your request.<p>Please try again in 30 seconds.</h2>\n</body></html>';

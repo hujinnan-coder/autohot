@@ -7,7 +7,7 @@ import { identityKeyForUrl } from "@aihot/backend/lib/url";
 import { accounts, initialDueAccounts, nextDueAt, tickTime } from "../backend/accounts.ts";
 import { classifyPostStatus } from "../backend/link-check.ts";
 import { matchMblog, matchRepost } from "../backend/resolve-links.ts";
-import { TIMELINE_CHROME } from "../backend/scan.ts";
+import { readPublicTimeline, TIMELINE_CHROME } from "../backend/scan.ts";
 import { parseTimeline, parseWeiboDate, parseWeiboDisplayDate, selectFirstScanItems, weiboUrlForIngest } from "../backend/timeline.ts";
 
 const profile = readFileSync(new URL("../fixtures/sample-profile.html", import.meta.url), "utf8");
@@ -19,6 +19,16 @@ test("Weibo timestamps use the supplied offset, including across a year boundary
   assert.equal(parseWeiboDate("Thu Dec 31 23:45:00 -0330 2026")?.toISOString(), "2027-01-01T03:15:00.000Z");
   assert.equal(parseWeiboDate("Fri Feb 30 07:35:12 +0800 2026"), null);
   assert.equal(parseWeiboDate("Thu Nov 05 07:35:12 2026"), null);
+});
+
+test("a public profile must identify the expected author and contain dated posts before replacing Reader", async () => {
+  const direct = await readPublicTimeline("1749127163", async () => profile);
+  assert.ok(direct);
+  assert.deepEqual(direct.items.map(item => item.bodyText), parseTimeline(profile).items.map(item => item.bodyText));
+  assert.equal(await readPublicTimeline("123", async () => profile), null);
+  assert.equal(await readPublicTimeline("1749127163", async () => "<div class=mod-fil-n>雷军</div>"), null);
+  assert.equal(await readPublicTimeline("1749127163", async () => "<title>Sina Visitor System</title>"), null);
+  assert.equal(await readPublicTimeline("1749127163", async () => { throw new Error("timeout"); }), null);
 });
 
 test("reads the posts, page author and signed avatar from a hydrated profile", () => {
@@ -269,6 +279,8 @@ test("the original's opening quoted in the comment does not stand in for the ori
 test("Weibo calendar dates use Beijing time and roll back a year only beyond one day", () => {
   const now = new Date("2026-12-31T16:30:00Z");
   for (const [label, expected] of [
+    ["12-2 06:17", "2026-12-01T22:17:00.000Z"],
+    ["9-5 17:52", "2026-09-05T09:52:00.000Z"],
     ["12-31 23:45", "2026-12-31T15:45:00.000Z"],
     ["12-31", "2026-12-30T16:00:00.000Z"],
     ["昨天 23:45", "2026-12-31T15:45:00.000Z"],
