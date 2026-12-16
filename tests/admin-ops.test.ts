@@ -97,6 +97,48 @@ test("billing archive keeps the evidence and blocks release, recovery, re-purcha
   assert.equal(entries[0]!.after.requeued, false);
 });
 
+test("timed-out listings and finished article work archive once, without releasing or charging again", async () => {
+  await getBoss();
+  const id = await article();
+  const source = "weibopage-1650647872";
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, next_fetch_at)
+    VALUES (${source}, 'fixture', 'external', 'T1', 'editorial', '2100-01-01')`;
+  const [run] = await sql`INSERT INTO fetch_runs(source_id) VALUES (${source}) RETURNING id`;
+  let calls = 0;
+  const timeout = async () => { calls++; throw new Error("TimeoutError: The operation was aborted due to timeout"); };
+  const listing = { service: "jina", purpose: "source_listing", subject: "weibo:1650647872", identity: { round: T } };
+  const body = { service: "jina", purpose: "body_fallback", subject: `article:${id}@1`, identity: { body: T } };
+  const uncertain = { service: "test", purpose: "write_report", subject: T, identity: { report: T } };
+  for (const req of [listing, body, uncertain]) await assert.rejects(paidRequest(req, timeout), ReceiptUnknownError);
+  const [r] = await sql`SELECT id FROM receipts WHERE logical_key = ${logicalKeyFor(listing)}`;
+  await sql`UPDATE receipt_attempts SET reserved_cny = 0.3 WHERE receipt_id = ${r!.id}`;
+  const sweep = () => autoReleaseUnknownReceipts(Date.now() + 31 * 60_000);
+  assert.equal((await sweep()).archived, 0, "running fetch, pending article and unknown dependency");
+  await sql`UPDATE fetch_runs SET status='failed', found_count=0, new_count=0, finished_at=now() WHERE id=${run!.id}`;
+  assert.equal((await autoReleaseUnknownReceipts()).archived, 0, "allow the round to finish");
+  await Promise.all([sweep(), sweep()]);
+  const [entry] = await sql`SELECT r.status, r.billing_archived_at, a.reserved_cny, a.settled_cny FROM receipts r
+    JOIN receipt_attempts a ON a.receipt_id=r.id WHERE r.id=${r!.id}`;
+  assert.ok(entry!.billing_archived_at);
+  assert.equal(entry!.status, "unknown");
+  assert.equal(entry!.reserved_cny, 0.3);
+  assert.equal(entry!.settled_cny, null);
+  const events = await sql`SELECT action, actor, after FROM audit_log WHERE subject = ${"receipt:" + r!.id}`;
+  assert.equal(events.length, 1);
+  assert.equal(events[0]!.action, "receipt.archive");
+  assert.equal(events[0]!.actor, "ops.recover");
+  assert.equal(events[0]!.after.billed, null);
+  assert.equal(events[0]!.after.requeued, false);
+  await sql`UPDATE articles SET processing_state='analyzed', grouping_status='pending' WHERE id=${id}`;
+  assert.equal((await sweep()).archived, 0);
+  await sql`UPDATE articles SET grouping_status='complete' WHERE id=${id}`;
+  assert.equal((await sweep()).archived, 1);
+  assert.equal((await sweep()).archived, 0);
+  for (const req of [listing, body, uncertain]) await assert.rejects(paidRequest(req, timeout), ReceiptUnknownError);
+  assert.equal(calls, 3);
+  assert.ok((await runsOverview()).receipts.issues.some(x => x.subject === T));
+});
+
 test("a blocked article keeps its pending receipt and a backup takeover cannot be archived", async () => {
   await getBoss();
   const id = await article();
