@@ -6,8 +6,6 @@ import { sql } from "@aihot/backend/db";
 import { BANDS, DECISIONS, VALUES, type Band, type Decision, type LabelingItem, type LabelingPage, type Value } from "../types.ts";
 
 const PAGE = 20;
-/** How far back the queue reaches. */
-const QUEUE_DAYS = 60;
 
 interface Row {
   article_id: string;
@@ -38,7 +36,7 @@ function scored() {
              (an.output->>'threshold')::int AS threshold
         FROM analyses an
         JOIN articles ar ON ar.id = an.article_id
-       WHERE ar.discovered_at > now() - make_interval(days => ${QUEUE_DAYS}) AND an.score IS NOT NULL
+       WHERE coalesce(ar.published_at, ar.discovered_at) BETWEEN now() - interval '48 hours' AND now() AND an.score IS NOT NULL
        ORDER BY an.article_id, an.id DESC)
     SELECT l.article_id, l.score, l.threshold, coalesce(m.category, l.category) AS category, l.title_zh, l.summary_zh,
            ar.title, ar.url, ar.excerpt, ar.published_at, s.name AS source_name, s.tier,

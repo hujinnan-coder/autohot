@@ -95,6 +95,30 @@ test("relabeling replaces the label and undoing returns the item to the queue", 
   assert.equal(await markArticle("no-such-article", { decision: "select" }, "admin:1"), false);
 });
 
+test("the rolling 48-hour queue uses publication time, with discovery as the fallback, and keeps older gold", async () => {
+  const source = `window-${T}`;
+  await sql`INSERT INTO sources (id, name, kind, tier) VALUES (${source}, ${source}, 'rss', 'T2')`;
+  const make = (title: string) => scored(title, 72, "pass", source);
+  const fresh = await make("近两天的发布");
+  const late = await make("刚补录的旧闻");
+  const missing = await make("时间未知的新稿");
+  const old = await make("时间未知的旧稿");
+  const future = await make("未来时间");
+  await sql`UPDATE articles SET published_at = now() - interval '47 hours 59 minutes' WHERE id = ${fresh}`;
+  await sql`UPDATE articles SET published_at = now() - interval '48 hours 1 minute' WHERE id = ${late}`;
+  await sql`UPDATE articles SET published_at = NULL WHERE id IN (${missing}, ${old})`;
+  await sql`UPDATE articles SET discovered_at = now() - interval '49 hours' WHERE id = ${old}`;
+  await sql`UPDATE articles SET published_at = now() + interval '1 hour' WHERE id = ${future}`;
+  const todo = await labelingPage({ source }, "csrf");
+  assert.deepEqual(todo.items.map((i) => i.articleId).sort(), [fresh, missing].sort());
+  assert.equal(todo.sourceCounts[source], 2);
+  assert.ok(await markArticle(late, { decision: "reject" }, "admin:1"));
+  const done = await labelingPage({ view: "done", source }, "csrf");
+  assert.equal(done.items.length, 0);
+  assert.ok(!done.sources.includes(source));
+  assert.ok(parseSelectionGoldJsonl((await goldLines()).join("\n")).some((c) => c.caseId === late));
+});
+
 test("labels are only for a signed-in admin", async () => {
   const id = await scored("比亚迪调价", 66);
   const read = await app.inject({ method: "GET", url: "/api/admin/labeling" });
