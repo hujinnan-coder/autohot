@@ -1,0 +1,8 @@
+[Unit]
+Description=Snapshot existing WeChat list timestamps after trial activation
+[Timer]
+OnBootSec=3min
+OnCalendar=*:0/15
+Persistent=true
+[Install]
+WantedBy=timers.target

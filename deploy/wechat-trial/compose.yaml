@@ -1,0 +1,51 @@
+name: autohot-wx-trial
+services:
+  rss:
+    image: autohot-werss:8fe5bf9
+    restart: unless-stopped
+    env_file: private.env
+    environment:
+      ENABLE_JOB: "False"
+      REDIS_SERVER_ENABLED: "False"
+      WERSS_AUTH_WEB: "True"
+      GATHER.CONTENT: "False"
+      GATHER.CONTENT_AUTO_CHECK: "False"
+      GATHER.MODEL: web
+      RSS_FULL_CONTEXT: "False"
+      MAX_PAGE: "1"
+      ENABLE_WEB_UPDATER: "False"
+      SEND_CODE: "False"
+      DEBUG: "False"
+      LOG_LEVEL: CRITICAL
+    volumes:
+      - ./data:/app/data
+    mem_limit: 980m
+    cpus: 0.8
+    shm_size: 128m
+    pids_limit: 220
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: none
+  trial:
+    image: autohot-werss:8fe5bf9
+    entrypoint: ["/usr/bin/python3", "-u", "/trial.py"]
+    restart: unless-stopped
+    depends_on: [rss]
+    ports: ["127.0.0.1:18948:18948"]
+    read_only: true
+    volumes:
+      - ./trial.py:/trial.py:ro
+      - ./index.html:/index.html:ro
+      - ./accounts.json:/accounts.json:ro
+      - ./password:/password:ro
+      - ./reference:/reference:ro
+      - ./state:/state
+    mem_limit: 128m
+    cpus: 0.20
+    pids_limit: 32
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options: {max-size: 1m, max-file: "2"}

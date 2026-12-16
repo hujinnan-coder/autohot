@@ -1,0 +1,7 @@
+/data/
+/state/
+/reference/
+/private.env
+/password
+/__pycache__/
+/build/

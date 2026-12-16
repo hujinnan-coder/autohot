@@ -1,0 +1,11 @@
+[Unit]
+Description=Read existing WeChat list receipts for 5-source comparison
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/autohot-wx-trial/snapshot.sh
+TimeoutStartSec=90
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/autohot-wx-trial/reference
