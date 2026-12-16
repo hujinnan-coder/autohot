@@ -1,39 +1,29 @@
-<!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>公众号查新对照 · 汽车热点</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>公众号免登录对照 · 汽车热点</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f6f9;color:#142536;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}main{max-width:875px;margin:6vh auto;padding:22px}h1{font-size:29px;line-height:1.3;margin:10px 0}small,th{font-size:13px;color:#516273}section{margin:22px 0;background:white;border:1px solid #dce4ea;border-radius:16px;padding:24px;overflow:auto}button,a{font:inherit;border:0;cursor:pointer;border-radius:9px;padding:10px 17px;color:white;background:#00644e;text-decoration:none}button:disabled{background:#617484;cursor:wait}#phase{font-size:19px;font-weight:600;color:#00644e}#qr{width:224px;height:224px;object-fit:contain;margin:12px auto;image-rendering:pixelated}table{border-collapse:collapse;width:100%;white-space:nowrap;margin:14px 0}td,th{border-bottom:1px solid #e5ebf0;padding:10px 8px;text-align:right}td:first-child,th:first-child{text-align:left}p{margin:10px 0 16px}.center{text-align:center}a{display:inline-block;font-size:14px}a[hidden]{display:none}
+*{box-sizing:border-box}body{margin:0;background:#f3f6f9;color:#142536;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}main{max-width:1000px;margin:4vh auto;padding:20px}h1{font-size:28px;line-height:1.3;margin:12px 0}small,th{font-size:13px;color:#516273}section{margin:22px 0;background:white;border:1px solid #dce4ea;border-radius:16px;padding:22px;overflow:auto}a{display:inline-block;font:inherit;border-radius:8px;padding:8px 14px;color:white;background:#00644e;text-decoration:none}#phase{font-weight:600;color:#00644e}table{border-collapse:collapse;width:100%;white-space:nowrap;margin:14px 0}td,th{border-bottom:1px solid #e5ebf0;padding:10px 8px;text-align:right}td:first-child,th:first-child{text-align:left}p{margin:10px 0 16px}
 </style>
-<main><small>汽车热点　/　后台采集试验　·　仅限本机</small>
-<h1>公众号查新对照</h1>
-<p>共 5 个公众号。原有查新与发布照常运行，免费订阅单独比对。</p>
-<section class="center"><div id="phase">正在连接…</div>
-<p id="tip">用专用公众号的管理员微信扫码，确认登录微信公众平台。授权会话保存在服务器的独立服务内。请勿分享二维码。</p>
-<div><img hidden id="qr" alt="微信公众平台登录二维码"></div>
-<button id="scan" disabled>获取微信二维码</button>
-<p id="note"></p><small>5 个订阅都读到文章后开始计时，持续 14 天。扫码成功后可关闭页面。</small>
-</section>
-<section><b id="when">对照明细</b><table><thead><tr><th>公众号</th><th>上次读到列表</th><th>付费基准</th><th>按时</th><th>晚到</th><th>未见</th><th>待核实</th></tr></thead><tbody></tbody></table>
-<small>时间均为北京时间。按时表示免费列表不晚于原有查新发现该文。仅标题与时间相符的稿件列入待核实。结束后不自动切换信源。</small>
-<p><a hidden id="csv" href="/report.csv" download="公众号查新对照.csv">下载逐篇明细</a></p></section></main>
+<main><small>汽车热点　/　后台采集试验　·　北京时间</small><h1>公众号与公开渠道对照</h1>
+<div id="phase">正在连接…</div><p id="dates"></p>
+<section><b>公众号推送对照</b>
+<table><thead><tr><th>公众号</th><th>公开标题</th><th>付费基准</th><th>原文按时</th><th>原文晚到</th><th>同标题</th><th>疑似相关</th><th>未见</th></tr></thead><tbody id="summary"></tbody></table>
+<p>只有微信原文标识一致才计入原文命中。同标题和疑似相关均需核实。公开标题含启动时的存量，付费基准仅统计试验开始后新发且被原渠道发现的文章。未见可能随下轮更新而变化。</p>
+<a href="/report.csv" download="公众号免登录对照.csv">下载逐篇对照表</a></section>
+<section><b>免费公开渠道</b><table><thead><tr><th>来源</th><th>最近成功</th><th>最近条数</th><th>检查次数</th><th>失败次数</th></tr></thead><tbody id="sources"></tbody></table>
+<small>约每小时检查一次。14 天后停止，不自动替换付费信源。只保存公开标题、地址和时间，不进入本站发布流程。</small></section></main>
 <script>
-const el=id=>document.getElementById(id),scan=el('scan'),qr=el('qr');
-let loading=false;
+const el=id=>document.getElementById(id);
+function table(id,rows){
+ el(id).replaceChildren(...rows.map(row=>{const tr=document.createElement("tr");for(const v of row){const td=document.createElement("td");td.textContent=v;tr.append(td)}return tr}))
+}
 async function refresh(){
  try{
- const res=await fetch('/status',{cache:'no-store'});if(!res.ok)throw Error();
- const s=await res.json();
+ const r=await fetch('/status',{cache:'no-store'});if(!r.ok)throw Error();
+ const s=await r.json();
  el('phase').textContent=s.phase;
- el('when').textContent=s.begin==='—'?'订阅就绪情况':s.begin+' 至 '+s.end;
- el('csv').hidden=s.begin==='—';
- document.querySelector('tbody').replaceChildren(...s.rows.map(row=>{const tr=document.createElement('tr');for(const cell of row){let td=document.createElement('td');td.textContent=cell;tr.append(td)}return tr}));
- const ask=!s.done&&(s.scanning||s.phase.includes('扫码')||s.phase.includes('重新')||s.phase.includes('异常'));
- scan.hidden=el('tip').hidden=!ask;
- scan.disabled=s.scanning;scan.textContent=s.scanning?'等待确认':'获取微信二维码';
- if(!s.scanning){qr.hidden=true;qr.removeAttribute('src');el('note').textContent=''}
- else if(qr.hidden&&!loading){loading=true;qr.onload=()=>{qr.hidden=false;loading=false;el('note').textContent='请在手机上确认登录。如二维码过期，等当前登录结束后重新获取。'};qr.onerror=()=>{loading=false};qr.src='/qr.png?t='+Date.now()}
- }catch{el('phase').textContent='连接中断，请检查本机隧道';qr.hidden=true}
+ el('dates').textContent=s.begin+' 至 '+s.end+'　·　付费回执更新于 '+s.snapshot;
+ table('summary',s.summary);table('sources',s.sources)
+ }catch{el('phase').textContent='暂时无法连接，请检查本机隧道'}
 }
-scan.onclick=async()=>{scan.disabled=true;el('note').textContent='正在打开微信公众平台，请稍候…';try{const r=await fetch('/scan',{method:'POST',headers:{'X-Trial':'1'}});if(!r.ok)throw Error();refresh()}catch{el('note').textContent='暂时无法生成，请稍后再试';scan.disabled=false}};
-refresh();setInterval(refresh,3500)
+refresh();setInterval(refresh,30000)
 </script></html>
