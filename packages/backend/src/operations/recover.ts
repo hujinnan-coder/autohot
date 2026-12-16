@@ -5,14 +5,15 @@
 // receipt lets its request call again, and an article that stopped on it goes back to processing. What such
 // a receipt reserved against the cost hard cap stays spent, unless the operator found it was not billed.
 // A primary already handed to a backup is retained for billing; only the backup may need recovery.
+import { z } from "zod";
 import { audit, Conflict } from "../audit.ts";
-import { sql } from "../db.ts";
+import { sql, type Tx } from "../db.ts";
 import { resumeAfterRelease } from "../jobs/content.ts";
 import { sweepUngrouped } from "../jobs/events.ts";
 import { retryReleasedReceiptJobs } from "../jobs/queue.ts";
 import { closeInterruptedRuns } from "../jobs/runs.ts";
 import { markStaleDeliveries } from "../notify/deliver.ts";
-import { awaitingRelease, markStalePendingReceipts, releaseUnknownReceipt } from "../providers/receipts.ts";
+import { archiveUnknownReceipt, awaitingRelease, markStalePendingReceipts, releaseUnknownReceipt } from "../providers/receipts.ts";
 
 const AUTO_RELEASE_AFTER_MS = 30 * 60_000;
 export const AUTO_RELEASE_NOTE = "自动放行：结果未知超过 30 分钟，未核对是否计费";
@@ -27,6 +28,33 @@ async function release(id: number, error: string, actor: string, note: string, b
   });
 }
 
+const archiveInput = z.object({
+  attempts: z.number().int().nonnegative(),
+  billed: z.boolean().nullable(),
+  note: z.string().trim().min(1).max(2000),
+}).strict();
+
+/** A billing review only. In particular it must never write receipt.release: the job sweep watches that action. */
+export async function archiveReceipt(id: number, input: unknown, actor: string, transaction?: Tx) {
+  z.number().int().positive().parse(id);
+  const { attempts, billed, note } = archiveInput.parse(input);
+  const archive = async (tx: Tx) => {
+    const receipt = await archiveUnknownReceipt(tx, id, attempts);
+    if (!receipt) throw new Conflict("回执已变化、已归档或已由备用服务接手，请刷新后核对");
+    // Reject the change (including the archive marker) if it would strand outstanding work.
+    const article = /^article:([^@:#]+)/.exec(receipt.subject ?? "")?.[1] ?? null;
+    const [blocked] = await tx`
+      SELECT 1 WHERE EXISTS (SELECT 1 FROM articles WHERE grouping_receipt_id = ${id} AND grouping_status <> 'complete')
+         OR EXISTS (SELECT 1 FROM articles WHERE id = ${article} AND processing_state IN ('new','failed'))
+         OR EXISTS (SELECT 1 FROM pgboss.job WHERE state = 'failed' AND output->>'receiptId' = ${String(id)})`;
+    if (blocked) throw new Conflict("仍有关联内容或失败任务等待处理，不能仅归档");
+    const result = { id, ...receipt, attempts, status: "unknown", billed, archived: true, requeued: false };
+    await audit(actor, "receipt.archive", `receipt:${id}`, note, { status: "unknown", attempts, archived: false }, result, { db: tx });
+    return result;
+  };
+  return transaction ? archive(transaction) : sql.begin(archive);
+}
+
 /** Record verified billing, or explicitly unknown billing for an authorized manual recovery. */
 export async function releaseReceipt(id: number, input: { billed: boolean | null; note: string }, actor: string) {
   if (!input.note?.trim()) throw new Error("note is required");
@@ -36,7 +64,9 @@ export async function releaseReceipt(id: number, input: { billed: boolean | null
   if (row.status !== "unknown") throw new Conflict("只有结果未知的回执需要人工核对");
   const error = input.billed === null ? `人工放行：计费未知，按授权恢复。${input.note}`
     : `人工核对：${input.billed ? "供应商已计费但结果未取回" : "供应商未计费"}。${input.note}`;
-  return release(id, error, actor, input.note, input.billed);
+  const result = await release(id, error, actor, input.note, input.billed);
+  if (!result) throw new Conflict("回执已变化、已归档或已由备用服务接手，不能放行");
+  return result;
 }
 
 /**

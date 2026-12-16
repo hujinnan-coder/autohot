@@ -8,7 +8,9 @@ import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { config } from "@aihot/backend/config";
 import { runsOverview } from "@aihot/backend/admin/runs";
-import { releaseReceipt } from "@aihot/backend/operations/recover";
+import { archiveReceipt, autoReleaseUnknownReceipts, releaseReceipt } from "@aihot/backend/operations/recover";
+import { logicalKeyFor, paidRequest, ReceiptUnknownError } from "@aihot/backend/providers/receipts";
+import { navCounts } from "@aihot/backend/admin/navigation";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
 import { pushSelected } from "@aihot/backend/notify/selected";
@@ -55,6 +57,58 @@ test("releasing an unknown receipt of an analysis step puts the article back", a
   assert.equal(out?.requeued, true);
   const [a] = await sql<{ processing_state: string }[]>`SELECT processing_state FROM articles WHERE id = ${id}`;
   assert.notEqual(a!.processing_state, "failed");
+});
+
+test("billing archive keeps the evidence and blocks release, recovery, re-purchase and fallback", async () => {
+  await getBoss();
+  const req = { service: "archive-test", purpose: "embedding", subject: `batch:${T}`, identity: { batch: T } };
+  let calls = 0;
+  const lose = async () => { calls++; throw new Error("lost response"); };
+  await assert.rejects(paidRequest(req, lose), ReceiptUnknownError);
+  const [r] = await sql<{ id: number }[]>`SELECT id FROM receipts WHERE logical_key=${logicalKeyFor(req)}`;
+  const id = r!.id;
+  await sql`UPDATE receipt_attempts SET reserved_cny = 5 WHERE receipt_id = ${id}`;
+  await sql`UPDATE receipts SET updated_at = now() - interval '1 hour' WHERE id = ${id}`;
+  const ledger = () => sql`SELECT r.status, r.attempts, r.error, r.request, r.updated_at, to_jsonb(a) AS attempt
+    FROM receipts r JOIN receipt_attempts a ON a.receipt_id=r.id WHERE r.id=${id}`;
+  const before = await ledger();
+  const n = (await navCounts()).runs;
+  assert.ok(n && n > 0);
+  const input = { billed: null, note: "no provider ID", attempts: 1 };
+  await assert.rejects(archiveReceipt(id, { ...input, attempts: 2 }, "test"), /已变化/);
+  await assert.rejects(archiveReceipt(id, { ...input, note: "  " }, "test"));
+  await assert.rejects(archiveReceipt(id, { ...input, billed: "false" }, "test"));
+  const result = await archiveReceipt(id, input, "test");
+  assert.equal(result.requeued, false);
+  assert.equal((await navCounts()).runs, n - 1);
+  assert.ok(!(await runsOverview()).receipts.issues.some(x => x.id === id));
+  await assert.rejects(archiveReceipt(id, input, "test"), /已归档/);
+  await assert.rejects(releaseReceipt(id, { billed: false, note: "old dialog" }, "test"), /已归档/);
+  await autoReleaseUnknownReceipts();
+  await assert.rejects(paidRequest(req, lose), ReceiptUnknownError);
+  await assert.rejects(paidRequest({ ...req, service: "backup", fallbackFor: logicalKeyFor(req) }, lose), ReceiptUnknownError);
+  assert.equal(calls, 1);
+  assert.deepEqual(await ledger(), before);
+  const entries = await sql`SELECT action, actor, reason, after FROM audit_log WHERE subject=${`receipt:${id}`}`;
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]!.action, "receipt.archive");
+  assert.equal(entries[0]!.reason, input.note);
+  assert.equal(entries[0]!.after.billed, null);
+  assert.equal(entries[0]!.after.requeued, false);
+});
+
+test("a blocked article keeps its pending receipt and a backup takeover cannot be archived", async () => {
+  await getBoss();
+  const id = await article();
+  await sql`UPDATE articles SET processing_state = 'failed' WHERE id=${id}`;
+  const [r] = await sql<{ id: number }[]>`INSERT INTO receipts(logical_key,service,purpose,subject,status,attempts)
+    VALUES (${`blocked-${T}`},'test','score_article',${`article:${id}@1`},'unknown',2) RETURNING id`;
+  const input = { attempts: 2, billed: true, note: "reviewed" };
+  await assert.rejects(archiveReceipt(r!.id, input, "test"), /等待处理/);
+  assert.ok((await runsOverview()).receipts.issues.some(x => x.id === r!.id));
+  await sql`UPDATE receipts SET request='{"fallbackReceiptId":1}' WHERE id=${r!.id}`;
+  await assert.rejects(archiveReceipt(r!.id, input, "test"), /备用服务/);
+  assert.equal((await sql`SELECT id FROM audit_log WHERE subject=${`receipt:${r!.id}`}`).length, 0);
 });
 
 test("the runs overview flags received receipts by the age of the answer", async () => {

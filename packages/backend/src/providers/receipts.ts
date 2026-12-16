@@ -250,6 +250,7 @@ export async function receiptState(req: ReceiptRequest): Promise<{ status: strin
 interface ReceiptRow {
   id: number;
   status: string;
+  billing_archived_at: Date | null;
   response: unknown;
   bodies_pruned: boolean;
   created_at: Date;
@@ -668,7 +669,7 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
     // Under the cap's lock before any receipt row is touched (see HARD_CAP_LOCK).
     const cap = await lockCostHardCapIfSet(tx);
     const [existing] = await tx<ReceiptRow[]>`
-      SELECT id, status, response, bodies_pruned, created_at, updated_at FROM receipts WHERE logical_key = ${logicalKey} FOR UPDATE`;
+      SELECT id, status, billing_archived_at, response, bodies_pruned, created_at, updated_at FROM receipts WHERE logical_key = ${logicalKey} FOR UPDATE`;
     // A receipt whose bodies retention pruned is not reusable — the answer is gone, buy it again.
     // A stored-but-empty answer (socialdata keeps its 404s as a null response) reuses as before.
     if (existing && (existing.status === "received" || existing.status === "completed") && !existing.bodies_pruned)
@@ -676,7 +677,15 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
     // Finish business writes from saved answers during shutdown, but never reserve or send the
     // next paid page/batch. An answer already in flight still saves below, without this check.
     shutdownSignal.signal.throwIfAborted();
+    // A backup can be claimed after the primary timed out. Serialize that claim with archiving,
+    // just as a regular claim locks its own receipt. No new attempt on either route after review.
+    if (req.fallbackFor) {
+      const [primary] = await tx<{ id: number; billing_archived_at: Date | null }[]>`
+        SELECT id, billing_archived_at FROM receipts WHERE logical_key = ${req.fallbackFor} FOR UPDATE`;
+      if (primary?.billing_archived_at) throw new ReceiptUnknownError(primary.id, `Receipt ${primary.id} archived without retry`);
+    }
     if (existing) {
+      if (existing.billing_archived_at) throw new ReceiptUnknownError(existing.id, `Receipt ${existing.id} archived without retry`);
       if (existing.status === "pending") {
         if (Date.now() - existing.updated_at.getTime() < PENDING_STALE_MS) return { kind: "busy" as const, row: existing };
         await markUnknown(tx, existing.id, "placeholder went stale without a recorded result");
@@ -831,7 +840,16 @@ export async function markStalePendingReceipts(): Promise<number> {
  * operations/recover.ts). A primary its backup continued stays unknown for billing only.
  */
 export function awaitingRelease(receipt: ReturnType<typeof sql> = sql`receipts`) {
-  return sql`(${receipt}.status = 'unknown' AND ${receipt}.request->>'fallbackReceiptId' IS NULL)`;
+  return sql`(${receipt}.status = 'unknown' AND ${receipt}.billing_archived_at IS NULL AND ${receipt}.request->>'fallbackReceiptId' IS NULL)`;
+}
+
+/** Leave the original outcome, error, request, timestamps and all cost reservations intact. */
+export async function archiveUnknownReceipt(db: Db, id: number, attempts: number) {
+  const [row] = await db<{ service: string; model: string | null; purpose: string; subject: string | null }[]>`
+    UPDATE receipts SET billing_archived_at = now()
+    WHERE id = ${id} AND attempts = ${attempts} AND ${awaitingRelease()}
+    RETURNING service, model, purpose, subject`;
+  return row;
 }
 
 /**
@@ -847,7 +865,7 @@ export async function releaseUnknownReceipt(db: Db, id: number, error: string, b
   // re-attempted on its own drops the old one at claim.)
   const [released] = await db<{ subject: string | null; purpose: string }[]>`
     UPDATE receipts SET status = 'failed', error = ${error}, updated_at = now()
-    WHERE id = ${id} AND status = 'unknown' AND request->>'fallbackReceiptId' IS NULL RETURNING subject, purpose`;
+    WHERE id = ${id} AND ${awaitingRelease()} RETURNING subject, purpose`;
   if (released) await db`UPDATE receipt_attempts SET status = 'failed', error = ${error}, settled_cny = CASE WHEN ${billed === false} THEN 0 ELSE settled_cny END
                          WHERE receipt_id = ${id} AND status = 'unknown'`;
   return released ?? null;

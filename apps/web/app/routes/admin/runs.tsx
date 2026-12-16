@@ -23,7 +23,14 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
   const r = refresh.data ?? loaderData;
   const { run, pending } = useAdminAction();
   const [receipt, setReceipt] = useState<AdminReceiptIssue | null>(null);
-  const [billed, setBilled] = useState("false");
+  const [receiptAction, setReceiptAction] = useState<"archive" | "release">("archive");
+  const [billed, setBilled] = useState("unknown");
+  const archive = receiptAction === "archive";
+  function review(item: AdminReceiptIssue, action: "archive" | "release") {
+    setBilled("unknown");
+    setReceiptAction(action);
+    setReceipt(item);
+  }
   const [delivery, setDelivery] = useState<AdminDeliveryIssue | null>(null);
   const [outcome, setOutcome] = useState<"sent" | "drop" | "resend">("sent");
   // Failure group to put back into processing ("" = every failure of the last 30 days).
@@ -119,7 +126,8 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
       )}
 
       <div className="mt-5 grid gap-5 xl:grid-cols-2">
-        <Card title="需要核对的付费回执" right={<span>{Object.entries(r.receipts.counts).map(([k, v]) => `${k} ${v}`).join(" · ")}</span>} pad={false} scrollable>
+        <Card title="需要核对的付费回执" right={<Link className="text-accent" to="/admin/audit?action=receipt.archive">归档记录</Link>} pad={false} scrollable>
+          <p className="px-4 py-2 text-xs text-ink-3">近 7 天原始回执（含已归档） {Object.entries(r.receipts.counts).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
           <DataTable
             dense
             rows={r.receipts.issues}
@@ -131,7 +139,12 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
               { key: "w", label: "服务", render: (x) => <span className="whitespace-nowrap">{x.service}{x.model ? ` · ${x.model}` : ""}</span> },
               { key: "p", label: "用途", render: (x) => (x.subject && /^[\w-]{10,}$/.test(x.subject) && x.purpose.includes("analy") ? <Link className="text-accent" to={`/admin/content/${x.subject}`}>{x.purpose}</Link> : x.purpose) },
               { key: "e", label: "错误", render: (x) => <span className="line-clamp-2 text-[12px] text-ink-3" title={x.error ?? ""}>{x.error}</span> },
-              { key: "a", label: "", render: (x) => (x.status === "unknown" ? <Button size="sm" onClick={() => setReceipt(x)}>核对</Button> : null) },
+              { key: "a", label: "操作", render: (x) => x.status === "unknown" ? (
+                <div className="flex gap-2 whitespace-nowrap">
+                  <Button size="sm" onClick={() => review(x, "archive")}>仅归档</Button>
+                  <Button size="sm" onClick={() => review(x, "release")}>核对放行</Button>
+                </div>
+              ) : null },
             ]}
           />
         </Card>
@@ -244,18 +257,23 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
 
       <ReasonDialog
         open={!!receipt}
-        title={`核对回执 #${receipt?.id ?? ""}`}
-        description="自动恢复后仍未知的请求需要人工放行。核对计费情况；暂时无法核对但已获准恢复时，选择计费未知并写明授权。放行后会再次调用，可能重复计费。开着月度硬上限时，选“未计费”会把它占着的额度退回，其余两种选择不退。"
-        confirmLabel="记录并放行"
-        busy={pending === "release"}
+        title={`${archive ? "仅核账归档" : "核对放行"} #${receipt?.id ?? ""}`}
+        description={archive
+          ? `${receipt?.service} / ${receipt?.purpose}，已尝试 ${receipt?.attempts} 次。仅用于无需恢复的请求。归档后移出待办，不再放行或重试，保留原始结果和预算占用。请写明核账依据或保留未知的原因。`
+          : "放行会允许再次调用，可能重复计费。选“未计费”会退回预留额度。无法核实时，须已获准恢复并写明授权。"}
+        confirmLabel={archive ? "仅归档，不重试" : "记录并放行"}
+        danger={!archive}
+        busy={pending === receiptAction}
         onClose={() => setReceipt(null)}
-        onSubmit={async (note) => (await run("POST", `/api/admin/receipts/${receipt!.id}/release`, { billed: billed === "unknown" ? null : billed === "true", note }, { label: "release", success: "已放行" })) !== null}
+        onSubmit={async (note) => (await run("POST", `/api/admin/receipts/${receipt!.id}/${receiptAction}`, {
+          billed: billed === "unknown" ? null : billed === "true", note, ...(archive ? { attempts: receipt!.attempts } : {}),
+        }, { label: receiptAction, success: archive ? "已归档，未重新调用" : "已放行" })) !== null}
       >
         <Field label="供应商是否计费">
           <Select value={billed} onChange={(e) => setBilled(e.target.value)}>
             <option value="false">未计费（请求没有被接受）</option>
             <option value="true">已计费（结果没有取回）</option>
-            <option value="unknown">计费未知（已获准恢复）</option>
+            <option value="unknown">{archive ? "计费未知（保留待查）" : "计费未知（已获准恢复）"}</option>
           </Select>
         </Field>
       </ReasonDialog>
