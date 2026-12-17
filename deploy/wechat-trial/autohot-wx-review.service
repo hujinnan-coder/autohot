@@ -1,0 +1,16 @@
+[Unit]
+Description=Audit WeChat free discovery coverage and actual list cost
+Requires=docker.service
+After=docker.service
+StartLimitIntervalSec=2h
+StartLimitBurst=6
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/autohot-wx-trial
+ExecStart=/bin/bash review.sh
+TimeoutStartSec=120
+Restart=on-failure
+RestartSec=10min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true

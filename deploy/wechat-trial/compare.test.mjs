@@ -46,3 +46,23 @@ test("short links are review leads and foreign RSS links are discarded",()=>{
   assert.equal(rows.length,1);
   assert.equal(rows[0].ref,null);
 });
+
+import { audit } from "./review.mjs";
+
+test("review counts list costs once and checks the closing batch without charging it to the trial",()=>{
+  const [id,,biz]=accounts[2];
+  const start=1_800_000_000,end=start+14*86400;
+  const url="https://mp.weixin.qq.com/s?__biz="+encodeURIComponent(biz)+"&mid=123&idx=";
+  const one=[start+10,"卡车市场最新消息",url+"1","123",1];
+  const two=[end-1,"新能源最新市场报告",url+"2","123",2];
+  const receipt=(seen,items)=>[id,seen,0.14,"CNY","received",items];
+  const state={pages:{album0:{attempts:335,errors:0},finder:{attempts:335,errors:0}},
+    free:[{account:2,channel:"album0",url:one[2],ref:one[2],title:one[1],seen:start+200}]};
+  const rows=audit([receipt(start+100,[one]),receipt(start+300,[one]),receipt(end+1,[one,two])],state,[],start,end+20,true);
+  assert.equal(rows.length,5);
+  const r=rows[2];
+  assert.deepEqual([r.posts,r.late,r.unverified,r.afterClose,r.coverage,r.cost],[2,1,1,1,50,0.28]);
+  assert.equal(r.worstSeconds,100);
+  assert.ok(rows.every(x=>x.decision==="保留原查新"));
+  assert.equal(rows[0].coverage,null);
+});

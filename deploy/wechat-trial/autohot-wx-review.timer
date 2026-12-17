@@ -1,0 +1,9 @@
+[Unit]
+Description=Review WeChat trial and check the last half-day of receipts
+[Timer]
+OnCalendar=2026-12-31 09:00:00 Asia/Shanghai
+OnCalendar=2026-12-31 18:00:00 Asia/Shanghai
+Persistent=true
+AccuracySec=1min
+[Install]
+WantedBy=timers.target

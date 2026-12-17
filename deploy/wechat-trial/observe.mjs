@@ -125,7 +125,7 @@ http.createServer((req,res)=>{
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
   res.setHeader('Cross-Origin-Resource-Policy','same-origin');
   if (req.headers.host!=='127.0.0.1:18948' || req.method!=='GET') return res.writeHead(403).end();
-  if (req.url==='/status') return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(view));
+  if (req.url==='/status') return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({...view,review:JSON.parse(read('/state/review.json','null'))}));
   if (req.url==='/report.csv') return res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8'}).end(fs.readFileSync('/state/result.csv'));
   if (req.url==='/' || req.url==='/report') return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(page);
   res.writeHead(404).end();

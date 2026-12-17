@@ -16,3 +16,11 @@
 - Node 24 在项目根目录运行 node --test deploy/wechat-trial/compare.test.mjs。服务器使用已验证的站点镜像的 Node 和网络库，仅挂载只读 code 目录（accounts.json、compare.mjs、observe.mjs、index.html）、只读 reference 目录与独立 state 目录，不加载站点环境变量。
 - /opt/autohot-wx-trial 下使用 docker compose ps 和 systemctl list-timers autohot-wx-check.timer 查看运行状态。独立的 systemd 定时器每 15 分钟运行只读 SQL，更新这五个账号的回执和晚点官网文章列表。不将数据库访问权限交给网页容器。
 - state/started 为开始秒数，重启不重置。state/summary.json 和 state/result.csv 为统计与明细。state/complete 标记试验完成。reference 和 state 均不应提交。
+
+## 12 月 31 日服务器复盘
+
+服务器系统定时器 autohot-wx-review.timer 在北京时间 2026-12-31 09:00 和 18:00 各执行一次。首次生成报告，第二次纳入截止后原渠道才发现的期内投稿。Persistent 开启，错过时开机补跑。可用 systemctl list-timers --all autohot-wx-review.timer 核对，用 journalctl -u autohot-wx-review.service 查看两次结果。bash review.sh --preview 只试算，不写结果。试验启动秒数必须匹配，防止误跑其他试验。
+
+review.sql 在只读事务中按次读取列表回执，费用仅计试验期内收到的人民币查新账单。独立容器断网运行，不调用模型或查新接口。state/review.json 保存最新结果，已有试验报表显示复盘。最大月节省额按十四天费用折算三十天，仅为全部替代时的理论上限。
+
+逐篇核实账号、消息号、序号和时间，按公众号检查漏稿、迟到、异常、样本和数据来源。官网文章不具备微信推送身份，方得网专题不能覆盖全号，高工智能汽车短链接需核实身份。现有候选均缺少可验证的整号替代能力。复盘只读，不修改生产库，不将单纯标题命中或样本不足作为停用原查新的依据。
