@@ -1,3 +1,4 @@
+import { isNewsRoundup } from "@aihot/industry/roundups";
 import { chromium } from "playwright-core";
 import { sql, type Db } from "@aihot/backend/db";
 import { credential } from "@aihot/backend/config";
@@ -13,7 +14,8 @@ import { accounts, nextDueAt, tickTime } from "./accounts.ts";
 import { resolveNewPosts } from "./resolve-links.ts";
 import { parseTimeline, selectFirstScanItems, weiboUrlForIngest } from "./timeline.ts";
 
-// About 500 accounts across the three tiers need ~1150 scans a day. Six per tick only allows 36 an hour.
+// Preserve ten regular slots even when new priority profiles are due.
+const PRIORITY_PER_TICK = 2;
 const MAX_ACCOUNTS_PER_TICK = 10;
 
 // Reader 按返回内容计费。只去掉播放器控件和帖子外的转评赞按钮，保留视频、媒体、时间和转发原文。
@@ -107,7 +109,12 @@ export async function readPublicTimeline(uid: string, load = publicProfile) {
   }
 }
 
-async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "failed" | "budget" | "skipped"> {
+export function keepIndustryPost(text: string): boolean {
+  if (isNewsRoundup(text) || /微博抽奖平台|抽奖详情|恭喜中奖|转发抽奖|转发有奖|现金红包|早安打卡|晚安打卡|每日一抽|一周盘点|一周回顾|限时购车权益/.test(text)) return false;
+  return /车|试驾|智驾|驾驶|座舱|底盘|轮胎|电池|充电|闪充|快充|换电|新能源|混动|续航|三电|销量|交付|下线|清关|平行进口|赛道|圈速|电驱|激光雷达|比亚迪|小鹏|问界|鸿蒙智行|蔚来|理想[LiM]|极氪|腾势|吉利|大众安徽|长城|特斯拉|地平线|华为乾崑|小米[SY]|Robotaxi|OTA|DMS|FSD|ADAS|FFR|CarPlay|SUV|PHEV|BEV|ET5|MEGA|SU7|YU7|L[234]级/i.test(text);
+}
+
+export async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "failed" | "budget" | "skipped"> {
   const sourceId = row.source_id;
   const account = accounts.get(sourceId);
   if (!account) return "skipped";
@@ -152,7 +159,10 @@ async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "failed"
   }
 
   const { items, avatar } = timeline;
-  const itemsToIngest = run.first ? selectFirstScanItems(items) : items;
+  const after = account.publishedAfter ? Date.parse(account.publishedAfter) : 0;
+  const relevant = items.filter(item => (!after || (item.publishedAt && Date.parse(item.publishedAt) > after))
+    && (!account.priority || keepIndustryPost(item.bodyText)));
+  const itemsToIngest = run.first ? selectFirstScanItems(relevant) : relevant;
   let created: number;
   try {
     created = await sql.begin(async tx => {
@@ -199,10 +209,11 @@ export async function scanDueAccounts() {
   }
   const tick = tickTime(new Date());
   // The worker's singleton schedule serializes these ticks across worker processes.
-  const due = await sql<DueAccount[]>`
+  const readDue = (priority: boolean, limit: number) => sql<DueAccount[]>`
     SELECT d.source_id, d.next_due_at FROM weibo_monitor_due d JOIN sources s ON s.id = d.source_id
-    WHERE d.next_due_at <= ${tick} AND s.enabled AND s.kind = 'external' AND d.source_id = ANY(${[...accounts.keys()]}::text[])
-    ORDER BY d.next_due_at, d.source_id LIMIT ${MAX_ACCOUNTS_PER_TICK}`;
+    WHERE d.next_due_at <= ${tick} AND s.enabled AND s.kind = 'external' AND d.source_id = ANY(${[...accounts].filter(([, a]) => !!a.priority === priority).map(([id]) => id)}::text[])
+    ORDER BY d.next_due_at, d.source_id LIMIT ${limit}`;
+  const due = [...await readDue(true, PRIORITY_PER_TICK), ...await readDue(false, MAX_ACCOUNTS_PER_TICK)];
   const result = { checked: 0, failed: 0, budgetStopped: false };
   for (const row of due) {
     if (shutdownSignal.signal.aborted) break;

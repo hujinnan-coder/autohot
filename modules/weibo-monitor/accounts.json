@@ -3933,5 +3933,145 @@
     "uid": "3063296203",
     "name": "保时捷",
     "tier": "rest"
+  },
+  {
+    "uid": "3757301645",
+    "name": "63充电中",
+    "tier": "fast",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "5478018227",
+    "name": "汪司机-",
+    "tier": "fast",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "6733190354",
+    "name": "柴可夫斯基-平行进口车手册",
+    "tier": "fast",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "1656772937",
+    "name": "周浩然Sean",
+    "tier": "fast",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "1733350591",
+    "name": "贝夫司机",
+    "tier": "fast",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "6441114386",
+    "name": "东方-JM",
+    "tier": "fast",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "3860177855",
+    "name": "坂道kaka",
+    "tier": "fast",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "2184979950",
+    "name": "吉利控股集团",
+    "tier": "fast",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "5704666369",
+    "name": "地平线HorizonRobotics",
+    "tier": "mid",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "2014653340",
+    "name": "大众安徽-刘展术",
+    "tier": "mid",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "6185605584",
+    "name": "Tommy特靠谱",
+    "tier": "mid",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "1999607273",
+    "name": "贾跃亭",
+    "tier": "mid",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "1729902981",
+    "name": "赛博控小张",
+    "tier": "mid",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "2352512430",
+    "name": "jenway周",
+    "tier": "mid",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "1783497251",
+    "name": "李杰灵",
+    "tier": "mid",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "7824472141",
+    "name": "杰瑞老实",
+    "tier": "mid",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "5947539804",
+    "name": "极速拍档-Jacky",
+    "tier": "eightHour",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "2664689831",
+    "name": "腾势汽车",
+    "tier": "eightHour",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "6166475762",
+    "name": "长帆Z",
+    "tier": "eightHour",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
+  },
+  {
+    "uid": "3202440842",
+    "name": "仲叔hh",
+    "tier": "eightHour",
+    "priority": true,
+    "publishedAfter": "2026-12-16T16:00:00Z"
   }
 ]

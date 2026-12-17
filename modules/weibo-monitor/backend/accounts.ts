@@ -1,14 +1,16 @@
 import accountList from "../accounts.json" with { type: "json" };
 
-type Tier = "fast" | "mid" | "rest";
+type Tier = "fast" | "mid" | "eightHour" | "rest";
 
 interface Account {
   uid: string;
   name: string;
   tier: Tier;
+  priority?: boolean;
+  publishedAfter?: string;
 }
 
-const INTERVAL_MINUTES: Record<Tier, number> = { fast: 120, mid: 240, rest: 720 };
+const INTERVAL_MINUTES: Record<Tier, number> = { fast: 120, mid: 240, eightHour: 480, rest: 720 };
 export const TICK_MINUTES = 10;
 
 export const accounts = new Map((accountList as Account[]).map(account => [`weibopage-${account.uid}`, account]));

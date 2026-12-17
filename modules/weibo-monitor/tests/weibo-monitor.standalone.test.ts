@@ -7,7 +7,7 @@ import { identityKeyForUrl } from "@aihot/backend/lib/url";
 import { accounts, initialDueAccounts, nextDueAt, tickTime } from "../backend/accounts.ts";
 import { classifyPostStatus } from "../backend/link-check.ts";
 import { matchMblog, matchRepost } from "../backend/resolve-links.ts";
-import { readPublicTimeline, TIMELINE_CHROME } from "../backend/scan.ts";
+import { keepIndustryPost, readPublicTimeline, TIMELINE_CHROME } from "../backend/scan.ts";
 import { parseTimeline, parseWeiboDate, parseWeiboDisplayDate, selectFirstScanItems, weiboUrlForIngest } from "../backend/timeline.ts";
 
 const profile = readFileSync(new URL("../fixtures/sample-profile.html", import.meta.url), "utf8");
@@ -326,11 +326,19 @@ test("the first scan puts items without a publication date after dated items", (
   assert.deepEqual(selectFirstScanItems([undated, ...dated, otherUndated]), [...dated, undated]);
 });
 
-test("fast, mid, and rest scans recur after 120, 240, and 720 minutes from the tick", () => {
+test("industry monitoring keeps engineering and export leads while rejecting giveaways", () => {
+  assert.ok(keepIndustryPost("归元平台白车身结构变化"));
+  assert.ok(keepIndustryPost("部分进口车型清关要求有变化"));
+  assert.ok(!keepIndustryPost("转发抽奖，送车展门票"));
+  assert.ok(!keepIndustryPost("今天出门天气好"));
+});
+
+test("profile intervals run from the tick", () => {
   const tick = tickTime(new Date("2026-11-20T23:51:30Z"));
   assert.equal(tick.toISOString(), "2026-11-20T23:50:00.000Z");
   assert.equal(nextDueAt("fast", tick).toISOString(), "2026-11-21T01:50:00.000Z");
   assert.equal(nextDueAt("mid", tick).toISOString(), "2026-11-21T03:50:00.000Z");
+  assert.equal(nextDueAt("eightHour", tick).toISOString(), "2026-11-21T07:50:00.000Z");
   assert.equal(nextDueAt("rest", tick).toISOString(), "2026-11-21T11:50:00.000Z");
 });
 
@@ -339,7 +347,7 @@ test("initial due times spread all configured accounts evenly across their tier 
   const due = initialDueAccounts(now);
   assert.equal(due.length, accounts.size);
   assert.equal(new Set(due.map(({ sourceId }) => sourceId)).size, accounts.size);
-  for (const tier of ["fast", "mid", "rest"] as const) {
+  for (const tier of ["fast", "mid", "eightHour", "rest"] as const) {
     const count = [...accounts.values()].filter(account => account.tier === tier).length;
     const minutes = due.filter(({ sourceId }) => accounts.get(sourceId)!.tier === tier)
       .map(({ nextDueAt }) => (nextDueAt.getTime() - now.getTime()) / 60_000)

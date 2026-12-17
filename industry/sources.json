@@ -46693,6 +46693,1226 @@
       "site_fulltext": false,
       "syndicate_fulltext": false,
       "enabled": true
+    },
+    {
+      "id": "weibo-3757301645",
+      "name": "63充电中",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "3757301645"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5478018227",
+      "name": "汪司机-",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5478018227"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6733190354",
+      "name": "柴可夫斯基-平行进口车手册",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6733190354"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "从业者",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1656772937",
+      "name": "周浩然Sean",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1656772937"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1733350591",
+      "name": "贝夫司机",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1733350591"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6441114386",
+      "name": "东方-JM",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6441114386"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-3860177855",
+      "name": "坂道kaka",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "3860177855"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2184979950",
+      "name": "吉利控股集团",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2184979950"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5704666369",
+      "name": "地平线HorizonRobotics",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5704666369"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2014653340",
+      "name": "大众安徽-刘展术",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2014653340"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6185605584",
+      "name": "Tommy特靠谱",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6185605584"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "从业者",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1999607273",
+      "name": "贾跃亭",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1999607273"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1729902981",
+      "name": "赛博控小张",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1729902981"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2352512430",
+      "name": "jenway周",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2352512430"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-1783497251",
+      "name": "李杰灵",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "1783497251"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7824472141",
+      "name": "杰瑞老实",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7824472141"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-5947539804",
+      "name": "极速拍档-Jacky",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "5947539804"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-2664689831",
+      "name": "腾势汽车",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "2664689831"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "官方号",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-6166475762",
+      "name": "长帆Z",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "6166475762"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-3202440842",
+      "name": "仲叔hh",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "3202440842"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "车评人",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
