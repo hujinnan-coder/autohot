@@ -1,4 +1,5 @@
 // Web list pages: HTML with selectors, Markdown through Jina Reader, and dated changelog sections.
+import { HEADLINE_INDEXES } from "@aihot/industry/collection";
 import * as cheerio from "cheerio";
 import { marked } from "marked";
 import { BROWSER_UA, guardedFetch, languageHeaders, requireOk } from "../lib/http-fetch.ts";
@@ -460,6 +461,17 @@ export async function fetchWebList(source: SourceRow): Promise<Candidate[]> {
   else if (mode === "markdown_changelog") out = fromMarkdownChangelog(text, base, source);
   else if (mode === "intercom_changelog") out = fromIntercomChangelog(text, base, source);
   else out = fromHtml(text, base, source);
+  if (HEADLINE_INDEXES.has(source.id)) {
+    // A review may be indexed under both an old model slug and its replacement.
+    const titles = new Set<string>();
+    out = out.filter(item => {
+      if (!item.publishedAt || titles.has(item.title)) return false;
+      titles.add(item.title);
+      item.bodyStatus = "unconfirmed";
+      item.raw = { indexUrl: source.config.url, indexedAt: item.publishedAt.toISOString() };
+      return true;
+    });
+  }
   // A populated section may have no in-house reporting this time.
   if (!out.length && mode === "html" && source.config.itemFilterSelector && cheerio.load(text)(source.config.itemSelector).length) return [];
   if (out.length === 0) throw new FetchError(`no items matched (${mode})`);

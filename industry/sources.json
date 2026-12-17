@@ -1765,6 +1765,79 @@
       "enabled": false
     },
     {
+      "id": "web-topgear-uk",
+      "name": "Top Gear 英国",
+      "kind": "web_list",
+      "config": {
+        "url": "https://feeder.co/discover/7e98155b71/topgear-com",
+        "parseMode": "html",
+        "itemSelector": "li.dr-post",
+        "linkSelector": "h3 a.discover-feed-item-link",
+        "publishedAtSelector": "time[datetime]",
+        "allowUrlPrefixes": [
+          "https://www.topgear.com/car-news/",
+          "https://www.topgear.com/car-reviews/"
+        ],
+        "denyUrlPrefixes": [
+          "https://www.topgear.com/car-news/list/",
+          "https://www.topgear.com/car-news/gaming/",
+          "https://www.topgear.com/car-news/top-gear-tv/",
+          "https://www.topgear.com/car-news/top-gear-magazine/",
+          "https://www.topgear.com/car-news/top-gear/",
+          "https://www.topgear.com/car-news/tv/",
+          "https://www.topgear.com/car-news/movies/",
+          "https://www.topgear.com/car-news/video/",
+          "https://www.topgear.com/car-news/videos/",
+          "https://www.topgear.com/car-news/retro/",
+          "https://www.topgear.com/car-news/motorsport/",
+          "https://www.topgear.com/car-news/formula-one/",
+          "https://www.topgear.com/car-news/formula-1/",
+          "https://www.topgear.com/car-news/advertisement/",
+          "https://www.topgear.com/car-news/sponsored/",
+          "https://www.topgear.com/car-news/promoted/",
+          "https://www.topgear.com/car-news/modified/"
+        ],
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "top gear tv",
+            "top gear magazine",
+            "daily top gear briefing",
+            "sponsored",
+            "paid partnership",
+            "advertorial",
+            "top gear’s top",
+            "top gear's top",
+            "round-up",
+            "roundup",
+            "best cars",
+            "cars of the week",
+            "here are",
+            "forza horizon",
+            "gran turismo 7",
+            "watch:",
+            "quiz:",
+            "top 10",
+            "top ten"
+          ]
+        },
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-15T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 3
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "英国",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
       "id": "rss-bevolt",
       "name": "BeVolt · 汽车产业",
       "kind": "rss",

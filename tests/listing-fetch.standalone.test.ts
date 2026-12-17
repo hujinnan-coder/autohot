@@ -56,6 +56,24 @@ test("free detail reads recover from a dropped connection or 502, but never repe
   await assert.rejects(fetchDetail(origin + "/denied-detail", s, need), /403/);
 });
 
+test("Top Gear keeps dated news and one copy of a review without scheduling body recovery", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { admitListing } = await import("@aihot/backend/sources/filters");
+  const s = JSON.parse(readFileSync(new URL("../industry/sources.json", import.meta.url), "utf8")).sources.find((r: SourceRow) => r.id === "web-topgear-uk");
+  s.config.url = origin + "/topgear";
+  const card = (path: string, title: string) => `<li class="dr-post"><h3><a class="discover-feed-item-link" href="${path}">${title}</a></h3><time datetime="2026-12-16T05:02:14Z"></time></li>`;
+  const base = "https://www.topgear.com/";
+  mockAgent.get(origin).intercept({ path: "/topgear" }).reply(200, [
+    card(base+"car-reviews/polestar/5","Polestar 5 review"), card(base+"car-reviews/polestar/old","Polestar 5 review"),
+    card(base+"car-news/electric/byd","BYD builds UK chargers"), card(base+"car-news/gaming/forza","Arcade race"),
+    card(base+"car-news/list/best","Best EVs"), card(base+"car-news/top-gear-tv/show","TG on TV"),
+    card(base+"car-news/electric/picks","Here are our favourites"), card("https://example.org/car-news/story","Other"),
+  ].join(""));
+  const items = admitListing(await fetchWebList(s), s);
+  assert.deepEqual(items.map(x => x.title), ["Polestar 5 review", "BYD builds UK chargers"]);
+  assert.ok(items.every(x => x.bodyStatus === "unconfirmed" && x.publishedAt?.toISOString() === "2026-12-16T05:02:14.000Z"));
+});
+
 test("supplemental French feeds keep available excerpts without requesting body recovery", async () => {
   for (const id of ["rss-bevolt", "rss-leblogauto", "rss-flotauto"]) {
     mockAgent.get(origin).intercept({ path: "/" + id }).reply(200,
