@@ -195,6 +195,9 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
       const contentEncoded = text(it["content:encoded"]);
       const description = text(it.description);
       const video = isVideoPageUrl(link);
+      // The Companies feed links to a subscription form whose offers look like article text.
+      // Keep the publisher's title and excerpt, including corrections, without buying a rendered copy.
+      const subscriptionPage = source.id === "rss-ft-companies" && /^https?:\/\/(?:www\.)?ft\.com\/content\//i.test(link);
       const videoExcerpt = video ? mediaDescription(it) : null;
       const bodyHtmlRaw = contentEncoded || (summaryIsBody && !video ? description : "");
       const bodyHtml = bodyHtmlRaw ? sanitizeBody(bodyHtmlRaw, link) : null;
@@ -209,7 +212,7 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
         title,
         author: text(it["dc:creator"]) || text(it.author) || null,
         ...readPublicationDate((text(it.pubDate) || text(it["dc:date"]) || text(it.published)).replace(/星期[一二三四五六日天]/, ""), source.config.publishedAtUtcOffset),
-        ...feedText(bodyHtml, description ? stripTags(description) : null, source, !mediaFile && !video),
+        ...feedText(bodyHtml, description ? stripTags(description) : null, source, !mediaFile && !video && !subscriptionPage),
         ...(videoExcerpt ? { excerpt: videoExcerpt } : {}),
         media: media.slice(0, 6),
         categories: arr(it.category).map((c) => text(c)).filter(Boolean),

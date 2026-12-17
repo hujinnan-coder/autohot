@@ -8,7 +8,7 @@ import { MockAgent, getGlobalDispatcher, setGlobalDispatcher } from "undici";
 import { config } from "@aihot/backend/config";
 import { fetchListing } from "@aihot/backend/sources/listing-fetch";
 import { fetchRss } from "@aihot/backend/sources/rss";
-import { fetchWebList } from "@aihot/backend/sources/web-list";
+import { fetchDetail, fetchWebList } from "@aihot/backend/sources/web-list";
 import { fetchJsonList } from "@aihot/backend/sources/json-list";
 import type { SourceRow } from "@aihot/backend/sources/types";
 
@@ -40,6 +40,34 @@ const source = (kind: string, config: Record<string, unknown>, cursor: SourceRow
   ({ id: "listing-retry", kind, config, cursor, participation_mode: "editorial" }) as SourceRow;
 const dropped = (message = "Client network socket disconnected before secure TLS connection was established") =>
   Object.assign(new Error(message), { code: "ECONNRESET" });
+
+test("free detail reads recover from a dropped connection or 502, but never repeat a refusal", async () => {
+  const s = { ...source("web_list", { detail: { publishedAtRegex: "(2026-12-17 09:15)" } }), id: "web-saic-official-news" };
+  const need = { date: true, title: false, summary: false };
+  for (const path of ["/reset-detail", "/gateway-detail"]) {
+    const first = mockAgent.get(origin).intercept({ path });
+    if (path === "/reset-detail") first.replyWithError(dropped());
+    else first.reply(502, "temporary");
+    mockAgent.get(origin).intercept({ path }).reply(200, "<p>2026-12-17 09:15</p>");
+    const id = path === "/reset-detail" ? "web-news18a-dujia" : "web-saic-official-news";
+    assert.equal((await fetchDetail(origin + path, { ...s, id }, need)).publishedAt?.toISOString(), "2026-12-17T01:15:00.000Z");
+  }
+  mockAgent.get(origin).intercept({ path: "/denied-detail" }).reply(403, "refused");
+  await assert.rejects(fetchDetail(origin + "/denied-detail", s, need), /403/);
+});
+
+test("FT Companies keeps RSS corrections and never schedules extraction of the subscription form", async () => {
+  const s = { ...source("rss", { feedUrl: origin + "/companies" }), id: "rss-ft-companies" };
+  for (const title of ["First headline", "Updated headline"]) {
+    mockAgent.get(origin).intercept({ path: "/companies" }).reply(200,
+      `<rss><channel><item><title>${title}</title><link>https://www.ft.com/content/example</link><description>News summary</description></item></channel></rss>`);
+    const [item] = (await fetchRss(s)).candidates;
+    assert.equal(item!.title, title);
+    assert.equal(item!.excerpt, "News summary");
+    assert.equal(item!.bodyStatus, "none");
+    assert.equal(item!.bodyText, null);
+  }
+});
 
 test("RSS, HTML and JSON listings recover from a dropped connection, a second drop fails", async () => {
   for (const [kind, path, body] of [

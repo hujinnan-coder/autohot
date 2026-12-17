@@ -3,7 +3,7 @@ import * as cheerio from "cheerio";
 import { marked } from "marked";
 import { BROWSER_UA, guardedFetch, languageHeaders, requireOk } from "../lib/http-fetch.ts";
 import { contentDocument, UnavailablePageError } from "../lib/page-content.ts";
-import { fetchListing } from "./listing-fetch.ts";
+import { fetchFreePage, fetchListing } from "./listing-fetch.ts";
 import { identityKeyForUrl, normalizeUrl } from "../lib/url.ts";
 import { collapseWhitespace, stripTags } from "../lib/text.ts";
 import { isSignInRedirect, isSignInUrl, pagePublicationDate, pageRules, readableDocument, type ExtractedBody } from "../content/extract.ts";
@@ -497,7 +497,10 @@ export async function fetchDetail(url: string, source: SourceRow, need: DetailNe
     const rewrite = source.config.itemUrlPrefixRewrite;
     const readUrl = d.useListingUrl && rewrite?.to && url.startsWith(rewrite.to)
       ? rewrite.from + url.slice(rewrite.to.length) : url;
-    const res = requireOk(await guardedFetch(readUrl, { headers: { ...languageHeaders(source.config.acceptLanguage), ...(source.config.browserUa ? { "user-agent": BROWSER_UA } : {}) }, timeoutMs: 20_000, truncate: true }), "detail");
+    // These two sites repeatedly drop connections to otherwise available articles.
+    // Other sources keep their existing one-read budget and retry on the next listing.
+    const read = source.id === "web-saic-official-news" || source.id === "web-news18a-dujia" ? fetchFreePage : guardedFetch;
+    const res = requireOk(await read(readUrl, { headers: { ...languageHeaders(source.config.acceptLanguage), ...(source.config.browserUa ? { "user-agent": BROWSER_UA } : {}) }, timeoutMs: 20_000, truncate: true }), "detail");
     // A sign-in form is no detail page: its title, date and text are not the post's.
     if (isSignInRedirect(url, res.url)) throw new UnavailablePageError("redirected to a sign-in form");
     html = res.text();

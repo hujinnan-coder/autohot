@@ -1,4 +1,4 @@
-// Free listing reads: one retry for transient transport/upstream failures within the original deadline.
+// Free page reads: one retry for transient transport/upstream failures within the original deadline.
 import { setTimeout } from "node:timers/promises";
 import { guardedFetch, type GuardedFetchOptions, type GuardedResponse } from "../lib/http-fetch.ts";
 
@@ -23,14 +23,18 @@ function transientResponse(input: string, res: GuardedResponse): boolean {
   return [500, 502, 503, 504].includes(res.status) || res.status === 404 && youtubeFeed(input) && youtubeFeed(res.url);
 }
 
-export async function fetchListing(input: string, opts: GuardedFetchOptions = {}): Promise<GuardedResponse> {
+export function fetchListing(input: string, opts: GuardedFetchOptions = {}): Promise<GuardedResponse> {
+  // Only the configured listing, never links discovered on it, may reach a private feed host.
+  return fetchFreePage(input, { ...opts, privateFeedHost: true });
+}
+
+export async function fetchFreePage(input: string, opts: GuardedFetchOptions = {}): Promise<GuardedResponse> {
   const repeatable = (opts.method ?? "GET").toUpperCase() === "GET" && opts.body === undefined;
   const deadline = Date.now() + (opts.timeoutMs ?? 20_000);
   for (let attempt = 0; ; attempt++) {
     const canRetry = () => repeatable && attempt === 0 && deadline - Date.now() > RETRY_DELAY_MS;
     try {
-      // Listing addresses come from the source configuration, so a listed private feed host may serve them.
-      const res = await guardedFetch(input, { ...opts, privateFeedHost: true, timeoutMs: Math.max(1, deadline - Date.now()) });
+      const res = await guardedFetch(input, { ...opts, timeoutMs: Math.max(1, deadline - Date.now()) });
       if (!canRetry() || !transientResponse(input, res)) return res;
     } catch (error) {
       if (!canRetry() || !transientTransport(error)) throw error;

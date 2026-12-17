@@ -15536,8 +15536,7 @@
         "url": "https://www.modiauto.com.cn/",
         "parseMode": "html",
         "allowUrlPrefixes": [
-          "https://www.modiauto.com.cn/bk/",
-          "https://www.modiauto.com.cn/lukuang/"
+          "https://www.modiauto.com.cn/bk/"
         ],
         "detail": {
           "maxFetches": 10,
