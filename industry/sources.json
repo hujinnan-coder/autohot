@@ -47913,6 +47913,67 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7398980039",
+      "name": "昊铂埃安BU邱亮平",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7398980039"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
