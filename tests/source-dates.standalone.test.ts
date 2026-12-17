@@ -228,8 +228,13 @@ test('a selected report can reuse the candidate evidence only when every display
 test('grouping sees late evidence in a long body on both sides', () => {
   const sourceText = '前'.repeat(6500) + '后半部的独立分析证据';
   const report = { title: '研究发布后的长文解读', source: 'Example', firstParty: false, at: new Date(), summary: '概述', sourceText };
-  const prompt = batchUser(report, [], '新报道', [{ report: { ...report, sourceText: null }, sourceText }]);
+  const reading = [{ report: { ...report, sourceText: null }, sourceText }];
+  const prompt = batchUser(report, [], '新报道', reading);
   assert.equal(prompt.split('后半部的独立分析证据').length - 1, 2);
+  const next = batchUser({ ...report, title: '另一篇报道', sourceText: '新的原文证据' }, [], '新报道', reading);
+  const prefix = prompt.slice(0, prompt.indexOf('【新报道】'));
+  assert.ok(prefix.includes(sourceText) && next.startsWith(prefix));
+  assert.ok(next.slice(prefix.length).includes('新的原文证据') && !next.slice(prefix.length).includes(sourceText));
   assert.ok(describeReport({ ...report, sourceText: '短正文' }, '新报道').includes('短正文'));
 });
 

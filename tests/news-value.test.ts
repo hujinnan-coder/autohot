@@ -559,7 +559,7 @@ test("a selected fact still among the candidates is not repeated as reading cont
   selection = { addsValue: false, reason: "已覆盖" };
   const id = await report(text + "再次介绍");
   await groupArticle(id);
-  const batch = users.findLast(u => u.startsWith(`【新报道】\n标题：${text}再次介绍`))!;
+  const batch = users.findLast(u => u.includes(`【新报道】\n标题：${text}再次介绍`))!;
   assert.match(batch, /【候选 C1】/);
   assert.doesNotMatch(batch, /阅读背景/);
 });
@@ -611,7 +611,7 @@ test("a revision is judged against the fact it keeps however unlike the fact's s
   selection = { addsValue: false, reason: "仅措辞变化" };
   const prompts = users.length;
   assert.equal((await groupArticle(id)).verdict, "kept");
-  const batch = users.slice(prompts).find((user) => user.startsWith(`【新报道】\n标题：${near}`));
+  const batch = users.slice(prompts).find((user) => user.includes(`【新报道】\n标题：${near}`));
   assert.match(batch ?? "", /【候选 C1】（该事实已有 2 篇报道；事实标题：[^\n]*首发）/, "the fact the revision keeps is put to the judge");
 });
 
@@ -650,7 +650,7 @@ test("a report outside the selection is asked about the five most similar facts 
     if (chosen !== undefined) await overrideFields(id, { fields: { selected: chosen }, reason: "编辑改选", version: 0 }, "tester");
     const prompts = users.length;
     assert.equal((await groupArticle(id)).verdict, scope === "composite" ? "roundup" : "new-story");
-    const batch = users.slice(prompts).find((user) => user.startsWith(`【新报道】\n标题：${base}`));
+    const batch = users.slice(prompts).find((user) => user.includes(`【新报道】\n标题：${base}`));
     return { base, texts, titles: factTitles(batch ?? "") };
   };
   /** The tellings most like the report's, however close an order near-equal similarities fall in. */
@@ -692,7 +692,7 @@ test("a revision outside the selection is asked about the fact it keeps even whe
   relation = "SAME_OCCURRENCE";
   const prompts = users.length;
   assert.equal((await groupArticle(id)).verdict, "kept");
-  const batch = users.slice(prompts).find((user) => user.startsWith(`【新报道】\n标题：${revision}`));
+  const batch = users.slice(prompts).find((user) => user.includes(`【新报道】\n标题：${revision}`));
   const titles = factTitles(batch ?? "");
   assert.deepEqual(titles.slice(0, 5).toSorted(), near.slice(0, 5).toSorted(), "the five facts most like it");
   assert.deepEqual(titles.slice(5), [base], "and the fact it keeps, the least like it, last");

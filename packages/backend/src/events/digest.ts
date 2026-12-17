@@ -77,6 +77,21 @@ export function routineDigestTime(storyId: number, reports: Pick<DigestReport, "
   return "write";
 }
 
+// The stored fingerprint retains the full provenance. In the model input, avoid repeating the
+// exact same quotes within a report. A different attribution, condition or translation stays.
+function reportEvidence(report: Omit<DigestReport, "story_id" | "selected">) {
+  const { subject, action, object, conditions, evidence, extractedConditions, extractedEvidence } = digestFactEvidence(report);
+  const quotes = extractedConditions.map(c => c.quote);
+  const combined = [extractedEvidence, ...quotes].filter(Boolean).join("\n");
+  return JSON.stringify({
+    subject: subject || undefined, action: action || undefined, object: object || undefined,
+    conditions: conditions && conditions !== extractedConditions.map(c => c.text).join("；") ? conditions : undefined,
+    evidence: evidence && evidence !== combined && evidence !== extractedEvidence ? evidence : undefined,
+    extractedEvidence: extractedEvidence || undefined,
+    extractedConditions: extractedConditions.length ? extractedConditions.map(c => c.text === c.quote ? { quote: c.quote } : c) : undefined,
+  });
+}
+
 /**
  * The digest request's input, from one story's reports in byReportTime order. The evaluation
  * (scripts/eval-story-digests.ts) sends this, the system prompt and the sampling above as they are.
@@ -87,11 +102,12 @@ export function buildStoryDigestInput(story: { title: string; digest: string | n
   const recentIds = new Set(reports.slice(-RECENT_REPORTS).map(r => r.id));
   const lines = digestSelection(reports).map((r) => {
     const label = `${changed.has(r.id) ? "【已更正】" : ""}${recentIds.has(r.id) ? "" : "【早期】"}${opts.corrected ? (r.first_party ? "【一手】" : "") : (known.has(r.id) ? "" : "【新】")}`;
-    return `${label}报道 ${r.id}｜事实 ${r.fact_id}｜${beijingDate(r.at)} ${beijingTime(r.at)}｜${r.source_name}${!opts.corrected && r.first_party ? "（一手）" : ""}｜${r.title}｜${r.summary ?? ""}\n事实条件与来源证据：${JSON.stringify(digestFactEvidence(r))}`;
+    return `${label}报道 ${r.id}｜事实 ${r.fact_id}｜${beijingDate(r.at)} ${beijingTime(r.at)}｜${r.source_name}${!opts.corrected && r.first_party ? "（一手）" : ""}｜${r.title}｜${r.summary ?? ""}\n事实条件与来源证据：${reportEvidence(r)}`;
   });
+  // The title and previous digest change with each rewrite. Keep stable evidence first for prefix caching.
   return opts.corrected
     ? `事件当前标题：${story.title}\n\n标【已更正】的报道，其当前内容与此前综述所依据的不同；请以它们现在的内容为准，不要沿用以前版本的说法。其余报道用于补足背景。\n报道（按时间）：\n${lines.join("\n")}`
-    : `事件当前标题：${story.title}\n${story.digest ? `上一版综述：${story.digest}\n` : ""}\n报道（按时间，标【新】的是上一版之后的新报道）：\n${lines.join("\n")}`;
+    : `报道（按时间，标【新】的是上一版之后的新报道）：\n${lines.join("\n")}\n\n事件当前标题：${story.title}${story.digest ? `\n上一版综述：${story.digest}` : ""}`;
 }
 
 /**

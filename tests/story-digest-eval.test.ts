@@ -49,6 +49,26 @@ test("a digest rewrite keeps early first-party reports and a representative of e
   assert.match(incremental, /【新】报道 report-60｜/);
 });
 
+test("digest evidence preserves distinct source quotes and limitations without repeating identical copies", () => {
+  const report = {
+    id: "a", title: "优惠", summary: null, source_name: "甲", at: now, first_party: true,
+    fact_id: 1, fact_subject: "厂家", fact_action: "宣布", fact_object: "订阅",
+    fact_conditions: "仅限新用户；按年付款", evidence: "首月免费\n仅限新用户\nAnnual billing",
+    structured_fact: { evidence: "首月免费", conditions: [
+      { text: "仅限新用户", quote: "仅限新用户" }, { text: "按年付款", quote: "Annual billing" },
+    ] },
+  };
+  const other = { ...report, id: "b", source_name: "乙", fact_conditions: "仅限国内", evidence: "不含附加服务" };
+  const text = buildStoryDigestInput({ title: "更新条款", digest: null }, [report, other], { corrected: false });
+  const [first, second] = text.split("报道 b｜");
+  for (const term of ["首月免费", "仅限新用户", "按年付款", "Annual billing"]) {
+    assert.equal(first!.split(term).length, 2);
+    assert.ok(second!.includes(term));
+  }
+  assert.ok(second!.includes("不含附加服务") && second!.includes("仅限国内"));
+  assert.ok(!first!.includes("不含附加服务") && !first!.includes("仅限国内"));
+});
+
 test("digest input labels corrections before early and first-party labels", () => {
   const reports = Array.from({ length: 41 }, (_, i) => ({
     id: `r${i}`, title: `报道 ${i}`, summary: null, source_name: "测试信源",

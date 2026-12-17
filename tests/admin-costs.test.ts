@@ -191,10 +191,26 @@ test("DeepSeek usage and daily costs estimate Beijing off-peak tokens at half pr
   const relay = await costsOverview(90);
   assert.deepEqual(relay.rows.find((r) => r.model === model)?.estimate, { amount: 40, currency: "CNY" });
 
-  // Saturday, but the next year's tariff and make-up days have not yet been verified.
   process.env.DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1";
-  t.mock.timers.setTime(beijingAt("2027-01-03", "12:00").getTime());
-  await sql`UPDATE receipt_attempts SET started_at = ${beijingAt("2027-01-02", "12:00")} WHERE receipt_id = ${id}`;
+  t.mock.timers.setTime(beijingAt("2027-10-10", "12:00").getTime());
+  const autumn = [
+    ["2027-09-15", 4], // one-day holiday
+    ["2027-09-26", 8], // working Sunday
+    ["2027-10-07", 4], // last day of the holiday
+    ["2027-10-08", 8],
+    ["2027-10-09", 8], // working Saturday
+  ] as const;
+  for (const [i, [day]] of autumn.entries()) {
+    await sql`UPDATE receipt_attempts SET started_at = ${beijingAt(day, "10:00")} WHERE receipt_id = ${id} AND attempt = ${i + 1}`;
+  }
+  const next = await costsOverview(30);
+  assert.deepEqual(next.daily.filter(({ day }) => autumn.some(([date]) => date === day)),
+    autumn.map(([day, amount]) => ({ day, calls: 1, spend: [{ amount, currency: "CNY" }] })));
+  assert.deepEqual(next.rows.find((r) => r.model === model)?.estimate, { amount: 32, currency: "CNY" });
+
+  // Even a weekend at noon stays at peak rates without a verified calendar.
+  t.mock.timers.setTime(beijingAt("2028-01-03", "12:00").getTime());
+  await sql`UPDATE receipt_attempts SET started_at = ${beijingAt("2028-01-02", "12:00")} WHERE receipt_id = ${id}`;
   const later = await costsOverview(7);
   assert.deepEqual(later.rows.find((r) => r.model === model)?.estimate, { amount: 40, currency: "CNY" });
 });

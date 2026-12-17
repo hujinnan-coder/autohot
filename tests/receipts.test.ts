@@ -903,7 +903,10 @@ test("the cap reserves peak prices and settles direct DeepSeek usage at the atte
     ["2026-10-26", "14:00", true, 8],
     ["2026-10-26", "18:00", true, 4],
     ["2026-10-26", "18:00", false, 8], // relay
-    ["2027-01-02", "00:00", true, 8], // no verified calendar
+    ["2027-01-02", "00:00", true, 4],
+    ["2027-01-31", "10:00", true, 8], // adjusted working Sunday
+    ["2027-02-08", "10:00", true, 4],
+    ["2028-01-02", "00:00", true, 8], // no verified calendar
   ] as const;
   for (const [day, time, directDeepSeek, settled] of cases) {
     const request = {
