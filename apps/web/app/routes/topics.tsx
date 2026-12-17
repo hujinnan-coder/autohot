@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { useLoaderData } from "react-router";
 import { SITE, subjectAfter, withSubject } from "@aihot/site";
 import type { Route } from "./+types/topics";
@@ -7,7 +7,7 @@ import { apiGet, cachedPage } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { breadcrumbLd, pageMeta, siteUrl } from "../lib/seo";
 import { relativeTime } from "../lib/format";
-import { IconChevronRight, IconSearch } from "../components/icons";
+import { IconSearch } from "../components/icons";
 import { IntentLink } from "../components/ui/IntentLink";
 import { BrandMark } from "../components/BrandMark";
 import { PhoneBar } from "../components/shell/PhoneBar";
@@ -21,7 +21,9 @@ export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 export async function loader({ request }: { request: Request }) {
   const upstream = new Headers();
   const data = await apiGet<TopicsResponse>("/api/site/topics", { responseHeaders: upstream, signal: request.signal });
-  return cachedPage(300, data, upstream);
+  // The directory displays the definition only for topics without a recent headline.
+  const topics = data.topics.map(t => t.latest?.title != null ? { ...t, definition: "" } : t);
+  return cachedPage(300, { groups: data.groups, topics }, upstream);
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {
@@ -57,20 +59,20 @@ export function meta({ loaderData }: Route.MetaArgs) {
 }
 
 /** Phones: a row per topic in a grouped list; wider screens: a card per topic. */
-function TopicCard({ t }: { t: TopicSummary }) {
+const TopicCard = memo(function TopicCard({ t }: { t: TopicSummary }) {
   return (
     <IntentLink
       viewTransition
       to={`/topics/${t.slug}`}
-      className="group flex items-center gap-3 py-3 pl-4 pr-3 transition-colors active:bg-bg-sunk lg:card lg:card-hover lg:h-full lg:flex-col lg:items-stretch lg:gap-0 lg:px-5 lg:py-4 lg:active:bg-surface"
+      className="topic-card"
     >
       {t.brand && (
         <span className="flex shrink-0 lg:hidden">
           <BrandMark brand={t.brand} size={30} />
         </span>
       )}
-      <span className="min-w-0 flex-1 lg:flex lg:flex-col">
-        <span className="flex items-center gap-2.5 text-[15.5px] font-semibold text-ink transition-colors group-hover:text-accent lg:text-[15px] lg:font-bold">
+      <span className="topic-copy">
+        <span className="topic-name">
           {t.brand && (
             <span className="hidden lg:flex">
               <BrandMark brand={t.brand} size={22} />
@@ -78,10 +80,10 @@ function TopicCard({ t }: { t: TopicSummary }) {
           )}
           {t.name}
         </span>
-        <span className="mt-0.5 line-clamp-1 text-[12.5px] leading-[1.6] text-ink-4 lg:mt-1.5 lg:line-clamp-2 lg:flex-1 lg:text-[13px] lg:leading-[1.65] lg:text-ink-2">
+        <span className="topic-latest">
           {t.latest?.title ?? t.definition}
         </span>
-        <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-ink-4 lg:mt-3 lg:justify-between">
+        <span className="topic-stats">
           {t.latest && <time dateTime={t.latest.at} suppressHydrationWarning>{relativeTime(t.latest.at)}</time>}
           <span>
             {t.recent > 0 ? (
@@ -94,21 +96,29 @@ function TopicCard({ t }: { t: TopicSummary }) {
           </span>
         </span>
       </span>
-      <IconChevronRight size={16} className="shrink-0 text-ink-4 lg:hidden" />
     </IntentLink>
   );
-}
+});
+
+const normalize = (s: string) => s.toLowerCase().replace(/[\s.-]+/gu, "");
 
 export default function TopicsPage() {
   const { groups, topics } = useLoaderData<typeof loader>();
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState("");
-  const normalize = (s: string) => s.toLowerCase().replace(/[\s.-]+/gu, "");
+  const directory = useMemo(() => {
+    const byGroup = new Map(groups.map(g => [g.key, [] as TopicSummary[]]));
+    for (const topic of topics) byGroup.get(topic.group)?.push(topic);
+    return groups.map(g => ({
+      ...g,
+      cards: byGroup.get(g.key)!.sort((a, b) => b.recent - a.recent || b.total - a.total)
+        .map(t => ({ topic: t, name: normalize(t.name), slug: normalize(t.slug) })),
+    }));
+  }, [groups, topics]);
   const term = normalize(query);
-  const matches = topics.filter((t) => !term || normalize(t.name).includes(term) || normalize(t.slug).includes(term));
-  const sections = groups.filter((g) => !group || group === g.key).map((g) => ({
-    ...g, cards: matches.filter((t) => t.group === g.key).sort((a, b) => b.recent - a.recent || b.total - a.total),
-  })).filter((g) => g.cards.length);
+  const sections = directory.filter(g => !group || group === g.key).map(g => ({
+    ...g, cards: term ? g.cards.filter(t => t.name.includes(term) || t.slug.includes(term)) : g.cards,
+  })).filter(g => g.cards.length);
   return (
     <div className="pb-10">
       <PhoneBar back={{ to: "/", label: "精选" }} title="主题" />
@@ -145,7 +155,7 @@ export default function TopicsPage() {
             <p className="text-[12px] text-ink-4">{g.blurb}</p>
           </div>
           <ul className="mt-3 divide-y divide-line-soft overflow-hidden rounded-card border border-line bg-surface lg:mt-3.5 lg:grid lg:grid-cols-3 lg:gap-3 lg:divide-y-0 lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent xl:grid-cols-4">
-            {g.cards.map((t) => (
+            {g.cards.map(({ topic: t }) => (
               <li key={t.slug}>
                 <TopicCard t={t} />
               </li>

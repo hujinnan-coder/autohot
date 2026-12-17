@@ -28,7 +28,13 @@ export function PullToRefresh() {
     let pulling = false;
     let distance = 0;
     let busy = false;
+    let frame = 0;
+    const stopFrame = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    };
     const onCancel = () => {
+      stopFrame();
       start = null;
       pulling = false;
       distance = 0;
@@ -57,12 +63,16 @@ export function PullToRefresh() {
       }
       e.preventDefault(); // the page stays put while the mark comes down
       distance = Math.min(MAX, Math.max(0, dy - 8) * 0.55);
-      setPull(distance);
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        setPull(distance);
+      });
     };
     const onEnd = () => {
       if (!start) return;
       start = null;
       if (!pulling) return;
+      stopFrame();
       pulling = false;
       setDragging(false);
       if (distance < TRIGGER) return setPull(0);
@@ -83,6 +93,7 @@ export function PullToRefresh() {
     document.addEventListener("touchend", onEnd);
     document.addEventListener("touchcancel", onCancel);
     return () => {
+      stopFrame();
       document.removeEventListener("touchstart", onStart);
       document.removeEventListener("touchmove", onMove);
       document.removeEventListener("touchend", onEnd);

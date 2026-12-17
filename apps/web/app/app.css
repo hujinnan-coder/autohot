@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("./");
 /* Classes also live in the site's logo and changelog drawings (site/brand, site/changelog) and in the
    modules' web code (their other files are not scanned: words in backend code and data would become classes). */
 @source "../../../site/brand";
@@ -355,10 +355,12 @@
 }
 @utility card-hover {
   transition: box-shadow 200ms var(--ease-out-quart), border-color 200ms, transform 200ms var(--ease-out-quart);
-  &:hover {
-    box-shadow: var(--shadow-card-hover);
-    border-color: var(--line-strong);
-    transform: translateY(-1px);
+  @media (hover: hover) {
+    &:hover {
+      box-shadow: var(--shadow-card-hover);
+      border-color: var(--line-strong);
+      transform: translateY(-1px);
+    }
   }
 }
 
@@ -377,7 +379,7 @@
 }
 
 .animate-fade-up {
-  animation: fade-up 280ms var(--ease-out-quart) both;
+  animation: fade-up 220ms var(--ease-out-quart) backwards;
 }
 
 /* Enter/leave keyframes for components/ui/Presence.tsx; --anim-ms overrides a default length. */
@@ -449,6 +451,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
+    animation-delay: 0ms !important;
+    transition-delay: 0ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -625,4 +629,62 @@
    the archive column is halfway between the site sidebar and white. */
 :root:not([data-theme="dark"]) body:has(.report-shell) {
   background: color-mix(in srgb, var(--bg) 60%, var(--surface));
+}
+
+/* Repeated cards share a cached rule instead of shipping the same classes with every row. */
+@layer components {
+  .topic-card { @apply flex items-center gap-3 py-3 pl-4 pr-3 transition-colors active:bg-bg-sunk lg:card lg:card-hover lg:h-full lg:flex-col lg:items-stretch lg:gap-0 lg:px-5 lg:py-4 lg:active:bg-surface; }
+  .topic-copy { @apply min-w-0 flex-1 lg:flex lg:flex-col; }
+  .topic-name { @apply flex items-center gap-2.5 text-[15.5px] font-semibold text-ink transition-colors lg:text-[15px] lg:font-bold; }
+  .topic-latest { @apply mt-0.5 line-clamp-1 text-[12.5px] leading-[1.6] text-ink-4 lg:mt-1.5 lg:line-clamp-2 lg:flex-1 lg:text-[13px] lg:leading-[1.65] lg:text-ink-2; }
+  .topic-stats { @apply mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-ink-4 lg:mt-3 lg:justify-between; }
+  @media (hover: hover) {
+    .topic-card:hover .topic-name { color: var(--accent); }
+  }
+  @media (width < 700px) {
+    .topic-card::after {
+      content: "";
+      width: 7px;
+      height: 7px;
+      flex: none;
+      margin-inline: 3px 6px;
+      border: solid var(--ink-4);
+      border-width: 1.5px 1.5px 0 0;
+      transform: rotate(45deg);
+    }
+  }
+
+  .timeline-slot { @apply bleed touch:has-[a:active]:bg-bg-sunk/70 lg:mx-0 lg:px-0 lg:touch:has-[a:active]:bg-transparent; }
+  .timeline-row { @apply grid grid-cols-[minmax(0,1fr)] border-b border-line-soft py-3.5 lg:grid-cols-[64px_22px_minmax(0,1fr)] lg:border-b-0 lg:py-0 lg:pb-3; }
+  .timeline-slot:last-child > .timeline-row { @apply border-b-0 lg:pb-0; }
+  .timeline-time { @apply hidden text-ink-3 lg:block lg:pt-[17px] lg:text-[12.5px] lg:font-semibold lg:leading-6; }
+  .timeline-rail { @apply relative hidden lg:block; }
+  .timeline-rail::after {
+    content: "";
+    @apply absolute left-[7.5px] top-[25.5px] size-[7px] rounded-full bg-accent shadow-[0_0_0_4px_var(--bg)] transition-transform duration-300;
+  }
+  .timeline-slot:not(:last-child) .timeline-rail::before {
+    content: "";
+    @apply absolute -bottom-[41px] left-[10.5px] top-[29px] w-px bg-line-strong;
+  }
+  @media (hover: hover) {
+    .timeline-slot:hover .timeline-rail::after { transform: scale(1.15); }
+  }
+
+  .feed-card { @apply relative min-w-0 lg:card lg:card-hover lg:px-[18px] lg:pb-[14px] lg:pt-[15px]; }
+  .feed-head { @apply flex min-h-[22px] items-center gap-1.5 text-[12.5px] leading-[18px] text-ink-4 lg:min-h-[18px] lg:gap-2; }
+  .feed-actions { @apply ml-auto flex shrink-0 items-center gap-1 pl-2 lg:gap-1.5; }
+  .feed-summary { @apply mt-1 line-clamp-2 text-[14.5px] leading-[1.7] text-ink-3 lg:mt-2 lg:line-clamp-3 lg:text-[15px] lg:leading-[1.75]; }
+  .feed-reason { @apply line-clamp-1 text-[13px] leading-[1.65] text-note lg:line-clamp-none lg:leading-[1.75]; }
+  .feed-tags { @apply relative z-10 mt-2 hidden flex-wrap gap-x-2.5 gap-y-1 text-[12px] text-ink-4 lg:flex; }
+  .feed-link::after { content: ""; position: absolute; inset: 0; }
+  .feed-title { @apply mt-1.5 line-clamp-2 text-[17px] font-[650] leading-[1.5] lg:mt-2 lg:line-clamp-none lg:leading-[1.55]; }
+  /* A source inside display:contents would occupy its own flex gap on desktop. */
+  .feed-card picture > source { display: none; }
+  .feed-cover { @apply mt-2 block h-36 w-full rounded-control border border-line-soft bg-bg-sunk object-cover lg:order-last lg:mt-0 lg:h-[112px] lg:w-[168px] lg:shrink-0; }
+
+  .score-label { @apply inline-flex h-[20px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 ring-1 ring-inset; }
+  .score-caption { @apply -translate-y-px text-[11px] font-medium leading-none; }
+  .score-divider { @apply h-2.5 w-px bg-current opacity-25; }
+  .score-value { @apply translate-y-[0.5px] text-[12.5px] font-bold leading-none tabular-nums; }
 }

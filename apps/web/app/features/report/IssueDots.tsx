@@ -44,7 +44,9 @@ export function IssueDots({ kind, reportKey, issueNumber, index, className = "" 
       };
     };
     const size = () => {
-      width = canvas.clientWidth;
+      const nextWidth = canvas.clientWidth;
+      if (width === nextWidth && canvas.width === Math.round(width * Math.min(2, window.devicePixelRatio || 1))) return;
+      width = nextWidth;
       if (!width) {
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
@@ -101,8 +103,10 @@ export function IssueDots({ kind, reportKey, issueNumber, index, className = "" 
       const i = cellAt(e);
       const c = cells[i];
       const open = !!c && c.state === "issue";
-      canvas.style.cursor = open ? "pointer" : "default";
-      canvas.title = c && c.state !== "pad" ? c.label : "";
+      const title = c && c.state !== "pad" ? c.label : "";
+      if (canvas.title !== title) canvas.title = title;
+      const cursor = open ? "pointer" : "default";
+      if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
       const next = c && c.state !== "none" && c.state !== "pad" ? i : -1;
       if (next !== hovered) {
         hovered = next;

@@ -48,6 +48,11 @@ export function Sheet({ open, onClose, title, children, label, centered = false 
     const grip = handle.current;
     if (!el || !grip) return;
     let drag: { y0: number; y: number; t: number; v: number } | null = null;
+    let frame = 0;
+    const paint = () => {
+      frame = 0;
+      if (drag) el.style.transform = `translateY(${Math.max(0, drag.y - drag.y0)}px)`;
+    };
     const begin = (y: number) => {
       drag = { y0: y, y, t: performance.now(), v: 0 };
       el.style.transition = "none";
@@ -58,10 +63,12 @@ export function Sheet({ open, onClose, title, children, label, centered = false 
       drag.v = (y - drag.y) / Math.max(1, now - drag.t);
       drag.y = y;
       drag.t = now;
-      el.style.transform = `translateY(${Math.max(0, y - drag.y0)}px)`;
+      if (!frame) frame = requestAnimationFrame(paint);
     };
     const release = (cancelled = false) => {
       if (!drag) return;
+      cancelAnimationFrame(frame);
+      paint();
       const moved = drag.y - drag.y0;
       const fast = drag.v > CLOSE_VELOCITY && performance.now() - drag.t < 100;
       drag = null;
@@ -116,6 +123,7 @@ export function Sheet({ open, onClose, title, children, label, centered = false 
     content?.addEventListener("touchend", onTouchEnd);
     content?.addEventListener("touchcancel", onTouchCancel);
     return () => {
+      cancelAnimationFrame(frame);
       grip.removeEventListener("pointerdown", onGripDown);
       grip.removeEventListener("pointermove", onGripMove);
       grip.removeEventListener("pointerup", onGripUp);

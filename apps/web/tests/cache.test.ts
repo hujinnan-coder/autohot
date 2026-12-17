@@ -628,3 +628,27 @@ test("SIGTERM exits promptly with an idle keep-alive connection", async () => {
     await server.stop();
   }
 });
+
+httpTest("immutable assets negotiate precompressed bytes without changing content or cache policy", async () => {
+  const dir = new URL("../build/client/assets/", import.meta.url);
+  const name = readdirSync(dir).find(file => file.endsWith(".css") && readFileSync(new URL(file, dir)).length > 1024)!;
+  const original = readFileSync(new URL(name, dir));
+  for (const [accept, encoding] of [
+    ["gzip, br", "br"], ["br;q=0.2, gzip", "gzip"], ["br;q=0, *;q=1", "gzip"],
+    ["gzip;q=0, br;q=0", null], ["identity, br;q=0.5", null],
+  ] as const) {
+    const url = origin + "/assets/" + name;
+    const headers = { "Accept-Encoding": accept };
+    const res = await fetch(url, { headers });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("Content-Encoding"), encoding);
+    assert.match(res.headers.get("Content-Type")!, /^text\/css/);
+    assert.match(res.headers.get("Vary")!, /Accept-Encoding/i);
+    assert.match(res.headers.get("Cache-Control")!, /immutable/);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), original);
+    const head = await fetch(url, { method: "HEAD", headers });
+    assert.equal(head.headers.get("Content-Length"), res.headers.get("Content-Length"));
+    assert.equal(head.headers.get("Content-Encoding"), encoding);
+    assert.equal(await head.text(), "");
+  }
+});

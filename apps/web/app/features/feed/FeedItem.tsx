@@ -30,9 +30,10 @@ export interface FeedItemProps {
   at?: string;
   /** The list day `at` belongs to; a time from another day shows its date (cardTimeLabel). */
   atDay?: string;
+  priority?: boolean;
 }
 
-export const FeedItem = memo(function FeedItem({ item, group, filters, read = false, onOpen, showTags = false, at, atDay }: FeedItemProps) {
+export const FeedItem = memo(function FeedItem({ item, group, filters, read = false, onOpen, showTags = false, at, atDay, priority = false }: FeedItemProps) {
   const isX = item.channel === "x" && !!item.x;
   const media = isX ? item.x!.media : item.weibo?.media;
   const open = () => {
@@ -43,8 +44,8 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
   const tags = showTags ? item.tags.slice(0, 3) : [];
 
   return (
-    <article className="relative min-w-0 lg:card lg:card-hover lg:px-[18px] lg:pb-[14px] lg:pt-[15px]" data-item-id={item.id}>
-      <header className="flex min-h-[22px] items-center gap-1.5 text-[12.5px] leading-[18px] text-ink-4 lg:min-h-[18px] lg:gap-2">
+    <article className="feed-card" data-item-id={item.id}>
+      <header className="feed-head">
         <SourceLine item={item} className="text-ink-4" />
         {at && (
           <time dateTime={at} className="mono shrink-0 text-[12px] lg:hidden">
@@ -56,13 +57,8 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
             {item.sameEvent ? <SameEventBadge /> : <SelectedBadge />}
           </span>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-1 pl-2 lg:gap-1.5">
-          <span className="hidden lg:inline-flex">
-            <ScoreLabel score={item.score} />
-          </span>
-          <span className="lg:hidden">
-            <ScoreLabel score={item.score} compact />
-          </span>
+        <span className="feed-actions">
+          <ScoreLabel score={item.score} compactOnPhone />
           <span className="-my-[11px] -mr-3 inline-flex lg:-my-1 lg:mr-0">
             <StarButton item={item} className="size-11 lg:size-[26px]" />
           </span>
@@ -71,38 +67,37 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
 
       {isX ? (
         item.summary ? <p className={`mt-1.5 whitespace-pre-line text-[15px] leading-[1.75] line-clamp-5 lg:mt-2 lg:line-clamp-4 ${readTone(read, "text-ink")}`}>
-          <IntentLink viewTransition to={`/items/${item.id}`} onClick={open} className="after:absolute after:inset-0 after:content-['']">
+          <IntentLink viewTransition to={`/items/${item.id}`} onClick={open} className="feed-link">
             {shortAddresses(item.summary)}
           </IntentLink>
         </p> : <IntentLink viewTransition to={`/items/${item.id}`} onClick={open} aria-label={`查看 ${item.x!.authorName} 的帖子`} className="absolute inset-0" />
       ) : (
-        <>
+        <div className="lg:flex lg:items-start lg:gap-4">
           {item.channel === "news" && item.cover && (
-            <Picture src={item.cover.url} srcSet={item.cover.srcSet} sizes="(min-width: 640px) 608px, calc(100vw - 32px)" alt="" loading="lazy" decoding="async" className="mt-2 block h-36 w-full rounded-control border border-line-soft bg-bg-sunk object-cover lg:hidden" />
+            <Picture
+              src={item.cover.url} srcSet={item.cover.srcSet} alt=""
+              sizes="(min-width: 700px) 168px, (min-width: 640px) 608px, calc(100vw - 32px)"
+              loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} decoding="async"
+              className="feed-cover"
+            />
           )}
-          <div className="lg:flex lg:items-start lg:gap-4">
-            <div className="min-w-0 flex-1">
-              {/* A card is a section of the list under the page's own heading: level 2, never a skipped level. */}
-              <h2 className={`mt-1.5 line-clamp-2 text-[17px] font-[650] leading-[1.5] lg:mt-2 lg:line-clamp-none lg:leading-[1.55] ${readTone(read, "text-ink")}`}>
-                <IntentLink viewTransition to={`/items/${item.id}`} onClick={open} className="after:absolute after:inset-0 after:content-['']">
-                  {item.title}
-                </IntentLink>
-              </h2>
-              {item.summary && <p className="mt-1 line-clamp-2 text-[14.5px] leading-[1.7] text-ink-3 lg:mt-2 lg:line-clamp-3 lg:text-[15px] lg:leading-[1.75]">{shortAddresses(item.summary)}</p>}
-            </div>
-            {item.channel === "news" && item.cover && (
-              // 桌面上满宽封面会把卡片撑成巨幅横幅：标题右侧一张固定小缩略图（与下方多图行同高）。
-              <Picture src={item.cover.url} srcSet={item.cover.srcSet} sizes="168px" alt="" loading="lazy" decoding="async" className="mt-2 hidden h-[112px] w-[168px] shrink-0 rounded-control border border-line-soft bg-bg-sunk object-cover lg:mt-0 lg:block" />
-            )}
+          <div className="min-w-0 flex-1">
+            {/* A card is a section of the list under the page's own heading: level 2, never a skipped level. */}
+            <h2 className={`feed-title ${readTone(read, "text-ink")}`}>
+              <IntentLink viewTransition to={`/items/${item.id}`} onClick={open} className="feed-link">
+                {item.title}
+              </IntentLink>
+            </h2>
+            {item.summary && <p className="feed-summary">{shortAddresses(item.summary)}</p>}
           </div>
-        </>
+        </div>
       )}
 
       {media?.length ? <MediaThumbs media={media} className="mt-2.5" /> : null}
       {isX && item.x!.quoted?.text && <QuotedLine quoted={item.x!.quoted} />}
 
       {(tags.length > 0 || (showTags && item.category)) && (
-        <div className="relative z-10 mt-2 hidden flex-wrap gap-x-2.5 gap-y-1 text-[12px] text-ink-4 lg:flex">
+        <div className="feed-tags">
           {showTags && item.category && (
             <Link to={`/all?category=${item.category}`} className="hover:text-accent">
               {CATEGORY_LABELS[item.category]}
@@ -132,7 +127,7 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
 
       {item.reason && (
         <div className="mt-1 lg:mt-3 lg:border-t lg:border-line-soft lg:pt-3">
-          <p className="line-clamp-1 text-[13px] leading-[1.65] text-note lg:line-clamp-none lg:leading-[1.75]">{`${ITEM_COPY.reasonLabel}：`}{item.reason}</p>
+          <p className="feed-reason">{`${ITEM_COPY.reasonLabel}：`}{item.reason}</p>
         </div>
       )}
 

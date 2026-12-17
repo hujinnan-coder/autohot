@@ -26,7 +26,7 @@ export function DayList({ items, todayCount = null, headerAside }: { items: Feed
               const shownAt = it.publishedAt ?? it.timelineAt;
               return (
                 <TimelineSlot key={it.id} at={shownAt} day={day}>
-                  <FeedItem item={it} read={readSet.has(it.id)} onOpen={markRead} showTags at={shownAt} atDay={day} />
+                  <FeedItem item={it} priority={it === items[0]} read={readSet.has(it.id)} onOpen={markRead} showTags at={shownAt} atDay={day} />
                 </TimelineSlot>
               );
             })}

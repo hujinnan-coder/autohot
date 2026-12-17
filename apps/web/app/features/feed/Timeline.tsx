@@ -113,18 +113,12 @@ export function TimelineSlot({ at, day, children, fresh = false, delay = 0, data
   return (
     <li
       data-card-key={dataKey}
-      className={`group/slot bleed touch:has-[a:active]:bg-bg-sunk/70 lg:mx-0 lg:px-0 lg:touch:has-[a:active]:bg-transparent ${fresh ? "animate-fade-up" : ""}`}
+      className={fresh ? "timeline-slot animate-fade-up" : "timeline-slot"}
       style={fresh ? { animationDelay: `${delay}ms` } : undefined}
     >
-      {/* Phones: the row without the rail (the item shows its time); a hairline between rows. */}
-      <div className="grid grid-cols-[minmax(0,1fr)] border-b border-line-soft py-3.5 group-last/slot:border-b-0 lg:grid-cols-[64px_22px_minmax(0,1fr)] lg:border-b-0 lg:py-0 lg:pb-3 lg:group-last/slot:pb-0">
-        <time dateTime={at} className="mono hidden text-ink-3 lg:block lg:pt-[17px] lg:text-[12.5px] lg:font-semibold lg:leading-6">
-          {cardTimeLabel(at, day)}
-        </time>
-        <span aria-hidden="true" className="relative hidden lg:block">
-          <span className="absolute -bottom-[41px] left-[10.5px] top-[29px] w-px bg-line-strong group-last/slot:hidden" />
-          <span className="absolute left-[7.5px] top-[25.5px] size-[7px] rounded-full bg-accent shadow-[0_0_0_4px_var(--bg)] transition-transform duration-300 group-hover/slot:scale-[1.15]" />
-        </span>
+      <div className="timeline-row">
+        <time dateTime={at} className="mono timeline-time">{cardTimeLabel(at, day)}</time>
+        <span aria-hidden="true" className="timeline-rail" />
         {children}
       </div>
     </li>
@@ -150,7 +144,7 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
   const restoredRef = useRef(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
-  const [freshKeys, setFreshKeys] = useState<Set<string>>(() => new Set());
+  const [freshCards, setFreshCards] = useState<Set<TimelineCard>>(() => new Set());
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -237,18 +231,17 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
       if (!res.ok) throw new Error(String(res.status));
       const page = (await res.json()) as TimelineResponse;
       if (!current()) return;
-      setState((prev) => {
-        const seen = new Set(prev.cards.map((c) => c.key));
-        const added = page.cards.filter((c) => !seen.has(c.key));
-        setFreshKeys(new Set(added.map((c) => c.key)));
-        return {
-          ...prev,
-          cards: [...prev.cards, ...added],
-          nextCursor: page.nextCursor,
-          dayCounts: { ...prev.dayCounts, ...page.dayCounts },
-          batches: prev.batches + 1,
-        };
-      });
+      const seen = new Set(stateRef.current.cards.map(c => c.key));
+      const added = page.cards.filter(c => !seen.has(c.key));
+      // Only stagger the leading rows. Animating the whole page creates layers off screen.
+      setFreshCards(new Set(added.slice(0, 5)));
+      setState((prev) => ({
+        ...prev,
+        cards: [...prev.cards, ...added],
+        nextCursor: page.nextCursor,
+        dayCounts: { ...prev.dayCounts, ...page.dayCounts },
+        batches: prev.batches + 1,
+      }));
     } catch {
       if (current()) setLoadError(true);
     } finally {
@@ -332,14 +325,14 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
             <Collapse open={!collapsed}>
                 <ol className="lg:pt-1">
                   {cards.map((c) => {
-                    const fresh = freshKeys.has(c.key);
-                    const delay = fresh ? Math.min(order++, 10) * 40 : 0;
+                    const fresh = freshCards.has(c);
+                    const delay = fresh ? order++ * 24 : 0;
                     // The card shows when it was published, not when the site received it; a card whose
                     // publication predates its day carries its date (cardTimeLabel).
                     const shownAt = c.item.publishedAt ?? c.anchorAt;
                     return (
                       <TimelineSlot key={c.key} dataKey={c.key} at={shownAt} day={day} fresh={fresh} delay={delay}>
-                        <FeedItem item={c.item} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} onOpen={markRead} at={shownAt} atDay={day} />
+                        <FeedItem item={c.item} priority={c === initial.cards[0]} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} onOpen={markRead} at={shownAt} atDay={day} />
                       </TimelineSlot>
                     );
                   })}

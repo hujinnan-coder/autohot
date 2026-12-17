@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "react-router dev --port 3000 --host 127.0.0.1",
-    "build": "react-router build",
+    "build": "react-router build && node precompress.ts",
     "start": "node server.ts",
     "typecheck": "react-router typegen && tsc -p ."
   },

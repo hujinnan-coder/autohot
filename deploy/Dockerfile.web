@@ -1,0 +1,20 @@
+# Package an already built application image as a web-only runtime, without installing anything.
+# Keep this list in step with the external imports of server.ts and the SSR build.
+ARG APP_IMAGE=aihot-app:latest
+FROM ${APP_IMAGE} AS app
+WORKDIR /app
+RUN mkdir /tmp/web && cp -a --parents \
+    package.json apps/web/package.json apps/web/server.ts apps/web/app/lib apps/web/build \
+    apps/web/node_modules/@react-router/node \
+    node_modules/@remix-run node_modules/cookie-es node_modules/isbot node_modules/highlight.js \
+    node_modules/react node_modules/react-dom node_modules/react-router node_modules/scheduler \
+    node_modules/@aihot modules/*/module.ts modules/*/package.json \
+    packages/contracts industry site /tmp/web/
+
+FROM node:24.22-trixie-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=app --chown=node:node /tmp/web/ /app/
+USER node
+EXPOSE 3000
+CMD ["node", "apps/web/server.ts"]

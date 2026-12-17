@@ -232,24 +232,17 @@ function Row({ e }: { e: HotEntryView }) {
           )}
         </h3>
         {e.summary && <p className="mt-0.5 line-clamp-2 text-[13px] leading-[1.65] text-ink-4 wide:line-clamp-1">{shortAddresses(e.summary)}</p>}
-        <div className="mt-2 flex flex-wrap items-center gap-2.5 wide:hidden">
-          <Faces participants={e.participants} total={e.participantCount} size={20} />
-          <span className="text-[12px] text-ink-4">
-            <span className="num">{e.sourceCount}</span> 个来源
-          </span>
-          <span className="ml-auto flex items-center gap-2">
-            <span className="mono text-[17px] font-semibold leading-none text-ink">{Math.round(e.heat)}</span>
-            <Delta trend={e.trend} pct={e.trendPct} />
-          </span>
-        </div>
       </div>
-      <div className="hidden items-center gap-2.5 wide:flex">
+      <div className="col-start-2 mt-2 flex flex-wrap items-center gap-2.5 wide:contents">
         <Faces participants={e.participants} total={e.participantCount} size={20} />
-      </div>
-      <Sparkline values={e.spark} className="hidden h-7 w-[104px] wide:block" />
-      <div className="hidden flex-col items-end gap-1 wide:flex">
-        <span className="mono text-[20px] font-semibold leading-none tracking-[-0.02em] text-ink">{Math.round(e.heat)}</span>
-        <Delta trend={e.trend} pct={e.trendPct} />
+        <span className="text-[12px] text-ink-4 wide:hidden">
+          <span className="num">{e.sourceCount}</span> 个来源
+        </span>
+        <Sparkline values={e.spark} className="hidden h-7 w-[104px] wide:block" />
+        <div className="ml-auto flex items-center gap-2 wide:ml-0 wide:flex-col wide:items-end wide:gap-1">
+          <span className="mono text-[17px] font-semibold leading-none text-ink wide:text-[20px] wide:tracking-[-0.02em]">{Math.round(e.heat)}</span>
+          <Delta trend={e.trend} pct={e.trendPct} />
+        </div>
       </div>
     </li>
   );

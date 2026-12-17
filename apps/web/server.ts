@@ -7,6 +7,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import { createRequestListener } from "@react-router/node";
 import { RouterContextProvider, type ServerBuild } from "react-router";
@@ -14,6 +15,7 @@ import { isApiOwned, isPrivatePage, resolveHostRedirect, resolveRedirect, type R
 import { READER_PAGE_HEADERS, READER_PRIVATE_HEADERS } from "@aihot/contracts/reader";
 import { BROWSER_MAX_SECONDS, READER_WALL_ENABLED } from "./app/lib/api.server.ts";
 import { proxyToApi } from "./app/lib/api-proxy.server.ts";
+import { responseEncoding } from "./app/lib/encoding.server.ts";
 import { logError } from "./app/lib/errors.server.ts";
 import { isTrustedProxy, normalizeAddress, parseTrustedProxies } from "./app/lib/proxy-trust.server.ts";
 import { checkReaderPage, READER_ACCESS } from "./app/lib/reader-wall.server.ts";
@@ -43,6 +45,7 @@ const TRUSTED_PROXIES = parseTrustedProxies(process.env.TRUSTED_PROXIES);
  * TRUSTED_PROXIES. Unset, nothing is checked.
  */
 const ORIGIN_PULL_SECRET = process.env.ORIGIN_PULL_SECRET ?? "";
+const ENCODED_DIR = path.resolve(import.meta.dirname, "build/encoded");
 const CLIENT_DIR = path.resolve(import.meta.dirname, "build/client");
 
 const TYPES: Record<string, string> = {
@@ -78,7 +81,7 @@ const ssr = createRequestListener({
 class BadRequest extends Error {}
 
 /** Hashed build assets are immutable; anything else from the client build gets a short cache. */
-async function serveStatic(pathname: string, res: import("node:http").ServerResponse): Promise<boolean> {
+async function serveStatic(pathname: string, req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse): Promise<boolean> {
   if (pathname.includes("..") || pathname.endsWith("/")) return false;
   let decoded: string;
   try {
@@ -86,18 +89,35 @@ async function serveStatic(pathname: string, res: import("node:http").ServerResp
   } catch {
     throw new BadRequest("malformed percent-encoding");
   }
+  if (decoded.includes("\0") || decoded.includes("\\") || decoded.split("/").includes("..")) return false;
   const file = path.join(CLIENT_DIR, decoded);
-  if (!file.startsWith(CLIENT_DIR)) return false;
+  if (!file.startsWith(CLIENT_DIR + path.sep)) return false;
   const info = await stat(file).catch(() => null);
   if (!info?.isFile()) return false;
   const immutable = pathname.startsWith("/assets/");
+  let selected = file;
+  let bytes = info.size;
+  if (immutable && info.size >= 1024 && /^\/assets\/[\w.-]+\.(js|css|svg)$/.test(decoded)) {
+    res.setHeader("Vary", "Accept-Encoding");
+    const encoding = responseEncoding(req.headers["accept-encoding"]);
+    if (encoding) {
+      const encoded = path.join(ENCODED_DIR, path.basename(file) + "." + encoding);
+      const variant = await stat(encoded).catch(() => null);
+      if (variant?.isFile()) {
+        selected = encoded;
+        bytes = variant.size;
+        res.setHeader("Content-Encoding", encoding);
+      }
+    }
+  }
   res.writeHead(200, {
     "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream",
-    "Content-Length": info.size,
+    "Content-Length": bytes,
     "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "public, max-age=3600",
     "X-Content-Type-Options": "nosniff",
   });
-  createReadStream(file).pipe(res);
+  if (req.method === "HEAD") res.end();
+  else await pipeline(createReadStream(selected), res);
   return true;
 }
 
@@ -224,7 +244,7 @@ async function handle(req: import("node:http").IncomingMessage, res: import("nod
     return proxyToApi(req, res, { "x-forwarded-for": client, "x-real-ip": client });
   }
 
-  if (!decision && (req.method === "GET" || req.method === "HEAD") && pathname.includes(".") && (await serveStatic(pathname, res))) return;
+  if (!decision && (req.method === "GET" || req.method === "HEAD") && pathname.includes(".") && (await serveStatic(pathname, req, res))) return;
   if (READER_WALL_ENABLED) {
     const url = pageUrl(raw);
     const access = await checkReaderPage(url, req.headers.cookie ?? "", req.method ?? "GET");

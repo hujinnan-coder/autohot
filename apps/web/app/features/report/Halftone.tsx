@@ -13,8 +13,6 @@ interface Dot {
   x: number;
   y: number;
   r: number;
-  /** 0 ink, 1 accent. */
-  c: 0 | 1;
 }
 
 function hashSeed(s: string): number {
@@ -62,7 +60,7 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
     const label = textRef.current;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
-    if (!host || !label || !canvas || !ctx) return;
+    if (!host || !label || !canvas || !ctx || typeof Path2D === "undefined") return;
     const still = reducedMotion();
     const hover = matchMedia("(hover: hover) and (pointer: fine)").matches;
     const noise = valueNoise(hashSeed(seed));
@@ -70,11 +68,12 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
     const phaseX = phase();
     const phaseY = phase();
 
-    let lit: Dot[] = [];
+    const lit: [Dot[], Dot[]] = [[], []]; // ink, accent
+    let grid = new Path2D();
     // The glyphs as laid out, for the faint solid silhouette under the dots.
     let glyphs: Array<{ ch: string; font: string; x: number; y: number; accent: boolean }> = [];
     let tint: HTMLCanvasElement | null = null;
-    let idle: Array<{ x: number; y: number; r: number }> = [];
+    let idle: Dot[] = [];
     let width = 0;
     let height = 0;
     let pad = 0;
@@ -177,7 +176,8 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
       const row = cell * 0.866;
       const scale = cell * 5;
       reach = fontSize * 0.55;
-      lit = [];
+      lit[0].length = lit[1].length = 0;
+      grid = new Path2D();
       idle = [];
       const taps = [0.2, 0.5, 0.8];
       let rowIndex = 0;
@@ -204,9 +204,12 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
           const cy = y + cell / 2;
           if (cover > 0.08) {
             const texture = 0.84 + 0.16 * noise(cx / scale, cy / scale);
-            lit.push({ x: cx, y: cy, r: cell * 0.47 * Math.sqrt(Math.min(1, cover)) * texture, c: red > blue ? 1 : 0 });
+            lit[red > blue ? 1 : 0].push({ x: cx, y: cy, r: cell * 0.47 * Math.sqrt(Math.min(1, cover)) * texture });
           } else {
-            idle.push({ x: cx, y: cy, r: cell * 0.12 });
+            const r = cell * 0.12;
+            grid.moveTo(cx + r, cy);
+            grid.arc(cx, cy, r, 0, TAU);
+            idle.push({ x: cx, y: cy, r });
           }
         }
       }
@@ -228,12 +231,7 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
       // Unlit dots, and the ones the pointer lights up.
       ctx.globalAlpha = 1;
       ctx.fillStyle = colors.idle;
-      ctx.beginPath();
-      for (const d of idle) {
-        ctx.moveTo(d.x + d.r, d.y);
-        ctx.arc(d.x, d.y, d.r, 0, TAU);
-      }
-      ctx.fill();
+      ctx.fill(grid);
       if (pointer) {
         ctx.fillStyle = colors.accent;
         for (const d of idle) {
@@ -251,8 +249,7 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
       for (const c of [0, 1] as const) {
         ctx.fillStyle = c ? colors.accent : colors.ink;
         ctx.beginPath();
-        for (const d of lit) {
-          if (d.c !== c) continue;
+        for (const d of lit[c]) {
           const p = Math.min(1, Math.max(0, (t * 1.5 - (d.x / width) * 0.5) / 0.9));
           if (p <= 0) continue;
           const k = near(d.x, d.y);
@@ -286,7 +283,10 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
       redraw();
     };
 
-    const resize = new ResizeObserver(() => rebuild());
+    const resize = new ResizeObserver(() => {
+      const box = host.getBoundingClientRect();
+      if (box.width !== width || box.height !== height) rebuild();
+    });
     const recolour = () => {
       readColors();
       paintTint();

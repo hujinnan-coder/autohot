@@ -41,30 +41,44 @@ export function useCurrentSection(ids: string[], watch = true): [string | null, 
   const jumped = useRef<{ id: string; landed: boolean } | null>(null);
   const key = ids.join(" ");
   useEffect(() => {
-    if (!watch) return;
+    if (!watch || !key) return;
     const sections = key.split(" ");
+    let offsets: { id: string; top: number }[] = [];
+    let frame = 0;
+    let end = 0;
     const update = () => {
-      let at: string | null = null;
-      for (const id of sections) {
-        const el = document.getElementById(id);
-        // Fractional positions need one pixel of tolerance.
-        if (el && el.getBoundingClientRect().top <= landing(el) + 1) at = id;
-      }
-      const bottom = window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-      if (bottom) {
+      frame = 0;
+      const y = window.scrollY;
+      let at = offsets.findLast(section => section.top <= y + 1)?.id ?? null;
+      if (y > 0 && y >= end - 4) {
         at = jumped.current?.id ?? sections.at(-1)!;
         if (jumped.current) jumped.current.landed = true;
       } else if (jumped.current?.landed) jumped.current = null;
       setCurrent(at);
     };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
-    const resized = new ResizeObserver(update);
+    // A scroll changes the viewport, not the positions of the headings in the document.
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      const y = window.scrollY;
+      offsets = sections.flatMap(id => {
+        const el = document.getElementById(id);
+        return el ? [{ id, top: y + el.getBoundingClientRect().top - landing(el) }] : [];
+      });
+      end = document.documentElement.scrollHeight - window.innerHeight;
+      update();
+    };
+    const scroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    const resized = new ResizeObserver(measure);
     resized.observe(document.body);
+    window.addEventListener("scroll", scroll, { passive: true });
+    window.addEventListener("resize", measure);
+    measure();
     return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", scroll);
+      window.removeEventListener("resize", measure);
       resized.disconnect();
     };
   }, [key, watch]);
