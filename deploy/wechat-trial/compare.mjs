@@ -6,12 +6,8 @@ export { accounts };
 export const channels = [
   ["ggfeed",0,"高工智能汽车 RSS","https://decemberpei.cyou/rssbox/wechat-gaogongzhinengqiche.xml"],
   ["ia",1,"汽车公社官网","https://www.iautodaily.com/"],
-  ["ac",1,"汽车公社车家号","https://chejiahao.autohome.com.cn/Authors/12418385"],
   ["finder",2,"方得网官网","https://www.find800.cn/"],
-  ["fdauto",2,"方得谈车车家号","https://chejiahao.autohome.com.cn/Authors/7593057"],
-  ["eq",3,"易车原创报道","https://i.yiche.com/u61014816/!article/"],
-  ["yhome",3,"易车首页","https://www.yiche.com/"],
-  ["wan",4,"晚点Auto车家号","https://chejiahao.autohome.com.cn/Authors/264230244"],
+  ["yhome",3,"易车官网编辑栏目","https://www.yiche.com/"],
   ["rssia",1,"汽车公社 RSS","https://www.iautodaily.com/feed/"],
   ["album0",2,"方得网微信合集","https://mp.weixin.qq.com/mp/appmsgalbum?__biz=MjM5MDAzODExMg==&action=getalbum&album_id=3939844335469854723"],
 ];
@@ -19,15 +15,46 @@ export const channels = [
 const normalize = s => s.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
 const grams = s => new Set(Array.from({ length: s.length-2 }, (_, i) => s.slice(i,i+3)));
 
+function allowed(channel, url) {
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return false;
+  if (channel === "yhome") return url.host === "news.yiche.com" &&
+    /^\/(zonghexinwen|xinchexiaoxi|xiaoliangshuju)\/\d{8}\/\d+\.html$/.test(url.pathname);
+  if (channel === "ggfeed" || channel === "album0") return url.host === "mp.weixin.qq.com" &&
+    /^\/s(?:\/[\w-]+)?$/.test(url.pathname);
+  if (channel === "ia" || channel === "rssia") return url.host === "www.iautodaily.com";
+  return channel === "finder" && url.host === "www.find800.cn" && url.pathname.startsWith("/news/");
+}
+
+export function filterState(state) {
+  const active = new Map(channels.map(([id,i])=>[id,i]));
+  return {
+    pages: Object.fromEntries(Object.entries(state.pages).filter(([id])=>active.has(id))),
+    free: state.free.filter(f=>active.get(f.channel)===f.account && allowed(f.channel,URL.parse(f.url))),
+  };
+}
+
+export function latepost(lines, start, end) {
+  const items = new Map();
+  for (const line of lines) {
+    if (!line) continue;
+    const [id,seen,title,url] = JSON.parse(line);
+    if (id !== "web-latepost" || !title || !(start <= seen && seen <= end) ||
+        !/^https:\/\/www\.latepost\.com\/news\/dj_detail\?id=\d+$/.test(url)) continue;
+    if (!items.has(url) || items.get(url).seen > seen)
+      items.set(url,{channel:"latepost",account:4,url,title,seen,ref:null});
+  }
+  return [...items.values()];
+}
+
 export function extract([k,i,,base], text) {
   const rss = k === "ggfeed" || k === "rssia";
   const $ = load(text, { xmlMode: rss });
   const entries = new Map();
-  const add = (raw, label, host) => {
+  const add = (raw, label) => {
     const title = label?.replace(/\s+/g," ").trim();
     if (!title || title.length < 5 || title.length > 180 || title.startsWith("密码保护")) return;
     const url = URL.parse(raw ?? "",base);
-    if (!raw || !url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.host !== host) return;
+    if (!raw || !allowed(k,url)) return;
     url.hash = "";
     url.protocol = "https:";
     const ref = wechatPostUrl(url.href);
@@ -35,28 +62,21 @@ export function extract([k,i,,base], text) {
     const row = { channel:k, account:i, url:url.href, ref, title };
     entries.set(row.url, row);
   };
-  const host = new URL(base).hostname;
   if (rss) {
     if (!$("channel > title").first().text().includes(accounts[i][1])) return [];
-    $("item").each((_, e) => add($(e).children("link").text(),$(e).children("title").text(),
-      k === "ggfeed" ? "mp.weixin.qq.com" : host));
+    $("item").each((_, e) => add($(e).children("link").text(),$(e).children("title").text()));
   } else if (k === "album0") {
-    $("[data-link][data-title]").each((_,e) => add($(e).attr("data-link"),$(e).attr("data-title"),host));
-  } else if (host === "chejiahao.autohome.com.cn") {
-    if (!$("title").text().includes(i === 2 ? "方得谈车" : accounts[i][1])) return [];
-    $('a[href^="/info/"] .title').each((_,e) => add($(e).closest("a").attr("href"),$(e).text(),host));
+    $("[data-link][data-title]").each((_,e) => add($(e).attr("data-link"),$(e).attr("data-title")));
   } else if (k === "ia") {
     $("h3 a[href], a[href]:has(h3)").each((_,e) => {
       const a = $(e);
       if (!a.text().trim().startsWith("密码保护"))
-        add(a.attr("href"),a.find("h3").first().text() || a.text(),host);
+        add(a.attr("href"),a.find("h3").first().text() || a.text());
     });
   } else if (k === "finder") {
-    $('a[href*="/news/"]').each((_,e) => add($(e).attr("href"),$(e).text(),host));
-  } else {
-    $(k === "eq" ? ".article-item h2 a" : 'a[href*="news.yiche.com/"]').each((_,e) => {
-      if (/\.html(?:[?#]|$)/.test($(e).attr("href") ?? "")) add($(e).attr("href"),$(e).text(),"news.yiche.com");
-    });
+    $('a[href*="/news/"]').each((_,e) => add($(e).attr("href"),$(e).text()));
+  } else if (k === "yhome") {
+    $('a[href*="news.yiche.com/"]').each((_,e) => add($(e).attr("href"),$(e).text()));
   }
   return [...entries.values()];
 }

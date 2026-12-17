@@ -14,4 +14,8 @@ SELECT json_build_array(subject, floor(extract(epoch FROM coalesce(received_at,c
 FROM candidates CROSS JOIN LATERAL jsonb_array_elements(posts) p
 WHERE (p->>'post_time')::bigint >= :'trial_start'::bigint
 ORDER BY coalesce(received_at,created_at);
+SELECT json_build_array(source_id, floor(extract(epoch FROM discovered_at))::bigint, title, url)
+FROM articles
+WHERE source_id = 'web-latepost' AND discovered_at >= to_timestamp(:'trial_start'::bigint)
+  AND url LIKE 'https://www.latepost.com/news/dj_detail?id=%';
 COMMIT;

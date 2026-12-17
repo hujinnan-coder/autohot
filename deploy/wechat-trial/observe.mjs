@@ -4,7 +4,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { load } from "cheerio";
 import { guardedFetch } from "../../packages/backend/src/lib/http-fetch.ts";
 import { wechatPostUrl } from "../../packages/backend/src/lib/url.ts";
-import { channels, accounts, extract, baseline, compare } from "./compare.mjs";
+import { channels, accounts, extract, baseline, compare, filterState, latepost } from "./compare.mjs";
 
 const clock = () => Math.floor(Date.now()/1000);
 function save(file,content) {
@@ -15,11 +15,12 @@ const read = (file,alt) => fs.existsSync(file) ? fs.readFileSync(file,"utf8") : 
 const start = Number(read('/state/started',clock()));
 const end = start + 14*86400;
 if (!fs.existsSync('/state/started')) save('started',String(start));
-const state = JSON.parse(read('/state/observations.json','{"pages":{},"free":[]}'));
+const state = filterState(JSON.parse(read('/state/observations.json','{"pages":{},"free":[]}')));
+save('observations.json',JSON.stringify(state));
 const labels = ["原文按时","原文晚到","同标题","疑似相关","未见"];
 const stamp = t => t ? new Date((t+8*3600)*1000).toISOString().slice(0,19).replace('T',' ') : '—';
 const get = url => guardedFetch(url,{route:'direct',timeoutMs:15000,maxBytes:4000000,maxRedirects:0});
-const channelName = k => channels.find(x=>x[0]===k)[2];
+const channelName = k => k==='latepost' ? '晚点官网（主站已采）' : channels.find(x=>x[0]===k)[2];
 
 // Only follow the publisher's public WeChat article links. Never collect the body.
 async function resolveShort(item) {
@@ -76,17 +77,21 @@ let view;
 function render() {
   const source='/reference/paid';
   const snapshot=fs.existsSync(source) ? Math.floor(fs.statSync(source).mtimeMs/1000) : 0;
-  const posts=baseline(read(source,'').split('\n'),start,end);
-  const rows=compare(posts,state.free);
+  const lines=read(source,'').split('\n');
+  const posts=baseline(lines,start,end);
+  const official=latepost(lines,start,end);
+  const free=state.free.concat(official);
+  const rows=compare(posts,free);
   const summary=accounts.map(([,name],i)=>{
     const group=rows.filter(r=>r.account===i);
-    const found=state.free.filter(f=>f.account===i);
+    const found=free.filter(f=>f.account===i);
     return [name,new Set(found.map(f=>f.title)).size,group.length,...labels.map(l=>group.filter(r=>r.label===l).length)];
   });
   const sources=channels.map(([id])=>{
     const p=state.pages[id];
     return [channelName(id),stamp(p?.last),p?.size ?? '—',p?.attempts ?? 0,p?.errors ?? 0];
   });
+  sources.push([channelName('latepost'),stamp(Math.max(0,...official.map(f=>f.seen))),official.length,'—','—']);
   const done=clock()>=end && snapshot>=end;
   const phase=done?'已结束':clock()>=end?'等待最终对照':'免登录对照中';
   view={phase,begin:stamp(start),end:stamp(end),snapshot:stamp(snapshot),summary,sources};
