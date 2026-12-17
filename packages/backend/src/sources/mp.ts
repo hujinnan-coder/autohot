@@ -1,4 +1,5 @@
 // Dajiala supplies WeChat lists. Prefer a verified public article for the body, then the existing paid detail.
+import { trialActive, verifiedFeed, revertTrial } from "./mp-free.ts";
 import { load } from "cheerio";
 import { guardedFetch } from "../lib/http-fetch.ts";
 import { wechatPostUrl } from "../lib/url.ts";
@@ -23,17 +24,20 @@ const BODY_RETRIES = 3;
 const BODY_RETRY_WINDOW_MS = 3 * 86400_000;
 
 /** Only ordinary public articles with a matching WeChat identity and title can replace a paid detail. */
-export async function readPublicMpBody(post: MpPost): Promise<(Pick<MpArticle, "content" | "author" | "desc"> & { html: string }) | null> {
+export async function readPublicMpBody(post: MpPost, page?: string): Promise<(Pick<MpArticle, "content" | "author" | "desc"> & { html: string }) | null> {
   const url = URL.parse(post.url);
   const identity = wechatPostUrl(post.url);
   if (!identity || !url || url.origin !== "https://mp.weixin.qq.com" || url.pathname !== "/s"
       || !url.searchParams.get("sn") || String(post.item_show_type) !== "0") return null;
   try {
-    const res = await guardedFetch(post.url, {
-      route: "direct", maxRedirects: 0, timeoutMs: 12_000, maxBytes: 8 * 1024 * 1024,
-    });
-    if (res.status !== 200 || res.truncated) return null;
-    const $ = load(res.text());
+    if (!page) {
+      const res = await guardedFetch(post.url, {
+        route: "direct", maxRedirects: 0, timeoutMs: 12_000, maxBytes: 8 * 1024 * 1024,
+      });
+      if (res.status !== 200 || res.truncated) return null;
+      page = res.text();
+    }
+    const $ = load(page);
     const canonical = $('meta[property="og:url"]').attr("content");
     if (!canonical || wechatPostUrl(canonical) !== identity || !$("#js_name").text().trim()
         || collapseWhitespace($("#activity-name").text()) !== collapseWhitespace(post.title)) return null;
@@ -106,9 +110,37 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
   let created = 0;
   let publicBodies = 0;
   let listReceived = false;
+  let free: Awaited<ReturnType<typeof verifiedFeed>> | undefined;
   try {
-    const history = await mpHistory(ghid, { subject: sourceId, window });
-    listReceived = true;
+    const active = process.env.COLLECT_ENABLED === "true" && await trialActive(sourceId, ghid);
+    const last = Number(source.cursor?.lastPostTime);
+    const previous = source.cursor?.freeCheck as { from: number; until: number; refs: string[] } | undefined;
+    const scheduled = active && reason === "schedule" && !firstCheck && last > 0;
+    let checked = false;
+    // A paid round after each substitution audits missed sends, without adding a scheduled request.
+    if (scheduled && !previous && !(await sql`SELECT 1 FROM articles WHERE source_id=${sourceId}
+        AND raw->'dajiala'->'bodyRetry' IS NOT NULL AND discovered_at>now()-interval '3 days' LIMIT 1`).length) {
+      try {
+        const candidate = await verifiedFeed(last, readPublicMpBody);
+        checked = true;
+        if (candidate.posts.length) free = candidate;
+      } catch {
+        shutdownSignal.signal.throwIfAborted();
+        await revertTrial("免费源异常或无法核验整批原文");
+      }
+    }
+    shutdownSignal.signal.throwIfAborted();
+    const history = free ? { posts: free.posts, reused: false, remainMoney: source.cursor?.remainMoney }
+      : await mpHistory(ghid, { subject: sourceId, window });
+    listReceived = !free;
+    if (active && !free && (previous || checked)) {
+      const from = previous?.from ?? last;
+      const until = previous?.until ?? Math.floor(Date.now()/1000);
+      const observed = history.posts.filter(p=>p.post_time>from && p.post_time<=until).map(p=>wechatPostUrl(p.url));
+      const expected = previous?.refs ?? [];
+      if (!history.posts.length || observed.some(ref=>!ref || !expected.includes(ref)) || expected.some(ref=>!observed.includes(ref)))
+        await revertTrial("原渠道对账发现漏稿或标识不一致");
+    }
     const posts = [...history.posts].sort((a, b) => b.post_time - a.post_time);
     let fetched = 0;
     for (const p of posts) {
@@ -128,7 +160,7 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
       if (known && !retryBody) continue;
       fetched += 1;
       // Without a body the post is listed anyway; analysis works from title and digest.
-      const direct = await readPublicMpBody(p);
+      const direct = free ? free.bodies.get(p.url)! : await readPublicMpBody(p);
       shutdownSignal.signal.throwIfAborted();
       if (direct) publicBodies += 1;
       const { body, passing } = direct ? { body: direct, passing: null } : await fetchBody(p.url, sourceId, p.sn ?? p.url);
@@ -172,10 +204,12 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
       if (res.created) created += 1;
       if (res.created || res.revised || res.processingNeeded) await queueProcessing(res.articleId);
     }
-    const cursor = { ...(source.cursor ?? {}), lastCheckedAt: new Date().toISOString(), lastPostTime: posts[0]?.post_time ?? source.cursor?.lastPostTime ?? null, remainMoney: history.remainMoney };
+    const cursor: Record<string, unknown> = { ...(source.cursor ?? {}), lastCheckedAt: new Date().toISOString(), lastPostTime: posts[0]?.post_time ?? source.cursor?.lastPostTime ?? null, remainMoney: history.remainMoney };
+    if (free) cursor.freeCheck = { from: last, until: Math.floor(Date.now()/1000), refs: posts.map(p=>wechatPostUrl(p.url)) };
+    else if (previous) delete cursor.freeCheck;
     await sql.begin(async tx => {
       const changed = await tx`UPDATE fetch_runs SET status = 'ok', finished_at = now(),
-        detail = detail || ${tx.json({ publicBodies, listReused: history.reused })}, found_count = ${posts.length}, new_count = ${created} WHERE id = ${run!.id} AND status = 'running'`;
+        detail = detail || ${tx.json({ publicBodies, listReused: history.reused, ...(free ? { listSource: "verified-rss" } : {}) })}, found_count = ${posts.length}, new_count = ${created} WHERE id = ${run!.id} AND status = 'running'`;
       if (!changed.count) return;
       await tx`
         UPDATE sources SET last_fetch_at = now(), last_ok_at = now(), fail_count = 0, last_error = NULL, health = CASE WHEN enabled THEN 'ok' ELSE 'paused' END, cursor = ${tx.json(cursor as never)},
@@ -190,6 +224,7 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
       throw error;
     }
     const message = String(error instanceof Error ? error.message : error).slice(0, 500);
+    if (free) await revertTrial("免费原文入库失败");
     const kind = failureKind(error);
     const soft = kind === "budget" || kind === "outage";
     await sql.begin(async tx => {

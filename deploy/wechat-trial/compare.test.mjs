@@ -47,7 +47,7 @@ test("short links are review leads and foreign RSS links are discarded",()=>{
   assert.equal(rows[0].ref,null);
 });
 
-import { audit } from "./review.mjs";
+import { audit, eligible } from "./review.mjs";
 
 test("review counts list costs once and checks the closing batch without charging it to the trial",()=>{
   const [id,,biz]=accounts[2];
@@ -65,4 +65,17 @@ test("review counts list costs once and checks the closing batch without chargin
   assert.equal(r.worstSeconds,100);
   assert.ok(rows.every(x=>x.decision==="保留原查新"));
   assert.equal(rows[0].coverage,null);
+});
+
+test("only the final complete review may arm the verified account",()=>{
+  const start=1797450306,final=1798711200;
+  const row={id:accounts[0][0],issues:[],errors:0,batches:7,posts:14,onTime:14,afterClose:0,
+    checks:28,providers:[{label:"高工智能汽车 RSS",checks:335,errors:0}]};
+  assert.ok(eligible(row,start,final,true));
+  for(const patch of [{issues:["漏稿"]},{afterClose:1},{onTime:13},{id:accounts[2][0]},{checks:10},{providers:[]}]){
+    assert.equal(eligible({...row,...patch},start,final,true),false);
+  }
+  assert.equal(eligible(row,start,final-1,true),false);
+  assert.equal(eligible(row,start,final,false),false);
+  assert.equal(eligible(row,start,final+86400,true),false);
 });

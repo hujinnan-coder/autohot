@@ -58,13 +58,22 @@ export function audit(receipts,state,lines,start,now,complete) {
     if (id==="mp-404551a1824a") issues.push("客车招标专题合集不能覆盖全号");
     else if (id!=="mp-c2214cb9a8f6") issues.push("官网稿件不能验证整批微信原文");
     else if (free.some(f=>f.channel==="ggfeed" && !f.ref)) issues.push("订阅含无法验证身份的短链接");
-    return {name,checks:checks.length,errors,providers,batches,posts:rows.length,
+    return {id,name,checks:checks.length,errors,providers,batches,posts:rows.length,
       afterClose:rows.filter(r=>r.seen>end).length,exact:exact.length,onTime:exact.length-late.length,
       late:late.length,unverified:rows.length-exact.length,coverage:rows.length?Math.round(1000*exact.length/rows.length)/10:null,
       medianSeconds:gaps.length?gaps[Math.floor(gaps.length/2)]:null,worstSeconds:gaps.at(-1)??null,
       cost:money(cost),monthlyCeiling:complete?money(cost*30/14):null,
-      decision:issues.length?"保留原查新":"原文对照通过，生产接入待验证",issues};
+      decision:issues.length?"保留原查新":"通过对照，等待正式核验",issues};
   });
+}
+
+// Never activate on previews, incomplete trials, stale catch-up runs or a title-only match.
+export function eligible(row, start, now, complete) {
+  const final = 1798711200; // 2026-12-31 18:00 Asia/Shanghai
+  return start===1797450306 && complete && now>=final && now<final+6*3600 &&
+    row.id==="mp-c2214cb9a8f6" && row.issues.length===0 && row.errors===0 &&
+    row.batches>=2 && row.posts>0 && row.posts===row.onTime && row.afterClose===0 &&
+    row.checks>=27 && row.providers.some(p=>p.label==="高工智能汽车 RSS" && p.checks>=14*23 && !p.errors);
 }
 
 if (import.meta.main) {
@@ -81,12 +90,19 @@ if (import.meta.main) {
   const receipts=input.split("\n").filter(Boolean).map(s=>JSON.parse(s));
   const rows=audit(receipts,JSON.parse(fs.readFileSync("/state/observations.json","utf8")),
     fs.readFileSync("/reference/paid","utf8").split("\n"),start,now,complete);
+  const arm=!preview && rows.some(r=>eligible(r,start,now,complete));
+  for (const r of rows) if (!r.issues.length && now>=1798711200)
+    r.decision=arm && eligible(r,start,now,complete) ? "通过复盘，下轮查新实测后择优使用" : "保留原查新，监测次数不足或不在切换时段";
   const report={time:stamp(now),complete,rows};
   if (!preview) {
     const path="/state/review.json";
     fs.writeFileSync(path+".tmp",JSON.stringify(report),{mode:0o600});
     fs.renameSync(path+".tmp",path);
   }
-  console.log(JSON.stringify(report));
+  if (preview) console.log(JSON.stringify(report));
+  else {
+    console.error(JSON.stringify(report));
+    console.log(arm ? "arm-ggfeed" : "keep");
+  }
   if (!preview && (!complete || !receipts.length)) process.exitCode=1;
 }

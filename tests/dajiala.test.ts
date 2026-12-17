@@ -195,3 +195,55 @@ test("a budget retry across a ten-minute boundary reuses only the unfinished WeC
     await provider.close();
   }
 });
+
+test("approved RSS replaces a list call, audits on the next slot and fails back permanently", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const id = "mp-c2214cb9a8f6", key = "wechat.trial.20261231.ggfeed";
+  const ghid = "gh_c2214cb9a8f6", original = getGlobalDispatcher();
+  const mock = new MockAgent();
+  mock.disableNetConnect();
+  mock.enableNetConnect(/^127\.0\.0\.1:/);
+  const now = Math.floor(Date.now()/1000);
+  const post = (n:number) => ({position:1,title:"行业资讯第"+n+"期",sn:"sign"+n,digest:"详情",
+    post_time:now+n*1000-3000,item_show_type:0,
+    url:"https://mp.weixin.qq.com/s?__biz=MzYyNDE5OTMyMw%3D%3D&mid="+n+"&idx=1&sn=sign"+n});
+  const page = (n:number, path:string) => mock.get("https://mp.weixin.qq.com").intercept({path}).reply(200,
+    '<meta property="og:url" content="'+post(n).url+'"><span id="js_name">高工智能汽车</span><script>var ct = "'+
+    post(n).post_time+'";</script><h1 id="activity-name">'+post(n).title+'</h1><div id="js_content"><p>'+"智能驾驶产业动态".repeat(30)+'</p></div>');
+  const feed = () => mock.get("https://decemberpei.cyou").intercept({path:"/rssbox/wechat-gaogongzhinengqiche.xml"});
+  const mode = async () => (await sql`SELECT value->>'mode' AS m FROM settings WHERE key=${key}`)[0]?.m;
+  const count = async () => (await sql`SELECT count(*)::int AS n FROM receipts WHERE purpose='mp_history' AND subject=${id}`)[0]!.n;
+  const check = async () => {
+    t.mock.timers.tick(12*3600_000);
+    return checkMpAccount(id,"schedule");
+  };
+  setGlobalDispatcher(mock);
+  try {
+    await sql`INSERT INTO sources (id,name,kind,config,tier,participation_mode) VALUES
+      (${id},'高工智能汽车','mp_account',${sql.json({ghid})},'T2','editorial')`;
+    historyPosts = [post(1)];
+    page(1,post(1).url.slice("https://mp.weixin.qq.com".length));
+    assert.equal((await check()).created,1);
+    await sql`INSERT INTO settings(key,value) VALUES(${key},'{"mode":"armed"}')`;
+    feed().reply(200,'<rss><channel><title>微信公众号-高工智能汽车</title>'+[2,1].map(n=>'<item><link>https://mp.weixin.qq.com/s/item'+n+'</link><title>'+post(n).title+'</title></item>').join("")+'</channel></rss>');
+    page(2,"/s/item2");
+    page(1,"/s/item1");
+    assert.equal((await check()).created,1);
+    assert.equal(await count(),1);
+    historyPosts = [post(2),post(1)];
+    assert.equal((await check()).created,0);
+    assert.equal(await count(),2);
+    assert.equal(await mode(),"armed");
+    feed().reply(503,"outage");
+    assert.equal((await check()).status,"ok");
+    assert.equal(await mode(),"original");
+    assert.equal(await count(),3);
+    assert.equal((await check()).status,"ok");
+    assert.equal(await count(),4);
+    mock.assertNoPendingInterceptors();
+  } finally {
+    historyPosts=null;
+    setGlobalDispatcher(original);
+    await mock.close();
+  }
+});
