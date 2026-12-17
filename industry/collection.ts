@@ -1,3 +1,18 @@
+// Google News also returns general business news and dealer inventory.
+const chinaBrand = /\b(?:BYD|Geely|Chery|GWM|Haval|Changan|SAIC|MG|Omoda|Jaecoo|Leapmotor|Zeekr|Denza|Jetour|XPeng|Nio|Lynk & Co|Great Wall Motors?|CATL|EVE Energy|Gotion|Ebro|Lepas|Yangwang|Hongqi|Dongfeng|BAIC|JAC Motors|Foton|Maxus|Zhongtong)\b|比亚迪|吉利|奇瑞|จีลี่|บีวายดี|เชอรี่|ฉางอัน|Джили|Хавейл|Чери/iu;
+const chinaMarket = /\bchin[aeoê]|pekin|beijing|tiongkok|kína|китай|จีน|中国/iu;
+const mobility = /\b(?:cars?|automakers?|autos?|vehicles?|trucks?|EVs?|SUVs?|battery|batteries|motor|coches?|carros?|mobil|baterai|montadoras?|NEVs?)\b|autom[oó]|ve[ií]cul|eléctric|elétric|bater[ií]a|autó|akkumulátor|jármű|fahrzeug|wagen|batterie|autobauer|авто|машин|утильсбор|электромоб|รถ|ยานยนต์/iu;
+
+export function overseasHeadline(feedUrl: string, publisher: string, title: string): string | null {
+  const domain = URL.parse(feedUrl)?.searchParams.get("q")?.match(/^site:([\w.-]+)\s/)?.[1];
+  const host = URL.parse(publisher)?.hostname;
+  if (!domain || !host || (host !== domain && !host.endsWith("." + domain))) return null;
+  if (/^(?:stage|arcxp-stage|community|search|epaper)\./i.test(host)) return null;
+  const headline = title.replace(/ - [^-]+$/, "").trim();
+  if (/^(?:used |demo |weekend drive:|\d+ stories )|\b(?:roundup|week in review|weekly digest|promo code|gift guide|used cars for sale|price and specs)\b/i.test(headline)) return null;
+  return chinaBrand.test(headline) || (chinaMarket.test(headline) && mobility.test(headline)) ? headline : null;
+}
+
 // Feeder lists Top Gear headlines and links only. The origin refuses server-side page reads.
 export const HEADLINE_INDEXES = new Set(["web-topgear-uk"]);
 

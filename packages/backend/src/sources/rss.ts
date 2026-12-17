@@ -1,5 +1,5 @@
 // RSS 2.0 / Atom / RDF feeds.
-import { FEED_ONLY_SOURCES } from "@aihot/industry/collection";
+import { FEED_ONLY_SOURCES, overseasHeadline } from "@aihot/industry/collection";
 import { readPublicationDate } from "./dates.ts";
 import { XMLParser } from "fast-xml-parser";
 import { languageHeaders, requireOk } from "../lib/http-fetch.ts";
@@ -193,6 +193,18 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
       const link = page || mediaFile || guid;
       const title = collapseWhitespace(stripTags(text(it.title)));
       if (!link || !title) continue;
+      if (source.id.startsWith("rss-overseas-")) {
+        // Google repeats the headline in the description. Never extract the redirect as article text.
+        const publisher = text(it.source?.["@url"]);
+        const headline = overseasHeadline(url, publisher, title);
+        if (!headline || !link.startsWith("https://news.google.com/rss/articles/")) continue;
+        out.push({
+          url: link, title: headline, bodyStatus: "unconfirmed",
+          ...readPublicationDate(text(it.pubDate), source.config.publishedAtUtcOffset),
+          raw: { guid, publisher },
+        });
+        continue;
+      }
       const contentEncoded = text(it["content:encoded"]);
       const description = text(it.description);
       const video = isVideoPageUrl(link);

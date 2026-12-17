@@ -45968,6 +45968,731 @@
       "site_fulltext": false,
       "syndicate_fulltext": false,
       "enabled": true
+    },
+    {
+      "id": "rss-overseas-automobilwoche-de",
+      "name": "Automobilwoche（DE）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aautomobilwoche.de%20%28China%20OR%20BYD%20OR%20Chery%20OR%20Geely%20OR%20Zoll%29&hl=de&gl=DE&ceid=DE:de",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "DE"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-autonews-com",
+      "name": "Automotive News（US）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aautonews.com%20%28China%20OR%20BYD%20OR%20Chery%20OR%20Mexico%20OR%20tariff%20OR%20assembly%29&hl=en&gl=US&ceid=US:en",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "US"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-expansion-com",
+      "name": "Expansion（ES）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aexpansion.com%20%28China%20OR%20BYD%20OR%20Chery%20OR%20Ebro%20OR%20Leapmotor%20OR%20coche%20electrico%29&hl=es&gl=ES&ceid=ES:es",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "ES"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-cincodias-elpais-com",
+      "name": "Cinco Dias（ES）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Acincodias.elpais.com%20%28China%20OR%20BYD%20OR%20Chery%20OR%20coche%20electrico%20OR%20fabrica%29&hl=es&gl=ES&ceid=ES:es",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "ES"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-latribunadeautomocion-es",
+      "name": "La Tribuna de Automocion（ES）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Alatribunadeautomocion.es%20%28China%20OR%20BYD%20OR%20Chery%20OR%20Ebro%20OR%20Leapmotor%20OR%20CKD%29&hl=es&gl=ES&ceid=ES:es",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "ES"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-valor-globo-com",
+      "name": "Valor Economico（BR）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Avalor.globo.com%20%28BYD%20OR%20Chery%20OR%20GWM%20OR%20montadora%20OR%20carro%20eletrico%20OR%20imposto%29&hl=pt-BR&gl=BR&ceid=BR:pt-419",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "BR"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-autodata-com-br",
+      "name": "AutoData（BR）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aautodata.com.br%20%28BYD%20OR%20Chery%20OR%20GWM%20OR%20chinesa%20OR%20fabrica%20OR%20CKD%29&hl=pt-BR&gl=BR&ceid=BR:pt-419",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "BR"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-automotivebusiness-com-br",
+      "name": "Automotive Business（BR）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aautomotivebusiness.com.br%20%28BYD%20OR%20Chery%20OR%20GWM%20OR%20chinesa%20OR%20fabrica%29&hl=pt-BR&gl=BR&ceid=BR:pt-419",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "BR"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-bangkokpost-com",
+      "name": "Bangkok Post（TH）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Abangkokpost.com%20%28BYD%20OR%20Chery%20OR%20GAC%20OR%20Changan%20OR%20GWM%20OR%20EV%20OR%20BOI%29&hl=en&gl=TH&ceid=TH:en",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "TH"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-prachachat-net",
+      "name": "Prachachat Business（TH）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aprachachat.net%20%28BYD%20OR%20Chery%20OR%20GAC%20OR%20Changan%20OR%20%E0%B8%A3%E0%B8%96%E0%B8%A2%E0%B8%99%E0%B8%95%E0%B9%8C%E0%B9%84%E0%B8%9F%E0%B8%9F%E0%B9%89%E0%B8%B2%20OR%20%E0%B8%88%E0%B8%B5%E0%B8%99%29&hl=th&gl=TH&ceid=TH:th",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "TH"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-headlightmag-com",
+      "name": "Headlightmag（TH）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aheadlightmag.com%20%28BYD%20OR%20Chery%20OR%20GAC%20OR%20Changan%20OR%20GWM%20OR%20MG%20OR%20EV%29&hl=th&gl=TH&ceid=TH:th",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "TH"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-elfinanciero-com-mx",
+      "name": "El Financiero（MX）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aelfinanciero.com.mx%20%28BYD%20OR%20Chery%20OR%20Chirey%20OR%20JAC%20OR%20autos%20chinos%20OR%20arancel%20OR%20planta%29&hl=es-419&gl=MX&ceid=MX:es-419",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "MX"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-eleconomista-com-mx",
+      "name": "El Economista（MX）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aeleconomista.com.mx%20%28BYD%20OR%20Chirey%20OR%20MG%20OR%20autos%20chinos%20OR%20automotriz%20OR%20arancel%29&hl=es-419&gl=MX&ceid=MX:es-419",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "MX"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-mexico-now-com",
+      "name": "MexicoNow（MX）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Amexico-now.com%20%28BYD%20OR%20Chery%20OR%20Chinese%20OR%20EV%20OR%20assembly%20OR%20automotive%29&hl=en&gl=MX&ceid=MX:en",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "MX"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-thejakartapost-com",
+      "name": "The Jakarta Post（ID）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Athejakartapost.com%20%28BYD%20OR%20Chery%20OR%20Wuling%20OR%20Xpeng%20OR%20EV%20OR%20TKDN%29&hl=en&gl=ID&ceid=ID:en",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "ID"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-bisnis-com",
+      "name": "Bisnis Indonesia（ID）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Abisnis.com%20%28BYD%20OR%20Chery%20OR%20Wuling%20OR%20mobil%20listrik%20OR%20TKDN%20OR%20pabrik%29&hl=id&gl=ID&ceid=ID:id",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "ID"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-kontan-co-id",
+      "name": "Kontan（ID）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Akontan.co.id%20%28BYD%20OR%20Chery%20OR%20Wuling%20OR%20mobil%20listrik%20OR%20pabrik%29&hl=id&gl=ID&ceid=ID:id",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "ID"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-portfolio-hu",
+      "name": "Portfolio.hu（HU）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aportfolio.hu%20%28BYD%20OR%20CATL%20OR%20kinai%20OR%20elektromos%20auto%20OR%20gyar%29&hl=hu&gl=HU&ceid=HU:hu",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "HU"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-vg-hu",
+      "name": "Vilaggazdasag（HU）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Avg.hu%20%28BYD%20OR%20CATL%20OR%20kinai%20OR%20autoipar%20OR%20gyar%29&hl=hu&gl=HU&ceid=HU:hu",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "HU"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-bbj-hu",
+      "name": "Budapest Business Journal（HU）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Abbj.hu%20%28BYD%20OR%20CATL%20OR%20Chinese%20OR%20EV%20OR%20plant%20OR%20automotive%29&hl=en&gl=HU&ceid=HU:en",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "HU"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-kommersant-ru",
+      "name": "Kommersant（RU）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Akommersant.ru%20%28%D0%BA%D0%B8%D1%82%D0%B0%D0%B9%D1%81%D0%BA%D0%B8%D0%B5%20%D0%B0%D0%B2%D1%82%D0%BE%D0%BC%D0%BE%D0%B1%D0%B8%D0%BB%D0%B8%20OR%20BYD%20OR%20Chery%20OR%20Geely%20OR%20Haval%20OR%20%D1%83%D1%82%D0%B8%D0%BB%D1%8C%D1%81%D0%B1%D0%BE%D1%80%29&hl=ru&gl=RU&ceid=RU:ru",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "RU"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-autostat-ru",
+      "name": "Autostat（RU）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aautostat.ru%20%28%D0%BA%D0%B8%D1%82%D0%B0%D0%B9%D1%81%D0%BA%D0%B8%D0%B5%20OR%20Chery%20OR%20Geely%20OR%20Haval%20OR%20Changan%20OR%20%D1%81%D0%B1%D0%BE%D1%80%D0%BA%D0%B0%29&hl=ru&gl=RU&ceid=RU:ru",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "RU"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-vedomosti-ru",
+      "name": "Vedomosti（RU）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Avedomosti.ru%20%28%D0%BA%D0%B8%D1%82%D0%B0%D0%B9%D1%81%D0%BA%D0%B8%D0%B5%20%D0%B0%D0%B2%D1%82%D0%BE%D0%BC%D0%BE%D0%B1%D0%B8%D0%BB%D0%B8%20OR%20Chery%20OR%20Geely%20OR%20Haval%20OR%20%D0%B7%D0%B0%D0%B2%D0%BE%D0%B4%20OR%20%D1%83%D1%82%D0%B8%D0%BB%D1%8C%D1%81%D0%B1%D0%BE%D1%80%29&hl=ru&gl=RU&ceid=RU:ru",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "RU"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-afr-com",
+      "name": "Australian Financial Review（AU）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aafr.com%20%28BYD%20OR%20MG%20OR%20Chery%20OR%20GWM%20OR%20Chinese%20EV%20OR%20NVES%29&hl=en&gl=AU&ceid=AU:en",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "AU"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-carexpert-com-au",
+      "name": "CarExpert（AU）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Acarexpert.com.au%20%28BYD%20OR%20MG%20OR%20Chery%20OR%20GWM%20OR%20Geely%20OR%20Zeekr%20OR%20Leapmotor%29&hl=en&gl=AU&ceid=AU:en",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "AU"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-drive-com-au",
+      "name": "Drive.com.au（AU）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Adrive.com.au%20%28BYD%20OR%20MG%20OR%20Chery%20OR%20GWM%20OR%20Geely%20OR%20Chinese%29&hl=en&gl=AU&ceid=AU:en",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "AU"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-arabianbusiness-com",
+      "name": "Arabian Business（AE）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aarabianbusiness.com%20%28BYD%20OR%20Chinese%20EV%20OR%20electric%20vehicle%20OR%20automotive%29&hl=en&gl=AE&ceid=AE:en",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "AE"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-gulfnews-com",
+      "name": "Gulf News（AE）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Agulfnews.com%20%28BYD%20OR%20Chinese%20car%20OR%20EV%20OR%20electric%20vehicle%29&hl=en&gl=AE&ceid=AE:en",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "AE"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-overseas-thenationalnews-com",
+      "name": "The National（AE）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Athenationalnews.com%20%28BYD%20OR%20Chinese%20EV%20OR%20electric%20vehicle%20OR%20automotive%29&hl=en&gl=AE&ceid=AE:en",
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-16T00:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "AE"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
     }
   ]
 }

@@ -74,6 +74,22 @@ test("Top Gear keeps dated news and one copy of a review without scheduling body
   assert.ok(items.every(x => x.bodyStatus === "unconfirmed" && x.publishedAt?.toISOString() === "2026-12-16T05:02:14.000Z"));
 });
 
+test("overseas search keeps only relevant headlines from the requested site without paid recovery", async () => {
+  const path = "/news?q=site%3Aexample.org%20BYD";
+  const entries = [
+    ["Chinese cars face tariffs", "auto.example.org"],
+    ["Китайские автомобили на рынке", "example.org"],
+    ["BYD opens a plant", "example.org"],
+    ["China trade statistics", "example.org"],
+    ["Used 2024 BYD SUV", "example.org"],
+    ["Geely sales", "wrongexample.org"],
+  ].map(([title, host], i) => `<item><title>${title} - Daily</title><link>https://news.google.com/rss/articles/${i}</link><source url="https://${host}">Daily</source><pubDate>Wed, 16 Dec 2026 10:00:00 GMT</pubDate></item>`).join("");
+  mockAgent.get(origin).intercept({ path }).reply(200, "<rss><channel>" + entries + "</channel></rss>");
+  const result = await fetchRss({ ...source("rss", { feedUrl: origin + path }), id: "rss-overseas-example-org" });
+  assert.deepEqual(result.candidates.map(c => c.title), ["Chinese cars face tariffs", "Китайские автомобили на рынке", "BYD opens a plant"]);
+  assert.ok(result.candidates.every(c => c.bodyStatus === "unconfirmed" && !c.bodyText && c.publishedAt));
+});
+
 test("supplemental French feeds keep available excerpts without requesting body recovery", async () => {
   for (const id of ["rss-bevolt", "rss-leblogauto", "rss-flotauto"]) {
     mockAgent.get(origin).intercept({ path: "/" + id }).reply(200,
