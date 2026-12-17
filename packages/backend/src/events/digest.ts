@@ -79,13 +79,21 @@ export function routineDigestTime(storyId: number, reports: Pick<DigestReport, "
 
 // The stored fingerprint retains the full provenance. In the model input, avoid repeating the
 // exact same quotes within a report. A different attribution, condition or translation stays.
-function reportEvidence(report: Omit<DigestReport, "story_id" | "selected">) {
+function reportEvidence(report: Omit<DigestReport, "story_id" | "selected">, frames: Map<number, string>) {
   const { subject, action, object, conditions, evidence, extractedConditions, extractedEvidence } = digestFactEvidence(report);
   const quotes = extractedConditions.map(c => c.quote);
   const combined = [extractedEvidence, ...quotes].filter(Boolean).join("\n");
-  return JSON.stringify({
+  // Only the fact fields can refer back to an earlier row. Every source keeps its own
+  // quotations, extracted conditions and limitations, even when the wording is identical.
+  const frame = {
     subject: subject || undefined, action: action || undefined, object: object || undefined,
     conditions: conditions && conditions !== extractedConditions.map(c => c.text).join("；") ? conditions : undefined,
+  };
+  const key = JSON.stringify([frame, conditions]);
+  const same = frames.get(report.fact_id) === key;
+  if (!frames.has(report.fact_id)) frames.set(report.fact_id, key);
+  return JSON.stringify({
+    ...(same && (subject || action || object || frame.conditions) ? { 事实要素: "同该事实首条" } : frame),
     evidence: evidence && evidence !== combined && evidence !== extractedEvidence ? evidence : undefined,
     extractedEvidence: extractedEvidence || undefined,
     extractedConditions: extractedConditions.length ? extractedConditions.map(c => c.text === c.quote ? { quote: c.quote } : c) : undefined,
@@ -100,9 +108,10 @@ export function buildStoryDigestInput(story: { title: string; digest: string | n
   const known = new Set(opts.knownArticleIds ?? []);
   const changed = new Set(opts.changedIds ?? []);
   const recentIds = new Set(reports.slice(-RECENT_REPORTS).map(r => r.id));
+  const frames = new Map<number, string>();
   const lines = digestSelection(reports).map((r) => {
     const label = `${changed.has(r.id) ? "【已更正】" : ""}${recentIds.has(r.id) ? "" : "【早期】"}${opts.corrected ? (r.first_party ? "【一手】" : "") : (known.has(r.id) ? "" : "【新】")}`;
-    return `${label}报道 ${r.id}｜事实 ${r.fact_id}｜${beijingDate(r.at)} ${beijingTime(r.at)}｜${r.source_name}${!opts.corrected && r.first_party ? "（一手）" : ""}｜${r.title}｜${r.summary ?? ""}\n事实条件与来源证据：${reportEvidence(r)}`;
+    return `${label}报道 ${r.id}｜事实 ${r.fact_id}｜${beijingDate(r.at)} ${beijingTime(r.at)}｜${r.source_name}${!opts.corrected && r.first_party ? "（一手）" : ""}｜${r.title}｜${r.summary ?? ""}\n条件与证据：${reportEvidence(r, frames)}`;
   });
   // The title and previous digest change with each rewrite. Keep stable evidence first for prefix caching.
   return opts.corrected

@@ -4,7 +4,7 @@ import { describePublicationTime } from "../sources/dates.ts";
 // title/summary prompts for everything else, the output parsing and the deterministic guards. The
 // wording lives in the industry pack (industry/prompts/); a failed guard falls back without a repair call.
 import { IDENTITY_CONTEXT_ALIASES, IDENTITY_LEXICON, PUBLISHER_DOMAINS } from "@aihot/industry/taxonomy";
-import { stripTagMarkup, isChineseText as looksZh } from "../lib/text.ts";
+import { stripTagMarkup, truncate, isChineseText as looksZh } from "../lib/text.ts";
 export { isChineseText as looksZh } from "../lib/text.ts";
 import { onlyXArticleLink } from "../sources/x.ts";
 import type { AnalyzeInputArticle } from "./input.ts";
@@ -78,6 +78,15 @@ function materialQuality(a: AnalyzeInputArticle): string {
   return "无有效文本";
 }
 
+// The Weibo collector derives its title from the post. Keep the complete post once,
+// and never substitute a distinct title, a quote or a post without its body.
+export function materialTitle(a: AnalyzeInputArticle, title: string): string {
+  if (a.source.kind !== "external" || !a.url.startsWith("https://m.weibo.cn/") || a.xPost
+      || !a.bodyText || title.length < 24) return title;
+  if (title === a.bodyText) return "同正文";
+  return title === truncate(a.bodyText, 140, "...") ? "正文开头自动截取（前137字加...）" : title;
+}
+
 /** The material as the prefilter and the content understanding read it. */
 export function renderContext(a: AnalyzeInputArticle, opts: { annotateQuoted?: boolean } = {}): string {
   const lines: string[] = [];
@@ -93,7 +102,7 @@ export function renderContext(a: AnalyzeInputArticle, opts: { annotateQuoted?: b
   const mediaParts = [images ? `${images} 张图` : null, videos ? `${videos} 个视频` : null, unfetchedXArticle(a) ? "含 X 长文链接（正文未抓到）" : null].filter(Boolean);
   if (mediaParts.length) lines.push(`【媒体】${mediaParts.join(" · ")}`);
   lines.push(`【原文链接】${a.url}`);
-  lines.push(`【标题】${a.title}`);
+  lines.push(`【标题】${materialTitle(a, a.title)}`);
   const quoted = a.xPost?.quoted?.text ? a.xPost.quoted : null;
   if (quoted) {
     const label = quoted.handle ? `@${quoted.handle}` : "原推";

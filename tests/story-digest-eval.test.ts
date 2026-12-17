@@ -69,6 +69,23 @@ test("digest evidence preserves distinct source quotes and limitations without r
   assert.ok(!first!.includes("不含附加服务") && !first!.includes("仅限国内"));
 });
 
+test("a digest can refer to identical fact fields only inside the same fact and the same request", () => {
+  const a = { id: "a", title: "发布", summary: null, source_name: "甲", at: now, first_party: true,
+    fact_id: 1, fact_subject: "生产商", fact_action: "发布", fact_object: "本地服务", fact_conditions: "仅限新用户",
+    evidence: "首发原文", structured_fact: null };
+  const b = { ...a, id: "b", source_name: "乙", evidence: "不同引文" };
+  const render = (rows: typeof a[]) => buildStoryDigestInput({ title: "发布", digest: null }, rows, { corrected: false });
+  const single = render([b]);
+  const combined = render([a, b, { ...b, id: "c", fact_id: 2 }, { ...b, id: "d", fact_conditions: "仅限北京" }]);
+  assert.equal(combined.split("仅限新用户").length - 1, 2);
+  assert.match(combined, /报道 b｜事实 1[^]*?同该事实首条[^]*?不同引文/);
+  assert.match(combined, /报道 c｜事实 2[^]*?仅限新用户/);
+  assert.match(combined, /报道 d｜事实 1[^]*?仅限北京/);
+  assert.equal(render([b]), single);
+  assert.match(single, /仅限新用户/);
+  assert.doesNotMatch(single, /同该事实首条/);
+});
+
 test("digest input labels corrections before early and first-party labels", () => {
   const reports = Array.from({ length: 41 }, (_, i) => ({
     id: `r${i}`, title: `报道 ${i}`, summary: null, source_name: "测试信源",

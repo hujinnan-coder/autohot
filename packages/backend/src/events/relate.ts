@@ -81,10 +81,19 @@ export const SIGNAL_SYSTEM = promptText("group-signal");
 
 const RelationSchema = z.enum(RELATIONS);
 
+// Compact wire rows and object answers from the judge share the same validation and audit shape.
+const decision = z.preprocess((row) => {
+  if (!Array.isArray(row) || (row.length !== 4 && row.length !== 3)) return row;
+  const [id, relation, confidence, note] = row;
+  return { id, relation, confidence, note };
+}, z.object({
+  id: z.string().regex(/^C[1-9]\d*$/), relation: RelationSchema,
+  confidence: z.number().min(0).max(1), note: z.string().max(400).catch(""),
+}));
+
 export const BatchSchema = z.object({
   query: z.string().max(400).catch(""),
-  decisions: z
-    .array(z.object({ id: z.string().regex(/^C[1-9]\d*$/), relation: RelationSchema, confidence: z.number().min(0).max(1), note: z.string().max(400).catch("") })),
+  decisions: z.array(decision),
   selection: z.object({
     addsValue: z.boolean(),
     reason: z.string().trim().min(1).max(400),
@@ -129,14 +138,13 @@ export function describeReport(r: ReportView, label: string, extra = "", summary
 export const candidateKey = (index: number) => `C${index + 1}`;
 
 function selectedCoverage(c: CandidateView, index: number): string {
-  if (!c.selected || !c.selectedReport) return "【尚无公开精选】该候选只用于身份判断。";
+  if (!c.selected || !c.selectedReport) return "【尚无公开精选】";
   // The frame belongs to the fact. Compare the reports before truncating summaries or formatting dates.
   const { frame: _frame, ...report } = c.report;
-  const note = "（增量只与这篇已展示的内容比较）";
   if (isDeepStrictEqual(report, c.selectedReport)) {
-    return `【已公开精选】${note}\n标题、来源、发布时间和摘要均同候选 ${candidateKey(index)} 的代表报道。`;
+    return `【已公开精选】\n同 ${candidateKey(index)} 代表报道。`;
   }
-  return describeReport(c.selectedReport, "已公开精选", note);
+  return describeReport(c.selectedReport, "已公开精选");
 }
 
 export function batchUser(query: ReportView, cands: CandidateView[], queryLabel = "新报道", reading: ReadingContext[] = []): string {
@@ -147,7 +155,7 @@ export function batchUser(query: ReportView, cands: CandidateView[], queryLabel 
     ].filter(Boolean).join("\n"))
     .join("\n\n");
   const background = reading.map(({ report, sourceText }, i) => [
-    describeReport(report, `已公开精选阅读背景 R${i + 1}`, "（只比较信息覆盖，不是事实候选）", 2000),
+    describeReport(report, `已公开精选阅读背景 R${i + 1}`, "", 2000),
     sourceText ? `【该已选报道的原文证据】\n${sourceText.slice(0, GROUP_BODY_CHARS)}\n【原文证据结束】` : null,
   ].filter(Boolean).join("\n")).join("\n\n");
   // Related reports often share the same long reading background. Keep it cacheable without

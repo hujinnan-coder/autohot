@@ -72,6 +72,21 @@ before(async () => {
 });
 after(async () => { await provider.close(); await embeddings.close(); await stopBoss(); await closeDb(); });
 
+test("compact relation rows preserve evidence and still require a one-to-one candidate mapping", () => {
+  const parse = (decisions: unknown[]) => BatchSchema.parse({ decisions, selection: { addsValue: true, reason: "独立实测" } }).decisions;
+  const candidates = [{ factId: 12 }, { factId: 34 }] as CandidateView[];
+  const first = ["C1", "UNRELATED", 0.97, "独立试驾，不是上市发布"];
+  const second = ["C2", "SAME_OCCURRENCE", 1, ""];
+  const verdicts = verdictsByFact(parse([second, first]), candidates);
+  assert.deepEqual(verdicts.get(12), { relation: "UNRELATED", confidence: 0.97, note: first[3] });
+  assert.equal(verdicts.get(34)?.relation, "SAME_OCCURRENCE");
+  assert.throws(() => verdictsByFact(parse([first, first]), candidates));
+  assert.throws(() => verdictsByFact(parse([first]), candidates));
+  for (const bad of [["C1", "SAME", 1], ["C1", "UNRELATED", 2], ["C2", 0.8, "SAME_STORY"], [...first, "extra"]]) {
+    assert.throws(() => parse([bad]));
+  }
+});
+
 test("missing and invalid identity answers cannot silently assert unrelated", () => {
   assert.equal(BatchSchema.safeParse({}).success, false);
   assert.equal(BatchSchema.safeParse({ decisions: [{ id: "C1", relation: "TYPO", confidence: 0.99 }] }).success, false);

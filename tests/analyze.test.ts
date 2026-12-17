@@ -19,7 +19,7 @@ import { processArticle, queueProcessing } from "@aihot/backend/jobs/content";
 import { ModelOutputError } from "@aihot/backend/providers/receipts";
 import { isPoolEligible } from "@aihot/backend/publication/rules";
 import { getBoss, QUEUES, stopBoss } from "@aihot/backend/jobs/queue";
-import { compactAnswerFirstSummary, enforceIdentity, MAX_BODY_CHARS, parseTranslateOutput } from "@aihot/backend/editorial/writing";
+import { compactAnswerFirstSummary, enforceIdentity, MAX_BODY_CHARS, parseTranslateOutput, prefilterUser, understandUser } from "@aihot/backend/editorial/writing";
 import { READER_WORDING } from "@aihot/industry/wording";
 import { SELECTION } from "@aihot/industry/selection";
 import { ITEM_TYPES } from "@aihot/industry/taxonomy";
@@ -178,6 +178,26 @@ test("the first copy stands when the provider refuses the mend, the mend changes
   } finally {
     (READER_WORDING as Array<readonly [RegExp, string]>).pop();
   }
+});
+
+test("synthetic post headings can share their text with the complete body, never another title or quotation", async () => {
+  const a = (await loadAnalyzeInput(await article("WEIBOTITLE")))!;
+  a.source.kind = "external";
+  a.url = "https://m.weibo.cn/status/100";
+  const lead = "车主实测".repeat(34) + "🚗";
+  a.bodyText = lead + "高速续航，结论与预告不一致。";
+  const outputs = () => [buildMaterial(a), JSON.parse(prefilterUser(a)) as string, understandUser(a)];
+  for (const title of [lead + "...", a.bodyText]) {
+    a.title = title;
+    for (const text of outputs()) {
+      assert.ok(text.includes(a.bodyText));
+      assert.equal(text.split(lead).length, 2);
+    }
+  }
+  a.title = lead + "不同的独立结论";
+  for (const text of outputs()) assert.ok(text.includes(a.title) && text.includes(a.bodyText));
+  a.bodyText = null;
+  for (const text of outputs()) assert.ok(text.includes(a.title));
 });
 
 test("structure retains grounded conditions and rejects invented or unseen quotes", async () => {

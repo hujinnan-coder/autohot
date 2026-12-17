@@ -6,7 +6,7 @@ import { collapseWhitespace, htmlBlockText, mergeDistinctText, truncate } from "
 import { produceImage, rasterImage, SVG_PASSTHROUGH_MAX_BYTES } from "../media/images.ts";
 import type { EditorialLoadedImages } from "../modules.ts";
 import type { ContentPart } from "../providers/llm.ts";
-import { MAX_BODY_CHARS } from "./writing.ts";
+import { materialTitle, MAX_BODY_CHARS } from "./writing.ts";
 import { withXArticle } from "../content/posts.ts";
 import { collectImageUrls, htmlAltText, mediaAltText } from "../content/presentation.ts";
 
@@ -102,7 +102,7 @@ export function buildMaterial(a: AnalyzeInputArticle): string {
     if (a.xPost.quoted?.text) lines.push(`引用的帖子（@${a.xPost.quoted.handle ?? ""}）：\n${body(String(a.xPost.quoted.text))}`);
     if (a.translationZh) lines.push(`帖子中文译文：\n${truncate(a.translationZh, 4000)}`);
   } else {
-    lines.push(`标题：${collapseWhitespace(a.title)}`);
+    lines.push(`标题：${materialTitle(a, collapseWhitespace(a.title))}`);
     const original = a.bodyText ?? a.excerpt ?? "";
     lines.push(original ? `正文：\n${body(original)}` : "正文：（无）");
     if (a.translationZh && !a.bodyText) lines.push(`正文中文译文：\n${truncate(a.translationZh, 5000)}`);
