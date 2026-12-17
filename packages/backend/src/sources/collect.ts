@@ -13,7 +13,7 @@ import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { runOwner } from "../jobs/runs.ts";
 import { queueProcessing } from "../jobs/content.ts";
 import { BudgetExceededError, completeReceipt } from "../providers/receipts.ts";
-import { refusalDelayMinutes } from "@aihot/industry/collection";
+import { refusalDelayMinutes, xAccountMinutes } from "@aihot/industry/collection";
 import { fetchRss } from "./rss.ts";
 import { fetchDetail, fetchWebList, isCallToActionTitle, needsTitle, type DetailNeed } from "./web-list.ts";
 import { unsupportedConfig } from "./config-keys.ts";
@@ -623,7 +623,8 @@ export async function adaptIntervals(): Promise<{ updated: number }> {
     const max = r.paid_listing && r.kind === "web_list" ? r.config.maxListingIntervalMinutes ?? defaultMax : defaultMax;
     const min = r.paid_listing ? PAID_LISTING_FLOOR : 15;
     // X accounts read by shard follow the shard's pace, whatever their own volume.
-    const own = shardHandle(r) ? shardMinutes(r.participation_mode, r.uses) : perDay <= 0.15 ? max : Math.round(Math.min(max, Math.max(min, (24 * 60) / (perDay * 3))));
+    const own = shardHandle(r) ? (xAccountMinutes(r.id) ?? shardMinutes(r.participation_mode, r.uses))
+      : perDay <= 0.15 ? max : Math.round(Math.min(max, Math.max(min, (24 * 60) / (perDay * 3))));
     // Another use may want the source sooner, never later, and a paid listing still waits its hour.
     const target = Math.max(min, Math.min(own, usePace(r.uses)));
     const res = await sql`UPDATE sources SET interval_minutes = ${target} WHERE id = ${r.id} AND interval_minutes <> ${target}`;

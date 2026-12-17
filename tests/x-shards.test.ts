@@ -10,6 +10,9 @@ import { shutdownSignal, stopBoss } from "@aihot/backend/jobs/queue";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { collectSource, collectXShard, scheduleDueSources } from "@aihot/backend/sources/collect";
 import { refreshSourceIcons } from "@aihot/backend/sources/icons";
+import { admitListing } from "@aihot/backend/sources/filters";
+import type { SourceRow } from "@aihot/backend/sources/types";
+import { readFileSync } from "node:fs";
 import { planXShards, shardQuery, selfThreadHandle, fetchXSearch } from "@aihot/backend/sources/x";
 
 const T = tag();
@@ -75,6 +78,33 @@ after(async () => {
   await socialdata.close();
   await stopBoss();
   await closeDb();
+});
+
+test("new editorial accounts share searches only with accounts on the same schedule", () => {
+  const sources: SourceRow[] = JSON.parse(readFileSync(new URL("../industry/sources.json", import.meta.url), "utf8")).sources;
+  const ids = ["fbermingham", "robotaxi", "teslaeurope", "waymo", "zhujiajun", "senatorslotkin", "berniemoreno", "teslacharging", "rivian", "philippetabarot", "davidshepardson"];
+  const rows = ids.map(id => ({ ...sources.find(s => s.id === "x-" + id)!, cursor: { lastTweetId: "100" } }));
+  const groups = planXShards(rows).map(s => s.sourceIds.sort());
+  assert.deepEqual(groups, [[...ids.slice(0, 3), "davidshepardson"], ids.slice(3, 7), ids.slice(7, 10)].map(group => group.map(id => "x-" + id).sort()));
+});
+
+test("X admission reads quoted context, skips unrelated politics and routine openings, and keeps fleet news", () => {
+  function kept(id: string, bodyText: string) {
+    const source = { id: "x-" + id, kind: "x_search", config: {} } as SourceRow;
+    return admitListing([{ title: "Update", url: "https://x.com/" + id + "/status/1", bodyText }], source).length;
+  }
+  assert.equal(kept("senatorslotkin", "Join our committee on AI"), 0);
+  assert.equal(kept("senatorslotkin", "Update\n【引用 @news】Connected Vehicle Security Act"), 1);
+  assert.equal(kept("fbermingham", "EU investment rules meet China's outbound capital rules"), 1);
+  assert.equal(kept("fbermingham", "Chinese agricultural exports to Europe https://example.com/cars"), 0);
+  assert.equal(kept("waymo", "We're the official ride-hailing partner of a sports team"), 0);
+  assert.equal(kept("waymo", "New safety data from 11 cities"), 1);
+  assert.equal(kept("philippetabarot", "Déploiement de la conduite assistée"), 1);
+  assert.equal(kept("teslacharging", "New Supercharger in Austin (12 stalls)"), 0);
+  assert.equal(kept("teslacharging", "New Private Supercharger in Austin (96 stalls Robotaxi Only)"), 1);
+  assert.equal(kept("robotaxi", "More cars, less $, Happy Thanksgiving!"), 1);
+  assert.equal(kept("rivian", "Happy holidays!"), 0);
+  assert.equal(kept("other", "Happy holidays!"), 1);
 });
 
 test("shards keep to the query length and account limits, per participation mode", () => {

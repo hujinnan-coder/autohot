@@ -1,5 +1,6 @@
 // Source-list admission rules shared by collection and the administrator's preview.
 import { isNewsRoundup } from "@aihot/industry/roundups";
+import { keepXPost } from "@aihot/industry/collection";
 import { FUTURE_TOLERANCE_MS } from "../content/materials.ts";
 import type { Candidate, SourceRow } from "./types.ts";
 import { allowed } from "./web-list.ts";
@@ -12,6 +13,7 @@ import { allowed } from "./web-list.ts";
 export function admitListing<C extends Candidate>(candidates: C[], source: SourceRow): C[] {
   const keywords: string[] | undefined = source.config.titleIncludes?.map((word: string) => word.toLowerCase());
   return candidates.filter(c => !keywords || keywords.some(word => c.title.toLowerCase().includes(word)))
+    .filter(c => source.kind !== "x_search" || keepXPost(source.id, c.bodyText || c.title))
     .filter((c) => allowed(c.url, source)).map((c) => rewriteUrl(c, source)).filter((c) => !noiseFiltered(c, source));
 }
 

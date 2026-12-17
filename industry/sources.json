@@ -45738,6 +45738,236 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "x-fbermingham",
+      "name": "Finbarr Bermingham（南华早报）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:fbermingham -filter:replies",
+        "searchType": "Latest",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": [
+        "记者",
+        "中欧贸易",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "x-senatorslotkin",
+      "name": "Elissa Slotkin（美国参议员）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:SenatorSlotkin -filter:replies",
+        "searchType": "Latest",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "政策",
+        "美国",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "x-robotaxi",
+      "name": "Tesla Robotaxi",
+      "kind": "x_search",
+      "config": {
+        "query": "from:robotaxi -filter:replies",
+        "searchType": "Latest",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": [
+        "企业",
+        "自动驾驶",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "x-teslaeurope",
+      "name": "Tesla 欧洲、中东及非洲",
+      "kind": "x_search",
+      "config": {
+        "query": "from:teslaeurope -filter:replies",
+        "searchType": "Latest",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": [
+        "企业",
+        "欧洲",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "x-waymo",
+      "name": "Waymo",
+      "kind": "x_search",
+      "config": {
+        "query": "from:Waymo -filter:replies",
+        "searchType": "Latest",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "企业",
+        "自动驾驶",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "x-berniemoreno",
+      "name": "Bernie Moreno（美国参议员）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:berniemoreno -filter:replies",
+        "searchType": "Latest",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "政策",
+        "美国",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "x-teslacharging",
+      "name": "Tesla Charging",
+      "kind": "x_search",
+      "config": {
+        "query": "from:TeslaCharging -filter:replies",
+        "searchType": "Latest",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "企业",
+        "充电",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "x-zhujiajun",
+      "name": "朱佳俊（Nuro）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:zhujiajun -filter:replies",
+        "searchType": "Latest",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "个人",
+        "自动驾驶",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "x-rivian",
+      "name": "Rivian",
+      "kind": "x_search",
+      "config": {
+        "query": "from:Rivian -filter:replies",
+        "searchType": "Latest",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "企业",
+        "美国",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "x-philippetabarot",
+      "name": "Philippe Tabarot（法国交通政策）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:PhilippeTabarot -filter:replies",
+        "searchType": "Latest",
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "政策",
+        "法国",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
     }
   ]
 }

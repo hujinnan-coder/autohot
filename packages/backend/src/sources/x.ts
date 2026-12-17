@@ -1,6 +1,7 @@
 // X accounts via SocialData search, newest first. Verified publishers include their own thread
 // continuations; other replies stay excluded. Plain accounts share length-bounded search shards.
 import { marked } from "marked";
+import { xAccountMinutes } from "@aihot/industry/collection";
 import { searchTweets, tweetMedia, tweetText, type SdArticle, type SdArticleImage, type SdTweet } from "../providers/socialdata.ts";
 import { shownAddress } from "@aihot/contracts/addresses";
 import { escHtml, sanitizeBody } from "../content/sanitize.ts";
@@ -399,20 +400,23 @@ export interface XShard {
  * accounts stay together between runs; a source added or removed shifts only the shards after it.
  */
 export function planXShards(sources: Array<Pick<SourceRow, "id" | "kind" | "config" | "cursor" | "participation_mode">>): XShard[] {
-  const byMode = new Map<string, Array<{ id: string; handle: string; selfThread: boolean }>>();
+  const byMode = new Map<string, Array<{ id: string; handle: string; selfThread: boolean; minutes: number }>>();
   for (const s of sources) {
     const handle = shardHandle(s);
-    if (handle) byMode.set(s.participation_mode, [...(byMode.get(s.participation_mode) ?? []), { id: s.id, handle, selfThread: !!selfThreadHandle(s) }]);
+    if (handle) byMode.set(s.participation_mode, [...(byMode.get(s.participation_mode) ?? []), {
+      id: s.id, handle, selfThread: !!selfThreadHandle(s), minutes: xAccountMinutes(s.id) ?? 30,
+    }]);
   }
   const shards: XShard[] = [];
   for (const [mode, list] of [...byMode].sort(([a], [b]) => a.localeCompare(b))) {
-    list.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    list.sort((a, b) => a.minutes - b.minutes || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     let current: typeof list = [];
     const close = () => {
       if (current.length) shards.push({ mode, sourceIds: current.map((c) => c.id), key: `${mode}:${sha256(current.map((c) => c.id).join(",")).slice(0, 12)}` });
       current = [];
     };
     for (const s of list) {
+      if (current.length && current[0]!.minutes !== s.minutes) close();
       if (current.length >= SHARD_MAX_ACCOUNTS || shardQuery([...current, s].map((c) => c.handle), [...current, s].filter((c) => c.selfThread).map((c) => c.handle)).length > SHARD_QUERY_MAX) close();
       current.push(s);
     }
