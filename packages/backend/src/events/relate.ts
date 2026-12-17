@@ -81,19 +81,10 @@ export const SIGNAL_SYSTEM = promptText("group-signal");
 
 const RelationSchema = z.enum(RELATIONS);
 
-// Compact wire rows and object answers from the judge share the same validation and audit shape.
-const decision = z.preprocess((row) => {
-  if (!Array.isArray(row) || (row.length !== 4 && row.length !== 3)) return row;
-  const [id, relation, confidence, note] = row;
-  return { id, relation, confidence, note };
-}, z.object({
-  id: z.string().regex(/^C[1-9]\d*$/), relation: RelationSchema,
-  confidence: z.number().min(0).max(1), note: z.string().max(400).catch(""),
-}));
-
 export const BatchSchema = z.object({
   query: z.string().max(400).catch(""),
-  decisions: z.array(decision),
+  decisions: z
+    .array(z.object({ id: z.string().regex(/^C[1-9]\d*$/), relation: RelationSchema, confidence: z.number().min(0).max(1), note: z.string().max(400).catch("") })),
   selection: z.object({
     addsValue: z.boolean(),
     reason: z.string().trim().min(1).max(400),
