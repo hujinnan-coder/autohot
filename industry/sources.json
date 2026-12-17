@@ -1765,6 +1765,154 @@
       "enabled": false
     },
     {
+      "id": "rss-bevolt",
+      "name": "BeVolt · 汽车产业",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.bevolt.com/feed/rss/",
+        "acceptLanguage": "fr-FR,fr;q=0.9,en;q=0.8",
+        "allowUrlPrefixes": [
+          "https://www.bevolt.com/fr-fr/automobile/actualites/"
+        ],
+        "allowCategories": [
+          "Production & industrie",
+          "Politique",
+          "Réglementation",
+          "Voiture autonome"
+        ],
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "sponsorisé",
+            "communiqué de presse",
+            "publi-reportage",
+            "bon plan",
+            "jeu concours",
+            "essai :"
+          ]
+        },
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-15T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 2
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "法国",
+        "外文",
+        "汽车产业"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-flotauto",
+      "name": "Flottes Automobiles",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.flotauto.com/feed/",
+        "acceptLanguage": "fr-FR,fr;q=0.9,en;q=0.8",
+        "allowUrlPrefixes": [
+          "https://www.flotauto.com/"
+        ],
+        "allowCategories": [
+          "Recharge électrique / H2",
+          "Fiscalité/réglementation",
+          "Marché automobile",
+          "Financement / LLD",
+          "Marché VU"
+        ],
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "sponsorisé",
+            "communiqué de presse",
+            "publi-reportage",
+            "bon plan",
+            "jeu concours",
+            "essai :"
+          ]
+        },
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-15T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 2
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "法国",
+        "外文",
+        "车队与充电"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-leblogauto",
+      "name": "Le Blog Auto",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.leblogauto.com/feed/",
+        "acceptLanguage": "fr-FR,fr;q=0.9,en;q=0.8",
+        "allowUrlPrefixes": [
+          "https://www.leblogauto.com/actualites/"
+        ],
+        "allowCategories": [
+          "Actualité"
+        ],
+        "titleIncludes": [
+          "Chine",
+          "chinois",
+          "usine",
+          "production",
+          "industrie",
+          "marché européen",
+          "ventes",
+          "en Europe",
+          "batterie",
+          "droits de douane",
+          "licenciement",
+          "SAIC",
+          "BYD",
+          "Geely",
+          "Chery",
+          "Leapmotor"
+        ],
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "sponsorisé",
+            "communiqué de presse",
+            "publi-reportage",
+            "bon plan",
+            "jeu concours",
+            "essai :"
+          ]
+        },
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-15T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 2
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "法国",
+        "外文",
+        "欧洲市场"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
       "id": "rss-largus",
       "name": "L'Argus",
       "kind": "rss",

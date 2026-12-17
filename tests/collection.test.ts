@@ -52,6 +52,29 @@ after(async () => {
   await closeDb();
 });
 
+test("a blocked L'Argus feed stays enabled with daily checks, then resumes at its normal interval", async () => {
+  let blocked = true;
+  const server = http.createServer((_, res) => {
+    res.writeHead(blocked ? 403 : 200, { "content-type": "application/rss+xml" });
+    res.end(blocked ? "blocked" : "<rss><channel><title>Recovered</title></channel></rss>");
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const port = (server.address() as { port: number }).port;
+    await sql`INSERT INTO sources (id,name,kind,config,tier,participation_mode,interval_minutes)
+      VALUES ('rss-largus','fixture','rss',${sql.json({feedUrl: "http://127.0.0.1:" + port})},'T2','editorial',60)`;
+    const minutes = async () => (await sql`SELECT (extract(epoch FROM next_fetch_at-last_fetch_at)/60)::int n
+      FROM sources WHERE id='rss-largus' AND enabled`)[0]?.n;
+    assert.equal((await collectSource("rss-largus")).status, "failed");
+    assert.equal(await minutes(), 1440);
+    blocked = false;
+    assert.equal((await collectSource("rss-largus")).status, "ok");
+    assert.equal(await minutes(), 60);
+  } finally {
+    server.close();
+  }
+});
+
 test("an X search longer than one run is read to the old watermark over the next runs", async () => {
   const stored = async () => Number((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM articles WHERE source_id = ${X_SOURCE}`)[0]!.n);
   const cursor = async () => (await sql<{ cursor: { lastTweetId: string; xBacklog?: unknown[] } }[]>`SELECT cursor FROM sources WHERE id = ${X_SOURCE}`)[0]!.cursor;

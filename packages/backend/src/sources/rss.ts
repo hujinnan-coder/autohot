@@ -1,4 +1,5 @@
 // RSS 2.0 / Atom / RDF feeds.
+import { FEED_ONLY_SOURCES } from "@aihot/industry/collection";
 import { readPublicationDate } from "./dates.ts";
 import { XMLParser } from "fast-xml-parser";
 import { languageHeaders, requireOk } from "../lib/http-fetch.ts";
@@ -127,7 +128,7 @@ function feedText(bodyHtml: string | null, summaryText: string | null, source: S
   const excerpt = summaryText !== null ? collapseWhitespace(summaryText).slice(0, 2000) : teaser ? collapseWhitespace(bodyText!) : null;
   return !source.config.detail?.bodyUrlSuffix && bodyText && (bodyText.length > 280 || source.config.summaryIsBody === true) && !teaser
     ? { excerpt, bodyHtml, bodyText, bodyStatus: "ok" }
-    : { excerpt, bodyHtml: null, bodyText: null, bodyStatus: hasPage ? "pending" : "none" };
+    : { excerpt, bodyHtml: null, bodyText: null, bodyStatus: hasPage && !FEED_ONLY_SOURCES.has(source.id) ? "pending" : "none" };
 }
 
 interface RssValidator {

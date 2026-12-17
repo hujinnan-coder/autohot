@@ -56,6 +56,16 @@ test("free detail reads recover from a dropped connection or 502, but never repe
   await assert.rejects(fetchDetail(origin + "/denied-detail", s, need), /403/);
 });
 
+test("supplemental French feeds keep available excerpts without requesting body recovery", async () => {
+  for (const id of ["rss-bevolt", "rss-leblogauto", "rss-flotauto"]) {
+    mockAgent.get(origin).intercept({ path: "/" + id }).reply(200,
+      '<rss><channel><item><title>Industrie</title><link>https://example.org/article</link><description>Official summary</description></item></channel></rss>');
+    const [item] = (await fetchRss({ ...source("rss", { feedUrl: origin + "/" + id }), id })).candidates;
+    assert.equal(item!.excerpt, "Official summary");
+    assert.equal(item!.bodyStatus, "none");
+  }
+});
+
 test("FT Companies keeps RSS corrections and never schedules extraction of the subscription form", async () => {
   const s = { ...source("rss", { feedUrl: origin + "/companies" }), id: "rss-ft-companies" };
   for (const title of ["First headline", "Updated headline"]) {
