@@ -1,4 +1,5 @@
 // Publication rules. Each rule is defined once here and used by every exit.
+import { SELECTION } from "@aihot/industry/selection";
 import { serverModules } from '../modules.ts';
 import { subjectMismatch } from '../editorial/vocabulary.ts';
 
@@ -54,11 +55,15 @@ export function latestWeiboBySource<T extends { source_id: string; article_id: s
  * across the story, a Weibo post folds only when the press reported EARLIER than the post (storyPress
  * is per row) — a post that scooped the press keeps its seat, and a later media development takes its
  * own fact's card. Independent sources are untouched — except a cross-subject one (12-05 余岳峰案：
- * 神龙高管转述特斯拉 FSD，subjectMismatch 判负后与普通转述帖一样折叠，不豁免). */
+ * 神龙高管转述特斯拉 FSD，subjectMismatch 判负后与普通转述帖一样折叠，不豁免)。
+ * 权威名单里的微博不独立成卡，只保留参与同一张卡竞争的资格；转述与信息更全仍由代表排序裁决。 */
 
 export function seatCandidates<T extends { channel: string; source_id: string; storyPress?: boolean; fact_subject?: string | null; source_name?: string | null }>(rows: T[]): T[] {
   const sameFactPress = rows.some((row) => row.channel !== "weibo");
-  return rows.filter((row) => row.channel !== "weibo" || (isIndependentSelectedSource(row.source_id) && !subjectMismatch(row)) || (!sameFactPress && !row.storyPress));
+  return rows.filter((row) => row.channel !== "weibo"
+    || (isIndependentSelectedSource(row.source_id) && !subjectMismatch(row))
+    || (SELECTION.authoritySources as readonly string[]).includes(row.source_id)
+    || (!sameFactPress && !row.storyPress));
 }
 
 /** Public pool (/all): editorial sources, AI relevant, with usable copy or an original post. */

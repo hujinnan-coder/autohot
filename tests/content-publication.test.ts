@@ -5,6 +5,7 @@ import { beijingDate } from "@aihot/contracts/time";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { holdSeatRepresentative, representativePriority } from "@aihot/backend/publication/representative";
+import { seatCandidates } from "@aihot/backend/publication/rules";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { loadStoryFollowups } from "@aihot/backend/publication/followups";
 import { loadGroupReports } from "@aihot/backend/publication/groups";
@@ -165,6 +166,20 @@ test("source tier and event ownership are separate; mentions of an entity do not
   assert.equal(rank(restating), 3, "a trusted outlet passing on someone else's sources is an ordinary report");
   assert.equal(holdSeatRepresentative([scoop, restating]), scoop, "so it does not take the scoop's card");
   assert.equal(holdSeatRepresentative([outlet, confirmed]), confirmed, "surer sources outrank the authority list");
+  for (const source_id of ["mp-zhiyuchelian", "weibo-7942993129", "weibopage-7942993129"]) {
+    const preferred = { ...row, source_id };
+    assert.equal(rank(preferred), 2, `${source_id} is a preferred outlet`);
+    assert.equal(holdSeatRepresentative([scoop, preferred]), preferred, `${source_id} can lead an otherwise equal event`);
+    assert.equal(holdSeatRepresentative([preferred, confirmed]), confirmed, `${source_id} still yields to a fuller report`);
+    assert.equal(rank({ ...preferred, restates_others: true }), 3, `${source_id} cannot borrow authority for a retelling`);
+  }
+  const pressRow = { channel: "news", source_id: "mp-some-outlet", storyPress: false };
+  for (const source_id of ["weibo-7942993129", "weibopage-7942993129"]) {
+    assert.deepEqual(seatCandidates([pressRow, { channel: "weibo", source_id, storyPress: true }]).map((r) => r.source_id),
+      [pressRow.source_id, source_id], `${source_id} stays in the same-fact race instead of folding to the press`);
+  }
+  assert.deepEqual(seatCandidates([pressRow, { channel: "weibo", source_id: "weibo-some-account", storyPress: true }]).map((r) => r.source_id),
+    [pressRow.source_id], "ordinary Weibo reports still fold to the press");
   assert.equal(holdSeatRepresentative([org, confirmed]), org, "the party involved outranks the fuller account");
   const later = { ...confirmed, timeline_at: new Date(now.getTime() + 3_600_000) };
   assert.equal(holdSeatRepresentative([scoop, later]), later, "a fuller account takes the card from an earlier scoop");
