@@ -1614,7 +1614,7 @@
           "initialBackfillLimit": 10
         },
         "ingestNoiseFilter": {
-          "dropMarkersTitleOnly": [
+          "dropColumnLabels": [
             "FIREPOWER",
             "VOLTAGE",
             "HARVEST",
@@ -3109,7 +3109,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 720,
+      "interval_minutes": 1440,
       "tags": [
         "公众号",
         "视频媒体"
@@ -44347,6 +44347,40 @@
       "syndicate_fulltext": false
     },
     {
+      "id": "web-chexun",
+      "name": "车讯网·官网",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.chexun.com/",
+        "itemSelector": ".news-i-article .news-i-title a, .banner-list li a:not([data-videosrc]), .hot-rank-item h2 a",
+        "allowUrlPrefixes": [
+          "https://www.chexun.com/20"
+        ],
+        "itemUrlPrefixRewrite": {
+          "from": "http://www.chexun.com/",
+          "to": "https://www.chexun.com/"
+        },
+        "publishedAtRegex": "/(20\\d{2}-\\d{2}-\\d{2})/",
+        "publishedAtUtcOffset": "+08:00",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "detail": {
+          "maxFetches": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
       "id": "web-cs-company",
       "name": "中国证券报·中证网",
       "kind": "web_list",
@@ -47970,6 +48004,67 @@
       "interval_minutes": 60,
       "tags": [
         "高管",
+        "微博"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "weibo-7942993129",
+      "name": "智驭车联",
+      "kind": "json_list",
+      "config": {
+        "url": "https://a.sina.cn/topic/inside/shortnews/shortnews/?page=1&limit=50&tagid=0",
+        "itemsPath": "data",
+        "requireBoolean": {
+          "path": "uid",
+          "equals": "7942993129"
+        },
+        "itemUrlPrefixRewrite": {
+          "from": "https://m.weibo.cn/detail/",
+          "to": "https://m.weibo.cn/status/"
+        },
+        "urlTemplate": "{raw:wapURL}",
+        "titlePaths": [
+          "summary"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "summaryIsBody": true,
+        "authorPaths": [
+          "userinfo.screen_name"
+        ],
+        "authorFollowersPath": "userinfo.verified",
+        "publishedAtPath": "cTime",
+        "allowUrlPrefixes": [
+          "https://m.weibo.cn/detail/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 1
+        },
+        "publishedAfter": "2026-12-16T16:00:00Z",
+        "ingestNoiseFilter": {
+          "dropMarkers": [
+            "微博抽奖平台",
+            "抽奖详情",
+            "恭喜中奖",
+            "转发抽奖",
+            "转发有奖",
+            "现金红包",
+            "早安打卡",
+            "晚安打卡",
+            "每日一抽",
+            "一周盘点",
+            "一周回顾"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "自媒体",
         "微博"
       ],
       "site_fulltext": false,
