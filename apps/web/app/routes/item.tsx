@@ -320,7 +320,7 @@ function ItemView({ item, followups }: Loaded) {
   const summary = item.summary?.replace(/\s+/g, " ").trim();
   const source = isX ? `${item.x!.authorName} (@${item.x!.handle}) · X` : item.source.name;
   const brief = summary && summary !== item.title
-    ? `${item.title}\n${summaryOnly ? "摘要" : "AI 导读"}：${summary}\n来源：${source} · ${SITE.name}`
+    ? `${item.title}\n${summaryOnly ? "AI 摘要" : "AI 导读"}：${summary}\n来源：${source} · ${SITE.name}`
     : undefined;
   const target = { kind: "item", id: item.id, title: item.title, markdownAvailable: item.markdownAvailable, brief } as const;
   const share = usePhoneShare(target);
@@ -480,9 +480,14 @@ function ItemView({ item, followups }: Loaded) {
           {isPost ? <h1 className="sr-only">{item.title}</h1> : <h1 data-page-title="" className="text-[26px] font-bold leading-[1.38] tracking-[-0.01em] text-ink lg:text-[32px] lg:leading-[1.34] xl:text-[36px] xl:leading-[1.3]">{item.title}</h1>}
           {!isPost && item.originalTitle && <p lang={item.originalLanguage ?? undefined} className="mt-2.5 text-[14px] leading-relaxed text-ink-4">{item.originalTitle}</p>}
 
+          {item.corrections?.length ? (
+            <section aria-label="事实更正" className="mt-4 space-y-1 rounded-card bg-bg-sunk p-3 text-[14px] leading-relaxed text-ink-2">
+              {item.corrections.map(c => <p key={c.at}><strong>事实更正</strong> · <time dateTime={c.at}>{fullDateTime(c.at)}</time> · {c.note}</p>)}
+            </section>
+          ) : null}
           {item.summary && (!isPost || item.summary.replace(/\s+/g, " ").trim() !== item.title) && (
             <section className={isPost ? "mt-4" : "mt-7 xl:mt-8"}>
-              <div className="mb-2 text-[12px] font-semibold text-accent">{summaryOnly ? "摘要" : "AI 导读"}</div>
+              <div className="mb-2 text-[12px] font-semibold text-accent">AI 导读</div>
               <p className="text-[18px] leading-[1.7] text-ink xl:text-[20px] xl:leading-[1.7]"><MentionText runs={summaryRuns} /></p>
             </section>
           )}

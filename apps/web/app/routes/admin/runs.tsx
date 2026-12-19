@@ -6,7 +6,7 @@ import type { Route } from "./+types/runs";
 import type { AdminDeliveryIssue, AdminReceiptIssue, AdminRuns } from "@aihot/contracts/admin";
 import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
-import { ago, bj, duration, num } from "../../features/admin/format";
+import { ago, bj, duration, money, num } from "../../features/admin/format";
 import { AdminPage, Badge, Button, Card, DataTable, Dot, Empty, Field, Json, ReasonDialog, Select, Stat, Time } from "../../features/admin/ui";
 
 
@@ -17,6 +17,56 @@ export async function loader({ request }: Route.LoaderArgs) {
 export const meta: Route.MetaFunction = () => [{ title: `运行 · ${SITE.name} 后台` }];
 
 const STATE_LABEL: Record<string, string> = { created: "排队", retry: "等待重试", active: "执行中" };
+
+const waitReason: Record<string, string> = {
+  month: "月度硬上限，预留释放或下月恢复", priority: "分层保护线，额度释放或下月恢复",
+  emergency: "付费查新暂停，降回应急线以下恢复", rate: "缺少汇率，补齐后恢复", unpriced: "缺少单价或单次上界，补齐后恢复",
+  stopped: "服务额度设为零，调整限额后恢复", busy: "相同请求处理中，等待回执", provider: "供应商拒绝服务，冷却后复查",
+  outage: "供应商暂不可用，稍后复查", minute: "分钟限额，窗口滚动后恢复", hour: "小时限额，窗口滚动后恢复", day: "日限额，窗口滚动后恢复",
+};
+const stepName: Record<string, string> = { extract: "正文", analyze: "分析", group: "归组", source: "查新" };
+
+function Health({ health: h }: { health: AdminRuns["health"] }) {
+  const s = h.sources, p = h.pipeline;
+  const monitored = s.enabled - s.paused - s.provider;
+  return (
+    <Card className="mb-5" title="内容处理与业务连续性" right={<Link className="text-accent" to="/admin/costs">查看费用</Link>}>
+      <div className="grid grid-cols-1 gap-3 [overflow-wrap:anywhere] text-[13px] leading-6 text-ink-3 lg:grid-cols-2">
+        <div>
+          <p>自动采集正常率 {monitored ? `${(100 * s.healthy / monitored).toFixed(1)}%（${s.healthy}/${monitored}）` : "暂无样本"} · 另有停用 {s.disabled}、预算暂缓 {s.paused}、供应商暂停 {s.provider}</p>
+          <details>
+            <summary className="cursor-pointer">重点信源最近采集成功时间（最久未更新的 5 个）</summary>
+            {h.important.map(source => <div key={source.id}>
+              <Link className="text-accent" to={`/admin/sources/${encodeURIComponent(source.id)}`}>{source.name}</Link> · <Time at={source.last_ok_at} />
+            </div>)}
+          </details>
+          <p>近 24 小时编辑稿 · 正文未确认 {p.unconfirmed} · 待分析 {p.analysis} · 待归组 {p.grouping} · 分析与发布版本不同 {p.publication}</p>
+          <p>当前分析未选、公开投影仍选中 {p.differences}（已排除人工覆盖）
+            {p.example && <Link className="ml-2 text-accent" to={`/admin/content/${p.example}`}>核对样本</Link>}
+          </p>
+        </div>
+        <div>
+          <p>下一期日报截至 {bj(h.daily.end)} · 窗口内已有 {h.daily.judged} 篇公开稿完成评分</p>
+          {h.recoveries.map(row => <p key={row.role}>{row.role} 上次恢复 <Time at={row.at} /></p>)}
+          {h.runway.map(row => <p key={row.accounts.join(",")}>
+            {row.accounts[0]?.replace(/_API_KEY$/, "")} {row.manual ? "手工快照扣减后估算" : "平台快照"}
+            {" "}{row.balance === null ? "未知" : money(row.balance, row.currency)}
+            {" · "}{row.daysLeft === null ? "剩余天数未知" : `约可用 ${row.daysLeft} 天`}
+          </p>)}
+        </div>
+      </div>
+      {h.waits.length > 0 && <div className="mt-3 overflow-x-auto">
+        <DataTable dense rows={h.waits} rowKey={row => `${row.step}:${row.reason}`} columns={[
+          { key: "step", label: "暂缓环节", render: row => stepName[row.step] ?? row.step },
+          { key: "reason", label: "原因和恢复条件", render: row => waitReason[row.reason] ?? row.reason },
+          { key: "tasks", label: "数量", render: row => row.step === "source" ? `${row.sources} 个信源` : `${row.tasks} 条 · ${row.sources} 个信源` },
+          { key: "since", label: "最早等待记录", render: row => row.since ? ago(row.since) : "未知" },
+          { key: "retry", label: "下次检查", render: row => row.retry ? <Time at={row.retry} /> : "定时巡检" },
+        ]} />
+      </div>}
+    </Card>
+  );
+}
 
 export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
   const refresh = useFetcher<typeof loader>();
@@ -50,18 +100,20 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
 
   return (
     <AdminPage title="运行" subtitle={<>任务、队列、信源延迟与需要人工核对的回执和投递。每 20 秒自动刷新 · 最近检查 {bj(r.checkedAt)}</>}>
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      {!r.queueReady && <p role="status" className="mb-5 text-[14px] text-hot">队列尚未初始化。请检查 worker 首次启动情况。当前无法核对队列积压、定时任务和精选去重进度。</p>}
+      <div className="mb-5 grid grid-cols-1 gap-3 [overflow-wrap:anywhere] min-[360px]:grid-cols-2 lg:grid-cols-5">
         <Stat
           label="worker"
           value={<span className="inline-flex items-center gap-2 text-[18px]"><Dot tone={worker?.alive ? "ok" : "bad"} />{worker ? (worker.alive ? "运行中" : "心跳中断") : "无心跳"}</span>}
           hint={worker ? `${worker.host} · 心跳 ${ago(worker.at)}` : "worker 未上报心跳"}
         />
-        <Stat label="队列积压" value={num(queued)} tone={queued > 500 ? "warn" : undefined} hint="排队与等待重试" />
-        <Stat label="失败的定时任务" value={num(failing.length)} tone={failing.length ? "bad" : "ok"} hint="最近一次运行失败" />
+        <Stat label="队列积压" value={r.queueReady ? num(queued) : "未知"} tone={!r.queueReady || queued > 500 ? "warn" : undefined} hint="排队与等待重试" />
+        <Stat label="失败的定时任务" value={r.queueReady ? num(failing.length) : "未知"} tone={!r.queueReady ? "warn" : failing.length ? "bad" : "ok"} hint="最近一次运行失败" />
         <Stat label="回执结果未知" value={num(r.receipts.issues.filter((x) => x.status === "unknown").length)} tone={r.receipts.issues.some((x) => x.status === "unknown") ? "bad" : "ok"} hint={`7 天 ${num(Object.values(r.receipts.counts).reduce((a, b) => a + b, 0))} 次付费请求`} />
         <Stat label="投递待核实" value={num(r.deliveries.filter((d) => d.status === "unknown").length)} tone={r.deliveries.some((d) => d.status === "unknown") ? "bad" : "ok"} />
       </div>
 
+      <Health health={r.health} />
       {r.grouping.waiting > 0 && (
         <Card className="mb-5" title="等待去重确认的精选" right={<span>{num(r.grouping.waiting)} 条等待 · {num(r.grouping.needsAttention)} 条超过 10 分钟</span>} pad={false} scrollable>
           <p className="px-4 py-3 text-[13px] text-ink-3">这些新闻已达到精选条件，确认是否重复后才会进入精选。最多展示等待最久的 30 条。</p>
@@ -74,13 +126,13 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
         </Card>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Card title="队列" pad={false} scrollable>
           <DataTable
             dense
             rows={[...backlog.entries()]}
             rowKey={([name]) => name}
-            empty="队列是空的"
+            empty={r.queueReady ? "队列是空的" : "队列尚未初始化"}
             columns={[
               { key: "n", label: "队列", render: ([name]) => <span className="font-mono text-[12.5px]">{name}</span> },
               ...(["created", "retry", "active"] as const).map((st) => ({
@@ -97,11 +149,13 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
           <DataTable
             dense
             rows={r.jobs}
+            empty={r.queueReady ? "暂无运行记录" : "定时任务尚未初始化"}
             rowKey={(j) => j.job}
             columns={[
               { key: "j", label: "任务", render: (j) => <span className="font-mono text-[12.5px]">{j.job}</span> },
               { key: "s", label: "上次", render: (j) => <Badge tone={j.status === "ok" ? "ok" : j.status === "failed" ? "bad" : "muted"} title={j.error ?? undefined}>{j.status ?? "运行中"}</Badge> },
               { key: "at", label: "时间", render: (j) => <Time at={j.started_at} /> },
+              { key: "ok", label: "最近成功", render: (j) => <Time at={j.last_ok} /> },
               { key: "d", label: "耗时", align: "right", render: (j) => duration(j.started_at, j.finished_at) },
               { key: "f", label: "24h 失败", align: "right", render: (j) => (j.failed_24h ? <span className="text-hot">{j.failed_24h}/{j.runs_24h}</span> : `0/${j.runs_24h}`) },
             ]}
@@ -125,7 +179,7 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
         </Card>
       )}
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Card title="需要核对的付费回执" right={<Link className="text-accent" to="/admin/audit?action=receipt.archive">归档记录</Link>} pad={false} scrollable>
           <p className="px-4 py-2 text-xs text-ink-3">近 7 天原始回执（含已归档） {Object.entries(r.receipts.counts).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
           <DataTable
@@ -137,7 +191,12 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
               { key: "id", label: "回执", render: (x) => <span className="num">#{x.id}</span> },
               { key: "s", label: "状态", render: (x) => <Badge tone={x.status === "unknown" ? "bad" : "warn"}>{x.status}</Badge> },
               { key: "w", label: "服务", render: (x) => <span className="whitespace-nowrap">{x.service}{x.model ? ` · ${x.model}` : ""}</span> },
-              { key: "p", label: "用途", render: (x) => (x.subject && /^[\w-]{10,}$/.test(x.subject) && x.purpose.includes("analy") ? <Link className="text-accent" to={`/admin/content/${x.subject}`}>{x.purpose}</Link> : x.purpose) },
+              { key: "p", label: "用途", render: (x) => {
+                const id = /^article:([\w-]+)/.exec(x.subject ?? "")?.[1];
+                return id ? <Link className="text-accent" to={`/admin/content/${id}`}>{x.purpose} · {x.subject}</Link> : x.purpose;
+              } },
+              { key: "reuse", label: "响应复用", render: (x) => x.bodies_pruned ? "正文已清理，可能重新付费"
+                : x.status === "received" ? "相同请求可复用" : x.status === "pending" ? "等待响应" : "不可复用，重试可能重新付费" },
               { key: "e", label: "错误", render: (x) => <span className="line-clamp-2 text-[12px] text-ink-3" title={x.error ?? ""}>{x.error}</span> },
               { key: "a", label: "操作", render: (x) => x.status === "unknown" ? (
                 <div className="flex gap-2 whitespace-nowrap">
@@ -165,7 +224,7 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
         </Card>
       </div>
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Card title="延迟或失败的信源" right={<Link className="text-accent" to="/admin/sources?health=failing">全部失败信源</Link>} pad={false} scrollable>
           <DataTable
             dense
@@ -207,7 +266,7 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
         </Card>
       </div>
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Card title="任务时间线" pad={false} scrollable>
           <DataTable
             dense

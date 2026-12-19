@@ -17,6 +17,10 @@ export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 
 export async function loader({ request }: Route.LoaderArgs) {
   const url = new URL(request.url);
+  if (url.searchParams.get("channel") === "firstParty") {
+    for (const key of ["channel", "page", "cursor"]) url.searchParams.delete(key);
+    throw redirect(`/${url.search}`);
+  }
   const q = url.searchParams.get("q");
   // Search lives on /all; keep the parameters so old links still land on results.
   if (q && q.trim()) throw redirect(`/all${url.search}`);
@@ -49,7 +53,7 @@ export default function Home() {
       <div className="hidden lg:block">
         <div className="mb-5 mt-4 flex items-center justify-between gap-4">
           <CategoryTabs base="/" category={filters.category} channel={filters.channel} layoutId="home-cat-desk" className="min-w-0" />
-          <SearchField keep={{ category: filters.category }} />
+          <SearchField keep={{ category: filters.category, channel: filterParams(filters).channel }} />
         </div>
       </div>
 

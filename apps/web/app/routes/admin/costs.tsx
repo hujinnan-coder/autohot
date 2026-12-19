@@ -2,6 +2,7 @@ import type { Route } from "./+types/costs";
 import type { AdminCosts } from "@aihot/contracts/admin";
 import { addDays, beijingDate } from "@aihot/contracts/time";
 import { SITE } from "@aihot/site";
+import { SPEND_PLAN, spendLimits } from "@aihot/site/models";
 import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
 import { bj, money, num } from "../../features/admin/format";
@@ -123,13 +124,20 @@ function BudgetEditor({ initial }: { initial: AdminCosts["budget"] }) {
   );
 }
 
+// Show the actual thresholds even when a percentage leaves a fraction of a fen.
+const limitMoney = (value: number) => value > 0 && value < 0.000001
+  ? "<¥0.000001"
+  : `¥${value.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`;
+
 // The hard cap editor: the month's limit and the rate a USD-priced call is converted at, through the audited PUT.
-function HardCapEditor({ initial }: { initial: AdminCosts["hardCap"] }) {
+function HardCapEditor({ initial, used }: { initial: AdminCosts["hardCap"]; used: number }) {
   const { run, pending } = useAdminAction();
   const [v, setV] = useState({ monthlyCNY: initial.monthlyCNY?.toString() ?? "", usdCny: initial.usdCny?.toString() ?? "" });
   useEffect(() => {
     setV({ monthlyCNY: initial.monthlyCNY?.toString() ?? "", usdCny: initial.usdCny?.toString() ?? "" });
   }, [initial]);
+  const cap = amountOf(v.monthlyCNY);
+  const limits = cap && cap > 0 ? spendLimits(cap) : null;
   const changed = v.monthlyCNY !== (initial.monthlyCNY?.toString() ?? "") || v.usdCny !== (initial.usdCny?.toString() ?? "");
   const save = async () => {
     const amounts = { monthlyCNY: amountOf(v.monthlyCNY), usdCny: amountOf(v.usdCny) };
@@ -149,6 +157,16 @@ function HardCapEditor({ initial }: { initial: AdminCosts["hardCap"] }) {
         <Input className="mt-1 w-28" inputMode="decimal" value={v.usdCny} onChange={(e) => setV({ ...v, usdCny: e.target.value })} placeholder="美元计价的调用拒发" />
       </label>
       <Button size="sm" busy={pending === "hardCap"} disabled={!changed} onClick={save}>保存</Button>
+      <div aria-live="polite" className="basis-full text-[12px] leading-5 text-ink-3">
+        {limits && cap ? <>
+          辅助处理上限 {limitMoney(limits.auxiliary)} · 付费查新上限 {limitMoney(limits.collection)} · 核心独享区间 {limitMoney(limits.coreReserve)}
+          {initial.monthlyCNY !== null && <> · 扣除本月已结算与预留后，核心最多还可用 {limitMoney(Math.max(0, cap - used))}</>}
+          {initial.monthlyCNY === null && <> · 开启时还会计入本月已有消耗及在途预留</>}
+          <div>评分、归组和日报等核心任务独享最后至少 {SPEND_PLAN.minCorePercent}% 的额度。各上限按全站累计占用计算。</div>
+          {initial.monthlyCNY !== null && used < cap && used >= limits.collection && <div className="text-hot">当前占用已达付费查新上限，只能继续核心处理。</div>}
+          {initial.monthlyCNY !== null && used >= cap && <div className="text-hot">当前占用已达此上限，新的付费请求将暂停。</div>}
+        </> : cap === null ? "未设硬上限，分层保护不生效。" : null}
+      </div>
     </div>
   );
 }
@@ -219,13 +237,13 @@ function PriceRowAdd({ prices }: { prices: AdminCosts["prices"] }) {
   };
   return (
     <div className="flex flex-wrap items-end gap-3 border-t border-line/70 px-4 py-3">
-      <label className="text-[12px] text-ink-3">
+      <label className="min-w-0 max-w-full text-[12px] text-ink-3">
         服务（如 jina、deepseek）
-        <Input className="mt-1 w-44 font-mono" value={v.service} onChange={(e) => setV({ ...v, service: e.target.value })} placeholder="service_prices 的 service" />
+        <Input className="mt-1 w-44 max-w-full font-mono" value={v.service} onChange={(e) => setV({ ...v, service: e.target.value })} placeholder="service_prices 的 service" />
       </label>
-      <label className="text-[12px] text-ink-3">
+      <label className="min-w-0 max-w-full text-[12px] text-ink-3">
         模型（按次计费的服务留空）
-        <Input className="mt-1 w-44 font-mono" value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} placeholder="留空 = 全服务通用价" />
+        <Input className="mt-1 w-44 max-w-full font-mono" value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} placeholder="留空 = 全服务通用价" />
       </label>
       <label className="text-[12px] text-ink-3">
         币种
@@ -327,8 +345,8 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
   const overBudget = budgetCNY != null && forecastCNY > budgetCNY;
   const perSelected = c.outputs.selectedArticles > 0 ? sumMoney(...Object.entries(c.outputs.pipelineCost).map(([cur, amount]) => ({ [cur]: amount }))) : null;
 
-  // The hard cap counts at list price, so it runs ahead of the month spend above; reserved is what is in flight or unknown.
-  const capUsed = c.hardCap.settledCNY + c.hardCap.reservedCNY;
+  // Reservations count in-flight and unknown requests alongside settled spend.
+  const capUsed = Math.round((c.hardCap.settledCNY + c.hardCap.reservedCNY) * 1e6) / 1e6;
   const capLeft = c.hardCap.monthlyCNY !== null ? c.hardCap.monthlyCNY - capUsed : null;
   const capSpentUp = capLeft !== null && capLeft <= 0;
 
@@ -348,7 +366,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
         />
       }
     >
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 [overflow-wrap:anywhere] min-[360px]:grid-cols-2 lg:grid-cols-4">
         <Stat label="付费调用" value={num(totals.calls)} hint={`输入 ${num(totals.tokensIn)} / 输出 ${num(totals.tokensOut)} token · 重试 ${num(totals.retried)}`} />
         <Stat
           label={`窗口花费（${c.days} 天）`}
@@ -364,8 +382,9 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
         />
       </div>
 
-      <div className="mt-5 grid grid-cols-1 gap-5">
-        <Card title="月度预算" right={<BudgetEditor initial={c.budget} />}>
+      <div className="mt-5 grid grid-cols-1 gap-5 [overflow-wrap:anywhere]">
+        <Card title="月度预算">
+          <div className="mb-4"><BudgetEditor initial={c.budget} /></div>
           {budgetCNY != null || c.budget.monthlyUSD != null ? (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {(["CNY", "USD"] as const).filter((cur) => (cur === "CNY" ? budgetCNY != null : c.budget.monthlyUSD != null)).map((cur) => {
@@ -375,7 +394,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                 const pct = budget ? Math.min(100, Math.round((spentMonth / budget) * 100)) : 0;
                 return (
                   <div key={cur}>
-                    <div className="flex items-baseline justify-between text-[13px]">
+                    <div className="flex flex-wrap items-baseline justify-between text-[13px]">
                       <span>{cur === "CNY" ? "人民币" : "美元"}：本月已花 <span className="num font-semibold">{money(spentMonth, cur)}</span> / 预算 {money(budget ?? 0, cur)}</span>
                       <span className={`num ${overBudget ? "text-hot" : "text-ink-3"}`}>{`预计月底 ${money(forecast, cur)}（${overBudget ? "超" : "未超"}）`}</span>
                     </div>
@@ -388,7 +407,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
               })}
             </div>
           ) : (
-            <Empty>还没有设置金额预算：右上角填一个月预算（按币种），保存后这里跟踪本月花费与月底预测，超过预算时告警会走通知通道。</Empty>
+            <Empty>上方按币种设置月预算后，这里会显示本月花费与月底预测。超过预算时会发送告警。</Empty>
           )}
           <div className="mt-4 border-t border-line/70 pt-3 text-[12.5px] text-ink-3">
             产出对照：窗口内精选 <span className="num font-semibold">{num(c.outputs.selectedArticles)}</span> 篇、日报 <span className="num font-semibold">{num(c.outputs.reports)}</span> 份；文章流水线（预筛/评分/理解/摘要/结构化）花费 {moneyTotals(perSelected ?? {})}
@@ -396,18 +415,19 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
           </div>
         </Card>
 
-        <Card title="月度硬上限（拦住付费调用）" right={<HardCapEditor initial={c.hardCap} />}>
+        <Card title="月度硬上限（拦住付费调用）">
+          <div className="mb-3"><HardCapEditor initial={c.hardCap} used={capUsed} /></div>
           {c.hardCap.monthlyCNY !== null ? (
             <>
               <div className="text-[13px]">
-                本月已结算 <span className="num font-semibold">{money(c.hardCap.settledCNY)}</span>
-                {c.hardCap.openingCNY > 0 && <span className="text-ink-3">（含开启前的 {money(c.hardCap.openingCNY)}）</span>}
+                本月已结算 <span className="num font-semibold">{limitMoney(c.hardCap.settledCNY)}</span>
+                {c.hardCap.openingCNY > 0 && <span className="text-ink-3">（含开启前的 {limitMoney(c.hardCap.openingCNY)}）</span>}
                 {c.hardCap.openingUnpriced > 0 && (
                   <Badge tone="warn" title="开启前这个月里没有单价可循的调用：算不出金额，没有计入上面的数。补上单价后重新保存硬上限会按新价重算">另有 {num(c.hardCap.openingUnpriced)} 次调用没有单价、未计入</Badge>
                 )}
-                ，仍占用 <span className="num font-semibold">{money(c.hardCap.reservedCNY)}</span>
-                ，上限 <span className="num">{money(c.hardCap.monthlyCNY)}</span>
-                <span className={`num ml-2 ${capSpentUp ? "font-semibold text-hot" : "text-ink-3"}`}>{capLeft! > 0 ? `还剩 ${money(capLeft)}` : `已超 ${money(-capLeft!)}`}</span>
+                ，仍占用 <span className="num font-semibold">{limitMoney(c.hardCap.reservedCNY)}</span>
+                ，上限 <span className="num">{limitMoney(c.hardCap.monthlyCNY)}</span>
+                <span className={`num ml-2 ${capSpentUp ? "font-semibold text-hot" : "text-ink-3"}`}>{capLeft! > 0 ? `还剩 ${limitMoney(capLeft!)}` : capLeft === 0 ? "已用完" : `已超 ${limitMoney(-capLeft!)}`}</span>
               </div>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface ring-1 ring-line">
                 <span className={`block h-full ${capSpentUp ? "bg-hot" : "bg-accent"}`} style={{ width: `${Math.min(100, (capUsed / c.hardCap.monthlyCNY) * 100)}%` }} />
@@ -425,7 +445,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
               <div className="mt-1 text-[11px] text-ink-4">
                 {c.hardCap.creditCNY > 0 && <>本月已结算金额已扣除核对过的历史价差 {money(c.hardCap.creditCNY)}。</>}
                 付费请求按配置的费用上界预留。直连 DeepSeek 在已核实的错峰时段按折扣结算。尚未确认费用的请求仍占用额度。
-                月底预测含预留，美元调用按保存的汇率换算。日均目标为核心任务留出余量。
+                月底预测含预留，美元调用按保存的汇率换算。实际预留取决于硬上限与付费查新上限的差额。
               </div>
               {c.hardCap.refused && (
                 <div className="mt-3 text-[12.5px] text-hot">
@@ -483,7 +503,10 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                   align: "right",
                   render: (row) => (
                     <span className="whitespace-nowrap" title={row.detail?.granted ? `其中赠金 ${money(row.detail.granted, row.detail.currency)}` : undefined}>
-                      {row.runway ? money(row.runway.balance, row.runway.currency) : money(row.detail!.balance, row.detail!.currency)}
+                      {row.runway ? row.runway.balance === null ? "未知" : money(row.runway.balance, row.runway.currency) : money(row.detail!.balance, row.detail!.currency)}
+                      <span className="block text-[11px] text-ink-3">{row.runway?.manual
+                        ? `手工快照 ${money(row.runway.manual.amount, row.runway.currency)} · ${row.runway.balance === null ? "费用不完整" : "扣除后续回执估算"}`
+                        : "平台快照"}</span>
                       {row.detail && !row.detail.isAvailable && <Badge tone="bad">不可用</Badge>}
                     </span>
                   ),
@@ -518,7 +541,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                     row.runway?.daysLeft != null ? (
                       <Badge tone={toneOfDays(row.runway.daysLeft)} title="余额 ÷ 日均消耗（向下取整）。低于 7 天该留意，低于 3 天该充值了">{`≈ ${row.runway.daysLeft} 天`}</Badge>
                     ) : (
-                      <span className="text-ink-4">—</span>
+                      <span className="text-ink-4">未知</span>
                     ),
                 },
                 {
@@ -529,7 +552,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                     return (
                       <span className="num whitespace-nowrap text-ink-3">
                         {bj(row.fetchedAt)} · {row.samples} 次
-                        {stale !== null && stale >= 2 && <Badge tone="warn" title="余额采样落后：worker 可能停了，跑道数字不再是当前余额">{`采样落后 ${stale} 小时`}</Badge>}
+                        {!row.runway?.manual && stale !== null && stale >= 2 && <Badge tone="warn" title="余额采样落后：worker 可能停了，跑道数字不再是当前余额">{`采样落后 ${stale} 小时`}</Badge>}
                       </span>
                     );
                   },
@@ -546,8 +569,8 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
 
         <Card title="每日消耗（北京日）" right={<span className="num text-[12.5px] text-ink-3">{`${moneyTotals(spent, "合计 ≈")} · ${moneyTotals(dailyAverage, "日均 ≈")} · `}<a className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent" href={csvHref("daily")}>导出 CSV</a></span>} pad={false}>
           {activeDays ? (
-            <div className="px-4 py-4">
-              <div className="flex h-28 items-end gap-1">
+            <div className="overflow-x-auto px-4 py-4" tabIndex={0}>
+              <div className="flex h-28 min-w-60 items-end gap-px sm:gap-1">
                 {windowDays.map((day) => {
                   const row = daySpend.get(day);
                   const cny = row?.spend.find((s) => s.currency === "CNY")?.amount ?? 0;
@@ -565,7 +588,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                   );
                 })}
               </div>
-              <div className="mt-1.5 flex gap-1 text-[10px] text-ink-4">
+              <div className="mt-1.5 flex min-w-60 gap-px text-[10px] sm:gap-1 text-ink-4">
                 {windowDays.map((day, i) => (
                   <div key={day} className="min-w-0 flex-1 overflow-visible whitespace-nowrap">
                     {labelEvery(day, i) ? day.slice(5) : ""}
@@ -675,27 +698,29 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
 
         <Card title="单价表（估算与硬上限的依据，改价立即生效且记入审计）" pad={false}>
           {c.prices.length ? (
-            <table className="w-full text-[13px]">
-              <thead>
-                <tr className="border-b border-line text-left text-[12px] text-ink-3">
-                  <th className="px-3 py-2 font-medium">服务</th>
-                  <th className="px-3 py-2 font-medium">模型</th>
-                  <th className="px-3 py-2 text-right font-medium">币种</th>
-                  <th className="px-3 py-2 text-right font-medium">输入 ¥/Mtok</th>
-                  <th className="px-3 py-2 text-right font-medium">缓存 ¥/Mtok</th>
-                  <th className="px-3 py-2 text-right font-medium">输出 ¥/Mtok</th>
-                  <th className="px-3 py-2 text-right font-medium" title="按次计费的服务一次调用最多花多少，硬上限按它预留；按 token 计费的模型留空">单次上界</th>
-                  <th className="px-3"><span className="sr-only">操作</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {c.prices.map((p) => <PriceRow key={`${p.service}|${p.model}`} p={p} />)}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto" tabIndex={0}>
+              <table className="w-full text-[13px]">
+                <thead>
+                  <tr className="border-b border-line text-left text-[12px] text-ink-3">
+                    <th className="px-3 py-2 font-medium">服务</th>
+                    <th className="px-3 py-2 font-medium">模型</th>
+                    <th className="px-3 py-2 text-right font-medium">币种</th>
+                    <th className="px-3 py-2 text-right font-medium">输入 ¥/Mtok</th>
+                    <th className="px-3 py-2 text-right font-medium">缓存 ¥/Mtok</th>
+                    <th className="px-3 py-2 text-right font-medium">输出 ¥/Mtok</th>
+                    <th className="px-3 py-2 text-right font-medium" title="按次计费的服务一次调用最多花多少，硬上限按它预留；按 token 计费的模型留空">单次上界</th>
+                    <th className="px-3"><span className="sr-only">操作</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.prices.map((p) => <PriceRow key={`${p.service}|${p.model}`} p={p} />)}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <Empty>service_prices 表为空：没有单价的服务显示"未定价"。DeepSeek 与 MiMo 的官方价可从各自价格页抄入。</Empty>
           )}
-          <div className="px-4 py-3 text-[12px] text-ink-4">改价只影响之后的估算，历史数据不按新价重算；DeepSeek 空闲时段半价与节假日由系统自动折算，无需在此体现。单次上界给按次计费的服务（Jina、SocialData、大家拉）填，硬上限开着时缺它的调用会被拒发。</div>
+          <div className="px-4 py-3 text-[12px] text-ink-4">改价只影响之后的估算，历史数据不按新价重算；直连 DeepSeek 仅在已核实的错峰时段自动折算。单次上界给按次计费的服务（Jina、SocialData、大家拉）填，硬上限开着时缺它的调用会被拒发。</div>
           <PriceRowAdd prices={c.prices} />
         </Card>
       </div>

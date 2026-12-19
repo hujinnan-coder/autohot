@@ -2,6 +2,7 @@
 // keys and formats once readers have data under them: existing readers' data must stay readable as-is.
 // Storage failures degrade silently.
 import { useEffect, useSyncExternalStore } from "react";
+import { feedbackPage } from "@aihot/contracts/feedback";
 import { beijingDate } from "@aihot/contracts/time";
 
 export const KEYS = {
@@ -13,6 +14,7 @@ export const KEYS = {
   changelogSeen: "aihot-changelog-seen-version",
   feedbackDraft: "aihot-feedback-draft-v1",
   recentSearches: "aihot-recent-searches",
+  storyVisits: "autohot-story-visits",
 } as const;
 
 const STARRED_LIMIT = 500;
@@ -363,6 +365,24 @@ export function setChangelogSeen(version: string) {
   invalidate(KEYS.changelogSeen);
 }
 
+/** Local event id, visit time and the newest development actually served. No article text. */
+export function visitStory(id: string, now = Date.now(), displayed = now) {
+  const stored = readJson(KEYS.storyVisits);
+  const visits: [string, number, number][] = Array.isArray(stored) ? stored.filter(entry =>
+    Array.isArray(entry) && entry.length === 3 && typeof entry[0] === "string" && ID_PATTERN.test(entry[0])
+      && Number.isFinite(entry[1]) && entry[1] > 0 && entry[1] <= now
+      && Number.isFinite(entry[2]) && entry[2] > 0 && entry[2] <= entry[1]) : [];
+  const previous = visits.find(([key]) => id === key)?.[2] ?? null;
+  // A cached page may be older than another tab's page. Never advance past unseen changes or rewind.
+  const seen = Math.max(previous ?? 0, Math.min(now, displayed));
+  const next = [[id, now, seen], ...visits.filter(([key]) => key !== id)].slice(0, 100);
+  return { previous, saved: writeRaw(KEYS.storyVisits, JSON.stringify(next)) };
+}
+
+export function clearStoryVisits() {
+  return writeRaw(KEYS.storyVisits, null);
+}
+
 // recent searches (newest first, at most RECENT_SEARCH_LIMIT; this browser only)
 function getRecentSearches(): string[] {
   return cached(KEYS.recentSearches, () => {
@@ -387,11 +407,12 @@ export function clearRecentSearches() {
 
 // the page the reader was on (feedback records where a problem was seen)
 const LAST_PAGE_KEY = "aihot:last-page";
-const NOT_A_PLACE = /^\/(feedback|more)(\/|$)|^\/admin(\/|$)/;
+const NOT_A_PLACE = /^\/(feedback|more|tools)(\/|$)|^\/admin(\/|$)/;
 
 /** Called on every in-site navigation: remembers the latest real page, never feedback, "更多" or the admin. */
 export function rememberPage(path: string) {
-  if (!NOT_A_PLACE.test(path)) writeRaw(LAST_PAGE_KEY, path, "session");
+  const page = feedbackPage(path);
+  if (page && !NOT_A_PLACE.test(page)) writeRaw(LAST_PAGE_KEY, page, "session");
 }
 
 export function lastPage(): string | null {

@@ -49,9 +49,13 @@ const short = (name: string) => name.replace(/(维吾尔|壮族|回)?自治区$|
 
 /** The map: readers per province, the deeper the fill the more of them. Hover numbers are the provinces board's. */
 export function ChinaMap({ rows }: { rows: readonly TrafficRow[] }) {
-  const uvOf = new Map(rows.map((r) => [short(r.label), r.uv]));
+  const uvOf = new Map<string, number>();
+  for (const r of rows) {
+    const key = short(r.label);
+    uvOf.set(key, (uvOf.get(key) ?? 0) + r.uv);
+  }
   const provinces = new Set([...paths.keys()].map(short));
-  const most = Math.max(1, ...rows.map((r) => r.uv));
+  const most = Math.max(1, ...[...provinces].map(p => uvOf.get(p) ?? 0));
   const onMap = rows.reduce((n, r) => n + (provinces.has(short(r.label)) ? r.uv : 0), 0);
   return (
     <div>
@@ -68,6 +72,10 @@ export function ChinaMap({ rows }: { rows: readonly TrafficRow[] }) {
       <p className="mt-2 text-[12.5px] leading-relaxed text-ink-4">
         颜色越深读者越多，图上共 {onMap} 位。境外的与查不到省份的读者不在图上，数字见旁边与下面的榜单。
       </p>
+      <details className="text-[13px] text-ink-2">
+        <summary className="cursor-pointer py-1">查看全部地区读者数</summary>
+        <ul>{rows.map(r => <li key={r.key}>{r.label} · {r.uv} 位</li>)}</ul>
+      </details>
     </div>
   );
 }

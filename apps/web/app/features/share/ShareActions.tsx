@@ -46,7 +46,7 @@ export function shareBrief(heading: string, titles: string[]): string | undefine
     if (lines.size === 3) break;
   }
   if (!lines.size) return;
-  return [`${SITE.name} · ${heading}`, ...Array.from(lines, (line) => `• ${line}`)].join("\n");
+  return [`${SITE.name} · ${heading} · AI 整理`, ...Array.from(lines, (line) => `• ${line}`)].join("\n");
 }
 
 function links(target: Target) {

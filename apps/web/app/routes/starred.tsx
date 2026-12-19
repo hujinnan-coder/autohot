@@ -122,7 +122,11 @@ export default function StarredPage() {
               <IconDownload size={13} /> 导出
             </button>
           )}
-          <input ref={fileRef} type="file" accept="application/json,.json" className="sr-only" onChange={(e) => doImport(e.target.files?.[0])} />
+          <input ref={fileRef} type="file" accept="application/json,.json" hidden aria-label="选择收藏备份文件" onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            void doImport(file);
+          }} />
         </div>
       </header>
       {Account ? <Account place="starred" /> : localNote}

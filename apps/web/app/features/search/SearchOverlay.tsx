@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Form, Link, useLocation, useNavigation } from "react-router";
 import type { SearchSuggestions } from "@aihot/contracts/site";
 import { IconClose, IconSearch } from "../../components/icons";
-import { inNav } from "../../components/shell/nav";
+import { filterParams, listPath, readFilters } from "../../lib/seo";
+import { inNav, sidebar } from "../../components/shell/nav";
 import { addRecentSearch, clearRecentSearches, useRecentSearches } from "../../lib/local-state";
 import { useModal } from "../../components/ui/modal";
 
@@ -57,7 +58,9 @@ export function SearchOverlay() {
   const [query, setQuery] = useState("");
   const recent = useRecentSearches();
   const navigation = useNavigation();
-  const { key } = useLocation();
+  const { key, pathname, search } = useLocation();
+  const { category, channel } = filterParams(readFilters(new URLSearchParams(pathname === "/" || pathname === "/all" ? search : "")));
+  const [failed, setFailed] = useState(false);
   const [more, setMore] = useState<Awaited<ReturnType<typeof loadSuggestions>> | null>(null);
 
   useModal({ open: shown, panel, initialFocus: input, returnFocus: opener, onClose: close });
@@ -77,7 +80,8 @@ export function SearchOverlay() {
     let active = true;
     setQuery(input.current?.value ?? "");
     setMore(null);
-    void loadSuggestions().then(value => { if (active) setMore(value); }).catch(() => {});
+    setFailed(false);
+    void loadSuggestions().then(value => { if (active) setMore(value); }).catch(() => { if (active) setFailed(true); });
     // At the desktop breakpoint this layer is hidden by CSS; it must stop holding the page still too.
     const desktop = window.matchMedia("(min-width: 700px)");
     const onResize = () => { if (desktop.matches) close(); };
@@ -132,7 +136,9 @@ export function SearchOverlay() {
         }}
         className="flex h-14 shrink-0 items-center gap-1 pl-4 pr-1 pt-[env(safe-area-inset-top)]"
       >
-        <label className="relative flex-1">
+        {channel && <input type="hidden" name="channel" value={channel} />}
+        {category && <input type="hidden" name="category" value={category} />}
+        <label className="relative min-w-0 flex-1">
           <span className="sr-only">搜索标题和摘要</span>
           <IconSearch size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-4" />
           <input
@@ -170,6 +176,14 @@ export function SearchOverlay() {
 
       {shown && (
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(24px,env(safe-area-inset-bottom))]">
+          {!term && (
+            <nav aria-label="常用入口" className="flex flex-wrap gap-2 pt-3">
+              {[...sidebar().flatMap(s => s.items).filter(i => ["/starred", "/topics", "/following", "/about", "/feedback", "/changelog"].includes(i.to)),
+                { to: "/terms", label: "使用规则" }, { to: "/privacy", label: "隐私说明" }].map(({ to, label }) => (
+                <Link key={to} to={to} className={`${chip} bg-well text-ink-2`}>{label}</Link>
+              ))}
+            </nav>
+          )}
           {recent.length > 0 && (
             <section className="pt-3">
               <div className="flex items-center justify-between">
@@ -180,7 +194,7 @@ export function SearchOverlay() {
               </div>
               <div className="mt-1.5 flex flex-wrap gap-2">
                 {recent.map((q) => (
-                  <Link key={q} to={`/all?q=${encodeURIComponent(q)}`} onClick={() => addRecentSearch(q)} className={`${chip} bg-surface text-ink-2 ring-1 ring-inset ring-line active:bg-bg-sunk`}>
+                  <Link key={q} to={listPath("/all", { channel, category, q })} onClick={() => addRecentSearch(q)} className={`${chip} bg-surface text-ink-2 ring-1 ring-inset ring-line active:bg-bg-sunk`}>
                     <span className="truncate">{q}</span>
                   </Link>
                 ))}
@@ -188,6 +202,7 @@ export function SearchOverlay() {
             </section>
           )}
 
+          {failed && <p role="status" className="mt-4 text-sm text-ink-2">暂时无法加载建议，仍可输入关键词搜索。</p>}
           {suggested.length > 0 && (
             <section className="pt-6">
               <h2 className="text-[13px] font-semibold text-ink-3">按主题找</h2>

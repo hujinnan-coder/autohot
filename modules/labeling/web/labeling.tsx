@@ -72,7 +72,7 @@ function LabelCard({ item, csrf }: { item: LabelingItem; csrf: string }) {
         {item.score !== null && (
           <span className="num" title="两次评分的平均；门槛是这条信源当时的入选线">
             模型 {item.score} 分{item.threshold !== null && ` · 门槛 ${item.threshold}`}
-            {item.mark && item.mark.decision !== "either" && item.threshold !== null && (item.score >= item.threshold) !== (item.mark.decision === "select") && (
+            {item.mark && item.mark.decision !== "either" && item.selected !== null && item.selected !== (item.mark.decision === "select") && (
               <span className="ml-1 font-medium text-hot">与你不同</span>
             )}
           </span>
@@ -108,7 +108,7 @@ export default function Labeling({ loaderData }: { loaderData: LabelingPage }) {
   return (
     <AdminPage
       title="标注"
-      subtitle="只显示近 48 小时发布的内容，缺少发布时间时按采集时间计算。标满 100–200 条后，用它们校准评分标准和门槛（docs/selection.md）。待标的离门槛近的在前，标注前不显示模型分数。“决策价值 / 话题价值”选填，留给早报晚报用。"
+      subtitle="只显示近 48 小时发布的内容，缺少发布时间时按采集时间计算。标满 100–200 条后，用它们校准评分标准和门槛（docs/selection.md）。待标的离门槛近的在前，标注前不显示模型分数。重新标注只更新判断，保留首次标注时的材料与信源信息。“决策价值 / 话题价值”选填，留给早报晚报用。"
     >
       <div className="mb-4 grid grid-cols-4 gap-2 sm:gap-3">
         {([["已标", counts.done], ["该选", counts.select], ["不该选", counts.reject], ["两可", counts.either]] as const).map(([label, n]) => (
@@ -117,6 +117,12 @@ export default function Labeling({ loaderData }: { loaderData: LabelingPage }) {
       </div>
       <div className="mb-4 flex flex-col gap-2">
         <FilterChips param="view" resets={["band"]} options={[{ value: "", label: "待标", count: counts.todo }, { value: "done", label: "已标", count: counts.done }]} />
+        <FilterChips param="review" options={[
+          { value: "", label: "全部判断" },
+          { value: "border", label: "临界或两次评分跨线" },
+          { value: "miss", label: "可能漏选" },
+          { value: "conflict", label: "规则或人工判断不一致" },
+        ]} />
         <FilterChips param="band" options={[
           { value: "", label: "全部分数" },
           { value: "high", label: "模型高分（70+）", count: counts.bands.high },

@@ -3,12 +3,12 @@
 // - on a phone, where the sidebar with the account is hidden, there is no way out, or the way out cannot be
 //   reached and used from a keyboard;
 // - signing out leaves the session in place, so the admin's pages stay open;
-// - a tap on the "我的" tab, which answers the admin only, ends on the site's 404 instead of the sign-in page,
-//   or signing in from it does not return to the page.
+// - the public 更多 tab sends visitors to a sign-in screen, or the signed-in 我的 tab fails to revalidate.
 import assert from "node:assert/strict";
 import { after, test, type TestContext } from "node:test";
-import { chromium, webkit, type Browser } from "@playwright/test";
-import { ADMIN } from "@aihot/site";
+import { chromium, expect, webkit, type Browser } from "@playwright/test";
+import { ADMIN, NAV } from "@aihot/site";
+import { MODULES } from "@aihot/site/modules";
 import { fakeApi, firefoxOrSkip, startWebServer, visit, type WebServer } from "./web-server.ts";
 
 const PASSWORD = "fixture-password";
@@ -17,7 +17,9 @@ const HOME = "/admin/audit";
 const OUT = "退出登录";
 
 /** The admin's API as far as signing in and out goes: the session is the cookie, and nothing else is kept. */
-const api = () => fakeApi(async (url, res, req) => {
+const api = (onSessionRead?: () => void) => fakeApi(async (url, res, req) => {
+  if (url.pathname === "/api/admin/me") onSessionRead?.();
+  if (url.pathname.startsWith("/api/site/")) return;
   const signedIn = req.headers.cookie?.includes(COOKIE) ?? false;
   const signInPage = (returnTo: string | null = HOME, error?: string) => `/admin/login?${new URLSearchParams({ return: returnTo ?? HOME, ...(error ? { error } : {}) })}`;
   if (url.pathname === "/api/auth/login") { res.statusCode = 302; res.setHeader("Location", signInPage(url.searchParams.get("return"))); res.end(); return; }
@@ -138,20 +140,82 @@ for (const [device, launch, phone, engine] of DEVICES) {
   });
 }
 
-test('a tap on "我的" takes a visitor to the sign-in page, and signing in returns to it', { skip: !ADMIN && "this site has no admin pages" }, async () => {
+test("public tools are reachable without a session check on phones and narrow desktops", async () => {
+  let reads = 0;
+  const web = await startWebServer(api(() => { reads++; }));
+  servers.push(web);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const response = await page.goto(web.origin + "/starred", { waitUntil: "networkidle" });
+    assert.match(response!.headers()["cache-control"]!, /^public/);
+    assert.match(response!.headers().vary!, /cookie/i);
+    const nav = page.getByRole("navigation", { name: "底部导航" });
+    await expect(nav.locator('a[href="/more"]')).toHaveCount(0);
+    await nav.getByRole("link", { name: "更多" }).tap();
+    await expect(page).toHaveURL(web.origin + "/tools");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { name: "更多" })).toBeVisible();
+    for (const to of ["/starred", "/changelog", "/about", "/feedback", "/terms", "/privacy"]) {
+      await expect(main.locator(`a[href="${to}"]`)).toBeVisible();
+    }
+    await expect(main.locator('a[href="/topics"]')).toHaveCount(NAV.hidden.includes("/topics") ? 0 : 1);
+    await expect(main.locator('a[href="/following"]')).toHaveCount(MODULES.some(m => m.name === "following") ? 1 : 0);
+    await expect(main.locator('a[href="/agent"],a[href="/account"],a[href^="/admin"]')).toHaveCount(0);
+    await main.getByRole("radio", { name: "深色" }).click();
+    await main.getByLabel("字体").selectOption("browser");
+    await main.getByRole("link", { name: "收藏" }).tap();
+    await page.locator("header").getByRole("button", { name: "更多" }).tap();
+    await expect(page).toHaveURL(web.origin + "/tools");
+    await expect(main.getByLabel("字体")).toHaveValue("browser");
+    await page.setViewportSize({ width: 250, height: 740 });
+    await expect(nav.getByRole("link", { name: "更多" })).toBeVisible();
+    await expect(nav.locator('a[href="/hot"]')).toHaveCount(NAV.hidden.includes("/hot") ? 0 : 1);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(page.getByRole("complementary", { name: "栏目快捷入口" }).getByRole("link", { name: "更多" })).toHaveAttribute("href", "/tools");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const sidebar = page.getByRole("complementary", { name: "站点侧栏" });
+    await expect(sidebar.getByRole("link", { name: "收藏" })).toBeVisible();
+    await expect(sidebar.locator('a[href="/topics"]')).toHaveCount(NAV.hidden.includes("/topics") ? 0 : 1);
+    assert.equal(reads, 0);
+    await page.route("**/api/site/feedback", route => route.fulfill({ json: { id: 1 } }));
+    await main.locator('a[href="/feedback"]').click();
+    await main.locator("textarea").fill("来自收藏页的合成反馈");
+    const submitted = page.waitForRequest("**/api/site/feedback");
+    await main.locator('form button[type="submit"]').click();
+    assert.match((await submitted).postData()!, /name="pageUrl"\s+https?:\/\/[^/]+\/starred\s/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a direct visit to "我的" requires signing in and the tab follows the session', { skip: !ADMIN && "this site has no admin pages" }, async () => {
   const browser = await chromium.launch();
   const web = await startWebServer(api());
   servers.push(web);
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
     const page = await context.newPage();
-    await page.goto(`${web.origin}/`, { waitUntil: "networkidle" });
-    await page.getByRole("navigation", { name: "底部导航" }).getByRole("link", { name: "我的" }).tap();
+    const nav = page.getByRole("navigation", { name: "底部导航" });
+    await page.goto(`${web.origin}/more`, { waitUntil: "networkidle" });
     await page.waitForURL(/\/admin\/login\?return=%2Fmore$/, { waitUntil: "networkidle" });
     await signIn(page, PASSWORD, /\/more$/);
     // The page's own row: the hidden sidebar's entry of the same name does not count.
     await page.locator("main").getByRole("link", { name: "收藏" }).waitFor({ state: "visible" });
     assert.equal(new URL(page.url()).pathname, "/more");
+    const response = await page.goto(web.origin + "/starred", { waitUntil: "networkidle" });
+    assert.equal(response!.headers()["cache-control"], "private, no-store");
+    assert.equal(response!.headers()["x-accel-expires"], "0");
+    await nav.getByRole("link", { name: "我的" }).tap();
+    await expect(page).toHaveURL(web.origin + "/more");
+    await page.locator("main").getByRole("link", { name: "收藏" }).tap();
+    await context.clearCookies();
+    await nav.getByRole("link", { name: "我的" }).tap();
+    await page.waitForURL(/\/admin\/login\?return=%2Fmore$/);
+    await context.addCookies([{ name: "aihot_admin", value: "expired", url: web.origin }]);
+    await page.goto(web.origin + "/starred", { waitUntil: "networkidle" });
+    await expect(nav.getByRole("link", { name: "更多" })).toHaveAttribute("href", "/tools");
   } finally {
     await browser.close();
   }

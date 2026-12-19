@@ -1,7 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, redirect, useLoaderData, useNavigation, useSearchParams } from "react-router";
 import type { Route } from "./+types/all";
-import type { PoolResponse } from "@aihot/contracts/site";
+import type { PoolResponse, SearchSuggestions } from "@aihot/contracts/site";
 import { SEO_TITLES, SITE, subjectAfter } from "@aihot/site";
 import { beijingTime } from "@aihot/contracts/time";
 import { cachedPage, loadOr404 } from "../lib/api.server";
@@ -25,17 +25,23 @@ const ALL_TITLE = "全部";
 
 export async function loader({ request }: Route.LoaderArgs) {
   const url = new URL(request.url);
+  if (url.searchParams.get("channel") === "firstParty") {
+    for (const key of ["channel", "page", "cursor"]) url.searchParams.delete(key);
+    throw redirect(`/all${url.search}`);
+  }
   const q = url.searchParams.get("q")?.trim().slice(0, 200) || null;
   const tab = url.searchParams.get("tab") === "relevance" ? "relevance" : null;
   // Older deep-paging parameters (deep, anchorAt) still open a normal page.
-  const page = Math.min(Math.max(Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1, 1), 50);
+  const requested = Number(url.searchParams.get("page") ?? "1");
+  const page = Number.isSafeInteger(requested) && requested > 0 ? Math.min(requested, 50) : 1;
+  if (url.searchParams.has("page") && (page === 1 || url.searchParams.get("page") !== String(page))) throw redirect(pageHref(url.searchParams, page));
   const data = await loadOr404<PoolResponse>(
     listPath("/api/site/pool", { ...filterParams(readFilters(url.searchParams)), q, tab, page: page > 1 ? page : null }),
     // The busy page keeps the search, so it can be tried again as it was.
     { signal: request.signal, busyRedirect: `/all/search-busy${url.search}` },
   );
   // Past the last page of what there is: the last page, with the same search and filters.
-  if (data.total > 0 && data.page > data.pageCount) throw redirect(pageHref(url.searchParams, data.pageCount));
+  if (page > Math.max(1, data.pageCount)) throw redirect(pageHref(url.searchParams, data.pageCount));
   return cachedPage(60, { data });
 }
 
@@ -67,6 +73,38 @@ function pageHref(params: URLSearchParams, page: number) {
   else sp.set("page", String(page));
   const s = sp.toString();
   return s ? `/all?${s}` : "/all";
+}
+
+/** Only published suggestions, independent of the query. No client search history is sent to this route. */
+function RelatedResults({ query }: { query: string }) {
+  const [data, setData] = useState<SearchSuggestions | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/site/search/suggestions?related=1", { signal: controller.signal })
+      .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<SearchSuggestions>; })
+      .then(result => { if (!controller.signal.aborted) setData(result); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, []);
+  if (failed) return <p role="status" className="py-2 text-sm text-ink-3">相关专题和日报暂不可用，文章结果仍可浏览。</p>;
+  if (!data) return null;
+  const tidy = (s: string) => s.toLowerCase().replace(/[\s.-]+/gu, "");
+  const term = tidy(query);
+  if (!term) return null;
+  const links = [
+    ...data.topics.filter(t => [t.slug, t.name].some(x => tidy(x).includes(term))).slice(0, 3)
+      .map(t => ({ to: `/topics/${t.slug}`, label: `主题 · ${t.name}` })),
+    ...data.hot.filter(e => tidy(e.title).includes(term)).slice(0, 2).map(e => ({ to: e.to, label: `热点事件 · ${e.title}` })),
+    ...(data.daily ?? []).filter(d => tidy(d.key).includes(term) || tidy(d.title ?? "").includes(term)).slice(0, 2)
+      .map(d => ({ to: `/daily/${d.key}`, label: `日报 · ${d.key} ${d.title ?? ""}` })),
+  ];
+  if (!links.length) return null;
+  return (
+    <nav aria-label="相关主题、热点和近 30 期日报" className="mb-2 flex flex-wrap gap-x-4 text-[13px] text-accent">
+      {links.map(link => <Link className="max-w-full truncate py-3 hover:underline" key={link.to} to={link.to}>{link.label}</Link>)}
+    </nav>
+  );
 }
 
 export default function AllPage() {
@@ -137,7 +175,9 @@ export default function AllPage() {
         </div>
       )}
 
-      <div className={`transition-opacity duration-200 ${busy ? "opacity-50" : ""}`}>
+      {f.q && data.page === 1 && <RelatedResults key={f.q} query={f.q} />}
+      {busy && <span role="status" className="sr-only">正在加载搜索结果</span>}
+      <div aria-busy={busy} className={`transition-opacity duration-200 ${busy ? "opacity-50" : ""}`}>
         {data.items.length === 0 ? (
           <div className="mt-2 lg:card">
             <EmptyState

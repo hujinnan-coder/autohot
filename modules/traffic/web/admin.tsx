@@ -1,6 +1,6 @@
 // 流量：读者从哪里来、读了什么、用什么读。数字来自页面自己的上报（web/tracker.js），只算浏览器里的阅读。
-import { useEffect, useState, type ReactNode } from "react";
-import { useNavigate, useRevalidator, useSearchParams } from "react-router";
+import { useEffect, type ReactNode } from "react";
+import { useNavigate, useNavigation, useRevalidator, useSearchParams } from "react-router";
 import { SITE } from "@aihot/site";
 import { addDays, beijingDate, isValidDate } from "@aihot/contracts/time";
 import { adminPageGet, GRAY_HEADERS } from "@aihot/web/lib/admin.server";
@@ -47,10 +47,10 @@ export async function loader({ request }: { request: Request }) {
   const day = tab === "overview" ? today : tab === "pages" || tab === "sources" ? date : null;
   const read = <T,>(path: string) => adminPageGet<T>(request, path);
   const [overview, status, pages, sources, audience, browsers, api] = await Promise.all([
-    tab === "browsers" ? null : read<TrafficOverview>(`/api/admin/traffic/overview?days=${range}`),
+    tab === "overview" ? read<TrafficOverview>(`/api/admin/traffic/overview?days=${range}`) : null,
     read<TrafficStatus>("/api/admin/traffic/status"),
-    day ? read<TrafficPages>(`/api/admin/traffic/pages?date=${day}${page ? `&page=${encodeURIComponent(page)}` : ""}`) : Promise.resolve(null),
-    day ? read<TrafficSources>(`/api/admin/traffic/sources?date=${day}`) : Promise.resolve(null),
+    day && tab !== "sources" ? read<TrafficPages>(`/api/admin/traffic/pages?date=${day}${page ? `&page=${encodeURIComponent(page)}` : ""}`) : Promise.resolve(null),
+    day && tab !== "pages" ? read<TrafficSources>(`/api/admin/traffic/sources?date=${day}`) : Promise.resolve(null),
     tab === "audience" ? read<TrafficAudience>(`/api/admin/traffic/audience?date=${date}`) : Promise.resolve(null),
     tab === "browsers" ? read<TrafficBrowsers>(`/api/admin/traffic/browsers?days=${range}`) : null,
     tab === "api" ? read<TrafficApi>(`/api/admin/traffic/api?days=${range}`) : Promise.resolve(null),
@@ -62,29 +62,22 @@ export const headers = () => GRAY_HEADERS;
 
 export const meta = () => [{ title: `流量 · ${SITE.name} 后台` }, { name: "robots", content: "noindex, nofollow" }];
 
-/** The overview read again every half minute while the page is in front of the reader: the figures and charts follow. */
-function useLive(initial: TrafficOverview | null, range: Range) {
+// Invalidate the entire loader together. Router navigation discards superseded reads, including across midnight.
+function useLive(enabled: boolean) {
   const { revalidate, state } = useRevalidator();
-  const [live, setLive] = useState(initial);
-  useEffect(() => setLive(initial), [initial]);
+  const navigation = useNavigation();
   useEffect(() => {
-    const read = async () => {
-      if (document.visibilityState !== "visible" || state !== "idle") return;
-      if (!initial) return revalidate();
-      try {
-        const res = await fetch(`/api/admin/traffic/overview?days=${range}`, { credentials: "same-origin", headers: { accept: "application/json" } });
-        if (res.ok) setLive((await res.json()) as TrafficOverview);
-      } catch {
-        // Read again in half a minute.
-      }
+    if (!enabled || state !== "idle" || navigation.state !== "idle") return;
+    const read = () => { if (document.visibilityState === "visible") void revalidate(); };
+    const timer = window.setInterval(read, 30_000);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", read);
     };
-    const timer = window.setInterval(() => void read(), 30_000);
-    return () => window.clearInterval(timer);
-  }, [range, initial, revalidate, state]);
-  return initial && (live ?? initial);
+  }, [enabled, navigation.state, revalidate, state]);
 }
 
-/** A bounce rate's change in points of a hundred: the rate's own change in percent would mislead. */
 function Points({ current, previous }: { current: number; previous: number }) {
   if (!previous) return <span className="text-ink-4">上一周期没有数据</span>;
   const diff = (current - previous) * 100;
@@ -160,7 +153,8 @@ export default function Traffic({ loaderData }: { loaderData: Data }) {
   const [sp] = useSearchParams();
   const navigate = useNavigate();
   const { tab, range, date, today, status, pages, sources, audience, browsers, api } = loaderData;
-  const live = useLive(loaderData.overview, range);
+  const live = loaderData.overview;
+  useLive(tab === "overview" || tab === "api" || tab === "browsers" || date === today);
   const go = (changes: Record<string, string | null>) => {
     const next = new URLSearchParams(sp);
     for (const [key, value] of Object.entries(changes)) {
@@ -232,7 +226,7 @@ export default function Traffic({ loaderData }: { loaderData: Data }) {
           <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
             <RankList title={`近 ${range} 天读得最多的页面`} rows={live.top} note="读者数按天相加，同一个人跨天算两位。" href={(row) => row.key} />
             <RankList title={`近 ${range} 天的访问从哪里来`} rows={live.sources} metric="sessions" total={live.sources.reduce((n, g) => n + g.sessions, 0)} note="每次访问算在它第一页的来源上。" />
-            <RankList title={`近 ${range} 天的站内搜索`} rows={live.search} note="读者在本站搜了什么。" />
+            <RankList title={`近 ${range} 天的站内搜索`} rows={live.search} note="按搜索次数排名，每天不足 3 位读者的词并入「其他」。" />
           </div>
           <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
             <div className="lg:col-span-2">
@@ -240,30 +234,30 @@ export default function Traffic({ loaderData }: { loaderData: Data }) {
                 <ChinaMap rows={live.places.regions} />
               </Card>
             </div>
-            <RankList title={`近 ${range} 天的读者在哪些省份`} rows={live.places.regions} metric="uv" total={live.places.regions.reduce((n, r) => n + r.uv, 0)} show={8}
-              note="按读者网络地址的归属地算。读者数按天相加，同一个人跨天算两位。" />
+            <RankList title={`近 ${range} 天的读者在哪些省份`} rows={live.places.regions} metric="uv" total={live.places.totals.regions} show={8}
+              note="按网络归属地统计，分母含境外和未知。读者数按天相加，跨天不去重。" />
           </div>
           <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <RankList title={`近 ${range} 天的读者在哪些城市`} rows={live.places.cities} metric="uv" total={live.places.cities.reduce((n, r) => n + r.uv, 0)} show={8} note="查不到城市的读者记为未知。" />
-            <RankList title={`近 ${range} 天的运营商与云`} rows={live.places.networks} metric="uv" total={live.places.networks.reduce((n, r) => n + r.uv, 0)} show={8} note="来自云厂商的“读者”，多半是机房里的程序。" />
+            <RankList title={`近 ${range} 天的读者在哪些城市`} rows={live.places.cities} metric="uv" total={live.places.totals.cities} show={8} note="查不到城市的读者记为未知。" />
+            <RankList title={`近 ${range} 天的运营商与云`} rows={live.places.networks} metric="uv" total={live.places.totals.networks} show={8} note="来自云厂商的“读者”，多半是机房里的程序。" />
           </div>
           <div className="mt-3"><StatusCard status={status} /></div>
         </>
-      ) : live && tab === "pages" && pages ? (
+      ) : tab === "pages" && pages ? (
         <>
-          <DayPicker date={date} today={today} first={live.firstDay} go={go} />
+          <DayPicker date={date} today={today} first={status.firstDay} go={go} />
           <PagesPanel data={pages} onOpen={(path) => go({ page: path })} />
           <div className="mt-3"><StatusCard status={status} /></div>
         </>
-      ) : live && tab === "sources" && sources ? (
+      ) : tab === "sources" && sources ? (
         <>
-          <DayPicker date={date} today={today} first={live.firstDay} go={go} />
+          <DayPicker date={date} today={today} first={status.firstDay} go={go} />
           <SourcesPanel data={sources} />
           <div className="mt-3"><StatusCard status={status} /></div>
         </>
-      ) : live && tab === "audience" && audience ? (
+      ) : tab === "audience" && audience ? (
         <>
-          <DayPicker date={date} today={today} first={live.firstDay} go={go} />
+          <DayPicker date={date} today={today} first={status.firstDay} go={go} />
           <AudiencePanel data={audience} />
           <div className="mt-3"><StatusCard status={status} /></div>
         </>

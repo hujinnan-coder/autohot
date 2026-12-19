@@ -244,8 +244,8 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
       return res.end(`# ${pathname}`);
     }
     if (pathname.startsWith("/og/posters/")) {
-      res.setHeader("Content-Type", "image/svg+xml");
-      return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"/>');
+      res.setHeader("Content-Type", "image/png");
+      return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
     }
   });
   const browser = await chromium.launch({ channel: "chromium" });
@@ -284,9 +284,14 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
       await share.click();
       await page.getByRole("menuitem", { name: "生成分享海报" }).click();
       const dialog = page.getByRole("dialog", { name: "分享海报" });
-      await expect(dialog.getByRole("link", { name: "保存图片" })).toHaveAttribute("href", `/og/posters/${poster}.png`);
+      const preview = dialog.getByRole("img");
+      await expect(preview).toHaveAttribute("src", /^blob:/);
+      const url = (await preview.getAttribute("src"))!;
+      await expect(dialog.getByRole("link", { name: "保存图片" })).toHaveAttribute("href", url);
+      assert.equal(await page.evaluate(path => performance.getEntriesByName(location.origin + path).length, `/og/posters/${poster}.png`), 1);
       await dialog.getByRole("button", { name: "关闭" }).click();
       await expect(dialog).toHaveCount(0);
+      await expect.poll(() => page.evaluate(url => fetch(url).then(() => false, () => true), url)).toBe(true);
       await expect(share).toBeFocused();
       await page.setViewportSize({ width: 375, height: 812 });
       await expect(page.locator("header").getByRole("button", { name: "分享", exact: true })).toHaveText("分享", { useInnerText: true });
@@ -296,15 +301,33 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
     await share.click();
     const sheet = page.getByRole("dialog", { name: "分享", exact: true });
     await expect(sheet.getByRole("link", { name: "导出 Markdown" })).toHaveAttribute("href", "/api/site/reports/daily/2026-10-03/markdown");
+    await page.route("**/og/posters/daily/2026-10-03.png", route => route.abort(), { times: 1 });
+    await page.evaluate(() => {
+      let attempt = 0;
+      Object.defineProperties(navigator, {
+        canShare: { value: (data: ShareData) => data.files?.[0]?.type === "image/png" },
+        share: { value: async () => { throw new DOMException("test", ++attempt === 1 ? "NotAllowedError" : "AbortError"); } },
+      });
+    });
     await sheet.getByRole("button", { name: "生成分享海报" }).click();
+    const panel = page.getByRole("dialog", { name: "分享海报" });
+    await expect(panel.getByRole("alert")).toContainText("海报生成失败");
+    await panel.getByRole("button", { name: "重试" }).click();
+    const send = panel.getByRole("button", { name: "分享", exact: true });
+    await send.click();
+    await expect(panel.getByRole("status")).toContainText("没有分享权限");
+    await send.click();
+    await expect(panel.getByRole("status")).toContainText("长按保存或分享");
     const view = page.getByRole("button", { name: "全屏查看海报" });
+    await expect(view.getByRole("img")).toHaveAttribute("src", /^blob:/);
+    const imageUrl = (await view.getByRole("img").getAttribute("src"))!;
     await view.click();
     const image = page.getByRole("dialog", { name: "图片", exact: true });
-    await expect(image.getByRole("img")).toHaveAttribute("src", "/og/posters/daily/2026-10-03.png");
+    await expect(image.getByRole("img")).toHaveAttribute("src", imageUrl);
     await page.keyboard.press("Escape");
     await expect(image).toHaveCount(0);
     await expect(view).toBeFocused();
-    await expect(page.getByRole("link", { name: "保存图片" })).toHaveAttribute("href", "/og/posters/daily/2026-10-03.png");
+    await expect(page.getByRole("link", { name: "保存图片" })).toHaveAttribute("href", imageUrl);
   } finally {
     await browser.close();
     await web?.stop();
@@ -315,8 +338,8 @@ test("copied briefs use the displayed ranking or issue, skipping duplicates and 
   const daily = ["2026-10-04", "2026-10-03"].map((key, i) => ({ key, issueNumber: 2 - i, title: key }));
   const api = fakeApi(({ pathname }, res) => {
     if (pathname.startsWith("/og/posters/daily/")) {
-      res.setHeader("Content-Type", "image/svg+xml");
-      return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"/>');
+      res.setHeader("Content-Type", "image/png");
+      return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
     }
     if (pathname === "/api/site/hot") return {
       computedAt: FIXTURE_AT, windowHours: 48,
@@ -331,12 +354,12 @@ test("copied briefs use the displayed ranking or issue, skipping duplicates and 
     if (navigation) return { items: kind === "daily" ? daily : [{ key, issueNumber: 1, title: key }] };
     const cite = (itemId: string, title: string, available = true) => ({ itemId, title, available, sourceName: "测试", sourceUrl: "https://example.org/" });
     const lead = cite("lead", "头条原题");
-    const highlight = cite("highlight", "新车上市");
+    const highlight = { ...cite("highlight", "新车上市"), summary: "小米汽车公布全新车型。" };
     const gone = cite("gone", "已撤稿件", false);
     return {
       kind, key, issueNumber: 1, generatedAt: FIXTURE_AT, leadItemId: "lead", lead: { title: `${key} 头条`, leadParagraph: "" },
       highlights: [lead, gone, highlight], sections: [{ label: "要闻", items: [lead, gone, highlight, cite("third", "新工厂投产")] }],
-      flashes: [], metrics: {}, readingMinutes: 1, mentions: [],
+      flashes: [], metrics: {}, readingMinutes: 1, mentions: [{ href: "/topics/xiaomi", names: ["小米汽车"] }],
     };
   });
   const browser = await chromium.launch({ channel: "chromium" });
@@ -358,12 +381,17 @@ test("copied briefs use the displayed ranking or issue, skipping duplicates and 
     await page.setViewportSize({ width: 375, height: 812 });
     for (const path of ["/daily/2026-10-03", "/weekly/2026-W40", "/monthly/2026-10"]) {
       if (path.startsWith("/daily")) {
+        await page.evaluate(() => localStorage.setItem("autohot-following-topics", JSON.stringify(["xiaomi"])));
         await visit(page, web.origin + "/daily/2026-10-04");
+        await page.getByText("我的关注 · 本期提及 1 条").click();
+        await expect(page.locator('details a[href="#r-highlight"]')).toHaveText("新车上市");
+        await expect(page.locator('details a[href="#r-gone"]')).toHaveCount(0);
         await page.getByRole("navigation", { name: "最近的日报" }).getByRole("link").last().click();
         await page.waitForURL("**" + path);
         await page.getByRole("button", { name: "早报长图" }).click();
         const poster = page.getByRole("dialog", { name: "分享海报" });
-        await expect(poster.getByRole("img")).toHaveAttribute("src", "/og/posters/daily/2026-10-03.png");
+        await expect(poster.getByRole("img")).toHaveAttribute("src", /^blob:/);
+        assert.equal(await page.evaluate(() => performance.getEntriesByName(location.origin + "/og/posters/daily/2026-10-03.png").length), 1);
         await poster.getByRole("button", { name: "关闭", exact: true }).click();
         await expect(poster).toHaveCount(0);
       } else {
@@ -418,6 +446,52 @@ test("the mobile hot board switches between the same snapshot's heat, comparable
     await tabs.getByRole("link", { name: /热度榜/ }).click();
     await expect(stories).toHaveCount(5);
     assert.equal(reads, 1);
+  } finally {
+    await browser.close();
+    await web?.stop();
+  }
+});
+
+for (const engine of ["chromium", "webkit"] as const) test(`story paging and local reading changes in ${engine}`, async () => {
+  const report = (i: number) => ({
+    id: `report-${i}`, title: `测试报道第 ${i} 篇`, summary: "两家车企宣布合作。", source: { name: "本地资料", firstParty: false },
+    publishedAt: FIXTURE_AT, selected: true,
+  });
+  let latest = FIXTURE_AT;
+  const api = fakeApi(url => {
+    if (url.pathname !== "/api/site/stories/reading") return;
+    const page = Number(url.searchParams.get("page") ?? 1);
+    return {
+      publicId: "reading", title: "汽车行业测试事件", status: "settled", reportCount: 32, selectedReportCount: 32,
+      sourceCount: 1, firstReportAt: FIXTURE_AT, latestAt: latest, latest: "车企宣布合作", latestReport: { id: "report-1" },
+      whyHot: { rank: null, participants48h: 0 }, heat: [], related: [], topics: [], mentions: [], officialReports: [],
+      developments: [{ factId: "one", title: "合作进展", firstReportAt: FIXTURE_AT, firstSeenAt: FIXTURE_AT,
+        latestSeenAt: latest, firstReportId: "report-1", track: "first", reportCount: 32, representative: report(1), chain: [] }],
+      timeline: Array.from({ length: 16 }, (_, i) => report((page - 1) * 16 + i + 1)),
+      timelinePage: { order: url.searchParams.get("order") ?? "desc", filter: "all", page, pageCount: 2, total: 32 },
+    };
+  });
+  const browser = engine === "chromium" ? await chromium.launch({ channel: "chromium" }) : await webkit.launch();
+  let web: WebServer | undefined;
+  try {
+    web = await startWebServer(api);
+    const page = await browser.newPage({ viewport: { width: engine === "webkit" ? 375 : 1366, height: 812 } });
+    const link = web.origin + "/story/reading";
+    await visit(page, link);
+    const next = page.getByRole("link", { name: "下一页", exact: true });
+    await next.focus();
+    await next.press("Enter");
+    await expect(page.getByRole("heading", { name: "报道时间线" })).toBeFocused();
+    await expect(page.getByRole("link", { name: "测试报道第 17 篇" })).toBeInViewport();
+    await page.goBack();
+    await expect(next).toBeInViewport();
+    latest = new Date().toISOString();
+    await visit(page, link + "?order=asc");
+    await expect(page.getByText("新增进展", { exact: true })).toBeVisible();
+    await page.getByText("关于上次阅读提示").click();
+    await page.getByRole("button", { name: "清除事件阅读记录" }).click();
+    await expect(page.getByText("已清除本浏览器的事件阅读记录")).toBeVisible();
+    await expect(page.getByText("新增进展", { exact: true })).toHaveCount(0);
   } finally {
     await browser.close();
     await web?.stop();

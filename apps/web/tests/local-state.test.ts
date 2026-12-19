@@ -144,3 +144,22 @@ test("font choices survive version-1 backups and denied writes without touching 
   assert.equal(state.getFontPreference(), null);
   setDenied(false);
 });
+
+test("event visits keep only the prior reading time and clear independently of bookmarks", async () => {
+  const { state, values, setDenied } = await reader();
+  assert.deepEqual(state.visitStory("event-a", 100), { previous: null, saved: true });
+  assert.equal(state.visitStory("event-b", 200).previous, null);
+  assert.equal(state.visitStory("event-a", 300).previous, 100);
+  assert.equal(state.visitStory("event-a", 350, 250).previous, 300, "an older cached page cannot rewind progress");
+  assert.equal(state.visitStory("event-b", 360, 280).previous, 200);
+  assert.equal(state.visitStory("event-b", 370, 310).previous, 280, "unseen developments remain new even after a cache hit");
+  setDenied(true);
+  assert.deepEqual(state.visitStory("event-a", 400), { previous: 300, saved: false });
+  assert.equal(state.clearStoryVisits(), false);
+  setDenied(false);
+  assert.equal(state.clearStoryVisits(), true);
+  assert.ok(values.has(state.KEYS.starred));
+  assert.equal(state.visitStory("event-a", 500).previous, null);
+  values.set(state.KEYS.storyVisits, '[null, [1], ["event-a", "bad"]]');
+  assert.equal(state.visitStory("event-a", 600).previous, null);
+});

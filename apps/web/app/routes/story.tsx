@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { IntentLink } from "../components/ui/IntentLink";
-import { Link, useLoaderData, useLocation, useNavigate, useNavigation } from "react-router";
+import { Link, useLoaderData, useLocation, useNavigate, useNavigation, useNavigationType } from "react-router";
 import type { Route } from "./+types/story";
 import { STORY_INDEX_MIN_REPORTS, type StoryDetail, type StoryReportView, type StoryTimelineFilter, type StoryTimelineOrder, type StoryTimelineView } from "@aihot/contracts/site";
 import { SITE } from "@aihot/site";
@@ -10,6 +10,7 @@ import { MentionText } from "../components/ui/MentionText";
 import { cachedPage, loadOr404 } from "../lib/api.server";
 import { loadReaderPreview } from "../lib/reader-preview.server";
 import { ReaderPreview } from "../components/ReaderPreview";
+import { clearStoryVisits, visitStory } from "../lib/local-state";
 import { pageReuse } from "../lib/page-reuse";
 import { breadcrumbLd, pageMeta, storyLd, titled } from "../lib/seo";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
@@ -84,12 +85,13 @@ const STATUS = {
 } as const;
 
 // What the report a development is shown by stands for; how the news reached the reader so far.
-const TRACK_LABEL = { party: "当事方确认", fullest: "信源更全", authority: "权威报道", first: "首发" } as const;
+const TRACK_LABEL = { party: "当事方确认", fullest: "信源更全", authority: "权威报道", first: "最早报道", representative: "代表报道" } as const;
 const TRACK_TITLE = {
   party: "当事方发布或确认",
   fullest: "掌握了此前报道没有的信源",
   authority: "来自权威媒体",
-  first: "最早报出这件事",
+  first: "已收录报道中发布时间最早",
+  representative: "本进展当前的代表报道",
 } as const;
 
 // Section anchors keep the old page's ids so shared links still land in the right place.
@@ -103,7 +105,7 @@ function Panel({ id, title, sub, right, children, className = "" }: { id?: strin
     <section id={id} className={`card scroll-mt-[calc(var(--bar-h)+64px)] p-5 lg:p-6 ${className}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-[17px] font-[650] leading-[1.5] text-ink">{title}</h2>
+          <h2 tabIndex={id === SECTIONS.reports ? -1 : undefined} className="text-[17px] font-[650] leading-[1.5] text-ink">{title}</h2>
           {sub && <p className="mt-0.5 text-[12.5px] text-ink-4">{sub}</p>}
         </div>
         {right && <div className="shrink-0 text-[11.5px] text-ink-4">{right}</div>}
@@ -138,16 +140,19 @@ function TimelineRow({ r }: { r: StoryReportView }) {
   return (
     <li className="grid gap-x-3 border-b border-line-soft py-4 last:border-b-0 lg:grid-cols-[48px_minmax(0,1fr)]">
       <time dateTime={r.publishedAt} className="mono text-[12px] leading-[20px] text-ink-4">
-        {beijingTime(r.publishedAt)}
+        {r.undated ? "收录 " : ""}{beijingTime(r.publishedAt)}
       </time>
       <div className="min-w-0">
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[12px] leading-[20px] text-ink-4 lg:mt-0">
           <span className="min-w-0 truncate">{r.source.name}</span>
           {r.selected && <SelectedBadge />}
+          {r.source.firstParty && <Badge tone="selected">官方来源</Badge>}
+          {r.evidence && <Badge tone="neutral">{r.evidence === "restatement" ? "转述" : "补充信源"}</Badge>}
         </div>
         <IntentLink viewTransition to={`/items/${r.id}`} className="mt-1 block text-[16px] font-[650] leading-[1.6] text-ink transition-colors hover:text-accent lg:text-[15.5px]">
           {r.title}
         </IntentLink>
+        {r.corrections?.map(c => <p key={c.at} className="mt-1 text-[13px] text-ink-2"><strong>事实更正</strong> · <time dateTime={c.at}>{monthDayTime(c.at)}</time> · {c.note}</p>)}
         {r.summary && (
           <>
             <p ref={ref} className={`mt-1 text-[14px] leading-[1.75] text-ink-3 ${open ? "" : "line-clamp-2"}`}>
@@ -168,7 +173,7 @@ function TimelineRow({ r }: { r: StoryReportView }) {
 export default function StoryPage() {
   const loaded = useLoaderData<typeof loader>();
   if ("readerPreview" in loaded) return <ReaderPreview preview={loaded.readerPreview} returnTo={loaded.returnTo} />;
-  return <StoryView story={loaded.story} />;
+  return <StoryView key={loaded.story.publicId} story={loaded.story} />;
 }
 
 function StoryView({ story }: { story: StoryDetail }) {
@@ -180,6 +185,31 @@ function StoryView({ story }: { story: StoryDetail }) {
   const changeView = (next: StoryTimelineView) => navigate({ search: timelineSearch({ ...next, page: 1 }) }, { preventScrollReset: true });
   const { timelinePage } = story;
   const { page, pageCount, total } = timelinePage;
+  const action = useNavigationType();
+  useIsoLayoutEffect(() => {
+    // POP keeps the browser's saved position. Only an explicit page change moves the reader.
+    if (action !== "PUSH" || !location.state?.focusTimeline) return;
+    const frame = requestAnimationFrame(() => {
+      const section = document.getElementById(SECTIONS.reports);
+      section?.querySelector("h2")?.focus({ preventScroll: true });
+      section?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [action, location.key, location.state]);
+  const visited = useRef(false);
+  const [visit, setVisit] = useState<ReturnType<typeof visitStory> | null>(null);
+  const [clearStatus, setClearStatus] = useState("");
+  useEffect(() => {
+    if (visited.current) return;
+    visited.current = true;
+    const newest = story.developments.reduce((at, d) => Math.max(at, Date.parse(d.firstSeenAt) || 0, Date.parse(d.latestSeenAt) || 0), 0);
+    const now = Date.now();
+    setVisit(visitStory(story.publicId, now, newest || now));
+  }, [story.publicId, story.developments]);
+  const previous = visit?.previous;
+  const changed = (d: StoryDetail["developments"][number]) => !previous ? null
+    : Date.parse(d.firstSeenAt) > previous ? "新增事实" : Date.parse(d.latestSeenAt) > previous ? "新增进展" : null;
+  const updates = story.developments.filter(changed).length;
   const status = STATUS[story.status];
   // A settled story nobody watched (history pages) has no heat to explain or chart.
   const observed = story.status !== "settled" || story.heat.length > 0 || story.whyHot.participants48h > 0 || story.whyHot.rank !== null;
@@ -189,6 +219,9 @@ function StoryView({ story }: { story: StoryDetail }) {
   const developments = useMemo(() => [...story.developments].sort((a, b) =>
     order === "desc" ? Date.parse(b.firstReportAt) - Date.parse(a.firstReportAt) : Date.parse(a.firstReportAt) - Date.parse(b.firstReportAt)
   ), [story.developments, order]);
+  const opening = story.developments.at(-1);
+  const openingReport = opening?.representative.id === opening?.firstReportId
+    ? opening?.representative : opening?.chain.find(r => r.id === opening.firstReportId);
   const newest = story.latestReport;
   const overview = story.digest
     ? { label: "AI 综述", text: story.digest, note: story.digestUpdatedAt ? `AI 根据报道生成 · ${relativeTime(story.digestUpdatedAt)}更新` : "AI 根据报道生成" }
@@ -236,7 +269,7 @@ function StoryView({ story }: { story: StoryDetail }) {
               <b className="num font-semibold text-ink">
                 <time dateTime={story.firstReportAt}>{monthDay(beijingDate(story.firstReportAt))}</time>
               </b>
-              首报
+              {openingReport?.undated ? "最早收录" : "首报"}
             </span>
           )}
           {story.latestAt && (
@@ -267,6 +300,7 @@ function StoryView({ story }: { story: StoryDetail }) {
         {/* Below side (phones and narrow desktops) the main column dissolves so the rail's cards can sit between its sections. */}
         <div className="contents side:flex side:min-w-0 side:flex-col side:gap-6">
           <Panel id={SECTIONS.overview} title="先了解这件事" right={overview?.label} className="order-1">
+            {updates > 0 && <p role="status" className="mb-3 text-[14px] font-medium text-accent">上次阅读后，有 {updates} 项事实或进展更新。</p>}
             {overview ? (
               <>
                 <p className="max-w-[660px] whitespace-pre-line text-[15px] leading-[1.85] text-ink-2"><MentionText runs={overviewRuns} /></p>
@@ -295,34 +329,53 @@ function StoryView({ story }: { story: StoryDetail }) {
                 )}
               </div>
             )}
+            <details className="mt-3 text-[12px] text-ink-3">
+              <summary className="cursor-pointer">关于上次阅读提示</summary>
+              <p className="mt-1">仅在此浏览器保存最近 100 个事件的编号、阅读时间和已显示的进展时间。清除后，再次访问会重新记录。</p>
+              {visit && !visit.saved && <p>未能保存本次阅读时间。</p>}
+              <button type="button" className="mt-1 min-h-9 text-accent" onClick={() => {
+                if (clearStoryVisits()) {
+                  setVisit(null);
+                  setClearStatus("已清除本浏览器的事件阅读记录");
+                } else setClearStatus("清除失败，请检查浏览器的存储权限");
+              }}>清除事件阅读记录</button>
+              <span role="status">{clearStatus}</span>
+            </details>
           </Panel>
 
-          {(story.developments.length > 1 || story.developments.some((d) => d.chain.length > 0)) && (
+          {(story.developments.length > 1 || story.reportCount > 1 || updates > 0) && (
             <Panel title="事件进展" sub={`${story.developments.length} 个进展`} className="order-3" right={
               <Select value={order} onChange={(e) => changeView({ ...view, order: e.target.value as StoryTimelineOrder })} aria-label="事件进展排序">
                 <option value="desc">最新在前</option>
                 <option value="asc">最早在前</option>
               </Select>
             }>
+              <p className="mb-3 text-[12px] leading-relaxed text-ink-3">来源对照按已收录的报道整理。仅在有依据时标注补充信源或转述，其余来源见时间线。</p>
               <ol className="relative space-y-4 pl-5 before:absolute before:bottom-2 before:left-[3px] before:top-2 before:w-px before:bg-line">
                 {developments.map((d) => (
                   <li key={d.factId} className="relative">
                     <span className={`absolute -left-5 top-[7px] size-[7px] rounded-full ring-4 ring-surface ${d.factId === story.developments[0]?.factId ? "bg-accent" : "bg-line-strong"}`} aria-hidden="true" />
                     <div className="num flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-4">
-                      <span>{monthDayTime(d.firstReportAt)} · {d.reportCount} 篇报道</span>
+                      {changed(d) && <Badge tone="accent">{changed(d)}</Badge>}
+                      <span>{d.reportCount} 篇报道</span>
                       <Badge tone={d.track === "party" ? "selected" : d.track === "fullest" ? "accent" : "neutral"} title={TRACK_TITLE[d.track]}>{TRACK_LABEL[d.track]}</Badge>
                     </div>
                     <Link viewTransition to={`/items/${d.representative.id}`} className="mt-0.5 block text-[15px] font-semibold leading-snug text-ink transition-colors hover:text-accent">
                       {d.title}
                     </Link>
                     <div className="mt-0.5 truncate text-[12.5px] text-ink-4">
-                      {d.representative.source.name}：{d.representative.title}
+                      {d.representative.source.firstParty ? "官方来源 · " : ""}
+                      {d.representative.id === d.firstReportId && !d.representative.undated && d.track !== "first" ? "最早报道 · " : ""}
+                      {d.representative.undated ? "收录于 " : ""}{monthDayTime(d.representative.publishedAt)} · {d.representative.source.name} · {d.representative.title}
                     </div>
                     {d.chain.length > 0 && (
-                      <ol className="mt-1.5 space-y-1 border-l border-line-soft pl-2.5" aria-label="此前的报道">
+                      <ol className="mt-1.5 space-y-1 border-l border-line-soft pl-2.5" aria-label="来源对照">
                         {d.chain.map((earlier) => (
                           <li key={earlier.id} className="flex items-baseline gap-1.5 text-[12px] text-ink-4">
-                            <span className="shrink-0">{monthDayTime(earlier.publishedAt)}</span>
+                            <span className="shrink-0">
+                              {earlier.id === d.firstReportId ? earlier.undated ? "最早收录" : "最早报道" : earlier.source.firstParty ? "官方来源" : "重要补充"}
+                              {" · "}{earlier.undated && earlier.id !== d.firstReportId ? "收录于 " : ""}{monthDayTime(earlier.publishedAt)}
+                            </span>
                             <Link viewTransition to={`/items/${earlier.id}`} className="truncate transition-colors hover:text-accent">
                               {earlier.source.name}：{earlier.title}
                             </Link>
@@ -376,7 +429,7 @@ function StoryView({ story }: { story: StoryDetail }) {
             {pageCount > 1 && (
               <nav aria-label="报道翻页" className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 pt-3 text-[12px] text-ink-4">
                 {page > 1 && (
-                  <Link to={{ search: timelineSearch({ ...timelinePage, page: page - 1 }) }} preventScrollReset className="col-start-1 row-start-1 justify-self-start hover:text-accent">
+                  <Link to={{ search: timelineSearch({ ...timelinePage, page: page - 1 }) }} state={{ focusTimeline: true }} preventScrollReset className="col-start-1 row-start-1 justify-self-start hover:text-accent">
                     上一页
                   </Link>
                 )}
@@ -384,7 +437,7 @@ function StoryView({ story }: { story: StoryDetail }) {
                   第 {page} / {pageCount} 页 · 共 {total} 篇{timelinePage.filter === "selected" ? "精选报道" : "报道"}
                 </span>
                 {page < pageCount && (
-                  <Link to={{ search: timelineSearch({ ...timelinePage, page: page + 1 }) }} preventScrollReset className="col-start-3 row-start-1 justify-self-end hover:text-accent">
+                  <Link to={{ search: timelineSearch({ ...timelinePage, page: page + 1 }) }} state={{ focusTimeline: true }} preventScrollReset className="col-start-3 row-start-1 justify-self-end hover:text-accent">
                     下一页
                   </Link>
                 )}
@@ -451,7 +504,7 @@ function StoryView({ story }: { story: StoryDetail }) {
             <dl className="space-y-2 text-[12.5px]">
               {story.firstReportAt && (
                 <div className="flex justify-between gap-3">
-                  <dt className="text-ink-4">最早报道</dt>
+                  <dt className="text-ink-4">{openingReport?.undated ? "最早收录" : "最早报道"}</dt>
                   <dd className="num text-ink-2">
                     <time dateTime={story.firstReportAt}>{monthDayTime(story.firstReportAt)}</time>
                   </dd>

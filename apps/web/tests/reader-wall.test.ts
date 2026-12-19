@@ -20,6 +20,7 @@ function fixture(wall: boolean) {
     const cookie = headers.get("cookie");
     const token = headers.get("x-reader-internal");
     calls.push({ path, cookie, token });
+    if (path === "/api/admin/me") return cookie === "aihot_admin=fixture" ? Response.json({ name: "测试管理员" }) : Response.json({}, { status: 401 });
     if (path === "/api/reader/session") return Response.json({
       loggedIn: cookie === ACTIVE || cookie === PENDING,
       status: cookie === ACTIVE ? "active" : cookie === PENDING ? "pending" : null,
@@ -90,6 +91,9 @@ async function checkOpenWall(read: ReadPage, calls: ReturnType<typeof fixture>["
   const alias = await read("/all/");
   assert.equal(alias.status, 302);
   assert.equal(alias.headers.get("Location"), "/login?return=%2Fall%2F");
+  const tools = await read("/tools");
+  assert.equal(tools.headers.get("Location"), "/login?return=%2Ftools");
+  privatePage(tools);
   const data = await read("/_.data?_routes=root");
   assert.match(await data.text(), /\/login\?return=%2F/);
   privatePage(data);
@@ -129,9 +133,24 @@ async function checkOpenWall(read: ReadPage, calls: ReturnType<typeof fixture>["
   const signedInHtml = await signedIn.text();
   assert.match(signedInHtml, /正文机密标记/);
   assert.ok(!signedInHtml.includes(INTERNAL));
-  assert.match(await (await read("/more", ACTIVE)).text(), /href="\/account"[^>]*>.*?账户/);
+  const hubHtml = await (await read("/more", ACTIVE)).text();
+  assert.match(hubHtml, /href="\/account"[^>]*>.*?账户/);
+  assert.match(hubHtml, /href="\/more"[^>]*>.*?我的/);
   const activeSessionCalls = calls.filter(call => call.path === "/api/reader/session").slice(beforeActive);
-  assert.deepEqual(activeSessionCalls, [{ path: "/api/reader/session", cookie: ACTIVE, token: INTERNAL }]);
+  assert.deepEqual(activeSessionCalls, Array.from({ length: 2 }, () => ({ path: "/api/reader/session", cookie: ACTIVE, token: INTERNAL })),
+    "the account hub independently checks the active session");
+  for (const cookie of [undefined, ACTIVE, PENDING, STALE]) {
+    const guide = await read("/agent?tab=mcp", cookie);
+    assert.equal(guide.status, 302);
+    assert.equal(guide.headers.get("location"), "/api/auth/login?return=%2Fagent%3Ftab%3Dmcp");
+  }
+  for (const path of ["/agent", "/more"]) {
+    const admin = await read(path, "aihot_admin=fixture");
+    assert.equal(admin.status, 200, path);
+    privatePage(admin);
+  }
+  assert.equal((await read("/more", PENDING)).headers.get("location"), "/account/pending");
+  assert.match((await read("/more", STALE)).headers.get("location")!, /^\/login\?return=%2Fmore&expired=1$/);
   assert.equal(calls.find(call => call.path === "/api/site/items/a")?.token, INTERNAL);
 
   const pending = await read("/items/a", PENDING);
@@ -145,11 +164,13 @@ async function checkOpenWall(read: ReadPage, calls: ReturnType<typeof fixture>["
   assert.match(html, /即将开放/);
   assert.doesNotMatch(html, /子邀请码|主导航/);
 
+  const previousStale = calls.filter(call => call.path === "/api/reader/session" && call.cookie === STALE).length;
+  assert.equal(previousStale, 1, "the previous hub visit checked the expired cookie");
   for (let i = 0; i < 2; i++) {
     const expired = await read("/all", STALE);
     assert.equal(expired.headers.get("Location"), "/login?return=%2Fall&expired=1");
   }
-  assert.equal(calls.filter(call => call.path === "/api/reader/session" && call.cookie === STALE).length, 2);
+  assert.equal(calls.filter(call => call.path === "/api/reader/session" && call.cookie === STALE).length, previousStale + 2);
   assert.match(await (await read("/login?return=%2Fall&expired=1", STALE)).text(), /你有一阵没来了，为了账号安全，请重新登录。/);
 }
 

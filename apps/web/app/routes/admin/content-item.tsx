@@ -1,6 +1,7 @@
 import { SITE } from "@aihot/site";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { CATEGORY_KEYS, CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import type { Route } from "./+types/content-item";
 import type { AdminContentChain, AdminPresentationRefresh } from "@aihot/contracts/admin";
@@ -43,6 +44,7 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
   const [presentation, setPresentation] = useState<AdminPresentationRefresh | null>(null);
   const [visibility, setVisibility] = useState<string>(p?.visibility ?? "public");
   const [fields, setFields] = useState({ title: "", summary: "", reason: "", category: "", tags: "", scoreMode: "", score: "", selected: "", silent: "" });
+  const [publicCorrection, setPublicCorrection] = useState("");
   const [mergeInto, setMergeInto] = useState("");
   const version = c.override?.version ?? 0;
   const base = `/api/admin/content/${encodeURIComponent(a.id)}`;
@@ -50,6 +52,7 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
   const title = p?.title ?? a.title;
 
   const openOverride = () => {
+    setPublicCorrection("");
     const f = (c.override?.fields ?? {}) as Record<string, unknown>;
     setFields({
       title: String(f.title ?? ""),
@@ -160,7 +163,8 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
                         <div className="mt-2 flex flex-wrap gap-1.5 text-[11.5px]">
                           {an.receipts.map((r) => (
                             <span key={r.id} className="num rounded-mark bg-surface px-1.5 py-0.5 text-ink-3 ring-1 ring-line">
-                              回执 #{r.id} · {r.status} · {r.model ?? r.service}{r.cost !== null ? ` · ${money(r.cost)}` : ""}
+                              回执 #{r.id} · {r.status} · {r.model ?? r.service}{r.cost !== null ? ` · ${money(r.cost, r.currency ?? "CNY")}` : ""}
+                              {" · "}{r.bodiesPruned ? "正文已清理，重跑可能再次付费" : ["completed", "received"].includes(r.status) ? "相同请求可复用" : "当前不可复用"}
                             </span>
                           ))}
                         </div>
@@ -356,11 +360,22 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
             if (fields[k] === "true" || fields[k] === "false") next[k] = fields[k] === "true";
             else if (c.override?.fields[k] !== undefined) clear.push(k);
           }
-          return (await run("POST", `${base}/override`, { fields: next, clear, reason, version }, { label: "override", success: "修正已保存并重新发布" })) !== null;
+          return (await run<{ selected: boolean; visibility: string; gapAfter?: string }>("POST", `${base}/override`, { fields: next, clear, publicCorrection: publicCorrection.trim() || undefined, reason, version }, {
+            label: "override",
+            success: (result) => {
+              if (next.selected !== true) return "修正已保存";
+              if (result?.gapAfter) return `已保存，距前序报道（${beijingDate(result.gapAfter)} ${beijingTime(result.gapAfter)} 北京时间）已满 96 小时，未入选`;
+              if (result?.visibility !== "public") return "修正已保存，报道未公开";
+              return result.selected ? "已保存并入选精选" : "已保存，当前未满足精选条件";
+            },
+          })) !== null;
         }}
       >
         <Field label="标题"><Input value={fields.title} placeholder={p?.title ?? ""} onChange={(e) => setFields({ ...fields, title: e.target.value })} /></Field>
         <Field label="摘要"><Textarea rows={3} value={fields.summary} placeholder={p?.summary ?? ""} onChange={(e) => setFields({ ...fields, summary: e.target.value })} /></Field>
+        <Field label="重大事实更正说明（可选，保存后公开）">
+          <Textarea rows={2} maxLength={240} value={publicCorrection} placeholder="普通文案修改请留空。只写核实后的事实，勿填写身份、内部原因或已撤下的内容。" onChange={(e) => setPublicCorrection(e.target.value)} />
+        </Field>
         <Field label="推荐理由"><Textarea rows={2} value={fields.reason} placeholder={p?.reason ?? ""} onChange={(e) => setFields({ ...fields, reason: e.target.value })} /></Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="栏目">
@@ -381,7 +396,7 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
           <Field label="精选">
             <Select value={fields.selected} onChange={(e) => setFields({ ...fields, selected: e.target.value })}>
               <option value="">按模型</option>
-              <option value="true">强制入选</option>
+              <option value="true">申请恢复精选（受 96 小时限制）</option>
               <option value="false">强制不选</option>
             </Select>
           </Field>

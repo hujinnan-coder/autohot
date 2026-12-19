@@ -53,7 +53,7 @@ export function readFilters(params: URLSearchParams): TimelineFilters {
   const channel = params.get("channel") ?? "all";
   const category = params.get("category");
   return {
-    channel: isChannelKey(channel) ? channel : "all",
+    channel: isChannelKey(channel) && channel !== "firstParty" ? channel : "all",
     category: category && isCategoryKey(category) ? category : null,
     tag: params.get("tag")?.trim() || null,
   };

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { IntentLink } from "../components/ui/IntentLink";
-import { data, redirect, useLoaderData, useNavigate, useSearchParams } from "react-router";
+import { data, redirectDocument, type ShouldRevalidateFunction, useLoaderData, useNavigate, useSearchParams } from "react-router";
 import type { Route } from "./+types/agent";
 import { PUBLIC_INTERFACE_VERSION } from "@aihot/contracts/http-policy";
 import { ADMIN, SEO_TITLES, SITE } from "@aihot/site";
-import { apiGet, cachedPage } from "../lib/api.server";
+import { apiGet } from "../lib/api.server";
 import { adminSignedIn } from "../lib/admin.server";
-import { pageReuse } from "../lib/page-reuse";
+import { readerPageTarget } from "../lib/reader-wall";
 import { listPath, pageMeta, siteUrl } from "../lib/seo";
 import { IconArrowUpRight, IconChevronRight, IconCode, IconPlug, IconRss } from "../components/icons";
 import { Kicker } from "../components/ui/Kicker";
@@ -57,31 +57,35 @@ const BANNERS = AGENT_PARTS.flatMap((p) => (p.Banner ? [p.Banner] : []));
 /** The tag's value: a hook, called on every render. */
 const useTag = TAG?.useValue ?? (() => null);
 
-export async function loader({ request }: Route.LoaderArgs) {
+export async function loader({ request, context }: Route.LoaderArgs) {
   // The access guide is for signed-in admins (站长 2026-12-12): a site without admin settings has none, and a
   // signed-out visitor is sent to sign in and comes back here, as from the engine's own admin pages.
   if (!ADMIN) throw data({ message: "not_found" }, { status: 404 });
-  if (!(await adminSignedIn(request).catch(() => false))) {
+  if (!(await adminSignedIn(request, context).catch(() => false))) {
     const url = new URL(request.url);
-    throw redirect(`/api/auth/login?${new URLSearchParams({ return: url.pathname + url.search })}`, {
+    throw redirectDocument(`/api/auth/login?${new URLSearchParams({ return: readerPageTarget(url) })}`, {
       headers: { "Cache-Control": "no-store" },
     });
   }
   // Only whether the api answers, within three seconds.
   const healthy = await apiGet("/api/health", { signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]) }).then(() => true, () => false);
-  return cachedPage(300, {
+  return {
     healthy,
     // The examples show the configured public address, the same on the server and in the browser.
     base: siteUrl(),
-  });
+  };
 }
 
-/** The tabs read one result, kept under the address without `tab`. */
-export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>((url) => {
-  const params = new URLSearchParams(url.search);
-  params.delete("tab");
-  return url.pathname + (params.size ? `?${params}` : "");
-});
+// Only the mounted page can switch tabs locally. Leaving this route discards the result.
+export const shouldRevalidate: ShouldRevalidateFunction = ({ currentUrl, nextUrl, defaultShouldRevalidate, formMethod }) => {
+  if (formMethod || currentUrl.pathname !== nextUrl.pathname || currentUrl.search === nextUrl.search) return defaultShouldRevalidate;
+  const withoutTab = (url: URL) => {
+    const params = new URLSearchParams(url.search);
+    params.delete("tab");
+    return params.toString();
+  };
+  return withoutTab(currentUrl) !== withoutTab(nextUrl);
+};
 
 export function meta({ location }: Route.MetaArgs) {
   const tab = tabKey(new URLSearchParams(location.search).get('tab'));

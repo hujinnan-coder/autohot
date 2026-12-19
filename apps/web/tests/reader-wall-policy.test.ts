@@ -4,10 +4,10 @@ import { hasReaderCookie, readerPageAccess, readerPageTarget, readerReturn, read
 
 // Pure policy tests with synthetic paths and cookies. No service, environment or shared state.
 test("the page allowlist, admin boundary and single-entry previews are distinct", () => {
-  for (const path of ["/join", "/apply", "/register", "/LOGIN/", "/terms", "/privacy", "/admin/login", "/admin/readers"]) {
+  for (const path of ["/join", "/apply", "/register", "/LOGIN/", "/terms", "/privacy", "/admin/login", "/admin/readers", "/agent?tab=mcp"]) {
     assert.equal(readerPageAccess(path, null, false, "GET").redirect, undefined, path);
   }
-  for (const path of ["/", "/more", "/login-help", "/items/1/original", "/admin-lookalike", "/admin/../all"]) {
+  for (const path of ["/", "/more", "/login-help", "/items/1/original", "/admin-lookalike", "/agent/readers", "/admin/../all"]) {
     assert.equal(readerPageAccess(path, null, false, "GET").redirect, `/login?return=${encodeURIComponent(readerReturn(path))}`, path);
   }
   assert.equal(readerPageAccess("/items/a?via=share", null, false, "GET").share, "items");

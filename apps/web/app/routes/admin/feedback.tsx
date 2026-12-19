@@ -47,6 +47,7 @@ function FeedbackCard({ f }: { f: AdminFeedbackRow }) {
         )}
       </div>
       <p className="mt-2.5 whitespace-pre-wrap text-[14px] leading-relaxed text-ink">{f.content}</p>
+      {f.closed_at && <p className="mt-2 text-[12.5px] text-ink-3">{bj(f.closed_at, true)} 结案。站内邮箱和截图保留 30 天，正文及来源地址保留 180 天。飞书副本需另行处理。</p>}
       {f.screenshot === "local" && (
         <a href={`${base}/screenshot`} target="_blank" rel="noreferrer" className="mt-2 inline-block">
           <img src={`${base}/screenshot`} alt="反馈截图" loading="lazy" className="max-h-48 rounded-control ring-1 ring-line" />

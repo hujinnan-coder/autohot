@@ -2,7 +2,7 @@
 // button on phones), the phone bar of 精选 and 全部, and search.
 import { useEffect, useRef, useState } from "react";
 import { Form, Link, useNavigation, useSearchParams } from "react-router";
-import { CATEGORY_KEYS, CATEGORY_LABELS, type CategoryKey, type ChannelKey } from "@aihot/contracts/taxonomy";
+import { CHANNEL_LABELS, CATEGORY_KEYS, CATEGORY_LABELS, type CategoryKey, type ChannelKey } from "@aihot/contracts/taxonomy";
 import { SITE } from "@aihot/site";
 import { IconClose, IconFilter, IconSearch } from "../../components/icons";
 import { PillTabs } from "../../components/ui/Tabs";
@@ -34,14 +34,10 @@ function filterOptions(base: string, params: URLSearchParams, noneLabel: string)
   ];
 }
 
-function filterKey(category: CategoryKey | null, channel: ChannelKey): string {
-  return channel === "firstParty" ? "firstParty" : (category ?? "all");
-}
-
 /** Desktop: the filter as a row of tabs beside the search field. */
-export function CategoryTabs({ base, category, channel = "all", layoutId, className = "" }: { base: string; category: CategoryKey | null; channel?: ChannelKey; layoutId: string; className?: string }) {
+export function CategoryTabs({ base, category, layoutId, className = "" }: { base: string; category: CategoryKey | null; channel?: ChannelKey; layoutId: string; className?: string }) {
   const [params] = useSearchParams();
-  return <PillTabs items={filterOptions(base, params, "全部").map(o => ({ ...o, prefetchOnPress: true }))} active={filterKey(category, channel)} layoutId={layoutId} label="筛选" className={className} />;
+  return <PillTabs items={filterOptions(base, params, "全部").map(o => ({ ...o, prefetchOnPress: true }))} active={category ?? "all"} layoutId={layoutId} label="筛选" className={className} />;
 }
 
 /**
@@ -52,7 +48,7 @@ export function FeedBar({ base, category, channel }: { base: "/" | "/all"; categ
   const [params] = useSearchParams();
   const [sheet, setSheet] = useState(false);
   const scope = (to: string) => hrefWith(to, params, { q: null, tab: null, search: null });
-  const filtered = filterKey(category, channel) !== "all";
+  const filtered = !!category || channel !== "all";
   return (
     <>
       <PhoneBar
@@ -83,7 +79,7 @@ export function FeedBar({ base, category, channel }: { base: "/" | "/all"; categ
           </>
         }
       />
-      <FilterSheet open={sheet} onClose={() => setSheet(false)} base={base} active={filterKey(category, channel)} />
+      <FilterSheet open={sheet} onClose={() => setSheet(false)} base={base} active={category ?? "all"} />
     </>
   );
 }
@@ -119,12 +115,16 @@ function FilterSheet({ open, onClose, base, active }: { open: boolean; onClose: 
 export function ActiveFilters({ base, category, channel, tag }: { base: string; category: CategoryKey | null; channel: ChannelKey; tag: string | null }) {
   const [params] = useSearchParams();
   const label = category ? CATEGORY_LABELS[category] : null;
-  if (!label && !tag) return null;
+  const channelLabel = channel === "news" || channel === "x" ? CHANNEL_LABELS[channel] : null;
+  if (!label && !tag && !channelLabel) return null;
   const chip = "inline-flex min-h-11 max-w-full items-center gap-1 rounded-full bg-accent-soft pl-3 pr-2 text-[13px] font-medium text-accent transition-opacity active:opacity-60";
   return (
-    <div className="flex flex-wrap gap-2 pb-3 pt-1 lg:hidden">
+    <div className={`flex flex-wrap gap-2 pb-3 pt-1 ${channelLabel ? "" : "lg:hidden"}`}>
+      {channelLabel && <Link to={hrefWith(base, params, { channel: null })} className={chip} aria-label={`取消筛选：${channelLabel}`}>
+        只看{channelLabel}<IconClose size={14} strokeWidth={2} />
+      </Link>}
       {label && (
-        <Link to={hrefWith(base, params, { category: null, channel: null })} aria-label={`取消筛选：${label}`} className={chip}>
+        <Link to={hrefWith(base, params, { category: null })} aria-label={`取消筛选：${label}`} className={chip}>
           只看{label}
           <IconClose size={14} strokeWidth={2} />
         </Link>

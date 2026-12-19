@@ -6,7 +6,7 @@ const WALL_PATHS = {
   entryPages: ["/join", "/apply", "/register", "/login"],
   legalPages: ["/terms", "/privacy"],
   accountPages: ["/account", "/account/pending"],
-  admin: /^\/admin(?:\/|$)/,
+  admin: /^(?:\/admin(?:\/|$)|\/agent$)/,
   share: /^\/(items|story)\/[^/]+$/,
 };
 
@@ -45,6 +45,7 @@ export function readerLoginUrl(target: string, expired = false): string {
 
 export const hasReaderCookie = (cookie: string) => cookie.split(";").some(part => part.trimStart().startsWith(`${READER_COOKIE}=`));
 export const readerSessionKey = (cookie: string) => createHash("sha256").update(cookie).digest("hex");
+export const isReaderAccountHub = (target: string) => pagePath(target) === "/more";
 export const isReaderAdminPage = (target: string) => WALL_PATHS.admin.test(pagePath(target));
 
 export function readerPageAccess(target: string, status: ReaderStatus, expired: boolean, method: string): ReaderPageAccess {

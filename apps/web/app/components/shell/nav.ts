@@ -96,7 +96,7 @@ export function activeSidebarItem(items: readonly NavItem[], pathname: string): 
 }
 
 /**
- * The phone tab bar: 全部 lives beside 精选 as a switch, 热点 and 日报 are tabs, and "我的" at /more holds
+ * The phone tab bar: 全部 lives beside 精选 as a switch, 热点 and 日报 are tabs, and 更多 (我的 for signed-in readers) holds
  * 收藏, 外观, the tools and the site's own pages. Which tab a page sits under is declared by the page
  * itself (components/shell/screens.ts).
  */
@@ -122,20 +122,20 @@ const ENGINE_TABS: Tab[] = [
   { key: "featured", to: "/", label: "精选", icon: IconBolt },
   { key: "hot", to: "/hot", label: "热点", icon: IconFlame },
   { key: "daily", to: "/daily", label: "日报", icon: IconDoc, covers: ["/weekly", "/monthly"] },
-  { key: "me", to: "/more", label: "我的", icon: IconUser, changelog: true },
 ];
 
-/** The tab bar: the engine's, the modules' before 我的. */
-export function tabs(): Tab[] {
-  return [...ENGINE_TABS.slice(0, -1).filter((t) => inNav(t.to)), ...webModules().flatMap((m) => m.tabs ?? []), ENGINE_TABS.at(-1)!];
+/** The public tools and the owner's page occupy the same tab. */
+export function tabs(owner = false): Tab[] {
+  const last = owner ? { to: "/more", label: "我的", icon: IconUser } : { to: "/tools", label: "更多", icon: IconGrid };
+  return [...ENGINE_TABS.filter((t) => inNav(t.to)), ...webModules().flatMap((m) => m.tabs ?? []), { key: "me", ...last, changelog: true }];
 }
 
 /**
  * The rail that stands in for the sidebar on narrow desktops (unfolded foldables, tablets upright): the
  * tabs, with 全部 after 精选 since desktop pages have no 精选 | 全部 switch.
  */
-export function rail(): Tab[] {
-  const all = tabs();
+export function rail(owner = false): Tab[] {
+  const all = tabs(owner);
   if (!inNav("/all")) return all;
   const at = all.findIndex((t) => t.key === "featured") + 1;
   return [...all.slice(0, at), { key: "all", to: "/all", label: "全部", icon: IconList }, ...all.slice(at)];

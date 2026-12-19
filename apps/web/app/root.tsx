@@ -19,12 +19,13 @@ import { rememberPage, APPEARANCE_BOOT_SCRIPT, useAppearanceSync } from "./lib/l
 import { useNonce } from "./lib/csp";
 import { apiGet, READER_WALL_ENABLED } from "./lib/api.server";
 import { checkedReaderPage, readerWallMiddleware } from "./lib/reader-wall.server";
+import { navigationMiddleware, navigationSession } from "./lib/admin.server";
 import { useHydratedFlag } from "./lib/hydration";
 import { titled } from "./lib/seo";
 import { webModules } from "./site-modules";
 import { useScreen } from "./components/shell/screens";
 
-export const middleware = READER_WALL_ENABLED ? [readerWallMiddleware] : [];
+export const middleware = READER_WALL_ENABLED ? [readerWallMiddleware, navigationMiddleware] : [navigationMiddleware];
 
 export const links: Route.LinksFunction = () => [
   { rel: "icon", href: "/favicon.ico", sizes: "any" },
@@ -39,16 +40,18 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const release = process.env.AIHOT_RELEASE ?? null;
   const access = checkedReaderPage(context);
   const reader = READER_WALL_ENABLED ? { signedIn: !!access?.status, isolated: !!access?.isolated } : undefined;
-  if (reader?.isolated) return { changelogVersion: null, release, reader };
+  if (reader?.isolated) return { changelogVersion: null, release, reader, owner: false };
+  let meta: SiteMeta | { changelogVersion: null };
   try {
-    const meta = await apiGet<SiteMeta>("/api/site/meta", {
+    meta = await apiGet<SiteMeta>("/api/site/meta", {
       headers: Object.assign({}, ...webModules().map((m) => m.root?.documentHeaders?.(request) ?? {})),
       signal: request.signal,
     });
-    return { ...meta, release, ...(reader && { reader }) };
   } catch {
-    return { changelogVersion: null, release, ...(reader && { reader }) };
+    meta = { changelogVersion: null };
   }
+  const owner = !!reader?.signedIn || !!(await context.get(navigationSession));
+  return { ...meta, release, ...(reader && { reader }), owner };
 }
 
 // Even a navigation to a page without a loader must ask the server when the reader wall is on.
@@ -91,6 +94,7 @@ export function meta({ error }: Route.MetaArgs) {
 /** Sidebar, main column and phone tab bar around a page (or an error). */
 function SiteShell({ changelogVersion, children }: { changelogVersion: string | null; children: ReactNode }) {
   const navigation = useNavigation();
+  const owner = useRouteLoaderData<typeof loader>("root")?.owner ?? false;
   // The phone search and pull-to-refresh are client-side, mounted once the page is interactive.
   const [interactive, setInteractive] = useState(false);
   useEffect(() => setInteractive(true), []);
@@ -102,7 +106,7 @@ function SiteShell({ changelogVersion, children }: { changelogVersion: string | 
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-control focus:bg-surface focus:px-3 focus:py-2">
         跳到正文
       </a>
-      <Sidebar changelogVersion={changelogVersion} />
+      <Sidebar changelogVersion={changelogVersion} owner={owner} />
       {/* Phone shell (≤ 699px): each page's top bar (PhoneBar), one centred column, the tab bar below.
           Desktop: the page fills the main area up to the list width (--page-max-wide), centred beyond it. */}
       <main id="main" className="min-w-0 flex-1 pb-[calc(72px+env(safe-area-inset-bottom))] lg:px-5 lg:pb-[72px] lg:pt-6 wide:px-7">
@@ -111,7 +115,7 @@ function SiteShell({ changelogVersion, children }: { changelogVersion: string | 
           {children}
         </div>
       </main>
-      <TabBar changelogVersion={changelogVersion} />
+      <TabBar changelogVersion={changelogVersion} owner={owner} />
       {interactive && <SearchOverlay />}
       {interactive && <PullToRefresh />}
       <BackToTop />

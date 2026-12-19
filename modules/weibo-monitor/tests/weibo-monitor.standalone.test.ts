@@ -172,6 +172,14 @@ test("a repost without an original status link records a null origin mid", () =>
   assert.deepEqual(item.raw.weibo_repost, { comment: "奥利给", origin_mid: null });
 });
 
+test("a status citation identifies neither an original post nor a repost's origin", () => {
+  const citation = '技术解读<a href="/status/12">相关报道</a>';
+  const [item, repost] = parseTimeline(timelinePost("12-10 00:05", citation) +
+    timelinePost("12-10 00:06", "参考", `<div class="weibo-rp">${citation}</div>`), reposterPage).items;
+  assert.match(item.url, /\/u\/2152196377#/);
+  assert.equal(repost.raw.weibo_repost?.origin_mid, null);
+});
+
 test("a repost and its original from separate profiles have distinct ingest identities", () => {
   const [repost] = parseTimeline(timelinePost("12-10 00:05", "奥利给", original), reposterPage).items;
   const [originalPost] = parseTimeline(timelinePost("12-09 23:45",
@@ -201,13 +209,13 @@ test("matches a 60-character article prefix against a truncated Weibo post", () 
   assert.equal(matchMblog(articleText.slice(0, 60), [post]), post);
 });
 
-test("prefers the longer match and greedily assigns an available Weibo post only once", () => {
+test("a common opening alone cannot identify either post, even if one is longer", () => {
   const older = { mid: "5370288431696843", text: "新车试驾开放，首批门店已上线。" };
   const newer = { mid: "5370288431696844", text: "新车试驾开放，第二批门店名单明天公布。" };
   const available = [older, newer];
-  const first = matchMblog("新车试驾开放", available);
-  const second = matchMblog("新车试驾开放", available.filter(post => post.mid !== first?.mid));
-  assert.deepEqual([first, second], [newer, older]);
+  assert.equal(matchMblog("新车试驾开放", available), null);
+  assert.equal(matchMblog(older.text, available), older);
+  assert.equal(matchMblog(newer.text, available), newer);
 });
 
 test("uses the closest Weibo post date to break ties between equally long matches", () => {

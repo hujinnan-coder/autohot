@@ -18,7 +18,6 @@ import { isTrustedProxy, normalizeAddress, parseRange, parseTrustedProxies } fro
 
 /** A health probe's no-store describes the probe itself, not the page data. */
 const NO_UPSTREAM: Record<string, string> = {
-  "agent.tsx": "/api/health returns no-store; forwarding it would reduce the page's 300 seconds to zero",
 };
 const MINUTE_ROUTES = ["report-detail.tsx", "report-latest.tsx", "daily-archive.tsx", "story.tsx", "hot.tsx"];
 
@@ -259,7 +258,7 @@ httpTest("admin data and actions never become public cache entries", async () =>
 });
 
 httpTest("gray pages are private like the admin's, whatever their route asks for", async () => {
-  for (const pathname of ["/preview", "/preview/", "/preview/models", "/Preview/models", "/admin", "/admin/runs", "/admin/expiry"]) assert.equal(isPrivatePage(pathname), true, pathname);
+  for (const pathname of ["/preview", "/preview/", "/preview/models", "/Preview/models", "/admin", "/admin/runs", "/admin/expiry", "/agent", "/more/"]) assert.equal(isPrivatePage(pathname), true, pathname);
   for (const pathname of ["/", "/previews", "/all", "/items/preview", "/administer"]) assert.equal(isPrivatePage(pathname), false, pathname);
   for (const pathname of ["/preview/missing", "/preview/missing.data", "/preview/missing.data?_routes=root"]) {
     const res = await fetch(origin + pathname);

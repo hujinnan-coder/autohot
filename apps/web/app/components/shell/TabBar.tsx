@@ -17,14 +17,14 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
  * as the bar's back button does); on that screen it scrolls to the top, and at the top it reloads the
  * page's data. Articles bring their own toolbar instead.
  */
-export function TabBar({ changelogVersion }: { changelogVersion: string | null }) {
+export function TabBar({ changelogVersion, owner }: { changelogVersion: string | null; owner: boolean }) {
   const screen = useScreen();
   const { pathname, key } = useLocation();
   const revalidator = useRevalidator();
   const dot = useChangelogDot(changelogVersion);
   const last = useRef<TabKey | undefined>(undefined);
   const restored = useSyncExternalStore(subscribe, () => rememberedTab(key), serverTab);
-  const items = tabs();
+  const items = tabs(owner);
   const requested = screen.tab ?? restored ?? last.current ?? screen.home;
   const active = requested && !items.some((t) => t.key === requested) ? "featured" : requested;
   useIsoLayoutEffect(() => {

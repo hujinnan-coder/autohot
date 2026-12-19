@@ -5,6 +5,7 @@
 // Rules are hairlines in two weights: line-strong closes the masthead and underlines a page's heading
 // and the neighbours; line parts stories, columns and list rows. Nothing is set in solid ink. Stories
 // sit in rows of two whose rules run across the page, each story as tall as its neighbour.
+import { webModules } from "../../site-modules";
 import { IntentLink } from "../../components/ui/IntentLink";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -511,6 +512,7 @@ export function ReportPaper({ report, index, actions }: { report: ReportDetail; 
     <Linked.Provider value={linked}>
     <article className="@container [overflow-wrap:anywhere]">
       <Masthead report={report} index={index} quiet={quiet} actions={actions} />
+      {daily && !quiet && webModules().map(({ name, dailyLinks: Links }) => Links && <Links key={name} report={report} />)}
       {quiet ? (
         report.lead && <QuietFront lead={report.lead} />
       ) : (

@@ -77,8 +77,6 @@ for (const [name, launch] of ENGINES) {
     try {
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, userAgent: READER_UA });
       await context.addInitScript(READS_AS_A_READER);
-      // The other site answers at once: the test never goes to it.
-      await context.route(`${OUTSIDE_PAGE}**`, (route) => route.fulfill({ status: 200, body: "" }));
       const tab = await context.newPage();
 
       // Opened from a search engine: the report says which site the reader came from, not what they searched for.
@@ -116,6 +114,8 @@ for (const [name, launch] of ENGINES) {
       assert.deepEqual(events("en").filter((e) => e.p === "/hot").map((e) => e.ms).length, 1, "the time on the page was reported twice");
 
       // A click to another site is reported as it is made, with the page it went to and none of the link's query.
+      // The other site answers at once: the test never goes to it.
+      await context.route(`${OUTSIDE_PAGE}**`, (route) => route.fulfill({ status: 200, body: "" }));
       await visit(tab, `${web.origin}/items/outside-link`);
       await tab.locator(`a[href="${OUTSIDE}"]:visible`).first().click();
       await until("ob", 1);

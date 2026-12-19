@@ -35,11 +35,11 @@ let safari:Browser;
 const api=fakeApi((url,res,req)=>{
   const p=url.pathname;
   if(p==='/api/site/meta'||p==='/api/site/track')return;
-  if(p==='/api/admin/me')return {};
+  if(p==='/api/admin/me'){ if(failing===p)res.statusCode=401;return {}; }
   hits.push(req.url!);
   if(p===failing){res.statusCode=503;return {code:'unavailable'};}
   const topics = [{slug:'xiaomi',name:'小米汽车',group:'company'},{slug:'xiaomi-su7',name:'小米 SU7',group:'model'}];
-  if(p==='/api/site/search/suggestions')return {topics,hot:[{rank:1,title:'建议版本 '+suggestionsVersion,to:'/story/fixture'}]};
+  if(p==='/api/site/search/suggestions')return {topics,daily:[{key:'2026-10-03',title:'小米汽车发布'}],hot:[{rank:1,title:'建议版本 '+suggestionsVersion,to:'/story/fixture'}]};
   if(p==='/api/site/topics')return {groups:[{key:'company',name:'品牌与公司'},{key:'model',name:'车型'}],topics:topics.map(t=>({...t,definition:'Fixture',brand:null,total:1,recent:1,indexable:false,latest:null}))};
   if(p==='/api/site/hot')return {computedAt:at,windowHours:48,entries:[{rank:1,story:{publicId:'fixture',title:'建议版本 '+suggestionsVersion},heat:10,trend:'flat',trendPct:0,badges:[],participantCount:0,sourceCount:0,sourceNames:[],participants:[],spark:[],summary:null,latest:null,cover:null}]};
   if(p==='/api/site/timeline'){
@@ -54,7 +54,7 @@ const api=fakeApi((url,res,req)=>{
   }
   if(p==='/api/site/pool'){
     const page=Number(url.searchParams.get('page')||1);
-    return {filters:{channel:'all',category:null,tag:null,q:null,tab:'time'},items:[{...item,title:'全部第 '+page+' 页'}],page,pageCount:3,total:3,todayCount:1,freshness:at};
+    return {filters:{channel:url.searchParams.get('channel')??'all',category:url.searchParams.get('category'),tag:null,q:url.searchParams.get('q'),tab:'time'},items:[{...item,title:'全部第 '+page+' 页'}],page,pageCount:3,total:3,todayCount:1,freshness:at};
   }
   if(p==='/api/site/items/navigation-fixture')return detail;
   if(p==='/api/site/items/navigation-fixture/original')return {...detail,body:{zh:null,original:'<p>Original fixture</p>',zhKind:null,complete:true},bodyLanguage:'original'};
@@ -337,4 +337,39 @@ test('deep reading returns to its anchor, including folded dates',async()=>{
     await expect.poll(()=>page.locator(`[data-card-key="${before.key}"]`).evaluate((e,top)=>Math.abs(e.getBoundingClientRect().top-top),before.top)).toBeLessThan(2);
     await expect(page.getByRole('button',{name:/^10月4日.*展开$/})).toBeVisible();
   }finally{await context.close();}
+});
+
+// Fresh browser context and suite-local HTTP fixture. No session or application storage is shared.
+test('public phone return, legacy filters and related search use public destinations', async () => {
+  const context=await chrome.newContext({viewport:{width:375,height:812}});
+  const page=await context.newPage();
+  try{
+    await visit(page,origin+'/about');
+    await page.locator('header').getByRole('button',{name:'精选',exact:true}).click();
+    await expect(page).toHaveURL(origin+'/');
+    await visit(page,origin+'/all?channel=firstParty&category=new-car&page=2');
+    await expect(page).toHaveURL(origin+'/all?category=new-car');
+    await visit(page,origin+'/all?channel=news&category=new-car&page=2');
+    await page.getByRole('button',{name:'搜索',exact:true}).click();
+    const panel=page.getByRole('dialog',{name:'搜索'});
+    await expect(panel.getByRole('link',{name:'关注',exact:true})).toHaveAttribute('href','/following');
+    await panel.getByRole('searchbox').fill('小米');
+    await panel.getByRole('searchbox').press('Enter');
+    await expect(page.getByRole('navigation',{name:/相关主题/}).getByRole('link',{name:/日报/})).toHaveAttribute('href','/daily/2026-10-03');
+    const search=new URL(page.url()).searchParams;
+    assert.deepEqual([search.get('category'),search.get('channel'),search.get('q'),search.get('page')],['new-car','news','小米',null]);
+  }finally{await context.close();}
+});
+
+test('returning to an admin-only guide after logout revalidates before displaying it',async()=>{
+  const page=await chrome.newPage({viewport:{width:1280,height:900}});
+  try{
+    await visit(page,origin+'/agent?tab=rss');
+    await page.locator('a[href="/"]:visible').first().click({timeout:3000});
+    await expect(page).toHaveURL(origin+'/');
+    failing='/api/admin/me';
+    await page.goBack();
+    await expect(page).toHaveURL(/\/api\/auth\/login\?return=%2Fagent%3Ftab%3Drss/);
+    await expect(page.locator('#agent-panel')).toHaveCount(0);
+  }finally{failing='';await page.close();}
 });

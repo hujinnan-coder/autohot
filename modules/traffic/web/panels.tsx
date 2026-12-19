@@ -115,7 +115,7 @@ export function SourcesPanel({ data }: { data: TrafficSources }) {
         note="每一页各算各的，所以有“站内跳转”：从本站别的一页点进来的。这两张的数字对不上是对的：一次访问可以读很多页。" />
       <RankList title="来源网站" rows={data.hosts} metric="sessions" total={visits} beside={pages} note="搜索引擎和内容平台按站点归并。站外的搜索词看不到：来源页只报站点。" />
       <RankList title="落地页" rows={data.entries} metric="sessions" beside={pages} note="访问的第一页。" />
-      <div className="lg:col-span-2"><RankList title="站内搜索" rows={data.search} show={24} note="读者在本站搜了什么，同一个词的连续搜索各算一次。" /></div>
+      <div className="lg:col-span-2"><RankList title="站内搜索" rows={data.search} show={24} note="连续搜索各算一次。新统计中，单日不足 3 位读者的词并入「其他」，365 天后只显示总量。" /></div>
     </div>
   );
 }

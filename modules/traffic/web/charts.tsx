@@ -48,6 +48,10 @@ export function Bars({ bars, name }: { bars: Bar[]; name: string }) {
         )))}
       </svg>
       <div className="min-h-5 text-[12.5px] text-ink-3">{said ?? "指到或点一根柱子看数值"}</div>
+      <details className="text-[13px] text-ink-2">
+        <summary className="cursor-pointer py-1">{name} · 查看数值</summary>
+        <ol>{bars.map((bar, i) => <li key={i}>{bar.hint}</li>)}</ol>
+      </details>
     </div>
   );
 }

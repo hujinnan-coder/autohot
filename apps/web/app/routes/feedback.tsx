@@ -4,6 +4,7 @@ import { SITE } from "@aihot/site";
 import { Presence } from "../components/ui/Presence";
 import { edgeTtl } from "../lib/api.server";
 import { pageMeta } from "../lib/seo";
+import { feedbackPage } from "@aihot/contracts/feedback";
 import { KEYS, lastPage, readJson, writeRaw } from "../lib/local-state";
 import { IconCheck, IconClose, IconImage } from "../components/icons";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
@@ -33,7 +34,7 @@ interface Draft {
 function parseDraft(value: unknown): Draft | null {
   if (!value || typeof value !== "object") return null;
   const d = value as Record<string, unknown>;
-  return { content: String(d.content ?? ""), email: String(d.email ?? ""), pageUrl: String(d.pageUrl ?? "") };
+  return { content: String(d.content ?? ""), email: String(d.email ?? ""), pageUrl: feedbackPage(String(d.pageUrl ?? "")) ?? "" };
 }
 
 /** Drafts the site's modules keep elsewhere in this browser. */
@@ -117,7 +118,7 @@ export default function FeedbackPage() {
   const [hydrated, setHydrated] = useState(isHydrated);
   useEffect(() => setHydrated(true), []);
   const guide = hydrated ? guideFor(navigation) : null;
-  const [draft, setDraft] = useState<Draft>({ content: "", email: "", pageUrl: params.get("from") ?? "" });
+  const [draft, setDraft] = useState<Draft>({ content: "", email: "", pageUrl: feedbackPage(params.get("from")) ?? "" });
   const [shot, setShot] = useState<{ file: File; url: string } | null>(null);
   const [state, setState] = useState<{ kind: "idle" | "sending" | "done" | "error"; message?: string; id?: number }>({ kind: "idle" });
   const [dragging, setDragging] = useState(false);
@@ -131,7 +132,8 @@ export default function FeedbackPage() {
     // The page the reader was on before coming here (tracked across in-site navigation, "更多" skipped);
     // a document the browser opened fresh falls back to its referrer.
     const before = params.get("from") ? null : (lastPage() ?? (document.referrer.startsWith(location.origin) ? document.referrer : null));
-    const from = before ? new URL(before, location.origin).href : null;
+    const clean = feedbackPage(before);
+    const from = clean ? new URL(clean, location.origin).href : null;
     // What was just typed comes before an older draft; the email kept with that draft stays. It is taken once:
     // from here it is this page's draft, and a reload brings back what the reader has written since.
     const carried = carriedText(navigation);
@@ -178,7 +180,7 @@ export default function FeedbackPage() {
       const form = new FormData();
       form.set("content", draft.content);
       form.set("email", draft.email);
-      form.set("pageUrl", draft.pageUrl);
+      form.set("pageUrl", feedbackPage(draft.pageUrl) ?? "");
       if (shot) form.set("screenshot", shot.file);
       const res = await fetch("/api/site/feedback", { method: "POST", body: form });
       const body = await res.json().catch(() => ({}));

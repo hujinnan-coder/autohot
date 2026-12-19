@@ -69,7 +69,9 @@ export function PhoneBar({ back, title, large = false, sub, leading, center, act
 }
 
 /** "‹ 精选": back through the reader's history, or to the page's parent when it was opened directly. */
-function BackButton({ to, label }: BackTarget) {
+function BackButton(parent: BackTarget) {
+  // Direct visits to public tools must not end at the administrator sign-in.
+  const { to, label } = parent.to === "/more" ? { to: "/", label: "精选" } : parent;
   const navigate = useNavigate();
   const { key } = useLocation();
   const [text, setText] = useState(label);
