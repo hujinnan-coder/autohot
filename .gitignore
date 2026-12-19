@@ -16,3 +16,5 @@ package/
 fontsource-noto-sans-sc-*.tgz
 
 .codex-worker/
+.workbuddy/
+.zcode/
