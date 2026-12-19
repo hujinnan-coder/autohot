@@ -5612,9 +5612,19 @@
     {
       "id": "rss-polestar-press",
       "name": "极星",
-      "kind": "rss",
+      "kind": "json_list",
       "config": {
-        "feedUrl": "https://media.polestar.com/rss",
+        "url": "https://media.polestar.com/api/releases",
+        "itemsPath": "data",
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "excerpt"
+        ],
+        "publishedAtPath": "published_iso",
+        "urlTemplate": "https://media.polestar.com/releases/{slug}?lang=ww_WW",
+        "externalIdPath": "id",
         "_aihot": {
           "initialBackfillLimit": 10
         }
@@ -15546,7 +15556,9 @@
         "ingestNoiseFilter": {
           "dropMarkersTitleOnly": [
             "消费向优",
-            "美好生活论坛"
+            "美好生活论坛",
+            "受尊敬企业年会",
+            "杰出品牌营销分享会"
           ]
         }
       },
@@ -15756,6 +15768,8 @@
       "config": {
         "url": "https://www.modiauto.com.cn/",
         "parseMode": "html",
+        "itemSelector": "a[href]",
+        "itemFilterSelector": "a[href$=\".html\"]",
         "allowUrlPrefixes": [
           "https://www.modiauto.com.cn/bk/"
         ],
