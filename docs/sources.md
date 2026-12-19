@@ -39,6 +39,8 @@
 
 可选：`summaryIsBody`（确认文字订阅里的摘要就是全文时，将 RSS 的 `description`、Atom 的 `summary` 当正文，不再去抓原文页）、`allowCategories` / `denyCategories`（按订阅里的分类过滤）。
 
+栏目名与技术词重名时用 `ingestNoiseFilter.dropColumnLabels`。它忽略大小写，只匹配标题首尾的独立栏目名，分隔符支持中英文冒号、竖线、破折号以及两侧留空格的短横线。这样可以过滤 `VOLTAGE: newsletter` 并保留 `high-voltage charging`。原有 `dropMarkersTitleOnly` 仍按标题子串匹配。
+
 所有信源的 YouTube、Vimeo 视频播放页都不作为文章正文提取。Media RSS 的视频描述保留为摘要，即使设置了 `summaryIsBody` 也不会把描述当成视频字幕；订阅通过 `content` / `content:encoded` 提供的真实文字仍可使用。其他文章中嵌入视频，不影响文章本身的正文读取。
 
 文章正文中的原生视频保留安全的媒体地址和候选格式，使用浏览器控件手动播放。视频文件由浏览器直连原站，封面沿用图片代理；不自动播放、不循环，预加载提示设为 `none`，但浏览器不保证交互前完全没有请求。没有媒体地址和可用封面的播放器只保留后备文字。Markdown 和允许再分发的全文 RSS 保留视频结构，能否播放取决于阅读器；动态平台播放器和 iframe 不在此范围。
@@ -129,7 +131,7 @@
 
 - 接口本身返回数组时，省略 `itemsPath`。`titlePaths`、`summaryPaths`、`authorPaths` 是候选路径数组，按顺序取第一个非空值，例如 `["title", "name"]`。
 - 已有完整网址时用 `{raw:url}`，只有 slug 时可用 `https://example.com/posts/{slug}`。`{字段路径}` 会编码字段值，`{raw:字段路径}` 原样插入。JSON 列表不会自动把相对网址补成绝对网址，模板应产出完整的 HTTP(S) 地址。
-- 同一信源的多个 GET 栏目使用相同的 JSON 结构时，可在 `url` 和 `urlTemplate` 中使用 `{section}`，并在 `sectionIds` 列出最多 20 个不同的正整数。各栏目顺序读取，任一请求失败会报告本轮失败。
+- 同一信源的多个 GET 栏目使用相同的 JSON 结构时，可在 `url` 和 `urlTemplate` 中使用 `{section}`，并在 `sectionIds` 列出最多 20 个不同的正整数。各栏目顺序读取，任一请求失败会报告本轮失败，保留原游标。成功后默认跨栏目按发布时间从新到旧稳定排序，再去重、限制首次回填数量。时间缺失的排在末尾，设 `sortByPublishedAt: false` 可以保留栏目顺序。栏目内的 `externalIdPath` 按栏目区分，详情地址本身也应能区分不同文章。
 - 配置了 `itemUrlPrefixRewrite` 的信源可以开启 `detail.useListingUrl`，用列表原地址读取详情并保留原有入库地址。网页正文缺少标准发布时间元数据时，正文提取也会尝试读取 `detail.publishedAtSelector` 指定的日期。
 - `summaryIsBody`：确认接口里的摘要就是全文时设为 `true`，把 `summaryPaths` 取到的文字当正文，不再去抓原文页。
 - 日期建议返回带时区的 ISO 字符串；`2026-09-30 17:43:58` 这类不带时区的时间，与网页列表一样按 `publishedAtUtcOffset` 读（默认 `+08:00`）；数字时间戳分别设 `publishedAtUnit: "epoch_s"`（秒）或 `"epoch_ms"`（毫秒），`20261001` 这类日期设 `"yyyymmdd"`。

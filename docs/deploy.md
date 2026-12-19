@@ -138,6 +138,43 @@ MCP 默认接受 `SITE_URL` 的主机以及 `localhost`、`127.0.0.1`、`[::1]`�
 
 ### 更新
 
+<a id="decisions-release"></a>
+
+#### 2026 年 12 月 16 日站长确认的八项规则
+
+见[站长决定](autohot-requirements.md#decisions-20261216)。在下列初次整改迁移基础上，本轮新增两份迁移，按完整文件名记账。升级前备份并核对已部署版本及迁移记录，停止旧 Worker 后先执行迁移，再发布配套 API、网页及 Worker。保留并行版本已有的回执归档迁移。不要手工重置迁移日期。
+
+- `0224_analytics_daily_search_expiry_idx.sql` 是流量模块的并发部分索引。从迁移后的第一个完整北京日起，合并单日低频词，365 天后保留每日搜索总量并清理具体词。原始上报仍按原 30 天处理。迁移当日及以前已汇总的词不纳入新清理。详见[流量说明](traffic.md)。
+- `0224_feedback_closed_at.sql` 为反馈增加可空结案时间，历史记录不回填。只对迁移后新提交且已结案的反馈计时。每日维护会永久清理满 30 天的联系邮箱、本地截图及远端图片引用，满 180 天的正文、来源地址和转发错误，保留状态、分类、内部备注与处理记录。未结案、重开及迁移前的反馈不纳入新清理。已有成功上传、上传失败等转发流程不变。文件删除失败会保留可重试的引用，任务报告相应反馈编号。请核对维护结果 `expiredFeedbackContacts`、`expiredFeedbackBodies`、`analyticsSearchRows`。
+- **上线前另行确认**隐私说明、使用规则和正式生效日期。明确飞书群、机器人、图片及备份的责任人。结案时核查转发记录，按同一期限清理副本；正文内可能包含联系方式，避免写入处理备注。无法单独删除字段的外部副本按其中最早到期的字段处理，并保留不含原文的办理记录。站内清除不会自动清理第三方副本。备份按获批轮换策略执行，恢复后先复核到期项再开放访问。历史记录只统计，任何存量清理另行确认。
+- 核对移动端 `/tools` 对游客开放、`/more` 和 `/agent` 仍受限。失效会话重进时需登录。确认 CDN 尊重 `Vary: Cookie` 及带管理员会话的 `private, no-store`，发布时一并刷新已有 HTML 和导航缓存。按[费用说明](budget-operations.md)先做已授权的只读预算回放，勿改实际限额。对新提示词用站长标注样本验证，不重评历史稿。
+- 回滚时先暂停新维护任务，整套回退应用，保留新增列、索引及迁移记账。旧版会再次产生低频明文汇总，回滚期间需核对统计写入和隐私口径。回滚代码无法找回已经清除的资料，不从备份自动回填这些资料。
+
+对有权限的迁移后只读副本可执行下列检查。仅返回汇总数，不输出邮件、截图地址或具体词。
+
+```sql
+BEGIN READ ONLY;
+SELECT name, applied_at FROM schema_migrations
+WHERE name IN ('0224_analytics_daily_search_expiry_idx.sql','0224_feedback_closed_at.sql');
+SELECT count(*) FILTER (WHERE closed_at IS NOT NULL AND status NOT IN ('resolved','spam')) AS open_with_clock,
+       count(*) FILTER (WHERE closed_at <= now() - interval '30 days'
+                        AND (email IS NOT NULL OR screenshot_key IS NOT NULL)) AS contact_due,
+       count(*) FILTER (WHERE closed_at <= now() - interval '180 days'
+                        AND content NOT IN ('（已到期清除）','（已按要求删除）')) AS text_due
+FROM feedback;
+SELECT count(*) AS unexpected_small_groups FROM analytics_daily
+WHERE dim='search' AND key<>'' AND uv<3
+  AND day > (SELECT (applied_at AT TIME ZONE 'Asia/Shanghai')::date FROM schema_migrations
+             WHERE name='0224_analytics_daily_search_expiry_idx.sql');
+COMMIT;
+```
+
+#### 2026 年 12 月 16 日的费用、内容恢复与微博补链
+
+升级前先看[费用与恢复](budget-operations.md)、[采集与微博补链](source-quality-upgrade.md)和[验收与回滚](upgrade-audit-2026-12-16.md)。核实部署启用的模块，保留旧版应用和数据库备份。避免新旧 Worker 混跑，先按正常流程完成迁移，再启动匹配的 API、网页及 Worker。四份新迁移按完整文件名执行，包括两个不同的 0220。基础表新增可空的流水归属与暂缓记录，0222 为在线部分索引。微博模块增加待补链接表。无需改历史迁移和批量重发。核验索引有效、队列及上游状态后再开放任务。
+
+清单与已入库信源的差异先用只读账号执行 `node scripts/source-drift.ts`。核对管理员有意覆盖后，另行授权同步。`seed` 不会更新已存在的同名源。不要重新运行已经退役的一次性重评分脚本。回滚时保留新增数据结构和审计，先核对版本化的恢复作业、待补发、未知付款以及在途补链，不能将它们直接交给旧 Worker。内容已撤回的，先确认回滚版本仍会拦截，再刷新边缘缓存。
+
 **2026 年 12 月 13 日的付费回执与抓取历史保留**有一个数据库迁移（`0213`，照下面的命令更新时 setup 会跑它），没有新的环境变量。每日保留任务（北京时间 03:30）把闲置满 30 天、状态为已收到或已完成（received/completed）的付费回执正文置空（`request`、`response` 两列，并标记 `bodies_pruned`；行、状态、金额、次数与 token 用量保留），并删除 30 天前的抓取历史（每个信源自己的最新一次成功与最新一次失败记录保留——信源抓取失败告警按它们判定恢复，较新的跳过记录不算数）。调用明细行（receipt_attempts）与回执的金额、用量一律不动：后台费用页近 90 天与近 6 个月汇总按它们逐行估算，历史数字不变；未结算的预占金行原样留到结算为止。正文被清的回执若以同一逻辑键再次请求，会重新付费执行；存了空结果的回执（如 SocialData 的 404）在 30 天保留期内照旧复用，被清理之后同键再查会重新请求一次。站点数据自 2026-12-24 起满 30 天，届时才开始有内容被清。
 
 使用读者账号模块的站点更新后，每日维护会永久删除提交已满 90 天的待审申请和决定已满 90 天的已审批申请。读者下一次上报浏览事件时会删除超出每人 20000 条上限的最早记录。详见[读者账号的数据留存](readers.md#数据留存)。
@@ -485,7 +522,7 @@ MCP 的 `subscriptions/listen` 现在立即返回 HTTP 404 和 JSON-RPC `-32601 
 下面的手动导出只包含数据库，不包含上述附件目录：
 
 ```bash
-docker compose exec -T db pg_dump -U aihot aihot | gzip > myhot-$(date +%F).sql.gz
+docker compose exec -T db pg_dump --exclude-table-data=analytics_events -U aihot aihot | gzip > myhot-$(date +%F).sql.gz
 ```
 
 数据都在三个 Docker 卷里：`db`（数据库）、`data`（上传的图片、图片缓存、本地备份）、`caddy`（证书）。`docker compose down` 不会删除它们；`docker compose down -v` 会。
@@ -558,3 +595,21 @@ cd apps/web && NODE_ENV=production node --env-file=../../.env server.ts   # 网�
 三个进程要一直运行，生产环境用 systemd 或 pm2 守护（守护配置里同样设 `NODE_ENV=production`）。停止 worker 时给它 515 秒（systemd 的 `TimeoutStopSec=515`、pm2 的 `kill_timeout: 515000` 和 `treekill: false`），覆盖队列的 470 秒排空和数据库清理；systemd 还需设 `KillMode=mixed`，只先通知主进程停止接任务，让正在备份的 `pg_dump`、`tar` 自然完成。被提前杀掉的调用结果不明，要等至少半小时自动放行后才会重试。
 
 开发时用带热更新的方式：`npm run dev:api`、`npm run dev:worker`、`npm run dev:web`。开发时想免登录进后台，在 `.env` 里设 `DEV_AUTH_ROLE=admin`（生产环境会拒绝启动）。
+
+### 2026-12-17 候选升级复核
+
+先停止写入并保留可恢复的合规备份，确认主库和模块迁移都随工件分发。按完整文件名执行迁移，再替换 API、worker 和网页。特别检查两组 0220、0224 不同名迁移和 0221、0222、0225、0226、0227。0227 的待删标志禁止重开后恢复访问，清理成功后取消。0225 的 imported_selection_at 仅由有可信入选凭据的导入流程连同 historicalSelection 写入。旧数据不猜测回填。0226 的 erased_at 独立于用户输入，删除失败的文件引用只供清理重试。旧代码不认识新标记，回退时先暂停发送与清理，不回退数据库结构。清除后的个人资料不可因回滚而重新开放。
+
+恢复到隔离环境后先核验 analytics_events 原始记录为零、汇总存在、截图引用可读且不过期。停用外送并先按当前时间执行保留期任务，清除到期内容、复查待删文件与外部副本，核对旧存档与删除请求后才允许开放访问。新备份规则不会清理历史备份。按站长审批的轮换期限处置，任何未完成的删除须登记跟进。
+
+新清单不会覆盖库内旧源。先运行 node scripts/source-drift.ts，比对配置、标签、参与模式和两种全文许可。web-modiauto 仅在旧白名单与预览完全一致时定向替换该字段，保留管理员其他修改。同步后复核，回退同样校验当前值。重新生成授权清单用 node scripts/source-rights.ts --all，逐源核对原始许可。上线前另验 CDN 会话隔离、各类撤权缓存、真实费用回放及站长标注样本。运行 npm 测试时保留本机回环限制，CI 同时使用网络出站拒绝策略。独立试验目录的 compare.mjs 与 observe、review 一并更新。
+
+### 人工重组与补扫（2026-12-17）
+
+升级前先暂停新任务，核对等待中的人工重组及其文章版本，在旧任务安全收尾或逐条确认后再切换。先执行 0228_article_regroup_revision.sql，再更新 API 和 worker。该列记录人工重组所属的文章版本，避免队列缺失、普通任务抢先运行或预算恢复时误占核心额度。按相同版本补扫，成功后清除，新版本不沿用。旧作业缺少可确认的版本时不批量回填，也不主动重跑历史稿。回退时保留列并暂停此类任务，旧代码无法识别其预算类别。
+
+归组保持具名对象输出。普通未精选候选不能证明读者已看过。新稿如有明确的独立结论缺失标记，保留否决，不因缺少对照或同一事实而反转。该标记来自已有模型调用，未命中时仍按原规则处理。离线回放脚本也会消耗模型额度，只能在获准环境运行。
+
+### 切换严格 X 授权与后台重组
+
+保持现有授权配置。若经批准将 X 原帖视为全文，应先暂停有关入口和推送，完成历史 X 发布重建，并核对旧标题、摘要、搜索、媒体、快照及增量，再清除应用和代理缓存、通知下游重同步。缺少编辑标题的严格模式稿件保持撤下。日常撤权仍需重建使下游收到移除记录，并清理所有代理和静态副本。首页慢读降级会核对来源权限与精选流水，核验不通过返回 503。迁移、费用核对和重组队列切换见 [预算运维](budget-operations.md#预发布核对与变更顺序)。

@@ -24,7 +24,7 @@ flowchart LR
 ## 几条不变的规则
 
 - **一个公开读取层**：网页、RSS、API、MCP、站点地图、分享图读的都是 `packages/backend/src/publication/`。公开范围、精选席位（机器出口每条新闻只出一条）与事实证据条件只在 `publication/scope.ts` 定义；新增出口也遵循当前的撤回和全文许可。已出刊报告保留当期写作，但引用是否可公开、来源名和引用时间仍按当前资料判断；撤回也要移除依赖该引用的导读与封面。
-- **缓存不延长旧内容的寿命**：可变内容按响应的 `Cache-Control` 到期重新验证，站点地图的进程、磁盘与 HTTP 缓存共用同一个截止时间，不能在发送时重新计时；MCP 的 HTTP 响应使用 `no-store`。首页时间线读取失败或超过 1 秒时，接口用 5 分钟内的上一次答案作答，并标明是旧答案（`Warning: 110`、`no-store`），任何缓存都不保存它。自建代理或 CDN 同样要遵守，配置要求见 [部署](deploy.md#配域名和-https) 的“配域名和 HTTPS”。
+- **缓存不延长旧内容的寿命**：可变内容按响应的 `Cache-Control` 到期重新验证，站点地图的进程、磁盘与 HTTP 缓存共用同一个截止时间，不能在发送时重新计时；MCP 的 HTTP 响应使用 `no-store`。首页时间线读取失败或超过 1 秒时，接口仅在精选流水和来源权限版本一致时用 5 分钟内的上一次答案作答（变更或无法核验时返回 503），并标明是旧答案（`Warning: 110`、`no-store`），任何缓存都不保存它。自建代理或 CDN 同样要遵守，配置要求见 [部署](deploy.md#配域名和-https) 的“配域名和 HTTPS”。
 - **页面不调模型**：读者打开页面只读数据库里已经有的结果；模型只在 worker 的任务里调用。
 - **花钱的请求有回执**：每个付费请求（模型、X、公众号、Jina）先记一张回执，拿到结果先存再用。进程重启、任务重试时，复用已经付过钱的结果，不重复花钱（`providers/receipts.ts`）。结果不明的回执超过 30 分钟后自动放行一次；因它停在失败状态的文章会重新入队，继续未完成的正文提取或分析。再次结果不明时，由管理员在“运行”页核对后放行。
 - **预算熔断**：每个付费服务有每分钟、每小时、每天的上限，超过就暂停（后台“设置 → 付费请求上限”）。
@@ -95,7 +95,7 @@ flowchart LR
 |---|---|
 | `/` `/all` `/hot` `/topics` `/daily` `/weekly` `/monthly` | 精选、全部动态、热门事件、主题、日报周报月报；后三个是最新一期的入口，有报告时 301 到这一期自己的地址，没有报告时是空态页 |
 | `/feed.xml` `/feed/full.xml` `/feed/all.xml` `/feed/daily.xml` `/feed/weekly.xml` `/feed/monthly.xml` | RSS：精选、精选全文、全部、日报、周报、月报；另有按分类的 `/feed/category/<key>.xml` 和分类全文版 `/feed/full/category/<key>.xml` |
-| `/api/v1/` | 公开 API，文档在 `/openapi-v1.json`；给 Agent 读的 Markdown 从 `/api/v1/agent` 开始；说明页在 `/agent` |
+| `/api/v1/` | 公开 API，文档在 `/openapi-v1.json`；给 Agent 读的 Markdown 从 `/api/v1/agent` 开始；管理员登录后才可访问网页说明 `/agent` |
 | `/api/mcp` | MCP 服务：最新、搜索、热点、事件、日报、周报、月报各一个工具，工具名前缀是 `site/site.ts` 的 `mcpPrefix` |
 | `/llms.txt` `/sitemap.xml` `/robots.txt` | 给大模型和搜索引擎的说明（`robots.txt` 等根目录文件在 `site/public/`） |
 | `/admin` | 后台 |
@@ -113,3 +113,11 @@ npm run build -w @aihot/web && npm run test:web
 ```
 
 `DATABASE_URL` 指向的库名必须以 `_test` 或 `_ci` 结尾；没有会自动创建并迁移。每个测试文件在它的一份副本上并行运行，所以数据库账号要有建库权限（`CREATEDB`）。测试不访问任何外部服务：模型和付费接口都由本地假服务回答。
+
+## 事件、公开权限与模块扩展
+
+新稿换卡和席位结算使用 `publication/seats.ts` 与 `representative.ts`。`publication/story-content.ts` 按出口选取内容。详情逐页读取 100 篇，Markdown 全量，事件 API 取最近 50 篇，海报跳过热度、关联主题和大部分证据文案。全文在读取时再核信源当前许可，全文 RSS 另需分发许可。撤下的引用保留报告条目位置，去掉标题、摘要、来源和链接。详见[事件读取与证据](event-upgrade.md)和[授权核对](source-rights.md)。
+
+v1 事件保留既有时间字符串，没有发布时间时对首条证据加 `firstReportUndated`、对相应报道加 `undated`。Agent 和 MCP 用这两个字段标注收录时间。只有编辑明确填写的公开更正说明及时间可随公开稿件提供，后台原因、编辑身份和旧文本留在管理端。
+
+网页通过模块的可选 `dailyLinks` 扩展展示本机关注与本期可用报道的关联。事件最近阅读提示只保存当前浏览器最近 100 个事件的 ID、访问时间及实际返回的最新进展时间，防止旧缓存把新内容误记为已读，可单独清除。相关搜索只匹配已经公开的专题、热点前五和最近 30 期日报标题，不新增用户档案，未扩大全文检索范围。
