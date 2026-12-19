@@ -15639,6 +15639,8 @@
       "id": "web-china-auto",
       "name": "中华网汽车",
       "kind": "web_list",
+      "enabled": false,
+      "disabled_reason": "站长 2026-12-13 委托按数据定去留，12-20 复查：换列表页与 uncompressedListing 后抓取健康（每轮 ok、found 15）但 12-13 起列表再无新文（new_count 恒 0），零新文章、零进精选、零独占覆盖，按约定停用",
       "config": {
         "url": "https://3g.china.com/auto/new/",
         "parseMode": "html",
