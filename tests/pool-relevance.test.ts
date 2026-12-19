@@ -104,3 +104,31 @@ test("equal relevance ranks a seated selected item, then the higher score, then 
   assert.deepEqual(result.items.map(item => item.id), ["tie-selected", "tie-score", "tie-unseated", "tie-new"].map(id));
   assert.equal(result.total, 4);
 });
+
+// The custom-plan transaction carries a statement timeout: a pathological term is cancelled instead of
+// holding its row locks open (2026-12-20 morning a term scanned for fourteen minutes and stalled every
+// grouping write behind it). The pool connection itself must be untouched outside the transaction.
+test("the search transaction cancels statements past 15 s and leaves the pool connection's timeout alone", async () => {
+  const { withCustomPlans } = await import("@aihot/backend/db");
+  const inside = await withCustomPlans(async (tx) => {
+    const [row] = await tx`SHOW statement_timeout`;
+    return row.statement_timeout;
+  });
+  assert.equal(inside, "15s");
+  const [outside] = await sql`SHOW statement_timeout`;
+  assert.equal(outside.statement_timeout, "0");
+});
+
+// The custom-plan transaction carries a statement timeout: a pathological term is cancelled instead of
+// holding its row locks open (2026-12-20 morning a term scanned for fourteen minutes and stalled every
+// grouping write behind it). The pool connection itself must be untouched outside the transaction.
+test("the search transaction cancels statements past 15 s and leaves the pool connection's timeout alone", async () => {
+  const { withCustomPlans } = await import("@aihot/backend/db");
+  const inside = await withCustomPlans(async (tx) => {
+    const [row] = await tx`SHOW statement_timeout`;
+    return row.statement_timeout;
+  });
+  assert.equal(inside, "15s");
+  const [outside] = await sql`SHOW statement_timeout`;
+  assert.equal(outside.statement_timeout, "0");
+});

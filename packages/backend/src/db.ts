@@ -37,6 +37,10 @@ export type Db = Sql | Tx;
 export function withCustomPlans<T>(fn: (db: Tx) => Promise<T>): Promise<T> {
   return sql.begin(async (tx) => {
     await tx`SET LOCAL plan_cache_mode = force_custom_plan`;
+    // A pathological term keeps this transaction (and its row locks) open while it scans: one ran
+    // fourteen minutes on 2026-12-20 morning and stalled every grouping write behind it. These are
+    // second-level reads; the route answers a slow term with 503 instead of holding the site up.
+    await tx`SET LOCAL statement_timeout = '15s'`;
     return fn(tx);
   }) as Promise<T>;
 }
