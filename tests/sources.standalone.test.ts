@@ -95,6 +95,17 @@ const requests: Array<{ path: string; language?: string; userAgent?: string; enc
 const server = http.createServer((req, res) => {
   const path = req.url ?? "";
   requests.push({ path, language: req.headers["accept-language"], userAgent: req.headers["user-agent"], encoding: req.headers["accept-encoding"] });
+  if (path === "/consultations.json") {
+    let body = "";
+    req.on("data", chunk => { body += chunk; });
+    req.on("end", () => {
+      const accepted = req.method === "POST" && JSON.parse(body).pageNum === 1;
+      res.writeHead(accepted ? 200 : 400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data: { list: ["https://zxd.catarc.org.cn/zxd/portal/detail/zqyj/1", "https://example.org/other"]
+        .map(url => ({ title: "汽车标准征求意见", url, zqyj_start_time: Date.parse("2026-12-14T00:00:00Z") })) } }));
+    });
+    return;
+  }
   if (path === "/news") {
     res.writeHead(302, { location: "/api/news.json" });
     return res.end();
@@ -601,6 +612,42 @@ test("generic detail metadata does not promote modified or unlabelled time eleme
   }
   const published = await fetchDetail(site + "/date-published", detailSource, { date: true, title: false, summary: false });
   assert.equal(published.publishedAt?.toISOString(), "2020-02-15T00:00:00.000Z");
+});
+
+test("column labels cannot discard a normal report on high-voltage vehicle systems", async () => {
+  const { default: manifest } = await import("@aihot/industry/sources.json", { with: { type: "json" } });
+  const source = manifest.sources.find(s => s.id === "rss-rapporteur");
+  assert.ok(source);
+  assert.deepEqual(unsupportedConfig("rss", source.config), []);
+  assert.deepEqual(unsupportedConfig("rss", { ingestNoiseFilter: { dropColumnLabels: [" "] } }), ["ingestNoiseFilter.dropColumnLabels"]);
+  for (const title of ["High-voltage charging for electric cars", "800V battery voltage rises", "New harvest technology for EV factories"]) {
+    assert.equal(noiseFiltered({ url: "https://example.org", title }, source), false, title);
+  }
+  for (const title of ["VOLTAGE: newsletter", "FIREPOWER — Europe", "Latest developments | THE HACK"]) {
+    assert.equal(noiseFiltered({ url: "https://example.org", title }, source), true, title);
+  }
+});
+
+test("automotive manifest parses official consultations, truck release dates and mobile news locally", async () => {
+  const { default: manifest } = await import("@aihot/industry/sources.json", { with: { type: "json" } });
+  const rule = (id: string) => manifest.sources.find(s => s.id === id)!.config;
+  const consultations = source({ ...rule("web-catarc-consultations"), url: site + "/consultations.json" });
+  const notices = admitListing(await fetchJsonList(consultations), consultations);
+  assert.deepEqual(notices.map(n => [n.url, n.publishedAt?.toISOString()]), [
+    ["https://zxd.catarc.org.cn/zxd/portal/detail/zqyj/1", "2026-12-14T00:00:00.000Z"],
+  ]);
+  const truck = source(rule("web-sinotruk-official-news"));
+  const [release] = fromHtml(`<div class="news_list"><div class="news_text"><h1><a href="/sinotruk/1">新车交付</a></h1>
+    <span>2026-12-12</span><p>历史日期 2020-01-01</p></div></div>`, "https://www.sinotruk.com", truck);
+  assert.equal(release?.publicationTime, "2026-12-12");
+  const china = source(rule("web-china-auto"));
+  const news = fromHtml(`<div class="defList"><a class="item" href="/auto/new/1"><h3 class="item-tit">汽车产业动态</h3></a></div>`,
+    "https://3g.china.com", china);
+  assert.deepEqual(admitListing(news, china).map(n => n.url), ["https://auto.china.com/new/1"]);
+  pages["/mobile/1"] = () => "<article><p>发布时间 2026 年 12 月 12 日 08:15</p></article>";
+  const sample = source({ ...rule("web-china-auto"), itemUrlPrefixRewrite: { from: site + "/mobile/", to: site + "/desktop/" } });
+  const detail = await fetchDetail(site + "/desktop/1", sample, { date: true, title: false, summary: false, body: false });
+  assert.equal(detail.publishedAt?.toISOString(), "2026-12-12T00:15:00.000Z");
 });
 
 test("newspaper listings follow the issue directory and can have no matching original articles", async () => {

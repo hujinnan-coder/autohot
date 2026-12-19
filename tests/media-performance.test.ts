@@ -115,6 +115,26 @@ test("feed covers skip extreme images and omit the cover when every image is ext
   assert.equal(toFeedItemSummary({ ...row, media: extremes }).cover, undefined);
 });
 
+test("a slow burst leaves disk hits and cached failures available, and excess cold reads can recover", async () => {
+  const { withColdImageSlot, ImageQueueFull } = await import("@aihot/backend/media/gate");
+  const ready = `${base}/photo.jpg`;
+  const missing = `${base}/missing-image.png`;
+  const next = `${base}/binary-alias`;
+  await produceImage(ready, "thumb");
+  await assert.rejects(produceImage(missing, "thumb"), /404/);
+  const release = gate();
+  const holds = Array.from({ length: 70 }, () => withColdImageSlot(() => release.promise));
+  try {
+    await produceImage(ready, "thumb");
+    await assert.rejects(produceImage(missing, "full"), /404/);
+    await assert.rejects(produceImage(next, "thumb"), ImageQueueFull);
+  } finally {
+    release.open();
+    await Promise.all(holds);
+  }
+  await produceImage(next, "thumb");
+});
+
 test("simultaneous modes share original bytes, preserve dimensions and use their disk caches", async () => {
   const [thumb, full, avatar, card] = await Promise.all([produceImage(`${base}/image`, "thumb"), produceImage(`${base}/image`, "full"), produceImage(`${base}/image`, "avatar"), produceImage(`${base}/image`, "card")]);
   assert.equal(imageHits, 1);

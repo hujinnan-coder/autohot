@@ -1,3 +1,5 @@
+import { FOREIGN_SOURCE_TAG } from "./home.ts";
+
 // 精选的门槛。评分标准本身写在 prompts/selection-score.md；这里只决定“多少分算入选”。
 // 每篇资料由评分模型独立打两次分（0–100），两次之和 ≥ 2 × 门槛才成为精选候选；
 // 确认新闻身份与新增价值后，由发布规则决定展示（见 docs/selection.md），卡片上显示两次的平均分。
@@ -65,3 +67,31 @@ export const SELECTION = {
     "weibopage-7942993129", // 智驭车联·微博主页
   ],
 } as const;
+
+interface SelectionSource {
+  kind: string;
+  tags?: readonly string[];
+}
+
+/**
+ * 发布者的粗粒度权威类别，供「非权威个人」的噪声规则引用；只来自信源标签与采集通道，
+ * 不带来源名称、品牌与 tier，模型不能靠名气抬分。个人博主（车评人标签、微博与 X 的个人账号）
+ * 是「自媒体（个人）」；部委监管、行业组织与车企品牌官方账号是「官方、机构或当事人」；其余是媒体。
+ */
+export function authorityClass(source: SelectionSource): string {
+  const tags = source.tags ?? [];
+  const official = tags.some((t) => t === "官方" || t === "官方号" || t === "高管" || t === "行业组织" || t === "当事人");
+  if (official) return "官方、机构或当事人";
+  const personal = tags.includes("车评人") || source.kind === "external"
+    || (source.kind === "x_search" && !tags.includes("媒体"))
+    || (source.kind === "json_list" && tags.includes("微博"));
+  return personal ? "自媒体（个人博主）" : "媒体";
+}
+
+/** 带「外文」标签的 X 账号照常评分，国内和海外事项都不自动入选。首页和热点另判展示范围。 */
+export function excludeAutoSelection(source: SelectionSource): boolean {
+  return source.kind === "x_search" && !!source.tags?.includes(FOREIGN_SOURCE_TAG);
+}
+
+/** 评分保留原始五轴结果，另记本行业有明确排除要求的事实类型。 */
+export const SCORE_EXCLUSION = "minor_single_trim_raise";

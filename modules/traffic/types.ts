@@ -47,7 +47,7 @@ export interface TrafficOverview {
   search: TrafficRow[];
   /** Where the range's readers are, as their network addresses were read when they reported: provinces, cities and
    *  carriers, most readers first. A place not known reads as unknown; the readers are each day's, summed. */
-  places: { regions: TrafficRow[]; cities: TrafficRow[]; networks: TrafficRow[] };
+  places: { totals: { regions: number; cities: number; networks: number }; regions: TrafficRow[]; cities: TrafficRow[]; networks: TrafficRow[] };
   /** The first day ever counted: before it there is nothing to compare with. */
   firstDay: string | null;
   /** When the day's counts were last made. */

@@ -63,14 +63,16 @@ export interface ItemRow {
 export const ITEM_COLUMNS = sql`
   p.article_id, p.article_id AS id, p.title, p.original_title, p.summary, p.reason, p.category, p.tags, p.score,
   p.selected, p.seat, p.channel, p.source_id, p.url, p.published_at, p.discovered_at, p.timeline_at, p.visibility,
-  p.body_mode, p.suppress_original, p.indexable, p.fact_id, s.name AS source_name, s.icon_url AS source_icon_url,
+  CASE WHEN s.site_fulltext THEN p.body_mode ELSE 'summary' END AS body_mode, p.suppress_original, p.indexable, p.fact_id, s.name AS source_name, s.icon_url AS source_icon_url,
   s.participation_mode AS source_mode,
   CASE WHEN NOT p.suppress_original THEN a.x_post END AS x_post,
-  CASE WHEN p.body_mode = 'full' AND NOT p.suppress_original THEN a.x_article - 'html' END AS x_article,
+  CASE WHEN s.site_fulltext AND p.body_mode = 'full' AND NOT p.suppress_original THEN a.x_article - 'html' END AS x_article,
   a.author, a.language,
   CASE WHEN NOT p.suppress_original AND s.kind = 'x_search' AND ${sourceOwnsPost(sql`s.config`, sql`a.x_post->>'handle'`)} THEN s.icon_url END AS author_avatar_url,
   st.public_id::text AS story_public_id, st.title AS story_title,
-  CASE WHEN p.channel = 'x' AND NOT p.suppress_original THEN tr.body_text END AS zh_text,
+  CASE WHEN p.channel = 'x' AND NOT p.suppress_original
+    AND coalesce(a.x_article->>'text', '') = '' AND coalesce(a.x_article->>'html', '') = ''
+    THEN tr.body_text END AS zh_text,
   CASE WHEN NOT p.suppress_original THEN qt.text_zh END AS quoted_zh`;
 
 export const FEED_ITEM_COLUMNS = sql`${ITEM_COLUMNS},
@@ -78,10 +80,10 @@ export const FEED_ITEM_COLUMNS = sql`${ITEM_COLUMNS},
   CASE WHEN NOT p.suppress_original AND p.selected THEN a.cover END AS cover`;
 
 /** Public API listings never render article bodies, X media or story metadata. */
-export type ApiItemRow = Pick<ItemRow, "id" | "title" | "original_title" | "summary" | "source_name" | "url" | "published_at" | "discovered_at" | "category" | "score" | "selected" | "reason">;
+export type ApiItemRow = Pick<ItemRow, "id" | "channel" | "title" | "original_title" | "summary" | "source_name" | "url" | "published_at" | "discovered_at" | "category" | "score" | "selected" | "reason">;
 /** `selected` is the machine meaning: the report holds its fact's selected seat (scope.ts seatedCondition). */
 export const API_ITEM_COLUMNS = sql`
-  p.article_id, p.article_id AS id, p.title, p.original_title, p.summary, s.name AS source_name, p.url,
+  p.article_id, p.article_id AS id, p.title, p.channel, p.original_title, p.summary, s.name AS source_name, p.url,
   p.published_at, p.discovered_at, p.category, p.score, (p.selected AND p.seat) AS selected, p.reason`;
 export const API_ITEM_FROM = sql`FROM publications p JOIN sources s ON s.id = p.source_id`;
 
@@ -153,7 +155,7 @@ export function xView(row: Pick<ItemRow, "x_post" | "zh_text"> & Partial<Pick<It
     avatarUrl: proxiedImage(avatarUrl, "avatar"),
     ...(avatarSrcSet ? { avatarSrcSet } : {}),
     text: String(x.text ?? ""),
-    // Stored X translations cover the post alone. Never label that introduction as the whole long article.
+    // The same translation column can hold the whole long article. Only show a short post’s own translation here.
     translation: !row.x_article?.text && !isEmptyOrLinkOnly(String(x.text ?? "")) && row.zh_text && row.zh_text.trim() !== String(x.text ?? "").trim() ? row.zh_text : null,
     quoted,
     article: !!row.x_article?.text,
@@ -185,12 +187,12 @@ export const THIN_PAGE_CHARS = 300;
  */
 export function thinPageCondition() {
   const post = POLICY.xPostIsFullText
-    ? sql`p.channel = 'x' AND NOT p.suppress_original AND p.body_mode = 'full'`
+    ? sql`p.channel = 'x' AND NOT p.suppress_original AND s.site_fulltext AND p.body_mode = 'full'`
     : sql`p.channel = 'x' AND NOT p.suppress_original`;
   return sql`(p.seo_indexed_at IS NULL AND CASE
     WHEN ${post} THEN char_length(CASE WHEN a.x_post IS NULL THEN coalesce(a.body_text, '') ELSE coalesce(a.x_post->>'text', '') END)
-      + CASE WHEN p.body_mode = 'full' THEN char_length(coalesce(a.x_article->>'text', '')) ELSE 0 END
-    WHEN p.body_mode = 'full' AND a.body_html IS NOT NULL THEN char_length(coalesce(a.body_text, ''))
+      + CASE WHEN s.site_fulltext AND p.body_mode = 'full' THEN char_length(coalesce(a.x_article->>'text', '')) ELSE 0 END
+    WHEN s.site_fulltext AND p.body_mode = 'full' AND a.body_html IS NOT NULL THEN char_length(coalesce(a.body_text, ''))
     ELSE 0 END < ${THIN_PAGE_CHARS})`;
 }
 
@@ -208,13 +210,17 @@ export function eventPageCondition(now: Date) {
     WHERE f.story_id = st.id AND ${storyReportCondition(now)}) >= ${STORY_INDEX_MIN_REPORTS})`;
 }
 
-/** The shared public article; its X post is added as each answer shows it. */
+/** A legacy X source title may contain the complete post. */
+export function publicOriginalTitle(row: Pick<ItemRow, "channel" | "original_title">) {
+  return POLICY.xPostIsFullText && row.channel === "x" ? null : row.original_title;
+}
+
 export function toItemSummary(row: ItemRow): ItemSummary {
   const iconUrl = proxiedImage(row.source_icon_url, "avatar");
   return {
     id: row.id,
     title: row.title,
-    originalTitle: row.original_title,
+    originalTitle: publicOriginalTitle(row),
     summary: row.summary,
     reason: row.selected ? row.reason : null,
     source: { name: publicSourceName(row.source_name), ...(iconUrl ? { iconUrl } : {}) },
@@ -232,7 +238,7 @@ export function toItemSummary(row: ItemRow): ItemSummary {
 }
 
 function feedCover(row: ItemRow, weiboImage: MediaView | undefined): FeedItemSummary["cover"] {
-  if (!row.selected || row.suppress_original) return null;
+  if (!row.selected || row.suppress_original || (row.channel === "x" && !showsPost(row))) return null;
   if (weiboImage) return { url: weiboImage.url, srcSet: weiboImage.srcSet };
   const picture = (source: string | undefined) => {
     const url = proxiedImage(source, "thumb");
@@ -321,7 +327,7 @@ export async function seatHolders(rows: ItemRow[], now: Date, db: Db = sql): Pro
   const storyIds = [...new Set(storyFacts.map((f) => f.story_id))];
   const press = storyIds.length
     ? await db<(RepresentativeRow & { article_id: string; title: string; story_id: number; seated: boolean })[]>`
-      SELECT p.article_id, p.title, p.body_mode, p.score, p.timeline_at, f.story_id, true AS seated, ${REPRESENTATIVE_COLUMNS}
+      SELECT p.article_id, p.source_id, p.title, p.body_mode, p.score, p.timeline_at, f.story_id, true AS seated, ${REPRESENTATIVE_COLUMNS}
       FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
       WHERE f.story_id IN ${db(storyIds)} AND p.channel <> 'weibo' AND ${seatedCondition(now)}`
     : [];

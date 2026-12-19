@@ -65,7 +65,7 @@ const ids: Record<string, string> = {};
 const stories: Record<string, string> = {};
 
 before(async () => {
-  await sql`INSERT INTO sources (id,name,kind,tier,participation_mode) VALUES (${source},'Focus','rss','T1','editorial')`;
+  await sql`INSERT INTO sources (id,name,kind,tier,participation_mode,site_fulltext) VALUES (${source},'Focus','rss','T1','editorial',true)`;
   // A topic of three pages, all of it older than the news window.
   for (let n = 0; n < 45; n++) await report(`topic-${n}`, { at: ago(240 + n), body: long, tags: ["entity:zeekr"] });
   Object.assign(ids, {

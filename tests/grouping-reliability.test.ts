@@ -9,11 +9,12 @@ import { after, before, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { MODELS } from "@aihot/backend/providers/llm";
 import { upsertMaterial } from "@aihot/backend/content/materials";
+import { overrideFields, setVisibility } from "@aihot/backend/admin/content";
 import { groupArticle } from "@aihot/backend/events/group";
-import { BatchSchema, PairSchema, verdictsByFact, type CandidateView } from "@aihot/backend/events/relate";
+import { BatchSchema, batchSchemaFor, PairSchema, verdictsByFact, type CandidateView } from "@aihot/backend/events/relate";
 import { detachFromFact, requestRegroup } from "@aihot/backend/events/corrections";
 import { settleNonEditorial } from "@aihot/backend/jobs/content";
-import { sweepUngrouped } from "@aihot/backend/jobs/events";
+import { runGroupingJob, sweepUngrouped } from "@aihot/backend/jobs/events";
 import { enqueue, getBoss, QUEUES, stopBoss } from "@aihot/backend/jobs/queue";
 import { recoverStaleWork, releaseReceipt } from "@aihot/backend/operations/recover";
 import { publishArticle } from "@aihot/backend/publication/publish";
@@ -71,6 +72,24 @@ before(async () => {
   await groupArticle(id);
 });
 after(async () => { await provider.close(); await embeddings.close(); await stopBoss(); await closeDb(); });
+
+test("positional rows cannot replace named decisions or silently lose their evidence", () => {
+  const parse = (decisions: unknown[]) => BatchSchema.parse({ decisions, selection: { addsValue: true, reason: "独立实测" } }).decisions;
+  const first = ["C1", "UNRELATED", 0.97, "独立试驾，不是上市发布"];
+  const second = ["C2", "SAME_OCCURRENCE", 1, ""];
+  // A compact answer must not silently lose why two occurrences differ.
+  for (const reason of [undefined, null, false, "   ", "甲".repeat(401)]) {
+    const row = reason === undefined ? first.slice(0, 3) : [...first.slice(0, 3), reason];
+    assert.throws(() => parse([row, second]));
+  }
+  assert.throws(() => parse([["C1", "SAME_OCCURRENCE", 1]]));
+  assert.throws(() => parse([first, second]));
+  const one = batchSchemaFor(1);
+  const selection = { addsValue: false, reason: "已覆盖" };
+  const named = { id: "C1", relation: "UNRELATED", confidence: 0.97, note: "试驾" };
+  for (const decisions of [[], [{ ...named, id: "C2" }], [named, named]]) assert.throws(() => one.parse({ decisions, selection }));
+  assert.equal(one.parse({ decisions: [named], selection }).decisions[0]!.id, "C1");
+});
 
 test("missing and invalid identity answers cannot silently assert unrelated", () => {
   assert.equal(BatchSchema.safeParse({}).success, false);
@@ -224,6 +243,31 @@ const waits: Record<string, (attempt: () => Promise<unknown>) => Promise<void>> 
   },
 };
 
+// Isolated DB, local providers, restore the fixture's quotas and delete the delayed job.
+test("a paused grouping keeps its manual intent but skips an already completed decision", async () => {
+  const id = await report("capacity");
+  const budgets = await sql`SELECT service, per_minute FROM budgets`;
+  const hits = provider.hits();
+  try {
+    await sql`UPDATE budgets SET per_minute=0`;
+    const manual = await requestRegroup(id, randomUUID());
+    const [queued] = await sql`DELETE FROM pgboss.job WHERE id=${manual} RETURNING data`;
+    assert.equal(queued!.data.regroup, true);
+    assert.equal((await runGroupingJob(queued!.data)).verdict, "waiting");
+    const [saved] = await sql`SELECT data, start_after > created_on AS delayed, retry_count FROM pgboss.job
+      WHERE name=${QUEUES.group} AND data->>'articleId'=${id} AND state='created'`;
+    assert.ok(saved?.delayed);
+    assert.equal(saved!.retry_count, 0);
+    assert.equal(saved!.data.regroup, true);
+    await sql`UPDATE articles SET grouping_status='complete',grouped_at=now() WHERE id=${id}`;
+    assert.equal((await runGroupingJob(saved!.data)).verdict, "skipped");
+    assert.equal(provider.hits(), hits);
+  } finally {
+    for (const b of budgets) await sql`UPDATE budgets SET per_minute=${b.per_minute} WHERE service=${b.service}`;
+    await sql`DELETE FROM pgboss.job WHERE data->>'articleId'=${id}`;
+  }
+});
+
 // A discussion post's grouping job outlives a long wait no better than a report's: once its queue
 // retries are spent, only the repair sweep queues it again.
 for (const [index, [cause, during]] of Object.entries(waits).entries()) for (const material of ["report", "discussion post"] as const) {
@@ -300,8 +344,9 @@ test("the repair sweep keeps history behind live work", async () => {
 
 // Failure modes: a report changes while its old model response is in flight; neither the old answer
 // nor a late timeout may complete or fail the replacement revision.
-for (const lateFailure of [false, true]) test(`an old grouping ${lateFailure ? "failure" : "answer"} cannot settle a changed material`, async () => {
-  const suffix = lateFailure ? "revision-failure" : "revision-answer";
+for (const change of ["revision", "editor", "withdrawal"] as const)
+for (const lateFailure of [false, true]) test(`an old grouping ${lateFailure ? "failure" : "answer"} cannot settle after ${change}`, async () => {
+  const suffix = `${change}-${lateFailure ? "failure" : "answer"}`;
   const id = await report(suffix);
   const asked = gate();
   const release = gate();
@@ -318,13 +363,33 @@ for (const lateFailure of [false, true]) test(`an old grouping ${lateFailure ? "
   const rejected = assert.rejects(grouping);
   try {
     await asked.promise;
-    await upsertMaterial({ sourceId, url: `https://example.org/group-${T}/${suffix}`, title: `Corrected material ${T}`, bodyText: "A different product and corrected report.", bodyStatus: "ok", via: "fetch", publishedAt: new Date() });
+    if (change === "revision") {
+      await upsertMaterial({ sourceId, url: `https://example.org/group-${T}/${suffix}`, title: `Corrected material ${T}`, bodyText: "A different product and corrected report.", bodyStatus: "ok", via: "fetch", publishedAt: new Date() });
+    } else if (change === "editor") {
+      await overrideFields(id, { fields: { title: "编辑核实的标题", summary: "校正交付时间", selected: false },
+        version: 0, reason: "更正" }, "editor");
+    } else {
+      await setVisibility(id, { visibility: "withdrawn", version: 0, reason: "撤稿" }, "editor");
+    }
     release.open();
     await rejected;
   } finally { release.open(); globalThis.fetch = originalFetch; }
   const [current] = await sql`SELECT revision,grouping_status,grouping_error,grouping_receipt_id,selection_adds_value FROM articles WHERE id=${id}`;
-  assert.deepEqual({ ...current }, { revision: 2, grouping_status: "pending", grouping_error: null, grouping_receipt_id: null, selection_adds_value: null });
+  assert.deepEqual({ ...current }, { revision: change === "revision" ? 2 : 1, grouping_status: "pending", grouping_error: null, grouping_receipt_id: null, selection_adds_value: null });
   assert.equal((await sql`SELECT 1 FROM fact_articles WHERE article_id=${id}`).length, 0);
+  assert.equal((await sql`SELECT 1 FROM grouping_decisions WHERE article_id=${id}`).length, 0);
+  if (change === "revision") return;
+  await sql`UPDATE articles SET created_at=now()-interval '5 minutes' WHERE id=${id}`;
+  await sweepUngrouped();
+  const jobs = await sql`SELECT 1 FROM pgboss.job WHERE name='events.group' AND data->>'articleId'=${id}`;
+  assert.equal(jobs.length, change === "editor" ? 1 : 0);
+  if (change === "editor") {
+    await groupArticle(id);
+    const [published] = await sql`SELECT title,summary,selected FROM publications WHERE article_id=${id}`;
+    assert.deepEqual(published, { title: "编辑核实的标题", summary: "校正交付时间", selected: false });
+  } else {
+    assert.equal((await sql`SELECT visibility FROM publications WHERE article_id=${id}`)[0]?.visibility, "withdrawn");
+  }
 });
 
 
@@ -343,4 +408,89 @@ for (const change of ["revision", "regroup"] as const) test(`${change} withdraws
   }
   const [current] = await sql`SELECT a.grouping_status,p.selected FROM articles a JOIN publications p ON p.article_id=a.id WHERE a.id=${id}`;
   assert.deepEqual({ ...current }, { grouping_status: "pending", selected: false });
+});
+
+// File-local database, one account per ordering, same fixture fact and local model as the tests above.
+for (const order of ["before", "during", "after"]) test(`link resolution ${order} Weibo grouping cannot bypass an existing card`, async () => {
+  const { resolveAuthor } = await import("../modules/weibo-monitor/backend/resolve-links.ts");
+  const mid = "9120" + ["before", "during", "after"].indexOf(order);
+  const source = "weibopage-" + mid;
+  const at = new Date(Date.now() - 1000);
+  const text = `新新车上市${T} weibo ${order}`;
+  await sql`INSERT INTO sources (id,name,kind,tier,participation_mode) VALUES (${source},'微博','external','T2','editorial')`;
+  const { articleId: id } = await upsertMaterial({ sourceId: source, url: `https://m.weibo.cn/u/${mid}?weibo_post=1`,
+    title: text, bodyText: text, publishedAt: at, discoveredAt: at, bodyStatus: "ok", via: "fetch" });
+  await sql`INSERT INTO analyses (article_id,input_revision,origin,relevance,category,title_zh,summary_zh,score,selected,output)
+    VALUES (${id},1,'rule','pass','new-car',${text},${`新新车上市和价格${T}`},90,true,'{"scope":"single"}')`;
+  await sql`UPDATE articles SET processing_state='analyzed' WHERE id=${id}`;
+  await publishArticle(id);
+  const resolve = () => resolveAuthor(source, [{ article_id: id, revision: 1, source_id: source, title: text,
+    body_text: text, timeline_at: at, published_at: at }], [{ mid, text }], new AbortController().signal);
+  if (order === "after") await groupArticle(id);
+  if (order === "during") {
+    const asked = gate(), release = gate();
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input).startsWith(provider.url)) { asked.open(); await release.promise; }
+      return fetch(input, init);
+    };
+    const grouping = groupArticle(id);
+    try {
+      await Promise.race([asked.promise, grouping.then(() => assert.fail("expected a grouping request"))]);
+      assert.equal((await resolve()).resolved, 1);
+      release.open();
+      await assert.rejects(grouping, /Grouping input changed/);
+    } finally { release.open(); globalThis.fetch = fetch; }
+  } else assert.equal((await resolve()).resolved, 1);
+  assert.equal((await resolve()).resolved, 0);
+  const [current] = await sql`SELECT a.grouping_status, p.selected, p.selection_candidate, p.url FROM articles a
+    JOIN publications p ON p.article_id=a.id WHERE a.id=${id}`;
+  assert.deepEqual(current, { grouping_status: "pending", selected: false, selection_candidate: true, url: `https://m.weibo.cn/status/${mid}` });
+  assert.equal((await sql`SELECT 1 FROM pgboss.job WHERE name='events.group' AND data->>'articleId'=${id}`).length, 1);
+  await groupArticle(id);
+  const [done] = await sql`SELECT a.grouping_status, p.selected, p.fact_id FROM articles a JOIN publications p ON p.article_id=a.id WHERE a.id=${id}`;
+  assert.deepEqual(done, { grouping_status: "complete", selected: false, fact_id: factId });
+  assert.equal((await sql`SELECT 1 FROM selected_ledger WHERE article_id=${id}`).length, 0);
+});
+
+test("a lost manual regroup and an older queued ordinary job both stay outside the reserved budget", async () => {
+  const id = await report("manual-repair");
+  const before = provider.hits();
+  try {
+    await sql`UPDATE articles SET created_at=now()-interval '5 minutes' WHERE id=${id}`;
+    await requestRegroup(id, randomUUID());
+    await sql`INSERT INTO settings(key,value) VALUES ('cost.hardCap','{"monthlyCNY":1800}'),
+      ('cost.hardCap.opening',jsonb_build_object('month',to_char(now() AT TIME ZONE 'Asia/Shanghai','YYYY-MM'),'cny',1755))
+      ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
+    await sql`DELETE FROM pgboss.job WHERE name=${QUEUES.group} AND data->>'articleId'=${id}`;
+    await sweepUngrouped();
+    const [job] = await sql`SELECT data FROM pgboss.job WHERE name=${QUEUES.group} AND data->>'articleId'=${id} AND state='created'`;
+    assert.equal(job?.data.regroup, true);
+    for (const data of [{ articleId: id }, job!.data]) {
+      assert.equal((await runGroupingJob(data)).verdict, "waiting");
+      assert.equal(provider.hits(), before);
+    }
+    const evaluated = await report("manual-evaluation");
+    await sql`UPDATE articles SET processing_attempt_tag='admin:fixture' WHERE id=${evaluated}`;
+    assert.equal((await runGroupingJob({ articleId: evaluated })).verdict, "waiting");
+    assert.equal(provider.hits(), before);
+    await sql`DELETE FROM pgboss.job WHERE data->>'articleId'=${evaluated}`;
+  } finally {
+    await sql`DELETE FROM settings WHERE key IN ('cost.hardCap','cost.hardCap.opening')`;
+    await sql`DELETE FROM pgboss.job WHERE data->>'articleId'=${id}`;
+  }
+});
+
+test("a queued manual regroup cannot claim a newer revision", async () => {
+  const suffix = "queued-before-revision";
+  const id = await report(suffix);
+  const job = await requestRegroup(id, randomUUID());
+  const [saved] = await sql`SELECT data FROM pgboss.job WHERE id = ${job}`;
+  await upsertMaterial({ sourceId, url: `https://example.org/group-${T}/${suffix}`, title: "Changed original", bodyText: "A corrected announcement.".repeat(20), bodyStatus: "ok", via: "fetch", publishedAt: new Date() });
+  const hits = provider.hits();
+  assert.equal((await runGroupingJob(saved!.data)).verdict, "skipped");
+  const [row] = await sql`SELECT revision, regroup_revision FROM articles WHERE id=${id}`;
+  assert.equal(row!.revision, 2);
+  assert.notEqual(row!.regroup_revision, row!.revision);
+  assert.equal(provider.hits(), hits);
 });

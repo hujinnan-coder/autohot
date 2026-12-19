@@ -28,6 +28,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
+import { readerOf } from "@aihot/backend/events/cards";
 import { groupArticle } from "@aihot/backend/events/group";
 import { candidateViews } from "@aihot/backend/events/recall";
 import { BatchSchema, reportText } from "@aihot/backend/events/relate";
@@ -698,6 +699,19 @@ test("a revision outside the selection is asked about the fact it keeps even whe
   assert.deepEqual(titles.slice(5), [base], "and the fact it keeps, the least like it, last");
 });
 
+for (const prior of [false, true]) test(`an explicit lack of independent findings cannot become a representative with prior selection=${prior}`, async () => {
+  const text = family();
+  await root(text, prior);
+  const id = await report(text + "试驾预告，仅复述上市配置");
+  relation = prior ? "SAME_OCCURRENCE" : "SAME_STORY";
+  selection = { addsValue: false, noIndependentFinding: true, reason: "无独立试驾结论" };
+  await groupArticle(id);
+  const row = await state(id);
+  assert.equal(row.selection_adds_value, false);
+  assert.equal(row.selected, false);
+  assert.equal(row.eligible, true);
+});
+
 test("unselected candidates are not prior selected coverage", async () => {
   const text = family();
   await root(text, false);
@@ -830,6 +844,36 @@ test("a report joining a fact without a card brings that fact into the fact hold
   // 判定跟着成员行走：并入时原成员的判定不丢，折进来的报道自己的判定也留下。
   const findings = await sql`SELECT article_id, fuller_source, restates_others FROM fact_articles WHERE fact_id = ${shown.result.factId!} AND article_id IN (${quiet}, ${id})`;
   assert.deepEqual(findings.map((f) => [f.article_id, f.fuller_source, f.restates_others]).sort(), [[id, false, true], [quiet, true, false]].sort());
+});
+
+test("a withdrawal during a card comparison cannot merge two other facts", async () => {
+  sameNewsAhead();
+  const text = family();
+  const shown = await root(text);
+  const quiet = await report(text + "未入选", "single", false);
+  const split = await groupArticle(quiet);
+  assert.notEqual(split.factId, shown.result.factId);
+  sameOccurrenceTitle = text + "未入选";
+  const id = await report(text + "再报道");
+  selection = { addsValue: true, reason: "多了几个细节", restatesOthers: true };
+  const fetch = globalThis.fetch;
+  let withdrawn = false;
+  globalThis.fetch = async (input, init) => {
+    if (!withdrawn && String(input).startsWith(provider.url) && String(init?.body).includes("报道 A")) {
+      await setVisibility(id, { visibility: "withdrawn", version: 0, reason: "撤稿" }, "editor");
+      withdrawn = true;
+    }
+    return fetch(input, init);
+  };
+  try {
+    await assert.rejects(groupArticle(id), /Grouping input changed/);
+  } finally {
+    globalThis.fetch = fetch;
+  }
+  assert.equal(withdrawn, true);
+  assert.equal((await state(quiet)).fact_id, split.factId);
+  assert.equal((await state(shown.id)).fact_id, shown.result.factId);
+  assert.equal((await flags(id)).length, 0);
 });
 
 for (const [name, answers, calls] of [
@@ -1153,4 +1197,63 @@ test("a revision of a report that stayed out does not bring its card back", asyn
     VALUES(${post},2,'rule','pass',${revised},${revised},'tech',80,true,${sql.json({ scope: "single", fact: { title: revised, subject: text, action: "发布", object: text } })})`;
   assert.equal((await groupArticle(post)).verdict, "kept");
   assert.deepEqual([(await state(post)).selected, (await state(article.id)).selected], [false, true]);
+});
+
+test("account weight is considered at the real card handover in either processing order", async () => {
+  const press = `${sourceId}-rank-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${press},'Ordinary','rss','T2','editorial','2100-01-01')`;
+  for (const reverse of [false, true]) {
+    const text = family();
+    const start = Date.now() - 3600_000;
+    const small = await report(text + "小号", "single", true, press, new Date(start));
+    const large = await report(text + "大号", "single", true, press, new Date(start + 60_000));
+    await sql`UPDATE articles SET author_followers = CASE WHEN id = ${large} THEN 1000000 ELSE 500 END WHERE id IN (${small}, ${large})`;
+    const [first, second] = reverse ? [large, small] as const : [small, large] as const;
+    relation = "SAME_OCCURRENCE";
+    selection = { addsValue: true, reason: "独立报道" };
+    const opened = await groupArticle(first);
+    await releasedMinuteAgo(first);
+    const joined = await groupArticle(second);
+    assert.equal(joined.factId, opened.factId);
+    assert.deepEqual(joined.retired, reverse ? undefined : [small]);
+    assert.deepEqual([(await state(small)).selected, (await state(large)).selected], [false, true]);
+    await releasedMinuteAgo(large);
+    const echo = await report(text + "据他人转述", "single", true, press);
+    await sql`UPDATE articles SET author_followers = 2000000 WHERE id = ${echo}`;
+    selection = { addsValue: true, reason: "转述", restatesOthers: true };
+    const repeated = await groupArticle(echo);
+    assert.equal(repeated.retired, undefined);
+    const fact = (await loadStoryDetail(joined.storyId!))!.developments[0]!;
+    assert.deepEqual([fact.representative.id, fact.track, fact.firstReportId], [large, "representative", small]);
+    assert.equal((await state(echo)).selected, false);
+  }
+});
+
+test("comparison reads the edited card and never grants a fuller claim for body-only details", async () => {
+  const press = `${sourceId}-copy-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${press},'Public copy','rss','T2','editorial','2100-01-01')`;
+  const text = family();
+  const first = await report(text, "single", true, press);
+  await groupArticle(first);
+  await releasedMinuteAgo(first);
+  const id = await report(text + "原始文案", "single", false, press);
+  await sql`UPDATE articles SET author_followers = 999999, body_text = '正文独有采访' WHERE id = ${id}`;
+  await overrideFields(id, { fields: { title: text, summary: text, category: "new-car", selected: true }, reason: "编辑选入", version: 0 }, "tester");
+  const view = (await readerOf(id))!.view;
+  assert.deepEqual([view.title, view.summary, view.category], [text, text, "new-car"]);
+  relation = "SAME_OCCURRENCE";
+  selection = { addsValue: true, reason: "正文独有采访", fullerSource: true };
+  const before = users.length;
+  const result = await groupArticle(id);
+  assert.equal(result.retired, undefined);
+  assert.deepEqual((await flags(id))[0], { fuller_source: false, restates_others: true });
+  assert.ok(users.slice(before).some(u => u.startsWith(`【新报道】\n标题：${text}\n`) && u.includes(`摘要：${text}\n分类：new-car`)));
+  await overrideFields(id, { fields: { selected: false }, reason: "编辑取消", version: 1 }, "tester");
+  assert.equal(await readerOf(id), null);
+  const post = await report(family());
+  const link = "https://example.org/original-link";
+  await sql`UPDATE articles SET x_post = ${sql.json({ text: link })} WHERE id = ${post}`;
+  await publishArticle(post);
+  const original = (await readerOf(post))!.view;
+  assert.deepEqual([original.title, original.summary], [link, link]);
 });

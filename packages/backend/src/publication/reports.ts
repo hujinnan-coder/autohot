@@ -222,9 +222,9 @@ function citationFrom(raw: Record<string, any>, avail: Map<string, Availability>
   const id = raw.itemId ?? null;
   const a = id ? avail.get(id) : undefined;
   if (!stillPublic(raw, avail)) {
-    // Withdrawn since: the reader sees a marked title; the summary and links are not sent at all.
+    // A title may reproduce an entire short post. Keep the slot without redistributing its text.
     return {
-      itemId: id, title: String(raw.title ?? ""), summary: null, sourceName: "", sourceUrl: "", sourceIconUrl: null,
+      itemId: id, title: "内容不可用", summary: null, sourceName: "", sourceUrl: "", sourceIconUrl: null,
       firstParty: false, publishedAt: null, available: false,
     };
   }
@@ -303,13 +303,13 @@ export function leadItemOf(leadTitle: string | undefined, highlights: ReportCita
 async function leadCover(itemId: string): Promise<{ url: string; srcSet?: string; width: number | null; height: number | null } | null> {
   const [row] = await sql<{ m: { url: string; width?: number; height?: number } }[]>`
     SELECT img.m
-    FROM publications p JOIN articles a ON a.id = p.article_id
+    FROM publications p JOIN articles a ON a.id = p.article_id JOIN sources s ON s.id = p.source_id
     CROSS JOIN LATERAL (
       SELECT m FROM jsonb_array_elements(coalesce(a.media, '[]'::jsonb)) m
       WHERE m->>'kind' = 'image' AND coalesce((m->>'width')::numeric, 800) >= 480 LIMIT 1
     ) img
     WHERE (p.article_id = ${itemId} OR p.story_id = (SELECT story_id FROM publications WHERE article_id = ${itemId}))
-      AND ${listedCondition(new Date())} AND p.body_mode <> 'summary' AND NOT p.suppress_original
+      AND ${listedCondition(new Date())} AND s.site_fulltext AND p.body_mode <> 'summary' AND NOT p.suppress_original
     ORDER BY (p.article_id = ${itemId}) DESC, p.first_party DESC, coalesce(p.score, 0) DESC, p.article_id
     LIMIT 1`;
   if (!row) return null;
@@ -417,7 +417,7 @@ export async function loadReport(kind: ReportKind, key: string): Promise<ReportD
     prev,
     next,
     // The texts the issue's page draws: its lead, overview and each section's summary and stories.
-    mentions: await mentionsIn([lead?.leadParagraph, overview, ...sections.flatMap((s) => [s.summary, ...s.items.map((i) => i.summary)])]),
+    mentions: await mentionsIn([lead?.leadParagraph, overview, ...sections.flatMap((s) => [s.summary, ...s.items.flatMap((i) => i.available ? [i.title, i.summary] : [])])]),
   };
 }
 

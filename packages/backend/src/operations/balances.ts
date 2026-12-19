@@ -13,7 +13,7 @@ const ACCOUNTS = [
   { service: "mimo", account: "XIAOMI_MIMO_API_KEY", base: "XIAOMI_MIMO_BASE_URL", path: "/v1/platform/balance" },
   // SocialData has no balance endpoint (an empty balance answers HTTP 402): its row is entered by hand
   // into provider_balances whenever the balance is read off socialdata.tools/app/api-keys, and the
-  // runway alert treats it like a fetched snapshot (12-08: the balance sat at zero for eight hours).
+  // runway deducts subsequent live charges, including those before its daily-average window.
   { service: "socialdata", account: "SOCIALDATA_API_KEY" },
 ];
 
@@ -88,14 +88,24 @@ interface BalanceRow {
 }
 
 export async function latestProviderBalances() {
-  const rows = await sql<Pick<BalanceRow, "service" | "account" | "currency" | "balance">[]>`
+  const rows = await sql<{ service: string; account: string; currency: string; balance: number | null;
+    snapshot: number; fetched_at: Date }[]>`
     WITH latest AS (
       SELECT DISTINCT ON (service, account) service, account, currency, balance, fetched_at, id
       FROM provider_balances
       WHERE account IN ${sql(ACCOUNTS.map(({ account }) => account))}
       ORDER BY service, account, fetched_at DESC, id DESC
     )
-    SELECT service, account, currency, balance FROM latest ORDER BY fetched_at DESC, id DESC`;
+    SELECT s.service, s.account, s.currency, s.balance AS snapshot, s.fetched_at,
+           CASE WHEN s.service <> 'socialdata' THEN s.balance
+                WHEN s.currency <> 'USD' OR usage.incomplete THEN NULL
+                ELSE greatest(0, s.balance - coalesce(usage.spend, 0)) END AS balance
+    FROM latest s LEFT JOIN LATERAL (
+      SELECT sum(a.cost) AS spend, bool_or((a.cost IS NULL OR a.currency IS DISTINCT FROM s.currency)
+        AND a.settled_cny IS DISTINCT FROM 0) AS incomplete
+      FROM receipt_attempts a WHERE s.service = 'socialdata' AND a.service = s.service AND a.origin = 'live'
+        AND a.started_at > s.fetched_at
+    ) usage ON true ORDER BY s.fetched_at DESC, s.id DESC`;
   return rows.filter((row) => ACCOUNTS.some(({ service, account }) => row.service === service && row.account === account));
 }
 
@@ -225,7 +235,7 @@ export async function balanceRunway(
 ): Promise<AdminCosts["runway"]> {
   const groups = new Map<string, typeof ACCOUNTS>();
   for (const account of ACCOUNTS) {
-    const key = credential("models", account.account);
+    const key = account.service === "socialdata" ? null : credential("models", account.account);
     const groupKey = key === null ? `account:${account.account}` : `key:${key}`;
     const group = groups.get(groupKey) ?? [];
     group.push(account);
@@ -263,7 +273,8 @@ export async function balanceRunway(
     const dailySpend = currencyMismatch || total === 0 ? null : total / activeDays.size;
     runway.push({
       accounts, currency: snapshot.currency, balance: snapshot.balance, dailySpend,
-      daysLeft: dailySpend !== null && dailySpend > 0 ? Math.floor(snapshot.balance / dailySpend) : null,
+      daysLeft: snapshot.balance !== null && dailySpend !== null && dailySpend > 0 ? Math.floor(snapshot.balance / dailySpend) : null,
+      ...(snapshot.service === "socialdata" ? { manual: { amount: snapshot.snapshot, at: snapshot.fetched_at.toISOString() } } : {}),
     });
   }
   return runway;

@@ -82,12 +82,39 @@ test("overseas search keeps only relevant headlines from the requested site with
     ["BYD opens a plant", "example.org"],
     ["China trade statistics", "example.org"],
     ["Used 2024 BYD SUV", "example.org"],
+    ["Used EVs recalled over battery fires by BYD", "example.org"],
+    ["Used cars for sale - BYD safety recall checked", "example.org"],
+    ["Used BYD for sale - safety recall checked", "example.org"],
+    ["Used 2025 BYD SUV for sale $24900 - safety recall completed", "example.org"],
     ["Geely sales", "wrongexample.org"],
   ].map(([title, host], i) => `<item><title>${title} - Daily</title><link>https://news.google.com/rss/articles/${i}</link><source url="https://${host}">Daily</source><pubDate>Wed, 16 Dec 2026 10:00:00 GMT</pubDate></item>`).join("");
   mockAgent.get(origin).intercept({ path }).reply(200, "<rss><channel>" + entries + "</channel></rss>");
   const result = await fetchRss({ ...source("rss", { feedUrl: origin + path }), id: "rss-overseas-example-org" });
-  assert.deepEqual(result.candidates.map(c => c.title), ["Chinese cars face tariffs", "Китайские автомобили на рынке", "BYD opens a plant"]);
+  assert.deepEqual(result.candidates.map(c => c.title), ["Chinese cars face tariffs", "Китайские автомобили на рынке", "BYD opens a plant", "Used EVs recalled over battery fires by BYD"]);
   assert.ok(result.candidates.every(c => c.bodyStatus === "unconfirmed" && !c.bodyText && c.publishedAt));
+});
+
+test("overseas feeds strip only the matching source label and require a web publisher", async () => {
+  const path = "/edition?q=site%3Aexample.org%20Geely";
+  const entries = [
+    ["Geely sales - down 12%", "https://example.org", "Daily"],
+    ["BYD deliveries - Auto-News", "https://example.org", "Auto-News"],
+    ["Economic outlook - China Auto-News", "https://example.org", "China Auto-News"],
+    ["BYD new model - Daily", "ftp://example.org", "Daily"],
+    ["Geely update - Daily", "https://www.stage.example.org", "Daily"],
+    ["80 mg pills - Daily", "https://example.org", "Daily"],
+    ["China erhöht die Zölle für Elektroautos - Daily", "https://example.org", "Daily"],
+    ["Chirey retira 800 autos - Daily", "https://example.org", "Daily"],
+    ["Wuling menarik ribuan mobil listrik - Daily", "https://example.org", "Daily"],
+    ["GAC เรียกคืนรถยนต์ไฟฟ้า - Daily", "https://example.org", "Daily"],
+    ["Чанган объявил отзыв автомобилей - Daily", "https://example.org", "Daily"],
+  ].map(([title, publisher, name], i) => `<item><title>${title}</title><link>https://news.google.com/rss/articles/${i}</link><source url="${publisher}">${name}</source></item>`).join("");
+  mockAgent.get(origin).intercept({ path }).reply(200, "<rss><channel>" + entries + "</channel></rss>");
+  const result = await fetchRss({ ...source("rss", { feedUrl: origin + path }), id: "rss-overseas-example-org" });
+  assert.deepEqual(result.candidates.map(c => c.title), [
+    "Geely sales - down 12%", "BYD deliveries", "China erhöht die Zölle für Elektroautos",
+    "Chirey retira 800 autos", "Wuling menarik ribuan mobil listrik", "GAC เรียกคืนรถยนต์ไฟฟ้า", "Чанган объявил отзыв автомобилей",
+  ]);
 });
 
 test("supplemental French feeds keep available excerpts without requesting body recovery", async () => {

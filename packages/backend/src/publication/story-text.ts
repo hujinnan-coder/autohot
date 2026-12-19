@@ -41,7 +41,10 @@ export async function storyTexts(storyIds: number[], now = new Date()): Promise<
       ORDER BY coalesce(p.published_at, p.discovered_at) DESC, p.article_id LIMIT 1
     ) latest ON true
     WHERE st.id = ANY(${storyIds}::bigint[])`;
-  const reports = await digestReports(sql, rows.filter((r) => r.current && r.digest && r.inputs_hash).map((r) => Number(r.id)), now);
+  // A long event can have thousands of later reports. Only the original digest inputs need
+  // to be reread and fingerprinted to decide whether its text may still be shown.
+  const current = rows.filter(r => r.current && r.digest && r.inputs_hash);
+  const reports = await digestReports(sql, current.map(r => Number(r.id)), now, current.flatMap(r => r.article_ids ?? []));
   return new Map(rows.map((r) => {
     // New reports may extend an event without changing the evidence behind its saved digest.
     const saved = new Set(r.article_ids ?? []);

@@ -1,6 +1,6 @@
 // Checks the selection against your own labelled samples (a "gold set"): each case runs the site's
 // selection steps (editorial/analyze.ts) — the prefilter, then the score prompt twice with every model in
-// --models, the two scores deciding against the case's tier threshold (gold cases carry no source class) — and is compared with your
+// --models, the scores held against its tier, source class and source policy — and is compared with your
 // decision. A threshold sweep shows what another threshold would have done. The gold file has one case
 // per line as eval-selection-core.ts describes; lines starting with // are skipped.
 // Usage: node --env-file=.env scripts/eval-selection.ts [--gold .data/gold.jsonl] [--models default,deepseek-flash] [--n 200] [--split all] [--label "..."]
@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { DEPLOYMENT } from "@aihot/site";
-import { REPO_ROOT } from "@aihot/backend/config";
+import { config, REPO_ROOT } from "@aihot/backend/config";
 import { closeDb } from "@aihot/backend/db";
 import {
   SELECTION_PROMPT_VERSION,
@@ -22,11 +22,11 @@ import {
   selectionThreshold,
   shownScore,
   type AnalysisRun,
-  type AnalyzeInputArticle,
 } from "@aihot/backend/editorial/analyze";
 import { importSelectBenchRun } from "@aihot/backend/admin/selectbench";
 import { evalModels, pmap, positiveInt, safeReportNamePart, sampleCases, usageFor } from "./eval-tools.ts";
-import { parseSelectionGoldJsonl, selectionMetrics, selectionThresholdMetrics, type SelectionDecision, type SelectionGoldRow } from "./eval-selection-core.ts";
+import { excludeAutoSelection } from "@aihot/industry/selection";
+import { parseSelectionGoldJsonl, selectionInput, selectionMetrics, selectionBreakdown, selectionThresholdMetrics, type SelectionDecision, type SelectionGoldRow } from "./eval-selection-core.ts";
 
 // Without options: the site's gold set (site.ts DEPLOYMENT.selectionGold), else the whole of .data/gold.jsonl
 // (up to 200 cases), swept over a wide range of thresholds.
@@ -52,26 +52,6 @@ const rows = parseSelectionGoldJsonl(readFileSync(path.resolve(REPO_ROOT, values
 const sample = sampleCases(rows, { split: values.split!, n: positiveInt(values.n!, "n"), seed: Number(values.seed) });
 const concurrency = positiveInt(values.concurrency!, "concurrency");
 
-function toInput(r: SelectionGoldRow): AnalyzeInputArticle {
-  const m = r.material;
-  const isX = r.sourceFacts.sourceKind === "x_search";
-  const body = m.bodyOriginal || m.bodyZh || null;
-  return {
-    id: `gold-${r.caseId}`,
-    revision: 1,
-    bodyStatus: "ok",
-    title: m.originalTitle || m.title,
-    url: "https://example.invalid/" + r.caseId,
-    author: null,
-    publishedAt: m.publishedAt ? new Date(m.publishedAt) : null,
-    bodyText: isX ? null : body,
-    excerpt: null,
-    xPost: isX ? { authorName: m.sourceName, handle: "", text: body ?? m.title } : null,
-    media: [],
-    source: { name: m.sourceName, kind: r.sourceFacts.sourceKind, tier: r.sourceFacts.sourceTier ?? "T2", firstParty: r.sourceFacts.firstParty ?? false, ...(r.sourceFacts.tags ? { tags: r.sourceFacts.tags } : {}) },
-  };
-}
-
 /**
  * A case as the site's rules leave it: `relevance` is what the prefilter (or missing material) decided,
  * `scores` the two scores held against the case's tier threshold. The eval writes no reader-facing copy;
@@ -87,7 +67,9 @@ interface Outcome {
 
 /** The site's decision for the case, at its tier threshold or at `threshold`; null when the case failed. */
 const decide = (x: Outcome, threshold?: number): SelectionDecision | null =>
-  x.error !== null ? null : x.relevance === "pass" && scoresSelect(x.scores, threshold) ? "select" : "reject";
+  x.error !== null ? null : x.relevance === "pass" && !excluded(x.r) && scoresSelect(x.scores, threshold) ? "select" : "reject";
+
+const excluded = (r: SelectionGoldRow) => excludeAutoSelection({ kind: r.sourceFacts.sourceKind, tags: r.sourceFacts.tags });
 
 const models = await evalModels(values.models, "score");
 
@@ -98,14 +80,14 @@ for (const model of models) {
   // Share only that score result (including a failure); prefilter and threshold semantics remain per case.
   const scoreRequests = new Map<string, Promise<{ scores: AnalysisRun["scores"]; receiptIds: number[]; error: string | null }>>();
   const results = await pmap(sample, concurrency, async (r): Promise<Outcome> => {
-    const input = toInput(r);
+    const input = selectionInput(r);
     const receiptIds: number[] = [];
     const outcome = (relevance: Outcome["relevance"], scores: AnalysisRun["scores"] = null, error: string | null = null): Outcome =>
       ({ r, relevance, scores, receiptIds, error });
     // Only a title: the site waits for material, without a model call.
     if (awaitsMaterial(input)) return outcome("unknown");
     try {
-      const prefilter = await runSelectionPrefilter(input, {}, (id) => receiptIds.push(id));
+      const prefilter = await runSelectionPrefilter(input, { workload: "auxiliary" }, (id) => receiptIds.push(id));
       if (prefilter.label === "BLOCK") return outcome("block");
       const threshold = selectionThreshold(input.source);
       if (threshold === null) return outcome("pass");
@@ -114,7 +96,7 @@ for (const model of models) {
       let request = scoreRequests.get(key);
       if (!request) {
         const sharedReceiptIds: number[] = [];
-        request = runSelectionScores(input, { scoreModel: model }, (id) => sharedReceiptIds.push(id)).then(
+        request = runSelectionScores(input, { workload: "auxiliary", scoreModel: model }, (id) => sharedReceiptIds.push(id)).then(
           (scores) => ({ scores, receiptIds: sharedReceiptIds, error: null }),
           (error: unknown) => ({ scores: null, receiptIds: sharedReceiptIds, error: String(error).slice(0, 200) }),
         );
@@ -129,7 +111,8 @@ for (const model of models) {
       return outcome(null, null, String(error).slice(0, 200));
     }
   });
-  const metrics = selectionMetrics(results.map((x) => ({ gold: x.r.gold.decision, decision: decide(x) })));
+  const evaluated = results.map(x => ({ sample: x.r, gold: x.r.gold.decision, decision: decide(x) }));
+  const metrics = selectionMetrics(evaluated);
   const mistakes: Array<Record<string, unknown>> = [];
   for (const x of results) {
     const pred = decide(x);
@@ -147,7 +130,7 @@ for (const model of models) {
   };
   console.log(JSON.stringify(summary));
   // Threshold sweep keeps valid-output metrics, while coverage and completeAcc charge decisive failures.
-  const thresholdCases = results.map((x) => ({ gold: x.r.gold.decision, available: x.error === null, passed: x.relevance === "pass", scores: x.scores }));
+  const thresholdCases = results.map((x) => ({ gold: x.r.gold.decision, available: x.error === null, passed: x.relevance === "pass" && !excluded(x.r), scores: x.scores }));
   const sweep = [];
   for (let t = defaults.sweep[0]; t <= defaults.sweep[1]; t += 2) {
     sweep.push(selectionThresholdMetrics(thresholdCases, t));
@@ -157,6 +140,8 @@ for (const model of models) {
   ).join("\n"));
   const cases = results.map((x) => ({
     caseId: x.r.caseId,
+    category: x.r.samplingContext?.eventType ?? null,
+    reason: x.scores?.exclusion ?? (excluded(x.r) && scoresSelect(x.scores) ? "信源规则排除" : null),
     title: x.r.material.title,
     stratum: x.r.samplingContext?.samplingStratum ?? null,
     gold: x.r.gold.decision,
@@ -166,9 +151,9 @@ for (const model of models) {
     receiptId: x.receiptIds[0] ?? null,
     error: x.error,
   }));
-  report[model] = { summary, sweep, mistakes, cases };
+  report[model] = { summary, sweep, mistakes, cases, breakdown: selectionBreakdown(evaluated) };
 }
-const outDir = path.join(REPO_ROOT, ".data/eval");
+const outDir = path.join(config.dataDir, "eval");
 mkdirSync(outDir, { recursive: true });
 const splitName = safeReportNamePart(values.split!);
 const file = path.join(outDir, `selection-${splitName}-${sample.length}-${Date.now()}.json`);

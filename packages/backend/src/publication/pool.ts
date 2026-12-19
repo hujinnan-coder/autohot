@@ -1,5 +1,6 @@
 // Public pool (/all) with numeric pages, and search in its two orderings.
 import type { PoolResponse, TimelineFilters } from "@aihot/contracts/site";
+import { POLICY } from "@aihot/site";
 import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { one, sql, withCustomPlans, type Db } from "../db.ts";
 import { cachedByKey, sharedSearch } from "../lib/cache.ts";
@@ -68,10 +69,23 @@ export function searchTerms(q: string): string[] {
     .map((t) => t.replace(/[\\%_]/g, (m) => `\\${m}`));
 }
 
+// A source can lose permission before its search rows are rebuilt. Recheck hits against
+// displayable metadata while an old original title or indexed body is still present.
+function readableHits(terms: string[], body: boolean) {
+  const strict = POLICY.xPostIsFullText;
+  if (!body && !strict) return sql``;
+  const staleTitle = strict ? sql`(p.channel = 'x' AND p.original_title IS NOT NULL)` : sql`FALSE`;
+  const staleBody = body ? sql`(p.body_mode = 'full' AND NOT EXISTS
+    (SELECT 1 FROM sources permitted WHERE permitted.id = p.source_id AND permitted.site_fulltext))` : sql`FALSE`;
+  const direct = strict ? sql`CASE WHEN ${staleTitle} THEN lower(concat_ws(' ', p.title, p.summary, array_to_string(p.tags, ' '))) ELSE p.search_text END` : sql`p.search_text`;
+  const allowed = terms.reduce((acc, t) => sql`${acc} AND ${direct} LIKE ${"%" + t + "%"}`, sql`TRUE`);
+  return sql` AND (NOT (${staleTitle} OR ${staleBody}) OR (${allowed}))`;
+}
+
 /** Default search: subject, title or summary match (search_text), newest first. */
 export function directMatchCondition(terms: string[]) {
   if (terms.length === 0) return sql``;
-  return terms.reduce((acc, t) => sql`${acc} AND p.search_text LIKE ${"%" + t + "%"}`, sql``);
+  return terms.reduce((acc, t) => sql`${acc} AND p.search_text LIKE ${"%" + t + "%"}`, readableHits(terms, false));
 }
 
 const normalizeAlias = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
@@ -107,7 +121,7 @@ export function publicMatchCondition(terms: string[]) {
   return terms.reduce(
     (acc, t) => sql`${acc} AND (p.search_text LIKE ${"%" + t + "%"} OR EXISTS (
       SELECT 1 FROM pool_search ps WHERE ps.article_id = p.article_id AND ${bodyMatch(t)} OFFSET 0))`,
-    sql``,
+    readableHits(terms, true),
   );
 }
 
@@ -193,10 +207,11 @@ async function queryPool(query: PoolQuery, now: Date): Promise<PoolResponse> {
           FROM (SELECT article_id, part FROM matches UNION ALL SELECT article_id, 0 FROM publications WHERE tags @> ${[entityTag]}::text[]) matches
           JOIN publications p ON p.article_id = matches.article_id
           WHERE ${listedCondition(now)} ${filters}
+            AND (matches.part = 0 OR (TRUE ${readableHits(terms, true)}))
           GROUP BY p.article_id, p.timeline_at, p.title, p.tags, p.selected, p.seat, p.score` : sql`
           SELECT p.article_id, p.timeline_at, matches.part + (${titleScore}) AS rel, ${tie} AS tie
           FROM matches JOIN publications p ON p.article_id = matches.article_id JOIN sources s ON s.id = p.source_id
-          WHERE ${listedCondition(now)} ${filters}`;
+          WHERE ${listedCondition(now)} ${filters} ${readableHits(terms, true)}`;
       const result = await db<RankedRow[]>`
         WITH matches AS ${splitFields ? sql`MATERIALIZED` : sql`NOT MATERIALIZED`} (${matches}), scored AS MATERIALIZED (${scored}
         ), page AS MATERIALIZED (
@@ -217,7 +232,7 @@ async function queryPool(query: PoolQuery, now: Date): Promise<PoolResponse> {
         ORDER BY p.timeline_at DESC, p.article_id DESC LIMIT ${POOL_PAGE_SIZE} OFFSET ${offset})
       SELECT ${FEED_ITEM_COLUMNS} ${ITEM_FROM} WHERE p.article_id IN (SELECT article_id FROM page)
       ORDER BY p.timeline_at DESC, p.article_id DESC`;
-    const direct = terms.reduce((acc, t) => sql`${acc} AND ${like(sql`ps.direct`, t)}`, sql``);
+    const direct = terms.reduce((acc, t) => sql`${acc} AND ${like(sql`ps.direct`, t)}`, readableHits(terms, false));
     const { n } = one(await db<{ n: number }[]>`
       SELECT count(*) AS n FROM (SELECT 1 FROM pool_search ps JOIN publications p ON p.article_id = ps.article_id
         WHERE ${listedCondition(now)} ${filters} ${matchOrSubject(direct)} LIMIT ${cap}) t`);

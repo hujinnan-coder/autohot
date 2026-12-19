@@ -106,6 +106,12 @@ export async function acquireWorkerInstance(
     } catch (error) {
       // Past a timeout the session is not answering, whether the lock is still considered held or a release is waiting.
       if (state !== "held") return;
+      // An in-flight query can observe the backend termination before onclose.
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      if (code === "ECONNRESET" || code === "CONNECTION_CLOSED" || code === "57P01" || code === "EPIPE") {
+        lose("closed", "the database closed the lock's connection");
+        return;
+      }
       lose(error instanceof CheckTimeout ? "timeout" : "error",
         error instanceof CheckTimeout ? `the lock check got no answer within ${checkTimeoutMs} ms` : `the lock check failed: ${error instanceof Error ? error.message : String(error)}`);
     }

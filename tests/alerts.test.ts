@@ -339,6 +339,15 @@ test("Jina costs above the Beijing month's threshold are announced to the owner"
     assert.match(finding.impact!, /8\.25 元.*8 元/);
     process.env.ALERT_JINA_COST_CNY = "9";
     assert.equal(await monthly(), undefined, "the override takes precedence over the default");
+    // Tagged receipts in this test's DB. A December receipt bought again in January belongs
+    // to January once, even if the same key was replayed later without paying.
+    await sql`INSERT INTO receipt_attempts(receipt_id, service, attempt, origin, status, cost, started_at)
+      SELECT id, 'jina', 2, 'live', 'received', 1, '2027-01-01T00:01:00+08:00'
+      FROM receipts WHERE logical_key = ${prefix + "previous"}`;
+    await sql`INSERT INTO receipt_attempts(receipt_id, service, attempt, origin, status, cost, started_at)
+      SELECT id, 'jina', 3, 'replay', 'received', 1, '2027-01-01T00:02:00+08:00'
+      FROM receipts WHERE logical_key = ${prefix + "previous"}`;
+    assert.match((await monthly())!.impact!, /9\.25 元.*9 元/);
   } finally {
     if (env === undefined) delete process.env.ALERT_JINA_COST_CNY; else process.env.ALERT_JINA_COST_CNY = env;
     await sql`DELETE FROM receipts WHERE logical_key LIKE ${prefix + "%"}`;
@@ -630,13 +639,28 @@ test("sources the database and the manifest disagree about are reported until a 
     assert.equal(drift(await collectFindings()), undefined, "no comparison yet is nothing to report");
     await record({ problems: [] }, "2 hours");
     assert.equal(drift(await collectFindings()), undefined, "agreement is nothing to report");
-    await record({ problems }, "90 minutes");
+    await record({ problems: [{ kind: "configMismatch", name: "普通采集配置" }] }, "110 minutes");
+    assert.ok((await checkAlerts(now)).sent.includes("sources.drift"));
+    await record({ problems: [{ kind: "configMismatch", name: "标签样本", autoSelection: "unexpectedlyAllowed" }] }, "100 minutes");
+    assert.ok((await checkAlerts(now + 60_000)).sent.includes("sources.drift"), "new unintended eligibility escalates inside the daily window");
+    assert.ok(!(await checkAlerts(now + 120_000)).sent.includes("sources.drift"), "the same risk keeps the daily cooldown");
+    await record({ problems: [
+      ...Array.from({ length: 15 }, (_, i) => ({ kind: "configMismatch", name: `采集项${i}` })),
+      { kind: "configMismatch", name: "分级样本", fields: ["tier"] },
+      { kind: "configMismatch", name: "标签样本", autoSelection: "unexpectedlyAllowed" },
+      { kind: "configMismatch", name: "授权样本", fields: ["site_fulltext"] },
+      ...problems,
+    ] }, "90 minutes");
     const found = drift(await collectFindings());
     assert.ok(found, "a retired source still enabled in the database is reported");
     assert.equal(found.level, "today");
     assert.equal(found.owner, true, "which side is the latest decision is the owner's to say");
+    assert.match(found.action ?? "", /自动精选限制未生效：标签样本/);
+    assert.match(found.action ?? "", /信源分级与清单不同：分级样本/);
+    assert.match(found.action ?? "", /全文权限与清单不同：授权样本/);
     assert.match(found.action ?? "", /清单已停用、数据库还开着：清单已停用的信源/, "the message names the source");
-    assert.ok((await checkAlerts(now)).sent.includes("sources.drift"));
+    assert.ok((await checkAlerts(now + 180_000)).sent.includes("sources.drift"), "new full-text drift is not suppressed by the earlier selection notice");
+    assert.ok(!(await checkAlerts(now + 240_000)).sent.includes("sources.drift"));
     assert.ok(messages.some(m => /清单已停用、数据库还开着：清单已停用的信源/.test(m)), "the owner is told which source");
     // A day went by without a comparison: that is not the drift gone, and the owner hears that none ran.
     const nextDay = await checkAlerts(now + 27 * 3600_000);
@@ -1172,8 +1196,24 @@ test("a hand-entered SocialData snapshot joins the runway like a fetched one", a
     assert.ok(warned, "$0.20 at $0.20 a day leaves a single day of runway");
     assert.ok(warned!.title.includes("SocialData"));
     assert.match(warned!.impact!, /X（推特）/);
-    // A hand-entered snapshot is a fetched snapshot to the runway; a comfortable balance does not warn.
+    const key = warned.key;
+    assert.ok((await checkAlerts(DAYTIME)).sent.includes(key));
+    const low = await alertEntry(key);
+    // An in-flight charge, then an unknown bill, cannot prove that anyone topped up the balance.
+    await sql`INSERT INTO receipt_attempts (receipt_id, service, attempt, status, origin, started_at)
+      VALUES (${receipt!.id}, 'socialdata', 4, 'pending', 'live', now())`;
+    const check = async (minutes: number) => (await checkAlerts(DAYTIME + minutes * 60_000)).sent.filter(k => k.startsWith(key));
+    assert.deepEqual(await check(10), []);
+    await sql`UPDATE receipt_attempts SET status = 'unknown' WHERE receipt_id = ${receipt!.id} AND attempt = 4`;
+    assert.deepEqual(await check(20), []);
+    assert.deepEqual(await alertEntry(key), low);
+    await sql`UPDATE receipt_attempts SET status = 'failed', settled_cny = 0 WHERE receipt_id = ${receipt!.id} AND attempt = 4`;
+    assert.deepEqual(await check(30), [], "a confirmed low balance continues the same incident");
+    assert.deepEqual(await alertEntry(key), low);
     await sql`UPDATE provider_balances SET balance = 50 WHERE account = 'SOCIALDATA_API_KEY'`;
+    assert.deepEqual(await check(40), [`${key}:recovered`]);
+    assert.deepEqual(await check(50), []);
+    assert.equal(await alertEntry(key), undefined);
     assert.equal((await collectFindings()).some((f) => f.key.startsWith("provider.runway.")), false);
   } finally {
     if (balanceFlag === undefined) delete process.env.PROVIDER_BALANCE_ENABLED; else process.env.PROVIDER_BALANCE_ENABLED = balanceFlag;

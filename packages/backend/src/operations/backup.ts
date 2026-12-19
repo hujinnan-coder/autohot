@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import { beijingDate, beijingWeekday } from "@aihot/contracts/time";
 import { config } from "../config.ts";
 import { sql } from "../db.ts";
-import { screenshotsForwarded } from "./feedback.ts";
+import { screenshotPath } from "./feedback.ts";
 
 const run = promisify(execFile);
 export const KEEP_LOCAL = 3;
@@ -231,11 +231,20 @@ export async function runBackup(now = new Date()) {
   // No archive when there are no attachments. A failure to read or pack existing files is
   // tried once more and otherwise reported: the database dump still ships, but the run fails.
   const kept: string[] = [];
-  // Feedback screenshots only waiting to be forwarded are not kept (once forwarded, only the Feishu image
-  // key remains). Without the internal chat they stay here for good, referred to as local: files.
+  // The current chat configuration says nothing about older local attachments.
   let filesError: string | null = null;
   try {
-    for (const d of screenshotsForwarded() ? ["uploads"] : ["uploads", "feedback-screenshots"]) {
+    const shots = await sql<{ screenshot_key: string }[]>`SELECT screenshot_key FROM feedback
+      WHERE screenshot_key LIKE 'local:%' AND NOT screenshot_delete_pending AND erased_at IS NULL
+        AND (closed_at IS NULL OR closed_at > ${new Date(+now - 30 * 86400_000)})`;
+    for (const row of shots) {
+      const file = screenshotPath(row.screenshot_key);
+      if (file && (await stat(file).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        return null;
+      }))?.isFile()) kept.push(path.relative(config.dataDir, file));
+    }
+    for (const d of ["uploads"]) {
       const info = await stat(path.join(config.dataDir, d)).catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return null;
         throw error;

@@ -18,7 +18,7 @@ import { ITEM_COPY } from "@aihot/site";
 import { encodeCursor, decodeCursor, queryBinding } from "@aihot/backend/lib/cursor";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { buildApp } from "../apps/api/src/app.ts";
-import { resolveAuthor, resolveNewPosts } from "../modules/weibo-monitor/backend/resolve-links.ts";
+import { resolveAuthor, resolveNewPosts, resumeWeiboLinks } from "../modules/weibo-monitor/backend/resolve-links.ts";
 import { readerOf } from "@aihot/backend/events/cards";
 
 const T = tag();
@@ -213,7 +213,7 @@ test("resolving a selected Weibo post publishes its real link to v1 sync clients
   assert.equal(await isSelected(), false, "an editorial override still needs a direct link");
   await sql`DELETE FROM editorial_overrides WHERE article_id = ${articleId}`;
 
-  await resolveAuthor(source, [{ article_id: articleId, source_id: source, title: text, body_text: text,
+  await resolveAuthor(source, [{ article_id: articleId, revision: 1, source_id: source, title: text, body_text: text,
     timeline_at: at, published_at: at }], [{ mid, text }], new AbortController().signal);
   assert.equal(await isSelected(), true);
   assert.ok(await readerOf(articleId), "with its own link it is compared like any selected report");
@@ -272,6 +272,109 @@ test("resolves a newly scanned Weibo repost and short post from one timeline cap
   const [unpublishedRow] = await sql<{ url: string; published: boolean }[]>`
     SELECT a.url, EXISTS (SELECT 1 FROM publications p WHERE p.article_id = a.id) AS published FROM articles a WHERE a.id = ${unpublished}`;
   assert.deepEqual(unpublishedRow, { url: `https://m.weibo.cn/status/${fresh.mid}`, published: false });
+});
+
+// File-local database copy. Each scenario has its own author and synthetic URL identities.
+async function pendingWeibo(key: number, bodies: string[]) {
+  const source = `weibopage-916100${key}`;
+  const at = new Date("2026-12-16T01:30:00Z");
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode)
+    VALUES (${source}, ${source}, 'external', 'T2', 'editorial')`;
+  const rows = [];
+  for (const body of bodies) {
+    const url = `https://m.weibo.cn/u/916100${key}?weibo_post=${rows.length}`;
+    const { articleId } = await upsertMaterial({ sourceId: source, url, title: body,
+      bodyText: body, bodyStatus: "ok", via: "fetch", publishedAt: at, discoveredAt: at });
+    rows.push({ article_id: articleId, source_id: source, title: body, body_text: body,
+      timeline_at: at, published_at: at, revision: 1 });
+  }
+  return { source, rows, at };
+}
+
+test("Weibo links prefer whole posts over a shared prefix and never invent a tie breaker", async () => {
+  const prefix = "新车今日正式上市".repeat(10);
+  const { source, rows, at } = await pendingWeibo(1, [prefix + "甲", prefix + "乙", "同文同刻", "单独一条"]);
+  const posts = [
+    { mid: "701", text: prefix + "乙" }, { mid: "702", text: prefix + "甲" },
+    { mid: "703", text: "同文同刻", createdAt: at }, { mid: "704", text: "同文同刻", createdAt: at },
+    { mid: "705", text: "单独一条" },
+  ];
+  const signal = new AbortController().signal;
+  await Promise.all([resolveAuthor(source, rows, posts, signal), resolveAuthor(source, rows, posts, signal)]);
+  await resolveAuthor(source, rows, posts, signal);
+  const linked = await sql`SELECT title, url FROM articles WHERE source_id = ${source}`;
+  const urls = new Map(linked.map(r => [r.title, r.url]));
+  assert.equal(urls.get(prefix + "甲"), "https://m.weibo.cn/status/702");
+  assert.equal(urls.get(prefix + "乙"), "https://m.weibo.cn/status/701");
+  assert.match(urls.get("同文同刻"), /weibo_post=/);
+  assert.equal(urls.get("单独一条"), "https://m.weibo.cn/status/705");
+  const again = await upsertMaterial({ sourceId: source, url: urls.get("单独一条"), title: "单独一条",
+    bodyText: "单独一条", bodyStatus: "ok", via: "fetch", publishedAt: at });
+  assert.equal(again.articleId, rows[3]!.article_id, "a later scan with a direct status address reuses the resolved item");
+  assert.equal(again.created, false);
+});
+
+test("a Weibo mid can only be assigned once, including simultaneous captures from two profiles", async () => {
+  const a = await pendingWeibo(3, ["只打一条"]);
+  const b = await pendingWeibo(4, ["只打一条"]);
+  const signal = new AbortController().signal;
+  const resolve = ({source,rows}: typeof a) => resolveAuthor(source, rows, [{ mid: "789", text: "只打一条" }], signal);
+  const results = await Promise.all([resolve(a), resolve(b)]);
+  assert.equal(results.reduce((n, r) => n + r.resolved, 0), 1);
+  assert.equal((await resolve(a)).resolved + (await resolve(b)).resolved, 0);
+  assert.equal((await sql`SELECT 1 FROM articles WHERE url = 'https://m.weibo.cn/status/789'`).count, 1);
+});
+
+test("similar Weibo reposts require the quoted text to agree, even for a historical origin mid", async () => {
+  const prefix = "车企公布了本月销量和细分市场排名".repeat(4);
+  const comment = "值得一看";
+  const text = (tail: string) => comment + " @厂商: " + prefix + tail;
+  const { source, rows } = await pendingWeibo(5, [text("甲"), text("乙"), text("丙")]);
+  for (const row of rows) {
+    const origin_mid = row === rows[2] ? "983" : null;
+    await sql`UPDATE articles SET raw=${sql.json({ weibo_repost: { comment, origin_mid } })} WHERE id=${row.article_id}`;
+  }
+  const posts = ["甲", "乙", "第三方引用"].map((tail, i) => ({
+    mid: String(971 + i), text: comment, retweeted: { mid: String(981 + i), text: prefix + tail },
+  }));
+  const result = await resolveAuthor(source, rows, posts, new AbortController().signal);
+  assert.deepEqual(result, { resolved: 2, skipped: 1, failed: false });
+  const linked = await sql`SELECT title,url FROM articles WHERE source_id=${source}`;
+  const urls = new Map(linked.map(r => [r.title, r.url]));
+  assert.equal(urls.get(text("甲")), "https://m.weibo.cn/status/971");
+  assert.equal(urls.get(text("乙")), "https://m.weibo.cn/status/972");
+  assert.match(urls.get(text("丙")), /weibo_post=/);
+});
+
+test("a failed Weibo publication rolls back, resumes without recapture, and never reuses a stale revision", async () => {
+  const { source, rows, at } = await pendingWeibo(2, ["发布失败", "更新版本"]);
+  const signal = new AbortController().signal;
+  for (const row of rows) {
+    await sql`INSERT INTO analyses (article_id,input_revision,origin,relevance,title_zh,summary_zh,score,selected)
+      VALUES (${row.article_id},1,'rule','pass',${row.title},'有效摘要',90,true)`;
+    await publishArticle(row.article_id, { releasedAt: at });
+  }
+  await sql`CREATE FUNCTION interrupt_link() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'injected link failure'; END $$`;
+  await sql`CREATE TRIGGER fail_link BEFORE UPDATE ON publications FOR EACH ROW EXECUTE FUNCTION interrupt_link()`;
+  try {
+    const result = await resolveAuthor(source, rows, rows.map((r,i) => ({ mid: String(806+i), text: r.title })), signal);
+    assert.equal(result.failed, true);
+    assert.equal(result.resolved, 0);
+  } finally {
+    await sql`DROP TRIGGER fail_link ON publications`;
+    await sql`DROP FUNCTION interrupt_link()`;
+  }
+  const ids = rows.map(r => r.article_id);
+  assert.equal((await sql`SELECT 1 FROM articles WHERE id = ANY(${ids}) AND url LIKE '%weibo_post=%'`).length, 2);
+  await sql`UPDATE articles SET revision = revision+1 WHERE id = ${ids[1]}`;
+  assert.equal((await resumeWeiboLinks(AbortSignal.abort())).resolved, 0);
+  assert.deepEqual(await resumeWeiboLinks(signal), { resolved: 1, failed: false });
+  assert.deepEqual(await resumeWeiboLinks(signal), { resolved: 0, failed: false });
+  const ledger = await sql`SELECT article_id, payload->'links'->>'original' AS url FROM selected_ledger WHERE article_id = ANY(${ids})`;
+  assert.deepEqual([...ledger], [{ article_id: ids[0], url: "https://m.weibo.cn/status/806" }]);
+  const [unchanged] = await sql`SELECT url FROM articles WHERE id = ${ids[1]}`;
+  assert.match(unchanged!.url, /weibo_post=/);
 });
 
 test("selected Weibo posts yield to the latest post from the same source on the same fact when no press covers the story", async () => {

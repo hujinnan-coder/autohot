@@ -1,8 +1,10 @@
+import { beijingIso } from "../../packages/contracts/src/time.ts";
 import { load } from "cheerio";
 import { wechatPostUrl } from "../../packages/backend/src/lib/url.ts";
 import accounts from "./accounts.json" with { type: "json" };
 
 export { accounts };
+export const stamp = seconds => seconds ? beijingIso(seconds * 1000).slice(0, 19).replace("T", " ") : "—";
 export const channels = [
   ["ggfeed",0,"高工智能汽车 RSS","https://decemberpei.cyou/rssbox/wechat-gaogongzhinengqiche.xml"],
   ["ia",1,"汽车公社官网","https://www.iautodaily.com/"],

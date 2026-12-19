@@ -186,7 +186,7 @@ export const ABOUT = {
 /** 后台页面上给管理员的提示（选填）。 */
 export const ADMIN = {
   /** “反馈”页标题下的一行。 */
-  feedbackNote: null as string | null,
+  feedbackNote: "新提交的反馈标为「已解决」或「垃圾信息」后开始计算保留期。仍有争议或需要留存的请保持「处理中」。",
   /** 确认框里补的一句本站规定：封禁反馈来源时。 */
   banNote: null as string | null,
   /** 确认框里补的一句本站规定：调整付费服务的请求上限时。 */
@@ -226,6 +226,8 @@ export const REPORTS = {
 
 /** 运维告警（只发给站长）里随部署而变的几处说法。 */
 export const ALERTS = {
+  /** 每日采集质量巡检默认覆盖已启用的 T1，另列需要观察的媒体。 */
+  watchSources: ["web-china-auto", "rss-rapporteur", "web-sinotruk-official-news"],
   /** 多少分钟没有收录新文章就告警“网站停止收录新内容”（最多一天）；环境变量 ALERT_QUIET_MINUTES 优先。 */
   quietMinutes: 360,
   /** 编辑信源一直抓取成功、只是没有新文章时，多少分钟才告警（最多一天）。 */

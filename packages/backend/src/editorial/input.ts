@@ -1,7 +1,7 @@
 // What the judging steps read about an article: loaded once per analysis and rendered per step.
 import sharp from "sharp";
 import { describePublicationTime } from "../sources/dates.ts";
-import { sql } from "../db.ts";
+import { sql, type Db } from "../db.ts";
 import { collapseWhitespace, htmlBlockText, mergeDistinctText, truncate } from "../lib/text.ts";
 import { produceImage, rasterImage, SVG_PASSTHROUGH_MAX_BYTES } from "../media/images.ts";
 import type { EditorialLoadedImages } from "../modules.ts";
@@ -47,8 +47,8 @@ export interface AnalyzeInputArticle {
   translationZh?: string | null;
 }
 
-export async function loadAnalyzeInput(articleId: string): Promise<AnalyzeInputArticle | null> {
-  const [row] = await sql<{
+export async function loadAnalyzeInput(articleId: string, db: Db = sql): Promise<AnalyzeInputArticle | null> {
+  const [row] = await db<{
     id: string; revision: number; title: string; url: string; author: string | null; published_at: Date | null; publication_time: string | null; discovered_at: Date;
     body_text: string | null; body_html: string | null; excerpt: string | null; body_status: string; x_post: Record<string, any> | null; x_article: { title?: string; text?: string; html?: string } | null;
     cover: Record<string, any> | null; media: Array<Record<string, any>>; source_name: string; source_kind: string; tier: string; selection_class: string | null; source_tags: string[]; owner_entity_id: string | null;

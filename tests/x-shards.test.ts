@@ -8,7 +8,7 @@ import { config } from "@aihot/backend/config";
 import { closeDb, sql, type Tx } from "@aihot/backend/db";
 import { shutdownSignal, stopBoss } from "@aihot/backend/jobs/queue";
 import { upsertMaterial } from "@aihot/backend/content/materials";
-import { collectSource, collectXShard, scheduleDueSources } from "@aihot/backend/sources/collect";
+import { adaptIntervals, collectSource, collectXShard, scheduleDueSources } from "@aihot/backend/sources/collect";
 import { refreshSourceIcons } from "@aihot/backend/sources/icons";
 import { admitListing } from "@aihot/backend/sources/filters";
 import type { SourceRow } from "@aihot/backend/sources/types";
@@ -104,6 +104,17 @@ test("X admission reads quoted context, skips unrelated politics and routine ope
   assert.equal(kept("teslacharging", "New Private Supercharger in Austin (96 stalls Robotaxi Only)"), 1);
   assert.equal(kept("robotaxi", "More cars, less $, Happy Thanksgiving!"), 1);
   assert.equal(kept("rivian", "Happy holidays!"), 0);
+  assert.equal(kept("robotaxi", "Happy holidays! Robotaxi https://example.org/launch"), 0);
+  assert.equal(kept("robotaxi", "Happy holidays! Robotaxi rollout in two more cities"), 1);
+  assert.equal(kept("teslaeurope", "Tesla launches a product recall. Black Friday update."), 1);
+  assert.equal(kept("teslaeurope", "Tesla recalls 13 cars for battery fires. Black Friday update."), 1);
+  assert.equal(kept("philippetabarot", "Rappel de 75 voitures électriques. Black Friday"), 1);
+  assert.equal(kept("teslacharging", "Tesla charging stations shut down after fatal crash"), 1);
+  assert.equal(kept("rivian", "Tesla to cut 100 factory jobs. Merry Christmas!"), 1);
+  assert.equal(kept("robotaxi", "Happy holidays! 【引用 @dealer】 Tesla under federal safety investigation"), 1);
+  assert.equal(kept("waymo", "Safety update https://example.org/black-friday/week-in-review"), 1);
+  assert.equal(kept("teslaeurope", "Black Friday sale https://example.org/recall"), 0);
+  assert.equal(kept("teslaeurope", "Black Friday sale without a recall"), 0);
   assert.equal(kept("other", "Happy holidays!"), 1);
 });
 
@@ -401,4 +412,13 @@ test("an account takes the avatar on its own latest post, whatever its name show
   await refreshSourceIcons();
   const [source] = await sql<{ icon_url: string | null }[]>`SELECT icon_url FROM sources WHERE id = ${id}`;
   assert.equal(source!.icon_url, "https://pbs.twimg.com/profile_images/1/own.jpg", "its own post's avatar, not a later post by someone else");
+});
+
+test("a new X account keeps its declared pace before the first nonempty search", async () => {
+  const id = "x-waymo";
+  await sql`INSERT INTO sources (id, name, kind, config, tier, participation_mode, interval_minutes, next_fetch_at)
+            VALUES (${id}, 'Waymo', 'x_search', ${sql.json({ query: "from:waymo -filter:replies" })}, 'T2', 'editorial', 60, '2100-01-01')`;
+  await adaptIntervals();
+  const [source] = await sql`SELECT interval_minutes FROM sources WHERE id = ${id}`;
+  assert.equal(source!.interval_minutes, 60);
 });

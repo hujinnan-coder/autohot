@@ -83,7 +83,7 @@ export async function selectedContent(articleId: string, now = new Date()): Prom
            p.published_at, p.discovered_at, p.backfill, p.fact_id,
            coalesce((o.fields->>'silent')::boolean, false) AS silent
     FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN editorial_overrides o ON o.article_id = p.article_id
-    WHERE p.article_id = ${articleId}`;
+    WHERE p.article_id = ${articleId} AND s.participation_mode = 'editorial'`;
   if (!r || !r.selected || r.visibility !== "public") return { status: "skipped", reason: "not public selected" };
   if (r.silent) return { status: "skipped", reason: "silenced" };
   if (!r.published_at) return { status: "skipped", reason: "unknown publication time" };

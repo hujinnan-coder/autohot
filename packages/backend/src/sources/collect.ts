@@ -80,7 +80,10 @@ const detailRulesOf = (source: SourceRow) => (source.config.detail ? sha256(JSON
 export async function listingEntries(source: SourceRow, found: Candidate[]): Promise<CollectionCandidate[]> {
   let candidates = admitListing(found, source);
   if (source.kind === "json_list" && source.config.externalIdPath) candidates = await reuseExternalMaterialIdentities(source.id, candidates);
-  if (source.config.sortByPublishedAt) candidates.sort((a, b) => (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0));
+  // 多栏目先合并按原文时间稳定排序，再去重、限首次回填数。显式指定保留栏目顺序时沿用配置。
+  if (source.config.sortByPublishedAt ?? (source.kind === "json_list" && source.config.sectionIds?.length > 1)) {
+    candidates.sort((a, b) => (b.publishedAt?.getTime() ?? -Infinity) - (a.publishedAt?.getTime() ?? -Infinity));
+  }
   const unreliableDates = source.config.detail?.publishedAtAuthoritative === true;
   const unique = new Map<string, CollectionCandidate>();
   for (const c of candidates) {
@@ -333,7 +336,7 @@ async function recordFetch(db: Db, sourceId: string, runId: number, run: { found
       WHERE id = ${sourceId}`;
     return;
   }
-  const changed = await db`UPDATE fetch_runs SET status = 'failed', finished_at = now(), found_count = ${run.found}, new_count = ${run.created},
+  const changed = await db`UPDATE fetch_runs SET status = ${run.budget ? "skipped" : "failed"}, finished_at = now(), found_count = ${run.found}, new_count = ${run.created},
     error = ${run.error}, detail = nullif(coalesce(detail,'{}'::jsonb) || coalesce(${detail}::jsonb,'{}'::jsonb),'{}'::jsonb) WHERE id = ${runId} AND status = 'running'`;
   if (!changed.count) return;
   await db`
@@ -453,7 +456,7 @@ export async function collectSource(sourceId: string, opts: { force?: boolean; x
     }
     const message = String(error instanceof Error ? error.message : error).slice(0, 1000);
     await sql.begin(tx => recordFetch(tx, sourceId, run!.id, { found, created, detail: null, error: message, budget: error instanceof BudgetExceededError }));
-    return { sourceId, status: "failed", found, created, revised, error: message };
+    return { sourceId, status: error instanceof BudgetExceededError ? "skipped" : "failed", found, created, revised, error: message };
   }
 }
 
@@ -554,7 +557,7 @@ export async function collectXShard(key: string, sourceIds: string[]): Promise<{
         await recordFetch(tx, m.id, runs.get(m.id)!, { found: 0, created: 0, detail: { shard: key, accounts: members.length }, error: message, budget });
       }
     });
-    return { key, status: "failed", accounts: members.length, found, created, error: message };
+    return { key, status: budget ? "skipped" : "failed", accounts: members.length, found, created, error: message };
   }
 }
 
@@ -580,9 +583,7 @@ async function scheduleXShards(): Promise<number> {
 export async function scheduleDueSources(): Promise<{ enqueued: number; shards: number }> {
   const { emergency } = await spendPace();
   // Keep free feeds moving while paid sources wait with their due time and cursor intact.
-  const eligible = !emergency ? sql`true`
-    : credential("collectors", "JINA_API_KEY") ? sql`kind <> 'x_search' AND NOT (${paidListing})`
-    : sql`kind <> 'x_search'`;
+  const eligible = emergency ? sql`NOT (${paidSource()})` : sql`true`;
   const rows = await sql<{ id: string }[]>`
     SELECT id FROM sources
     WHERE enabled AND kind IN ('rss', 'web_list', 'json_list', 'x_search') AND (next_fetch_at IS NULL OR next_fetch_at <= now()) AND NOT (${sharded()})
@@ -600,6 +601,12 @@ export async function scheduleDueSources(): Promise<{ enqueued: number; shards: 
 const X_SHARD_MINUTES: Record<string, number> = { editorial: 30, hot_signal: 60 };
 /** An account outside the news is read as often as its uses ask, hourly when none says. */
 const shardMinutes = (mode: string, uses: readonly string[]) => X_SHARD_MINUTES[mode] ?? (Number.isFinite(usePace(uses)) ? usePace(uses) : 60);
+
+/** Shared by scheduling and the runs page. A free Reader endpoint remains active. */
+export function paidSource() {
+  return sql`kind IN ('x_search', 'mp_account') OR
+    (kind IN ('rss', 'web_list', 'json_list') AND ${!!credential("collectors", "JINA_API_KEY")} AND ${paidListing})`;
+}
 
 /** Listings read through Jina, paid per read. */
 const paidListing = sql`coalesce(config->>'url', '') LIKE 'https://r.jina.ai/%'`;
@@ -622,9 +629,10 @@ export async function adaptIntervals(): Promise<{ updated: number }> {
     const defaultMax = r.participation_mode === "hot_signal" ? 180 : r.kind === "x_search" || r.paid_listing ? 120 : 60;
     const max = r.paid_listing && r.kind === "web_list" ? r.config.maxListingIntervalMinutes ?? defaultMax : defaultMax;
     const min = r.paid_listing ? PAID_LISTING_FLOOR : 15;
-    // X accounts read by shard follow the shard's pace, whatever their own volume.
-    const own = shardHandle(r) ? (xAccountMinutes(r.id) ?? shardMinutes(r.participation_mode, r.uses))
-      : perDay <= 0.15 ? max : Math.round(Math.min(max, Math.max(min, (24 * 60) / (perDay * 3))));
+    // A configured X account may have no watermark yet after an empty first search.
+    const pace = r.kind === "x_search" ? xAccountMinutes(r.id) : undefined;
+    const own = pace ?? (shardHandle(r) ? shardMinutes(r.participation_mode, r.uses)
+      : perDay <= 0.15 ? max : Math.round(Math.min(max, Math.max(min, (24 * 60) / (perDay * 3)))));
     // Another use may want the source sooner, never later, and a paid listing still waits its hour.
     const target = Math.max(min, Math.min(own, usePace(r.uses)));
     const res = await sql`UPDATE sources SET interval_minutes = ${target} WHERE id = ${r.id} AND interval_minutes <> ${target}`;

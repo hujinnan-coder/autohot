@@ -9,8 +9,8 @@ import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { extractArticleBody, extractFromUrl, pageRules } from "@aihot/backend/content/extract";
 import { upsertMaterial } from "@aihot/backend/content/materials";
-import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
-import { queueProcessing, registerExtractionJobs } from "@aihot/backend/jobs/content";
+import { getBoss, QUEUES, stopBoss } from "@aihot/backend/jobs/queue";
+import { queueProcessing, registerExtractionJobs, sweepUnprocessed } from "@aihot/backend/jobs/content";
 import { rerun } from "@aihot/backend/admin/content";
 import { fetchDetail } from "@aihot/backend/sources/web-list";
 import { fetchJsonList } from "@aihot/backend/sources/json-list";
@@ -65,8 +65,9 @@ config.allowPrivateNetworkFetch = true;
 before(async () => {
   await sql`INSERT INTO sources(id,name,kind) VALUES (${sourceId},'Extraction consistency','rss')`;
   await sql`UPDATE budgets SET per_minute=1000,per_hour=1000,per_day=1000 WHERE service='socialdata'`;
-  // Jina stopped: a page without a readable body stays without one.
+  // Jina stopped: no request may leave the process.
   await sql`UPDATE budgets SET per_minute=0,per_hour=0,per_day=0 WHERE service='jina'`;
+  await registerExtractionJobs(await getBoss());
 });
 after(async () => { page.close(); await socialdata.close(); await stopBoss(); await closeDb(); });
 const reset = (count = 1, empty = false) => { presentationHtml = null; hold = { entered: gate(), release: gate(), count, empty }; };
@@ -139,6 +140,24 @@ test("overlapping page extractions and an unchanged admin retry create only one 
   assert.equal((await sql`SELECT 1 FROM article_revisions WHERE article_id=${articleId}`).length, 2);
 });
 
+// Stop after the body transaction, before the queue handler gets to advance to analysis.
+for (const sample of ["page", "X", "unavailable"]) test(`recovery sweeps advance a committed ${sample} extraction once`, async () => {
+  reset(); hold.release.open();
+  const { articleId } = await upsertMaterial({ sourceId, url: `${base}/${tag()}`, title: "Interrupted", via: "fetch",
+    ...(sample === "page" ? {} : { xPost: { tweetId: `${Date.now()}${sample === "X" ? 3 : 4}`, authorName: "Testing", handle: "testing", text: "https://x.com/i/article/345" } }) });
+  if (sample !== "unavailable") assert.equal(await extractArticleBody(articleId), "ok");
+  await sql`UPDATE articles SET body_status='pending', created_at=now()-interval '1 hour', processing_queued_at=now(),
+    processing_wait=jsonb_build_object('step','extract','window','month','revision',revision) WHERE id=${articleId}`;
+  reset(1, sample === "unavailable"); hold.release.open();
+  assert.equal(await extractArticleBody(articleId), sample === "unavailable" ? "unconfirmed" : "ok");
+  const hits = socialdata.hits();
+  await sweepUnprocessed();
+  await sweepUnprocessed();
+  const jobs = await sql`SELECT name FROM pgboss.job WHERE data->>'articleId'=${articleId}`;
+  assert.deepEqual(jobs.map(job => job.name), [QUEUES.analyze]);
+  assert.equal(socialdata.hits(), hits);
+});
+
 test("an audited presentation refresh previews and applies only the reviewed layout without reprocessing", async () => {
   reset(); hold.release.open();
   const { articleId } = await upsertMaterial({ sourceId, url: `${base}/${tag()}`, title: "Original", via: "fetch" });
@@ -205,7 +224,6 @@ test("an obsolete extraction failure cannot penalize a newer complete report", a
     xPost: { tweetId: `${Date.now()}9`, authorName: "Author", handle: "author", text: "https://x.com/i/article/123" } };
   const { articleId } = await upsertMaterial(material);
   const job = await queueProcessing(articleId);
-  await registerExtractionJobs(await getBoss());
   await hold.entered.promise;
   try { await upsertMaterial({ ...material, title: "Corrected", bodyText: "Complete corrected body" }); }
   finally { hold.release.open(); }
@@ -216,4 +234,52 @@ test("an obsolete extraction failure cannot penalize a newer complete report", a
   }
   const [row] = await sql`SELECT body_status,processing_attempts,processing_error,processing_retry_at FROM articles WHERE id=${articleId}`;
   assert.deepEqual({ ...row }, { body_status: "ok", processing_attempts: 0, processing_error: null, processing_retry_at: null });
+});
+
+// Isolated database, unique materials, loopback pages and the SocialData stub only.
+test("budget waits preserve both pending bodies and the last technical retry, then sweep only current work", async () => {
+  reset(1, true);
+  hold.release.open();
+  const source = `${sourceId}-budget`;
+  await sql`INSERT INTO sources(id,name,kind) VALUES (${source},'Budget extraction','x_search')`;
+  await sql`UPDATE budgets SET per_minute=0 WHERE service='socialdata'`;
+  const web = await upsertMaterial({ sourceId, url: `${base}/${tag()}`, title: "Page", via: "fetch" });
+  const x = await upsertMaterial({ sourceId: source, url: `https://x.com/user/status/${Date.now()}`, title: "Long", via: "fetch",
+    xPost: { tweetId: `${Date.now()}5`, authorName: "Author", handle: "author", text: "https://x.com/i/article/456" } });
+  const ids = [web.articleId, x.articleId];
+  const waitUntil = async (condition: () => Promise<boolean>) => {
+    const deadline = Date.now() + 12_000;
+    while (!await condition()) {
+      assert.ok(Date.now() < deadline, "extraction did not settle");
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  };
+  try {
+    await sql`UPDATE articles SET processing_attempts=2, created_at=now()-interval '10 minutes' WHERE id IN ${sql(ids)}`;
+    for (const id of ids) {
+      const job = await queueProcessing(id, { step: "extract" });
+      await waitUntil(async () => (await sql`SELECT state FROM pgboss.job WHERE id=${job!}`)[0]?.state === "completed");
+    }
+    const rows = await sql`SELECT processing_attempts,body_status,processing_error,processing_retry_at FROM articles WHERE id IN ${sql(ids)}`;
+    for (const row of rows) {
+      assert.equal(row.body_status, "pending");
+      assert.equal(row.processing_attempts, 2);
+      assert.match(row.processing_error, /Budget for/);
+      assert.ok(row.processing_retry_at);
+    }
+    assert.equal((await sql`SELECT 1 FROM receipts WHERE subject LIKE ${"article:" + x.articleId + "%"}`).length, 0);
+    await sql`UPDATE articles SET processing_retry_at=now()-interval '1 minute' WHERE id IN ${sql(ids)}`;
+    await sql`UPDATE articles SET processing_state='skipped' WHERE id=${web.articleId}`;
+    reset();
+    hold.release.open();
+    const hits = socialdata.hits();
+    await sql`UPDATE budgets SET per_minute=1000 WHERE service='socialdata'`;
+    await sweepUnprocessed();
+    await sweepUnprocessed();
+    await waitUntil(async () => (await state(x.articleId)).body_status === "ok");
+    assert.equal(socialdata.hits() - hits, 1);
+    assert.equal((await state(web.articleId)).body_status, "pending");
+  } finally {
+    await sql`UPDATE budgets SET per_minute=1000 WHERE service='socialdata'`;
+  }
 });

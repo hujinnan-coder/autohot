@@ -30,7 +30,7 @@ import { staleEdge } from "./edge-cache.ts";
 import { GROUPING_WARN_AFTER_MS, waitingSelectedNews } from "./grouping.ts";
 import { upstreamFindings } from "../media/upstream.ts";
 import { serverModules } from "../modules.ts";
-import { awaitingRelease, costCapMonthSpend, HARD_CAP_REFUSED_KEY, providerAccessRefused, readCostHardCap, type CostCapRefusal } from "../providers/receipts.ts";
+import { awaitingRelease, budgetMessage, costCapMonthSpend, HARD_CAP_REFUSED_KEY, providerAccessRefused, readCostHardCap, type CostCapRefusal } from "../providers/receipts.ts";
 import { dueMonthly, dueWeekly } from "../reports/compose.ts";
 import { SOURCE_PROBLEMS, sourceHealth } from "../sources/health.ts";
 
@@ -55,8 +55,8 @@ const modelsOn = () => process.env.MODEL_CALLS_ENABLED === "true";
 const QUIET_MINUTES = Math.min(Number(process.env.ALERT_QUIET_MINUTES || ALERTS.quietMinutes), 1440);
 const QUIET_FETCHING_MINUTES = Math.min(Math.max(ALERTS.quietWhileFetchingMinutes, QUIET_MINUTES), 1440);
 
-/** One check: the problems it finds now. `open` retains ongoing incidents, read once per round. */
-type Check = (now: number, open: AlertState) => Promise<Finding[]>;
+/** A check can leave an open incident unverified, without repeating it or announcing recovery. */
+type Check = (now: number, open: AlertState, unverified: Set<string>) => Promise<Finding[]>;
 
 /** Everything checked every round, in the order the findings are listed. */
 const CHECKS: Check[] = [
@@ -91,10 +91,10 @@ const CHECKS: Check[] = [
 ];
 
 /** Everything wrong right now, with its level. */
-export async function collectFindings(now = Date.now(), open?: AlertState): Promise<Finding[]> {
+export async function collectFindings(now = Date.now(), open?: AlertState, unverified = new Set<string>()): Promise<Finding[]> {
   const announced = open ?? await alertState();
   const out: Finding[] = [];
-  for (const check of CHECKS) out.push(...(await check(now, announced)));
+  for (const check of CHECKS) out.push(...(await check(now, announced, unverified)));
   return out;
 }
 
@@ -143,7 +143,8 @@ async function sourcesFailing(now: number, open: AlertState): Promise<Finding[]>
   if (!collecting() && !open["content.fetch"]) return [];
   const latest = sql`SELECT r.status, r.error, r.started_at FROM sources s CROSS JOIN LATERAL (
       SELECT status, error, started_at FROM fetch_runs f
-      WHERE f.source_id = s.id AND f.status IN ('ok', 'failed') AND f.started_at <= ${new Date(now)}
+      WHERE f.source_id = s.id AND f.status IN ('ok', 'failed')
+        AND coalesce(f.error, '') NOT LIKE ${budgetMessage("%", "%")} AND f.started_at <= ${new Date(now)}
       ORDER BY started_at DESC LIMIT 1) r
     WHERE s.enabled`;
   const [r] = await sql<{ fetched: number; failing: number }[]>`
@@ -350,6 +351,7 @@ const DRIFT_WORDS: Record<string, string> = {
   dbOnManifestOff: "清单已停用、数据库还开着",
   manifestOnDbMissing: "清单启用、数据库里没有",
   manifestOnDbOff: "清单启用、数据库里停着",
+  configMismatch: "采集配置与清单不同",
 };
 
 /** Sources the database and the manifest disagree about, from the latest comparison that says (ops.source-drift). */
@@ -360,22 +362,38 @@ async function sourceDrift(now: number): Promise<Finding[]> {
     SELECT started_at, detail->'problems' AS problems FROM job_runs
     WHERE job = 'ops.source-drift' AND status = 'ok' AND jsonb_typeof(detail->'problems') = 'array'
     ORDER BY started_at DESC LIMIT 1`;
-  const listed = (p: unknown): p is { kind: string; id?: string; name?: string | null } => !!p && typeof p === "object" && typeof (p as { kind?: unknown }).kind === "string";
-  const problems: Array<{ kind: string; id?: string; name?: string | null }> = Array.isArray(run?.problems) ? run.problems.filter(listed) : [];
+  type Problem = { kind: string; id?: string; name?: string | null; autoSelection?: unknown; fields?: unknown };
+  const listed = (p: unknown): p is Problem => !!p && typeof p === "object" && typeof (p as Problem).kind === "string";
+  const problems: Problem[] = Array.isArray(run?.problems) ? run.problems.filter(listed) : [];
   if (!problems.length) return [];
-  const all = problems.map((p) => `${DRIFT_WORDS[p.kind] ?? p.kind}：${p.name ?? p.id ?? ""}`);
+  const sourceRisks: NonNullable<Finding["sourceRisks"]> = [];
+  if (problems.some(p => p.autoSelection === "unexpectedlyAllowed")) sourceRisks.push("selection");
+  if (problems.some(p => Array.isArray(p.fields) && (p.fields.includes("site_fulltext") || p.fields.includes("syndicate_fulltext")))) sourceRisks.push("fulltext");
+  // The short notification only has twelve slots. Routine parser differences must not hide a live policy change.
+  const all = problems.map((p) => {
+    const fields = Array.isArray(p.fields) ? p.fields : [];
+    const item = (priority: number, label: string) => ({ priority, text: `${label}：${p.name ?? p.id ?? ""}` });
+    if (p.autoSelection === "unexpectedlyAllowed") return item(0, "自动精选限制未生效");
+    if (fields.includes("site_fulltext") || fields.includes("syndicate_fulltext")) return item(0, "全文权限与清单不同");
+    if (fields.includes("participation_mode")) return item(0, "参与方式与清单不同");
+    if (p.kind !== "configMismatch") return item(1, DRIFT_WORDS[p.kind] ?? p.kind);
+    if (p.autoSelection === "unexpectedlyBlocked") return item(2, "自动精选被意外限制");
+    if (fields.includes("tier")) return item(3, "信源分级与清单不同");
+    return item(4, DRIFT_WORDS.configMismatch!);
+  }).sort((a, b) => a.priority - b.priority).map(p => p.text);
   // A day without a comparison (the worker down, the manifest unreadable) proves nothing: what the last one
   // found stays open until a later one comes back clean. job_runs keeps 30 days; past that the alert lapses.
   const quiet = now - run!.started_at.getTime();
   const stale = quiet >= DAY_MS ? `最近一次比对是 ${duration(quiet)} 前，之后没有跑成，先看定时任务 ops.source-drift 为什么没跑` : "";
   return [{
     key: "sources.drift",
+    sourceRisks,
     level: "today",
     owner: true,
     title: `信源清单和数据库对不上（${problems.length} 处）`,
-    impact: "该停的信源还在采、该启的还没采，清单上的决定没有生效",
-    heals: "不会，改完数据库里对应的行才恢复",
-    action: `按「撤信源与改已入库源」的办法改数据库里的信源行（清单只记账，数据库才生效）：${all.slice(0, 12).join("；")}${all.length > 12 ? `；共 ${all.length} 处` : ""}${stale ? `。${stale}` : ""}`,
+    impact: "采集范围、启停状态或配置与清单不一致，以实际数据库配置为准",
+    heals: "核对并同步后，下轮巡检确认恢复",
+    action: `先核对管理员改动，再按站长决定同步清单或数据库：${all.slice(0, 12).join("；")}${all.length > 12 ? `；共 ${all.length} 处` : ""}${stale ? `。${stale}` : ""}`,
     detail: `${stale ? `${stale}。` : ""}${all.join("；")}`,
     since: run!.started_at,
   }];
@@ -613,18 +631,23 @@ const runwayService = (name: string) => (name === "Mimo" ? "mimo" : name === "So
  * until a manual top-up — the refusal alert only fires once the money is already gone). SocialData's
  * snapshots are hand-entered rows: it has no balance endpoint, so someone reads the number off
  * socialdata.tools/app/api-keys after a top-up and a session inserts it (see operations/balances.ts). */
-async function providerRunwayFindings(): Promise<Finding[]> {
-  if (!balancesEnabled()) return [];
-  const runway = await balanceRunway(7);
+async function providerRunwayFindings(_now: number, open: AlertState, unverified: Set<string>): Promise<Finding[]> {
+  const runway = balancesEnabled() ? await balanceRunway(7) : [];
+  const keyOf = (entry: typeof runway[number]) => `${RUNWAY_PREFIX}${entry.accounts.join(",")}`;
+  // An in-flight SocialData request can temporarily hide the estimate. Require a reliable
+  // reading for the same account before resolving a warning, even if a snapshot is missing.
+  for (const key of Object.keys(open)) {
+    if (key.startsWith(RUNWAY_PREFIX) && !runway.some(entry => keyOf(entry) === key && entry.daysLeft !== null)) unverified.add(key);
+  }
   return runway.filter((entry) => entry.daysLeft !== null && entry.daysLeft <= 2).map((entry) => {
     const name = runwayLabel(entry.accounts);
     return {
-      key: `${RUNWAY_PREFIX}${entry.accounts.join(",")}`,
+      key: keyOf(entry),
       level: "today" as const,
       owner: true as const,
       title: `${name} 余额预计 ${entry.daysLeft} 天内用完，记得充值`,
       impact: name === "SocialData"
-        ? `余额用完后 X（推特）上的新内容收不到（余额 ${entry.balance} ${entry.currency}，近 7 天日均 ${entry.dailySpend !== null ? Math.round(entry.dailySpend * 100) / 100 : "?"} ${entry.currency}）`
+        ? `余额用完后 X（推特）上的新内容收不到（手工快照扣除后续回执，估算余额 ${entry.balance} ${entry.currency}，近 7 天日均 ${entry.dailySpend !== null ? Math.round(entry.dailySpend * 100) / 100 : "?"} ${entry.currency}）`
         : `余额用完后评分与归组停摆，网站不再更新（余额 ${entry.balance} ${entry.currency}，近 7 天日均 ${entry.dailySpend !== null ? Math.round(entry.dailySpend * 100) / 100 : "?"} ${entry.currency}）`,
       heals: "充值后自动恢复；恢复前已有的调用失败也会自动接续",
       action: name === "SocialData"
@@ -639,8 +662,13 @@ async function providerRunwayFindings(): Promise<Finding[]> {
 async function jinaMonthlyCost(now: number): Promise<Finding[]> {
   const start = beijingMidnight(`${beijingDate(now).slice(0, 7)}-01`);
   const [{ cost }] = await sql<[{ cost: number }]>`
-    SELECT coalesce(sum(cost), 0) AS cost FROM receipts
-    WHERE service = 'jina' AND created_at >= ${start} AND created_at <= ${new Date(now)}`;
+    SELECT coalesce(sum(cost), 0) AS cost FROM (
+      SELECT cost FROM receipt_attempts WHERE service = 'jina' AND origin = 'live'
+        AND started_at >= ${start} AND started_at <= ${new Date(now)}
+      UNION ALL
+      SELECT r.cost FROM receipts r WHERE r.service = 'jina' AND r.created_at >= ${start} AND r.created_at <= ${new Date(now)}
+        AND NOT EXISTS (SELECT 1 FROM receipt_attempts a WHERE a.receipt_id = r.id)
+    ) charges`;
   const threshold = Number(process.env.ALERT_JINA_COST_CNY || 8);
   if (cost > threshold) {
     return [{
@@ -752,6 +780,7 @@ interface AlertEntry {
   handedAt?: string;
   /** The severity the owner was last told at: an escalation to a higher level tells again inside the window. */
   toldLevel?: Level;
+  toldSourceRisks?: Finding["sourceRisks"];
   /** A "told too many times today" message that fell into the quiet window and waits for the morning. */
   pendingReturn?: number;
   costClosed?: true;
@@ -810,10 +839,11 @@ async function checkCostAlerts(now: number, state: AlertState, sent: string[]) {
   if (alertBalance != null) {
     for (const { account, currency, balance } of await latestProviderBalances()) {
       const key = `${COST_BALANCE_PREFIX}${account}`;
+      if (balance === null) continue; // Missing usage is neither a reliable warning nor a recovery.
       if (balance < alertBalance) {
         await tell({
           key, level: "today", title: `${account} 余额低于阈值`,
-          impact: `当前余额 ${balance} ${currency}，提醒阈值 ${alertBalance} ${currency}`,
+          impact: `${account === "SOCIALDATA_API_KEY" ? "按回执估算余额" : "当前余额"} ${balance} ${currency}，提醒阈值 ${alertBalance} ${currency}`,
           action: "去服务商控制台核对余额，按需充值",
         });
       } else {
@@ -1044,7 +1074,8 @@ async function settleReports(open: AlertState, found: Set<string>, now: number):
  */
 export async function checkAlerts(now = Date.now()) {
   const state = await alertState();
-  const all = await collectFindings(now, state);
+  const unverified = new Set<string>();
+  const all = await collectFindings(now, state, unverified);
   const handing = agentConfigured() && !all.some((f) => f.key === "webhook.transport");
   const returns = await returnsTold(now);
   const holds = await savedHolds();
@@ -1116,7 +1147,8 @@ export async function checkAlerts(now = Date.now()) {
     }
     // Only an escalation to a higher level (today's notice turning into a crash loop, say) tells again
     // inside the repeat window; a downgrade waits for the window like any other repeat.
-    const escalation = open?.toldLevel === "today" && f.level === "now";
+    const escalation = (open?.toldLevel === "today" && f.level === "now")
+      || f.sourceRisks?.some(risk => !open?.toldSourceRisks?.includes(risk));
     if (open?.sentAt && !open.undeliveredAt && now - Date.parse(open.sentAt) <= REPEAT_MS[f.level] && !escalation) continue;
     const since = open ? new Date(open.since) : (f.since ?? new Date(now));
     // Claim AI was notified only after the hub actually accepts this incident's wake; persist the occurrence
@@ -1148,7 +1180,8 @@ export async function checkAlerts(now = Date.now()) {
       continue;
     }
     if (await sendAlert(msg.title, msg.lines) === "sent") {
-      state[f.key] = { ...entry, sentAt: new Date(now).toISOString(), undeliveredAt: undefined, toldLevel: f.level, pendingReturn: undefined };
+      state[f.key] = { ...entry, sentAt: new Date(now).toISOString(), undeliveredAt: undefined,
+        toldLevel: f.level, toldSourceRisks: f.sourceRisks, pendingReturn: undefined };
       sent.push(f.key);
     } else {
       state[f.key] = undelivered(entry, now);
@@ -1158,7 +1191,7 @@ export async function checkAlerts(now = Date.now()) {
   const reports = await settleReports(state, found, now);
   sent.push(...reports.sent);
   for (const [key, open] of Object.entries(state)) {
-    if (found.has(key) || reports.missing.has(key) || open.privateNotice || key.startsWith("cost.")) continue;
+    if (found.has(key) || unverified.has(key) || reports.missing.has(key) || open.privateNotice || key.startsWith("cost.")) continue;
     // An agent-only incident was never told to the owner, so clearing it stays quiet too.
     if (open.agentOnly || !open.sentAt) {
       delete state[key];

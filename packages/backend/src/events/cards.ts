@@ -15,7 +15,7 @@ import { republishTx } from "../publication/publish.ts";
 import { echoesOfIndependent, independentOfEcho, independentSelectedSources, isIndependentSelectedSource } from "../publication/rules.ts";
 import { seatedCondition } from "../publication/scope.ts";
 import { factCards, recallCards, type CardRow } from "./recall.ts";
-import { REPRESENTATIVE_COLUMNS, type RepresentativeIdentity, type RepresentativeRow } from "../publication/representative.ts";
+import { CANDIDATE_COLUMNS, cardHolder, type SeatRow } from "../publication/seats.ts";
 import { PAIR_SYSTEM, PairSchema, RELATE_PROMPT_VERSION, STORY_REVIEW_MIN_CONFIDENCE, TIE_MIN_CONFIDENCE, pairUser, reportText, type ReportView } from "./relate.ts";
 
 /** Below this, two reports of one piece of news are rare and analyses of one filing common. */
@@ -38,20 +38,18 @@ export interface Reader {
  */
 export async function readerOf(articleId: string): Promise<Reader | null> {
   const [row] = await sql<{
-    source_id: string; source: string; first_party: boolean; title: string; title_zh: string | null; summary_zh: string | null;
+    source_id: string; source: string; first_party: boolean; title: string; summary: string | null; category: string | null;
     timeline_at: Date; published_at: Date | null; publication_time: string | null; url: string;
   }[]>`
-    SELECT a.source_id, s.name AS source, (s.tier = 'T1') AS first_party, a.title, an.title_zh, an.summary_zh, a.timeline_at, a.published_at, a.publication_time, a.url
-    FROM articles a JOIN sources s ON s.id = a.source_id
-    JOIN LATERAL (SELECT title_zh, summary_zh, selected FROM analyses x WHERE x.article_id = a.id ORDER BY input_revision DESC, id DESC LIMIT 1) an ON true
-    LEFT JOIN editorial_overrides o ON o.article_id = a.id
-    WHERE a.id = ${articleId} AND s.participation_mode = 'editorial' AND an.selected
-      AND coalesce(o.visibility, 'public') = 'public' AND coalesce(o.fields->>'selected', 'true') <> 'false'`;
+    SELECT p.source_id, s.name AS source, (s.tier = 'T1') AS first_party, p.title, p.summary, p.category,
+      p.timeline_at, p.published_at, a.publication_time, a.url
+    FROM publications p JOIN articles a ON a.id = p.article_id JOIN sources s ON s.id = p.source_id
+    WHERE p.article_id = ${articleId} AND p.visibility = 'public' AND p.selection_candidate AND s.participation_mode = 'editorial'`;
   if (!row || isWeiboPlaceholderUrl(row.url)) return null;
-  const title = row.title_zh || row.title;
   return {
-    articleId, sourceId: row.source_id, text: reportText(title, row.summary_zh), at: row.timeline_at,
-    view: { title, source: row.source, firstParty: row.first_party, at: row.published_at, publicationTime: row.publication_time, summary: row.summary_zh },
+    articleId, sourceId: row.source_id, text: reportText(row.title, row.summary), at: row.timeline_at,
+    view: { title: row.title, source: row.source, firstParty: row.first_party, at: row.published_at, publicationTime: row.publication_time,
+      summary: row.summary, category: row.category },
   };
 }
 
@@ -85,11 +83,11 @@ async function firstSame(reader: Reader, cards: CardRow[]): Promise<CardRow | nu
 }
 
 /** The card of a fact its other reports fold under, with the identity its holder speaks for (or null when it has none). */
-export async function factCard(factId: number): Promise<(RepresentativeRow & RepresentativeIdentity & { article_id: string }) | null> {
-  const [row] = await sql<(RepresentativeRow & RepresentativeIdentity & { article_id: string })[]>`
-    SELECT p.article_id, p.source_id, p.body_mode, p.score, p.timeline_at, ${REPRESENTATIVE_COLUMNS} FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
-    WHERE p.fact_id = ${factId} AND ${seatedCondition(new Date())} LIMIT 1`;
-  return row ?? null;
+export async function factCard(factId: number, queryId: string) {
+  const rows = await sql<Omit<SeatRow, "holds" | "seat">[]>`
+    SELECT ${CANDIDATE_COLUMNS} FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
+    WHERE p.fact_id = ${factId} AND p.article_id <> ${queryId} AND ${seatedCondition(new Date())}`;
+  return cardHolder(rows);
 }
 
 /**

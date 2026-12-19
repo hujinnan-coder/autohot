@@ -68,7 +68,8 @@ export async function mergeStoryInto(fromId: number, intoId: number, reason: str
  * transaction, so a failure leaves no public projection pointing at an emptied fact. Null when either
  * is missing, or when an editor placed a report in the fact: grouping does not change a confirmed identity.
  */
-export async function mergeFactInto(fromId: number, intoId: number, reason: string, actor: string): Promise<{ moved: number } | null> {
+export async function mergeFactInto(fromId: number, intoId: number, reason: string, actor: string,
+  trigger?: { articleId: string; verify: (tx: Tx) => Promise<void> }): Promise<{ moved: number } | null> {
   if (fromId === intoId) throw new Error("cannot merge a fact into itself");
   return sql.begin(async (tx) => {
     const facts = await tx<{ id: number; story_id: number | null }[]>`SELECT id, story_id FROM facts WHERE id IN (${fromId}, ${intoId}) ORDER BY id FOR UPDATE`;
@@ -77,7 +78,10 @@ export async function mergeFactInto(fromId: number, intoId: number, reason: stri
     if (facts.length < 2 || !intoStory) return null;
     // Corrections hold the article's row lock: take it before reading who belongs here or who placed them.
     const ids = (await tx<{ article_id: string }[]>`SELECT article_id FROM fact_articles WHERE fact_id = ${fromId}`).map((r) => r.article_id);
-    await tx`SELECT 1 FROM articles WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
+    // A report may bridge two facts before joining either. Include it in the ordered lock set,
+    // never in the rows to move, and reject a stale bridge before it changes other articles.
+    await tx`SELECT 1 FROM articles WHERE id = ANY(${trigger ? [...ids, trigger.articleId] : ids}) ORDER BY id FOR UPDATE`;
+    await trigger?.verify(tx);
     const [placed] = await tx`SELECT 1 FROM fact_articles WHERE fact_id = ${fromId} AND manual LIMIT 1`;
     if (placed) return null;
     const [primary] = await tx`SELECT 1 FROM fact_articles WHERE fact_id = ${intoId} AND role = 'primary' LIMIT 1`;

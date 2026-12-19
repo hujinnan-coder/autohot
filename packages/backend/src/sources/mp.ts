@@ -77,9 +77,9 @@ async function listWindow(sourceId: string, reason: "schedule" | "manual") {
 }
 
 /** The article body, and when it is missing for a reason that may pass (rate limit, server error, lost answer), that reason. */
-async function fetchBody(url: string, sourceId: string, identity: string): Promise<{ body: MpArticle | null; passing: string | null }> {
+async function fetchBody(url: string, sourceId: string, identity: string, retryBody: boolean): Promise<{ body: MpArticle | null; passing: string | null }> {
   try {
-    return { body: await mpArticle(url, { subject: sourceId, identity }), passing: null };
+    return { body: await mpArticle(url, { subject: sourceId, identity, retryBody }), passing: null };
   } catch (error) {
     if (shutdownSignal.signal.aborted) throw error;
     const kind = failureKind(error);
@@ -142,9 +142,10 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
         await revertTrial("原渠道对账发现漏稿或标识不一致");
     }
     const posts = [...history.posts].sort((a, b) => b.post_time - a.post_time);
+    let deferred: unknown;
     let fetched = 0;
     for (const p of posts) {
-      if (!p.url || !p.title || fetched >= MAX_NEW_PER_CHECK) continue;
+      if (!p.url || !p.title) continue;
       const publishedAt = p.post_time ? new Date(p.post_time * 1000) : null;
       if (firstCheck && publishedAt && Date.now() - publishedAt.getTime() > FIRST_CHECK_WINDOW_MS) continue;
       // 标题层噪声（日报周报类栏目稿）不占正文抓取名额，也不入库（同 collect.ts 的列表过滤）。
@@ -158,12 +159,21 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
         : [];
       const retryBody = !!known?.retry && known.body_status === "none" && known.retry.attempts < BODY_RETRIES && Date.now() - known.discovered_at.getTime() < BODY_RETRY_WINDOW_MS;
       if (known && !retryBody) continue;
-      fetched += 1;
+      if (!retryBody && fetched >= MAX_NEW_PER_CHECK) continue;
       // Without a body the post is listed anyway; analysis works from title and digest.
       const direct = free ? free.bodies.get(p.url)! : await readPublicMpBody(p);
       shutdownSignal.signal.throwIfAborted();
       if (direct) publicBodies += 1;
-      const { body, passing } = direct ? { body: direct, passing: null } : await fetchBody(p.url, sourceId, p.sn ?? p.url);
+      let result;
+      try {
+        result = direct ? { body: direct, passing: null } : await fetchBody(p.url, sourceId, p.sn ?? p.url, retryBody);
+      } catch (error) {
+        if (shutdownSignal.signal.aborted || failureKind(error) !== "budget") throw error;
+        deferred = error;
+        continue;
+      }
+      fetched++;
+      const { body, passing } = result;
       if (known && !body?.content) {
         const retry = passing ? sql`jsonb_set(raw, '{dajiala,bodyRetry}', ${sql.json({ attempts: known.retry!.attempts + 1, error: passing })})` : sql`raw #- '{dajiala,bodyRetry}'`;
         await sql`UPDATE articles SET raw = ${retry} WHERE id = ${known.id}`;
@@ -204,6 +214,8 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
       if (res.created) created += 1;
       if (res.created || res.revised || res.processingNeeded) await queueProcessing(res.articleId);
     }
+    // Keep the paid list reusable without advancing a partially processed cursor.
+    if (deferred) throw deferred;
     const cursor: Record<string, unknown> = { ...(source.cursor ?? {}), lastCheckedAt: new Date().toISOString(), lastPostTime: posts[0]?.post_time ?? source.cursor?.lastPostTime ?? null, remainMoney: history.remainMoney };
     if (free) cursor.freeCheck = { from: last, until: Math.floor(Date.now()/1000), refs: posts.map(p=>wechatPostUrl(p.url)) };
     else if (previous) delete cursor.freeCheck;
@@ -228,7 +240,7 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
     const kind = failureKind(error);
     const soft = kind === "budget" || kind === "outage";
     await sql.begin(async tx => {
-      const changed = await tx`UPDATE fetch_runs SET status = 'failed', finished_at = now(), new_count = ${created},
+      const changed = await tx`UPDATE fetch_runs SET status = ${kind === "budget" ? "skipped" : "failed"}, finished_at = now(), new_count = ${created},
         detail = detail || ${tx.json(kind === "budget" && listReceived && reason === "schedule" ? { mpRetryWindow: window, publicBodies } : { publicBodies })},
         error = ${message} WHERE id = ${run!.id} AND status = 'running'`;
       if (changed.count) await tx`
@@ -237,6 +249,7 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
           health = CASE WHEN NOT enabled THEN 'paused' WHEN ${soft} THEN health WHEN fail_count + 1 >= 3 THEN 'failing' ELSE 'degraded' END, updated_at = now()
         WHERE id = ${sourceId}`;
     });
+    if (kind === "budget") return { sourceId, status: "skipped" as const, error: message };
     if (soft) throw error; // retried by the queue
     return { sourceId, status: "failed" as const, error: message };
   }
@@ -245,13 +258,21 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
 /** Every enabled account is checked once per its interval (the paid list call is the cost). */
 export async function scheduleMpReconcile(now = new Date()) {
   // Without Dajiala there is nothing to check the accounts with.
-  if (!dajialaConfigured() || (await spendPace()).emergency) return { enqueued: 0 };
+  if (!dajialaConfigured()) return { enqueued: 0 };
+  const emergency = (await spendPace()).emergency;
   const rows = await sql<{ id: string; last: string | null; interval_minutes: number }[]>`
     SELECT id, cursor->>'lastCheckedAt' AS last, interval_minutes FROM sources WHERE kind = 'mp_account' AND enabled`;
   let enqueued = 0;
   for (const s of rows) {
     const since = s.last ? now.getTime() - Date.parse(s.last) : Infinity;
     if (since <= s.interval_minutes * 60_000) continue;
+    if (emergency) {
+      // Only revisit already paid lists in their existing short retry window.
+      const window = await listWindow(s.id, "schedule");
+      const [paid] = await sql`SELECT 1 FROM fetch_runs WHERE source_id = ${s.id}
+        AND detail->>'mpRetryWindow' = ${window} AND finished_at > now() - interval '30 minutes' LIMIT 1`;
+      if (!paid) continue;
+    }
     await enqueue(QUEUES.mpCheck, { sourceId: s.id, reason: "schedule" }, { singletonKey: `mp:${s.id}` });
     enqueued += 1;
   }

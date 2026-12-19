@@ -84,7 +84,7 @@ export interface Served<T> { value: T; stale: boolean }
 export function standby<K, T>(
   name: (key: K) => string,
   load: (key: K) => Promise<T>,
-  opts: { waitMs: number; giveUpMs: number; maxAgeMs: number; onFailure: (error: unknown) => void },
+  opts: { maxKeys: number; waitMs: number; giveUpMs: number; maxAgeMs: number; onFailure: (error: unknown) => void },
 ): (key: K) => Promise<Served<T>> {
   const last = new Map<string, { at: number; value: T }>();
   const read = shared(name, (key: K) => {
@@ -93,13 +93,23 @@ export function standby<K, T>(
       guard = setTimeout(() => reject(new Error(`read gave nothing within ${opts.giveUpMs} ms`)), opts.giveUpMs);
     });
     return Promise.race([Promise.resolve().then(() => load(key)), overdue])
-      .then((value) => { last.set(name(key), { at: Date.now(), value }); return value; }, (error: unknown) => { opts.onFailure(error); throw error; })
+      .then((value) => {
+        const at = Date.now();
+        last.delete(name(key));
+        for (const [id, kept] of last) {
+          if (at - kept.at <= opts.maxAgeMs && last.size < opts.maxKeys) break;
+          last.delete(id);
+        }
+        last.set(name(key), { at, value });
+        return value;
+      }, (error: unknown) => { opts.onFailure(error); throw error; })
       .finally(() => clearTimeout(guard));
   });
 
   return async (key) => {
     const kept = last.get(name(key));
     const young = kept && Date.now() - kept.at <= opts.maxAgeMs ? kept : null;
+    if (kept && !young) last.delete(name(key));
     const started = read(key);
     if (!young) return { value: await started, stale: false };
     // `undefined` once the caller has waited long enough and the read is still running.

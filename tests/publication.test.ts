@@ -125,6 +125,28 @@ test("manual score corrections, including no score, survive every public project
 
 // Export failures to guard before changing conversion: flattened table relationships, invented
 // headings/merged cells, lost numeric units, and full text leaking after a licence reduction.
+// Isolated per-file DB. Revoke between source update and republication, then restore this fixture.
+test("source revocation immediately narrows the page, export, feed and share guidance", async () => {
+  const id = await article();
+  await publishArticle(id, released());
+  const path = `/items/${id}/markdown`;
+  assert.match((await get(path)).body, /FULLTEXT-/);
+  assert.match((await loadItemShare(id))!.hint, /正文/);
+  try {
+    await sql`UPDATE sources SET syndicate_fulltext = false WHERE id = ${SOURCE}`;
+    assert.doesNotMatch(await itemFeed("selected-full", null), /FULLTEXT-/);
+    await sql`UPDATE sources SET site_fulltext = false WHERE id = ${SOURCE}`;
+    assert.doesNotMatch((await get(`/api/site/items/${id}`)).body, /FULLTEXT-/);
+    const md = await get(path);
+    assert.equal(md.status, 200);
+    assert.match(md.body, /AI/);
+    assert.doesNotMatch(md.body, /FULLTEXT-/);
+    assert.equal((await loadItemShare(id))!.hint, "查看摘要与原文链接");
+  } finally {
+    await sql`UPDATE sources SET site_fulltext = true, syndicate_fulltext = true WHERE id = ${SOURCE}`;
+  }
+});
+
 test("Markdown preserves a table's headings, caption, links, alignment and multiline cells in both languages", async () => {
   const id = await article();
   const table = '<table><caption>Benchmark results</caption><thead><tr><th>Model</th><th align="right">Score</th></tr></thead><tbody><tr><td><a href="https://example.com/model">A|B</a></td><td>90<br>±1</td></tr></tbody></table>';
@@ -209,11 +231,19 @@ test("revoking a source's licence takes its articles off every exit", async () =
   assert.ok((await get("/api/v1/items?mode=selected")).body.includes(id), "v1 lists the item before");
 
   const [source] = await sql<{ updated_at: Date }[]>`SELECT updated_at FROM sources WHERE id = ${SOURCE}`;
-  const patch = { participation_mode: "isolated", site_fulltext: false, syndicate_fulltext: false };
+  const patch = { participation_mode: "isolated" };
   await updateSource(SOURCE, { patch, version: source!.updated_at.toISOString(), reason: "test" }, "test");
   const [queued] = await sql<{ value: { status: string } }[]>`SELECT value FROM settings WHERE key = ${`republish.source:${SOURCE}`}`;
   assert.equal(queued?.value.status, "queued", "the admin change queues a background republish");
 
+  // Isolation must be effective even with a stopped worker and both licences still set.
+  for (const route of ["/api/v1/items?mode=selected", "/api/v1/items?mode=all", "/feed.xml", "/feed/all.xml", "/feed/full.xml", "/api/v1/agent/latest", "/api/v1/selected/snapshot?fields=minimal&limit=1000"]) {
+    const response = await get(route);
+    assert.equal(response.status, 200, route);
+    assert.ok(!response.body.includes(id) && !response.body.includes(`FULLTEXT-${T}`), route);
+  }
+  const { selectedContent } = await import("@aihot/backend/notify/selected-content");
+  assert.equal((await selectedContent(id)).status, "skipped");
   const result = await republishSource(SOURCE); // what the queued job runs
   assert.ok(result.reduced >= 1);
   assert.equal((await get(`/api/site/items/${id}`)).status, 404);

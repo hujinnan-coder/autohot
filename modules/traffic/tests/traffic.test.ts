@@ -11,7 +11,7 @@ import { installModules } from "@aihot/backend/modules";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { tag } from "../../../tests/setup.ts";
-import { beijingDate } from "@aihot/contracts/time";
+import { addDays, beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { buildApp } from "../../../apps/api/src/app.ts";
 import traffic from "../server.ts";
 import { activeReaders, flushTraffic, noteApiAnswer, pendingDays, recentMinutes, rollupDay, takeBeacon, trafficHealth, trafficRetention } from "../backend/collect.ts";
@@ -575,7 +575,7 @@ test("reports outlive their month as the day's counts and nothing more; the api'
   const [rawBefore, apiBefore] = [await count("analytics_events"), await count("analytics_api_hourly")];
   // Every day past its month is counted in full from its reports first, then the reports go.
   const taken = await trafficRetention(muchLater);
-  assert.deepEqual(taken, { analyticsEvents: rawBefore, analyticsApiHours: apiBefore });
+  assert.deepEqual(taken, { analyticsEvents: rawBefore, analyticsApiHours: apiBefore, analyticsSearchRows: 0 });
   assert.deepEqual([await count("analytics_events"), await count("analytics_api_hourly")], [0, 0]);
   const kept = await sql<{ dim: string; key: string; pv: number }[]>`SELECT dim, key, pv FROM analytics_daily WHERE day = '2024-02-23' ORDER BY dim`;
   // One reload, without a visit token: counted as a page view and by everything it says, and as no visit.
@@ -589,7 +589,7 @@ test("reports outlive their month as the day's counts and nothing more; the api'
   // A day past its month is never counted again: what was counted stands.
   await rollupDay(DAY);
   assert.equal((await sql<{ pv: number }[]>`SELECT pv FROM analytics_daily WHERE day = ${DAY} AND dim = 'total'`)[0]!.pv, 7);
-  assert.deepEqual(await trafficRetention(muchLater), { analyticsEvents: 0, analyticsApiHours: 0 });
+  assert.deepEqual(await trafficRetention(muchLater), { analyticsEvents: 0, analyticsApiHours: 0, analyticsSearchRows: 0 });
   // The retention seals each day it takes: a report of it that arrives late changes nothing, and the day's
   // counts are not replaced by a count of the one late page view.
   assert.equal((await sql`SELECT 1 FROM analytics_daily WHERE day = '2024-02-23' AND dim = 'sealed'`).length, 1, "the day the retention took is sealed");
@@ -597,4 +597,172 @@ test("reports outlive their month as the day's counts and nothing more; the api'
   await flushTraffic();
   await rollupDay("2024-02-23");
   assert.equal((await sql<{ pv: number }[]>`SELECT pv FROM analytics_daily WHERE day = '2024-02-23' AND dim = 'total'`)[0]!.pv, 1, "sealed: the count made before its reports went stands");
+});
+
+// Each case owns its day inside this file's disposable database. No real visitors.
+test("one malformed or private search does not lose valid views or Unicode words", async () => {
+  const when = new Date("2024-06-02T15:59:59Z");
+  const word = "🚗".repeat(60);
+  const terms = [word, word + "车", "测试 a@example.test", "+86 138-0000-0000", "139‐1234‐5678", "١٣٨٠٠٠٠٠٠٠٠", "۱۳۸۰۰۰۰۰۰۰۰", "138／0000／0000", 5];
+  assert.equal(say(A_IP, CHROME, [pv(uuid(710), "/hot", 1), ...terms.map((q, i) => ({ k: "q", id: uuid(711 + i), q }))], undefined, when), 2);
+  assert.equal(say(A_IP, CHROME, [pv(uuid(710), "/hot", 1)], undefined, new Date(+when + 1000)), 1);
+  await flushTraffic();
+  const rows = await sql`SELECT to_char(day,'YYYY-MM-DD') AS d, target FROM analytics_events WHERE day BETWEEN '2024-06-02' AND '2024-06-03' ORDER BY day, kind`;
+  assert.deepEqual(rows.map(r => [r.d, r.target]), [["2024-06-02", null], ["2024-06-02", word], ["2024-06-03", null]]);
+});
+
+test("the province map and ranking denominators include the tail and unlocated visits", async () => {
+  const keys = ["北京","上海","山东","河北","江苏","浙江","广东","福建","安徽","陕西","四川","云南","海南","","境外"];
+  for (const dim of ["region", "city", "isp"]) {
+    await sql`INSERT INTO analytics_daily ${sql(keys.map((key, i) => ({ day: "2024-07-04", dim, key, uv: keys.length - i })))}`;
+  }
+  const { places } = await overview(7, new Date("2024-07-05T03:00:00Z"));
+  assert.equal(places.regions.find(r => r.key === "海南")?.uv, 3);
+  assert.equal(places.regions.find(r => !r.key)?.label, "未知");
+  assert.equal(places.regions.find(r => r.key === "境外")?.uv, 1);
+  assert.deepEqual(places.totals, { regions: 120, cities: 120, networks: 120 });
+});
+
+test("API retry merges new counts and keeps the unattempted suffix of 1200 keys", async () => {
+  // A check constraint fails one statement on this file's DB. Release it before retrying.
+  for (const offset of [0, 500, 1000]) {
+    const ask = (i: number) => {
+      const path = `/og/replay-${offset}-${i}/site.png`;
+      noteApiAnswer({ headers: { "x-real-ip": "1.2.4.1", "user-agent": CHROME }, raw: { url: path } } as unknown as FastifyRequest, { statusCode: 200 } as FastifyReply, path, NOW);
+    };
+    await sql.unsafe(`ALTER TABLE analytics_api_hourly ADD CONSTRAINT replay_fail CHECK (path <> '/og/replay-${offset}-${offset}')`);
+    const read = () => sql`SELECT count(*)::int AS n, sum(hits)::int AS hits FROM analytics_api_hourly WHERE path LIKE ${`/og/replay-${offset}-%`}`;
+    try {
+      for (let i = 0; i < 1200; i++) ask(i);
+      const writing = flushTraffic();
+      await new Promise<void>(resolve => setImmediate(resolve));
+      ask(1199);
+      await writing;
+      assert.equal((await read())[0]!.n, offset);
+    } finally {
+      await sql`ALTER TABLE analytics_api_hourly DROP CONSTRAINT replay_fail`;
+    }
+    await flushTraffic();
+    assert.deepEqual({ ...(await read())[0] }, { n: 1200, hits: 1201 });
+  }
+});
+
+// Isolated DB and virtual timers. Hold the first insert open until either the traffic stops
+// or another count's timer has already run. No explicit flush or fresh traffic may rescue it.
+for (const fails of [true, false]) test(`API counts drain automatically after a ${fails ? "failed" : "slow"} write`, async (t) => {
+  const key = `/og/automatic-${fails}`;
+  const path = `${key}/site.png`;
+  const ask = () => noteApiAnswer({ headers: { "x-real-ip": A_IP, "user-agent": CHROME }, raw: { url: path } } as unknown as FastifyRequest,
+    { statusCode: 200 } as FastifyReply, path, NOW);
+  await flushTraffic();
+  // Only advance the half-minute API timer. PostgreSQL's real connection timers must keep running.
+  const nativeTimeout = globalThis.setTimeout;
+  let fire = () => {};
+  t.mock.method(globalThis, "setTimeout", (fn: () => void, ms: number, ...args: unknown[]) => {
+    if (ms !== 30_000) return nativeTimeout(fn, ms, ...args);
+    const timer = nativeTimeout(fn, ms);
+    fire = () => { clearTimeout(timer); fire = () => {}; fn(); };
+    return timer;
+  });
+  if (fails) await sql`ALTER TABLE analytics_api_hourly ADD CONSTRAINT automatic_fail CHECK (path <> '/og/automatic-true')`;
+  try {
+    await sql.begin(async tx => {
+      await tx`LOCK TABLE analytics_api_hourly IN SHARE MODE`;
+      ask();
+      fire();
+      const deadline = performance.now() + 5_000;
+      while (!(await tx`SELECT 1 FROM pg_locks WHERE relation='analytics_api_hourly'::regclass
+        AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND NOT granted`).length) {
+        assert.ok(performance.now() < deadline, "the writer never reached the locked table");
+      }
+      if (!fails) {
+        ask();
+        fire();
+      }
+    });
+  } finally {
+    if (fails) await sql`ALTER TABLE analytics_api_hourly DROP CONSTRAINT automatic_fail`;
+    else await sql.begin(async tx => { await tx`LOCK TABLE analytics_api_hourly IN SHARE MODE`; });
+  }
+  const read = async () => (await sql`SELECT hits FROM analytics_api_hourly WHERE path=${key}`)[0]?.hits ?? 0;
+  try {
+    const expected = fails ? 1 : 2;
+    assert.equal(await read(), expected - 1);
+    for (let i = 0; i < 10 && await read() < expected; i++) fire();
+    assert.equal(await read(), expected);
+  } finally {
+    await flushTraffic();
+  }
+});
+
+test("new search rollups protect small groups, count distinct readers, then keep only totals after 365 Beijing days", async () => {
+  // Use the migration time of this file's disposable database. Never change that timestamp to test the cutoff.
+  const [migration] = await sql<{ applied_at: Date }[]>`
+    SELECT applied_at FROM schema_migrations WHERE name = '0224_analytics_daily_search_expiry_idx.sql'`;
+  const previous = beijingDate(migration!.applied_at);
+  const day = addDays(previous, 1);
+  const onDay = (offset: number) => beijingMidnight(addDays(day, offset));
+  const search = (ip: string, words: string[], when = onDay(0)) =>
+    say(ip, CHROME, words.map((q, i) => ({ k: "q", q, id: uuid(4000 + i) })), undefined, when);
+  const daily = async (date: string) => (await sql`
+    SELECT key, pv, uv FROM analytics_daily WHERE day = ${date} AND dim = 'search' ORDER BY key`).map(r => [r.key, r.pv, r.uv]);
+
+  // A legacy word must not be changed even when maintenance runs much later.
+  await sql`INSERT INTO analytics_daily (day, dim, key, pv, uv) VALUES (${previous}, 'search', '原有记录', 1, 1)`;
+  search(A_IP, ["车型", "车型", "车型", "厂商", "其他"]);
+  search(B_IP, ["车型", "厂商", "其他"]);
+  await rollupDay(day);
+  assert.deepEqual(await daily(day), [["", 8, 2]], "repetitions are not new readers, even across different rare terms");
+  search(MOBILE_IP, ["其他"]);
+  // A third reader promotes the literal query 其他, not the low-volume bucket, on the next full count.
+  await rollupDay(day);
+  const terms = [["", 6, 2], ["其他", 3, 3]];
+  assert.deepEqual(await daily(day), terms);
+  const rows = (await sources(day, onDay(0))).search;
+  assert.deepEqual(rows.map(r => [r.label, r.pv, r.uv]), [["其他", 6, 2], ["“其他”", 3, 3]]);
+  search(MOBILE_IP, ["车型", "其他"], onDay(1));
+  await rollupDay(addDays(day, 1));
+  const range = await overview(2, onDay(1));
+  assert.deepEqual(range.search.map(r => [r.label, r.pv, r.uv]), [["其他", 8, 3], ["“其他”", 3, 3]], "threshold is daily, not across the reporting period");
+  const reports = async () => (await sql`SELECT 1 FROM analytics_events WHERE day = ${day} AND kind = 4`).length;
+  await trafficRetention(onDay(29));
+  assert.equal(await reports(), 9);
+  await trafficRetention(onDay(30));
+  assert.equal(await reports(), 0);
+  assert.deepEqual(await daily(day), terms, "the sealed count has the same privacy rule");
+  await trafficRetention(onDay(364));
+  assert.deepEqual(await daily(day), terms);
+  const totals = async () => (await sources(day, onDay(365))).search.map(r => [r.label, r.pv, r.uv]);
+  assert.deepEqual(await totals(), [["全部搜索", 9, 3]], "even before cleanup a read cannot return expired terms");
+  assert.equal((await trafficRetention(onDay(365))).analyticsSearchRows, 2);
+  assert.deepEqual(await daily(day), []);
+  assert.deepEqual(await totals(), [["全部搜索", 9, 3]], "the total counts a reader of several terms only once");
+  assert.deepEqual(await daily(addDays(day, 1)), [["", 2, 1]], "the day just inside the window remains");
+  assert.equal((await trafficRetention(onDay(365))).analyticsSearchRows, 0);
+  assert.ok((await daily(previous)).some(([word, pv, uv]) => word === "原有记录" && pv === 1 && uv === 1));
+});
+
+test("restored blank searches fold into other without blocking 30-day deletion", async () => {
+  const day = "2031-04-02";
+  await sql`INSERT INTO analytics_events(id,day,at,hour,kind,visitor,path,target)
+    SELECT gen_random_uuid(),${day},${beijingMidnight(day)},0,4,i::text::bytea,'/all',
+      CASE WHEN i <= 3 THEN '' WHEN i <= 6 THEN ' ' ELSE '稀有' END FROM generate_series(1,7) i`;
+  await trafficRetention(beijingMidnight(addDays(day, 30)));
+  assert.equal((await sql`SELECT id FROM analytics_events WHERE day=${day}`).length, 0);
+  const rows = await sql`SELECT dim,key,pv,uv FROM analytics_daily WHERE day=${day} AND dim LIKE 'search%' ORDER BY dim`;
+  assert.deepEqual(rows.map(r => [r.dim,r.key,r.pv,r.uv]), [["search","",7,7],["search_total","",7,7]]);
+});
+
+test("sparse page views cannot block a day rollup or expiry of raw records", async () => {
+  const day = "2029-04-09";
+  // The schema allows dimensions to be absent, including during restoration.
+  await sql`INSERT INTO analytics_events(id,day,at,hour,kind,visitor,path,ref_group)
+    VALUES (gen_random_uuid(),${day},${beijingMidnight(day)},0,1,'a','/tools',null),
+           (gen_random_uuid(),${day},${beijingMidnight(day)},0,1,'b','/tools','')`;
+  await rollupDay(day);
+  const count = async () => (await sql`SELECT pv,uv FROM analytics_daily WHERE day=${day} AND dim='total'`)[0];
+  assert.deepEqual({ ...await count() }, { pv: 2, uv: 2 });
+  await trafficRetention(beijingMidnight(addDays(day, 30)));
+  assert.equal((await sql`SELECT id FROM analytics_events WHERE day=${day}`).length, 0);
+  assert.deepEqual({ ...await count() }, { pv: 2, uv: 2 });
 });

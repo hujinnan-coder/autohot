@@ -11,7 +11,7 @@ export default defineServerModule({
     name: "weibo-monitor.scan",
     cron: "*/10 * * * *",
     when: () => process.env.COLLECT_ENABLED === "true",
-    run: scanDueAccounts,
+    run: () => scanDueAccounts(),
   }, {
     name: "weibo-monitor.resolve-links",
     cron: "17,47 * * * *",

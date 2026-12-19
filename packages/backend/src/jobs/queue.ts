@@ -17,9 +17,9 @@ let starting: Promise<PgBoss> | null = null;
 let refusingNewJobs = false;
 
 export interface JobData {
-  "content.analyze": { articleId: string; attemptTag?: string; deferredUntil?: number };
-  "content.extract-body": { articleId: string };
-  "events.group": { articleId: string; signalOnly?: boolean; regroup?: boolean };
+  "content.analyze": { articleId: string; attemptTag?: string; deferredUntil?: number; resumeRevision?: number };
+  "content.extract-body": { articleId: string; resumeRevision?: number };
+  "events.group": { articleId: string; signalOnly?: boolean; regroup?: boolean; resumeRevision?: number };
   "events.digest": { storyId: number; automatic?: boolean };
   "sources.fetch": { sourceId: string; force?: boolean };
   "sources.fetch-x": { key: string; sourceIds: string[] };

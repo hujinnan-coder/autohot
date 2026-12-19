@@ -28,7 +28,7 @@ export async function detachFromFact(id: string, reason: string, actor: string) 
     const storyIds = [...new Set([...storyRows, ...signals].map((r) => r.story_id))];
     await tx`INSERT INTO grouping_overrides (article_id, reason, actor) VALUES (${id}, ${reason}, ${actor})
              ON CONFLICT (article_id) DO UPDATE SET reason = EXCLUDED.reason, actor = EXCLUDED.actor, created_at = now()`;
-    await tx`UPDATE articles SET grouped_at = now(), grouping_status = 'complete', grouping_receipt_id = NULL, grouping_error = NULL, selection_adds_value = true, selection_value_reason = NULL WHERE id = ${id}`;
+    await tx`UPDATE articles SET grouped_at = now(), grouping_status = 'complete', regroup_revision = NULL, grouping_receipt_id = NULL, grouping_error = NULL, selection_adds_value = true, selection_value_reason = NULL WHERE id = ${id}`;
     return { facts: factIds, stories: storyIds };
   });
   await publishArticle(id);
@@ -71,7 +71,7 @@ export async function moveToFact(id: string, factPublicId: string, reason: strin
     await tx`DELETE FROM story_signals WHERE article_id = ${id} AND story_id <> ${target.story_id}`;
     const [source] = await tx<{ id: string; signal_group_id: string | null }[]>`SELECT id, signal_group_id FROM sources WHERE id = ${article.source_id}`;
     await recordSignal(tx, target.story_id, id, source!, "editorial", article.at);
-    await tx`UPDATE articles SET grouped_at = now(), grouping_status = 'complete', grouping_receipt_id = NULL, grouping_error = NULL, selection_adds_value = true, selection_value_reason = NULL WHERE id = ${id}`;
+    await tx`UPDATE articles SET grouped_at = now(), grouping_status = 'complete', regroup_revision = NULL, grouping_receipt_id = NULL, grouping_error = NULL, selection_adds_value = true, selection_value_reason = NULL WHERE id = ${id}`;
     return { fact: Number(target.id), story: Number(target.story_id), facts, stories };
   });
   if (!moved) return null;
@@ -130,7 +130,7 @@ export async function requestRegroup(articleId: string, requestId: string, db: D
     WHERE fa.article_id = ${articleId} AND f.story_id IS NOT NULL`;
   await db`DELETE FROM grouping_overrides WHERE article_id = ${articleId}`;
   await resetAutomatic(db as Tx, articleId);
-  await db`UPDATE articles SET ${groupingReset()} WHERE id = ${articleId}`;
+  await db`UPDATE articles SET ${groupingReset()}, regroup_revision = revision WHERE id = ${articleId}`;
   const published = await publishArticleTx(db as Tx, articleId);
   if (published?.changed || previous.length) await emit("articleChanged", {
     id: articleId, kind: "content", reduced: published?.reduced, reason: "regroup requested", previousStoryIds: previous.map((r) => r.story_id),

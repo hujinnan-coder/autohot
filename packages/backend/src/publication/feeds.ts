@@ -69,11 +69,11 @@ function channel(meta: { title: string; description: string; homePath: string; s
   <channel>
     <title>${escapeXml(meta.title)}</title>
     <link>${escapeXml(siteUrl(meta.homePath))}</link>
-    <description>${escapeXml(meta.description)}</description>
+    <description>${escapeXml(meta.description)} 标题与摘要含 AI 生成内容，请核对原文。</description>
     <language>zh-CN</language>
     <atom:link href="${escapeXml(siteUrl(meta.selfPath))}" rel="self" type="application/rss+xml" />
     <ttl>${meta.ttl}</ttl>
-    <generator>${escapeXml(`${SITE.name} (${siteUrl("/agent")})`)}</generator>
+    <generator>${escapeXml(`${SITE.name} (${siteUrl("/api/v1/agent")})`)}</generator>
 ${items.join("\n")}
   </channel>
 </rss>
@@ -161,11 +161,11 @@ export async function itemFeed(kind: ItemFeedKind, category: PublicApiCategoryKe
       ORDER BY coalesce(p.published_at, p.discovered_at) DESC, p.article_id DESC LIMIT 50
     )
     SELECT p.article_id AS id, p.title, p.summary, p.url, p.category, p.published_at, s.name AS source_name
-      ${includeContent ? sql`, p.channel, p.syndicate, a.language, a.x_post, a.x_article,
+      ${includeContent ? sql`, p.channel, (p.syndicate AND s.site_fulltext AND s.syndicate_fulltext) AS syndicate, a.language, a.x_post, a.x_article,
         CASE WHEN p.channel = 'x' THEN tr.body_text END AS zh_text, qt.text_zh AS quoted_zh,
         a.body_text, a.body_html, a.cover, tr.body_html AS tr_html, tr.complete AS tr_complete` : sql``}
     FROM page JOIN publications p ON p.article_id = page.article_id JOIN sources s ON s.id = p.source_id
-    ${includeContent ? sql`LEFT JOIN articles a ON a.id = p.article_id AND p.syndicate
+    ${includeContent ? sql`LEFT JOIN articles a ON a.id = p.article_id AND p.syndicate AND s.site_fulltext AND s.syndicate_fulltext
       LEFT JOIN translations tr ON tr.article_id = p.article_id AND tr.lang = 'zh' AND tr.revision >= a.revision
       LEFT JOIN quote_translations qt ON p.channel = 'x' AND qt.tweet_id = substring(a.x_post->'quoted'->>'url' from '/status/([0-9]+)')` : sql``}
     ORDER BY coalesce(p.published_at, p.discovered_at) DESC, p.article_id DESC`;

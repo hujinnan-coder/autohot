@@ -48,6 +48,16 @@ async function article(selected = false) {
   return articleId;
 }
 
+// Each test file starts with a migrated database, before this process has started pg-boss.
+test("the runs overview stays read-only while the queue is not initialized", async () => {
+  const tables = async () => (await sql`SELECT to_regclass('pgboss.job') AS jobs, to_regclass('pgboss.schedule') AS schedule`)[0]!;
+  const before = await tables();
+  const overview = await runsOverview();
+  assert.equal(overview.queueReady, !!(before.jobs && before.schedule));
+  assert.deepEqual(await tables(), before);
+  assert.equal(typeof overview.health.sources.enabled, "number");
+});
+
 test("releasing an unknown receipt of an analysis step puts the article back", async () => {
   const id = await article();
   await sql`UPDATE articles SET processing_state = 'failed', processing_error = 'receipt outcome unknown' WHERE id = ${id}`;
@@ -161,11 +171,40 @@ test("the runs overview flags received receipts by the age of the answer", async
     VALUES (${stale}, 'glm', 'score_article', ${stale}, 'received', now() - interval '1 hour', now() - interval '31 minutes'),
            (${fresh}, 'glm', 'score_article', ${fresh}, 'received', now() - interval '1 hour', now() - interval '29 minutes')`;
   try {
-    const { receipts } = await runsOverview();
+    const { receipts, queueReady } = await runsOverview();
+    assert.equal(queueReady, true);
     assert.deepEqual(receipts.issues.filter(issue => issue.subject === stale || issue.subject === fresh)
       .map(issue => [issue.subject, issue.status]), [[stale, "received"]]);
   } finally {
     await sql`DELETE FROM receipts WHERE logical_key IN (${stale}, ${fresh})`;
+  }
+});
+
+// A dedicated DB, tagged rows and no worker. The same observations feed both counts and lists.
+test("the runs page distinguishes stopped and budget-limited feeds and reports selection drift", async () => {
+  await getBoss();
+  const paused = `${SOURCE}-paused`, stopped = `${SOURCE}-stopped`;
+  const selected = await article(true);
+  await sql`INSERT INTO sources (id, name, kind, enabled, last_error, next_fetch_at, last_fetch_at)
+    VALUES (${paused}, 'waiting', 'x_search', true, 'Budget for socialdata exhausted (day)', now()-interval '1 hour',now()-interval '2 hours'),
+           (${stopped}, 'stopped', 'rss', false, null, now()-interval '1 hour', null)`;
+  try {
+    await sql`UPDATE articles SET processing_state='analyzed', grouping_status='complete', grouped_at=now() WHERE id=${selected}`;
+    await publishArticle(selected);
+    await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,score,selected)
+      VALUES (${selected},1,'rule','pass',10,false)`;
+    const { health, lagging } = await runsOverview();
+    assert.equal(health.sources.paused, 1);
+    assert.ok(health.sources.disabled >= 1);
+    assert.equal(lagging.some(r => r.id === paused || r.id === stopped), false);
+    assert.ok(health.waits.some(row => row.reason === "day" && row.step === "source" && row.sources === 1));
+    assert.equal(health.pipeline.publication, 1);
+    assert.equal(health.pipeline.example, selected);
+    await sql`INSERT INTO editorial_overrides(article_id,fields,reason,version,updated_by)
+      VALUES (${selected}, '{"selected":true}', 'preserve manual selection',1,'test')`;
+    assert.equal((await runsOverview()).health.pipeline.differences, 0);
+  } finally {
+    await sql`DELETE FROM sources WHERE id IN (${paused},${stopped})`;
   }
 });
 

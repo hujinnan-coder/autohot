@@ -16,8 +16,9 @@
 //    An answer already received is reused without
 //    reserving or charging again. A request admitted while no cap was set and answered under one is
 //    accounted for when its answer arrives.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { addDays, beijingDate, beijingMidnight, monthRange } from "@aihot/contracts/time";
-import { SPEND_PLAN } from "@aihot/site/models";
+import { spendLimits } from "@aihot/site/models";
 import { sql, type Db } from "../db.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { shutdownSignal } from "../lib/shutdown.ts";
@@ -225,6 +226,10 @@ export interface ReceiptRequest {
   /** A backup request continues this logical request without resending its unknown primary (marked on the primary). */
   fallbackFor?: string;
   costBound?: CostBound;
+  /** Also apply the collection ceiling when buying a new post. Its response remains reusable for a later repair. */
+  collecting?: boolean;
+  /** Does not alter logical identity. Only production work may use the reserve. */
+  workload?: "auxiliary" | "essential_digest";
   /** Only this attempt's actual endpoint can establish the direct off-peak tariff. */
   directDeepSeek?: boolean;
 }
@@ -362,13 +367,6 @@ export async function readCostHardCap(db: Db = sql): Promise<CostHardCap | null>
 export async function lockCostHardCap(tx: Db): Promise<CostHardCap | null> {
   await tx`SELECT pg_advisory_xact_lock(hashtext(${HARD_CAP_LOCK}))`;
   return readCostHardCap(tx);
-}
-
-/** The same for admitting a request: no lock at all while no cap is set, so a deployment without the cap runs as before. */
-async function lockCostHardCapIfSet(tx: Db): Promise<CostHardCap | null> {
-  if (!(await readCostHardCap(tx))) return null;
-  // It may have been set, changed or cleared while the lock was waited for.
-  return lockCostHardCap(tx);
 }
 
 /** [start, end) of the Beijing calendar month `now` falls in. */
@@ -521,7 +519,7 @@ async function reserveForCap(tx: Db, req: ReceiptRequest, cap: CostHardCap): Pro
   if (reserved === 0) return 0;
   const { start, end, openingCNY, discount } = await capMonth(tx);
   // Keep the last part of the month available to finish reports already in the pipeline.
-  const ceiling = admissionCeiling(req.purpose, cap.monthlyCNY);
+  const ceiling = admissionCeiling(req, cap.monthlyCNY);
   const [row] = await tx<{ over: boolean; deferred: boolean }[]>`
     SELECT total > ${String(cap.monthlyCNY)}::numeric AS over, total > ${String(ceiling)}::numeric AS deferred
     FROM (SELECT coalesce(sum(a.settled_cny), 0) - (${discount})
@@ -534,15 +532,33 @@ async function reserveForCap(tx: Db, req: ReceiptRequest, cap: CostHardCap): Pro
   return reserved;
 }
 
-function admissionCeiling(purpose: string, limit: number) {
-  switch (purpose) {
-    case "translate_body": case "translate_quoted": case "x_rename_check": case "judge_feedback":
-    case "body_fallback": case "source_detail": case "x_article":
-      return Math.min(limit, SPEND_PLAN.coreOnly);
+// Maintenance entry points can reuse production scoring/grouping helpers.
+// The caller cannot raise priority by supplying a subject or a purpose from an API.
+// Queue jobs can call several providers, including through review and retry paths.
+// Scope downgrades only, never upgrades, and stays local to this asynchronous job.
+const auxiliaryJob = new AsyncLocalStorage<true>();
+export function asAuxiliary<T>(run: () => T): T {
+  return auxiliaryJob.run(true, run);
+}
+const maintenance = /[\\/]scripts[\\/]/.test(process.argv[1] ?? "");
+function admissionCeiling(req: ReceiptRequest, limit: number) {
+  const { collection, auxiliary } = spendLimits(limit);
+  if (maintenance || auxiliaryJob.getStore() || req.workload === "auxiliary") return auxiliary;
+  switch (req.purpose) {
     case "source_listing": case "source_fetch": case "mp_history":
-      return Math.min(limit, SPEND_PLAN.emergency);
-    default:
+      return collection;
+    case "mp_article":
+      return req.collecting === false ? limit : collection;
+    case "story_digest":
+      return req.workload === "essential_digest" ? limit : auxiliary;
+    case "prefilter_article": case "score_article": case "structure_article":
+    case "understand_article": case "summarize_article": case "mend_wording":
+    case "embedding": case "group_article": case "group_card": case "group_card_review":
+    case "group_signal": case "group_review": case "group_story": case "group_story_review":
+    case "report_daily": case "report_weekly": case "report_monthly":
       return limit;
+    default:
+      return auxiliary;
   }
 }
 
@@ -666,8 +682,9 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
   const claim = () => sql.begin(async (tx) => {
     // Serialise budget checks per service so concurrent workers cannot overshoot.
     await tx`SELECT pg_advisory_xact_lock(hashtext(${"budget:" + req.service}))`;
-    // Under the cap's lock before any receipt row is touched (see HARD_CAP_LOCK).
-    const cap = await lockCostHardCapIfSet(tx);
+    // Even an uncapped claim must commit before activation scans in-flight attempts.
+    // The provider call happens outside this transaction.
+    const cap = await lockCostHardCap(tx);
     const [existing] = await tx<ReceiptRow[]>`
       SELECT id, status, billing_archived_at, response, bodies_pruned, created_at, updated_at FROM receipts WHERE logical_key = ${logicalKey} FOR UPDATE`;
     // A receipt whose bodies retention pruned is not reusable — the answer is gone, buy it again.
@@ -805,8 +822,8 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
 
 async function startAttempt(tx: Db, receiptId: number, attempt: number, req: ReceiptRequest, reserved: number | null): Promise<number> {
   const [row] = await tx<{ id: number }[]>`
-    INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status, reserved_cny)
-    VALUES (${receiptId}, ${attempt}, ${req.service}, ${req.model ?? null}, 'pending', ${reserved})
+    INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status, reserved_cny, subject)
+    VALUES (${receiptId}, ${attempt}, ${req.service}, ${req.model ?? null}, 'pending', ${reserved}, ${req.subject ?? ""})
     RETURNING id`;
   return row!.id;
 }
@@ -846,11 +863,16 @@ export function awaitingRelease(receipt: ReturnType<typeof sql> = sql`receipts`)
 /** Leave the original outcome, error, request, timestamps and all cost reservations intact. */
 export async function archiveUnknownReceipt(db: Db, id: number, attempts: number) {
   const [row] = await db<{ service: string; model: string | null; purpose: string; subject: string | null }[]>`
-    UPDATE receipts SET billing_archived_at = now()
-    WHERE id = ${id} AND attempts = ${attempts} AND ${awaitingRelease()}
-    RETURNING service, model, purpose, subject`;
+    UPDATE receipts r SET billing_archived_at = now()
+    WHERE id = ${id} AND attempts = ${attempts} AND ${awaitingRelease(sql`r`)}
+    RETURNING service, model, purpose, ${currentReceiptSubject()} AS subject`;
   return row;
 }
+
+// r.subject is the original payer. Null on an attempt means legacy data, an empty string means
+// a new call had no subject. Keep the original receipt intact for the old ledger.
+export const currentReceiptSubject = () => sql`nullif(coalesce((SELECT a.subject FROM receipt_attempts a
+  WHERE a.receipt_id = r.id AND a.attempt = r.attempts), r.subject), '')`;
 
 /**
  * Releases an unknown receipt: marked failed, so the next attempt of its request calls again (who
@@ -858,14 +880,14 @@ export async function archiveUnknownReceipt(db: Db, id: number, attempts: number
  * `billed: false` is an operator's finding that the provider did not charge for it: what it reserved
  * against the cost hard cap returns to the month. Anything else leaves that reservation where it is.
  */
-export async function releaseUnknownReceipt(db: Db, id: number, error: string, billed: boolean | null = null): Promise<{ subject: string | null; purpose: string } | null> {
+export async function releaseUnknownReceipt(db: Db, id: number, error: string, billed: boolean | null = null) {
   // Re-check the takeover marker in the write: a backup's new or re-bought attempt may have claimed
   // the primary while the releaser was working down its list, and releasing it would revive the old
   // request next to the backup's fresh one. (Markers only describe the current attempt: a primary
   // re-attempted on its own drops the old one at claim.)
-  const [released] = await db<{ subject: string | null; purpose: string }[]>`
-    UPDATE receipts SET status = 'failed', error = ${error}, updated_at = now()
-    WHERE id = ${id} AND ${awaitingRelease()} RETURNING subject, purpose`;
+  const [released] = await db<{ id: number; subject: string | null; purpose: string }[]>`
+    UPDATE receipts r SET status = 'failed', error = ${error}, updated_at = now()
+    WHERE id = ${id} AND ${awaitingRelease(sql`r`)} RETURNING id, ${currentReceiptSubject()} AS subject, purpose`;
   if (released) await db`UPDATE receipt_attempts SET status = 'failed', error = ${error}, settled_cny = CASE WHEN ${billed === false} THEN 0 ELSE settled_cny END
                          WHERE receipt_id = ${id} AND status = 'unknown'`;
   return released ?? null;

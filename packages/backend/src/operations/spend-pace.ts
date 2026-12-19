@@ -1,5 +1,5 @@
 import { addDays, BEIJING_TIMEZONE, beijingDate, beijingMidnight } from "@aihot/contracts/time";
-import { SPEND_PLAN } from "@aihot/site/models";
+import { SPEND_PLAN, spendLimits } from "@aihot/site/models";
 import { sql } from "../db.ts";
 import { deepSeekOffPeak } from "../providers/deepseek-pricing.ts";
 import { costCapMonthSpend, readCostHardCap } from "../providers/receipts.ts";
@@ -11,18 +11,21 @@ const DAY = 86_400_000;
 export function assessPace(now: Date, cap: number, spend: {
   start: Date; end: Date; settledCNY: number; reservedCNY: number;
 }, recent: number[], peak: boolean) {
-  const used = spend.settledCNY + spend.reservedCNY;
+  const used = Math.round((spend.settledCNY + spend.reservedCNY) * 1e6) / 1e6;
   const days = (+spend.end - +spend.start) / DAY;
   const elapsed = (+now - +spend.start) / DAY;
   const daily = Math.min(SPEND_PLAN.daily, cap / days);
   const target = Math.min(SPEND_PLAN.monthly, daily * days);
   const forecast = used * days / Math.max(1, elapsed);
-  const available = Math.max(0, Math.min(SPEND_PLAN.emergency, cap) - used);
+  const limits = spendLimits(cap);
+  const available = Math.max(0, limits.collection - used);
   const allowance = available / Math.max(1 / DAY, days - elapsed);
   const dailyCNY = Math.floor(100 * Math.min(daily, allowance)) / 100;
-  const coreOnly = used >= Math.min(SPEND_PLAN.coreOnly, cap);
-  const emergency = used >= Math.min(SPEND_PLAN.emergency, cap);
-  const tight = coreOnly || allowance < daily;
+  const coreOnly = used >= limits.auxiliary;
+  const emergency = used >= limits.collection;
+  // A reserve is planned, not an overrun. Compare the remaining allowance with the
+  // collection budget's own daily pace so a low cap doesn't suppress work from day one.
+  const tight = coreOnly || allowance < Math.min(daily, limits.collection / days);
   const conserve = tight || forecast > target || (recent.length === 3 && recent.every(n => n > daily));
   return { conserve, tight, peak, coreOnly, emergency, dailyCNY, forecast, target };
 }

@@ -9,10 +9,10 @@ import { itemUrl, siteUrl, storyUrl } from "@aihot/backend/publication/links";
 import { dailyPoster, loadItemOgCard, loadItemShare } from "@aihot/backend/publication/og";
 import { loadReport, type ReportKind } from "@aihot/backend/publication/reports";
 import { findTopic, TOPIC_GROUPS, TOPICS } from "@aihot/backend/publication/topics";
-import { loadStoryDetail, resolveStory } from "@aihot/backend/publication/stories";
+import { loadStoryForImage, resolveStory } from "@aihot/backend/publication/stories";
 import { storyTexts } from "@aihot/backend/publication/story-text";
 import { ogEtag, renderOg, type OgCard } from "@aihot/backend/media/og";
-import { posterEtag, renderPoster, type Poster, type PosterHeadline } from "@aihot/backend/media/poster";
+import { posterEtag, renderPoster, type Poster } from "@aihot/backend/media/poster";
 import { CARDS, ITEM_COPY, REPORTS, subjectAfter, withSubject } from "@aihot/site";
 
 /** The pages' share cards: the site's texts, and the topic count of the topic list. */
@@ -45,10 +45,10 @@ async function sendPoster(req: FastifyRequest, reply: FastifyReply, poster: Post
   return reply.type("image/png").send((await renderPoster(poster)).png);
 }
 
-async function storyForImage(file: string) {
+async function storyForImage(file: string, poster = false) {
   if (!file.endsWith(".png")) return null;
   const found = await resolveStory(file.slice(0, -4));
-  return found.kind === "found" ? loadStoryDetail(found.storyId) : null;
+  return found.kind === "found" ? loadStoryForImage({ storyId: found.storyId, poster }) : null;
 }
 
 const REPORT_NAMES: Record<ReportKind, string> = { daily: withSubject("日报"), weekly: withSubject("周报"), monthly: withSubject("月报") };
@@ -87,6 +87,7 @@ export function registerOg(app: FastifyInstance, summaryOnly = false) {
       summary: d.summary,
       headlines: d.reason && d.reason !== d.summary ? [{ title: ITEM_COPY.reasonLabel, summary: d.reason }] : [],
       source: d.source.name,
+      hint: d.hint,
       date: beijingDate(d.timelineAt),
       score: d.selected && ITEM_COPY.showScore ? d.score : null,
     });
@@ -115,26 +116,15 @@ export function registerOg(app: FastifyInstance, summaryOnly = false) {
   });
 
   app.get("/og/posters/stories/:file", async (req, reply) => {
-    const s = await storyForImage((req.params as { file: string }).file);
+    const s = await storyForImage((req.params as { file: string }).file, true);
     if (!s) return notFound(reply);
-    const summary = s.digest ?? s.summary ?? s.excerpt?.text ?? (s.latest !== s.title ? s.latest : null);
-    // Each development has a representative report. The introduction may already quote one.
-    const seen = new Set([s.title, summary]);
-    const headlines: PosterHeadline[] = [];
-    for (const { representative: report } of s.developments) {
-      if (!report.summary || seen.has(report.title) || seen.has(report.summary)) continue;
-      headlines.push({ title: report.title, summary: report.summary });
-      seen.add(report.title);
-      seen.add(report.summary);
-      if (headlines.length === 2) break;
-    }
     return sendPoster(req, reply, {
       url: storyUrl(s.publicId),
-      kicker: s.whyHot.rank ? `热点第 ${s.whyHot.rank} · 事件` : "事件追踪",
+      kicker: s.rank ? `热点第 ${s.rank} · 事件` : "事件追踪",
       date: s.latestAt ? `${beijingDate(s.latestAt)} 更新` : "",
       title: s.title,
-      summary,
-      headlines,
+      summary: s.summary,
+      headlines: s.headlines,
       meta: `${s.sourceCount} 个来源 · ${s.reportCount} 篇报道`,
       hint: "查看事件进展与各方报道",
     });
@@ -157,7 +147,7 @@ export function registerOg(app: FastifyInstance, summaryOnly = false) {
     if (summaryOnly) return sendCard(req, reply, { kicker: "", title: issue }, 3600, CONTENT_IMAGE_CACHE);
     const count = r.sections.reduce((n, s) => n + s.items.length, 0);
     return sendCard(req, reply, {
-      kicker: issue,
+      kicker: `${issue} · AI 整理`,
       title: r.lead?.title ?? r.title,
       subtitle: r.lead?.leadParagraph ?? r.overview,
       // A quiet day's issue (REPORTS.quiet) has nothing to count.
@@ -176,11 +166,11 @@ export function registerOg(app: FastifyInstance, summaryOnly = false) {
     const s = await storyForImage((req.params as { file: string }).file);
     if (!s) return notFound(reply);
     return sendCard(req, reply, {
-      kicker: s.whyHot.rank ? `热点第 ${s.whyHot.rank} · 事件` : "事件",
+      kicker: s.rank ? `热点第 ${s.rank} · 事件` : "事件",
       title: s.title,
-      subtitle: summaryOnly ? undefined : s.latest ?? s.digest,
-      meta: `${s.sourceCount} 个来源 · ${s.reportCount} 篇报道`,
-      accent: s.whyHot.rank ? "hot" : "teal",
+      subtitle: summaryOnly ? undefined : s.latest,
+      meta: `${s.sourceCount} 个来源 · ${s.reportCount} 篇报道 · AI 整理`,
+      accent: s.rank ? "hot" : "teal",
     }, 3600, CONTENT_IMAGE_CACHE);
   });
 }

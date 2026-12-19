@@ -6,7 +6,18 @@ import type { ModelPreset } from "@aihot/contracts/site-config";
 export type { ModelPreset } from "@aihot/contracts/site-config";
 
 // 人民币。站点的日常控制目标和月末任务优先级，付费请求始终还受后台更严格的硬上限约束。
-export const SPEND_PLAN = { daily: 60, monthly: 1860, coreOnly: 1900, emergency: 1950 };
+export const SPEND_PLAN = { daily: 60, monthly: 1860, coreOnly: 1900, emergency: 1950, minCorePercent: 2.5 };
+
+/** 付费查新只能使用扣除最低核心预留后的额度，原有两条固定保护线仍取更严者。 */
+export function spendLimits(cap: number) {
+  // 账本精确到百万分之一元。反算核对后向下取整，避免浮点乘法把恰好够的一笔误拦。
+  const microsPerYuan = (100 - SPEND_PLAN.minCorePercent) * 10_000;
+  const nearest = Math.round(cap * microsPerYuan);
+  const micros = nearest / microsPerYuan > cap ? nearest - 1 : nearest;
+  const collection = Math.min(SPEND_PLAN.emergency, micros / 1_000_000);
+  const auxiliary = Math.min(SPEND_PLAN.coreOnly, collection);
+  return { auxiliary, collection, coreReserve: cap - collection };
+}
 
 /** 具名的模型示例（每个要配自己的密钥）。用不上可以删掉。 */
 export const PRESETS: Record<string, ModelPreset> = {

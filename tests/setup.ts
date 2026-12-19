@@ -3,6 +3,7 @@
 // Secrets are test values set here, never real credentials; paid providers are pointed at local stubs
 // by the tests that need them, and the push valves stay off. npm test gives each database test file its own copy of
 // the database (databases.ts).
+import "./local-network.mjs";
 import { createHash } from "node:crypto";
 import http from "node:http";
 import { beijingAt } from "@aihot/contracts/time";

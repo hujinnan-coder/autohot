@@ -174,7 +174,7 @@ test("a failure of the store while checking a cover is not taken for a page that
 
 test("the page, Markdown and full RSS show the cover above a body without pictures of its own", async () => {
   const sourceId = `cover-outlets-${T}`;
-  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, next_fetch_at) VALUES (${sourceId}, 'Cover outlets', 'rss', 'T1', 'editorial', '2100-01-01')`;
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, next_fetch_at, site_fulltext, syndicate_fulltext) VALUES (${sourceId}, 'Cover outlets', 'rss', 'T1', 'editorial', '2100-01-01', true, true)`;
   const cover = { url: "https://cdn.publisher.example/cover.jpg", width: 1200, height: 630, alt: "A lab bench" };
   const make = async (suffix: string, bodyHtml: string) => {
     const id = `cover-${T}-${suffix}`;

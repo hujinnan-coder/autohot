@@ -18,8 +18,8 @@ const filters = { channel: 'all' as const, category: null, tag: T, now };
 const app = await buildApp();
 
 before(async () => {
-  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, next_fetch_at)
-    VALUES (${SOURCE}, 'Performance fixture', 'rss', 'T1', 'editorial', '2100-01-01')`;
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, next_fetch_at, site_fulltext, syndicate_fulltext)
+    VALUES (${SOURCE}, 'Performance fixture', 'rss', 'T1', 'editorial', '2100-01-01', true, true)`;
   await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at, published_at, body_html, language)
     SELECT ${T} || '-' || lpad(n::text, 4, '0'), ${SOURCE}, ${T} || '-' || n, 'https://example.org/' || ${T} || '/' || n,
       ${T} || CASE WHEN n = 1 THEN ' needle' ELSE ' general' END, ${now}, ${now}, ${now}, '<p>licensed body</p>', 'en'
@@ -138,5 +138,14 @@ test('unchanged pool and timeline revalidate with 304 while a content change ret
     await sql`UPDATE publications SET title = title || ' edited', updated_at = now() WHERE article_id = ${id(1)}`;
     const changed = await app.inject({ method: 'GET', url: path, headers: { 'if-none-match': String(first.headers.etag) } });
     assert.equal(changed.statusCode, 200, path);
+  }
+});
+
+test('timeline accepts positive integer page sizes only and caps each read at forty', async () => {
+  await sql`UPDATE publications SET selected = true, tags = ${[T + "limit"]} WHERE source_id = ${SOURCE} AND article_id <= ${id(48)}`;
+  for (const [limit, count] of [['1', 1], ['0', 20], ['-1', 20], ['1.5', 20], ['42', 40]] as const) {
+    const res = await app.inject({ method: 'GET', url: `/api/site/timeline?tag=${T}limit&limit=${limit}` });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().cards.length, count, limit);
   }
 });

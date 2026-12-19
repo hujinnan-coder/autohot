@@ -1,3 +1,4 @@
+import { feedbackPage } from "@aihot/contracts/feedback";
 // Feedback: content, optional email, page URL, one optional screenshot. The screenshot goes to the
 // internal Feishu chat and only its image key is stored (without that chat the file stays here). A report
 // from a page a module handles itself (ServerModule.feedbackPages) is not told to the chat. Abuse
@@ -5,6 +6,7 @@
 // limits, temporary bans and exact-submission retry deduplication. Confirmed email abuse can be
 // paused by a moderator; unverified contact details never link automatic bans across sources.
 // A cheap model reads each report before it is pushed: one with nothing in it stays here, marked spam.
+import { redactContacts } from "../lib/privacy.ts";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -54,6 +56,20 @@ export function feedbackEmailKey(email: string): string {
   return `email:${createHmac("sha256", identifierSecret()).update(email.trim().toLowerCase()).digest("base64url")}`;
 }
 
+/** Reopening suspends expiry. Neither a note nor switching between closed states restarts it. */
+export function feedbackClosedAt(status?: string) {
+  if (!status) return sql`closed_at`;
+  if (status !== "resolved" && status !== "spam") return sql`NULL`;
+  return sql`CASE WHEN created_at >= (SELECT applied_at FROM schema_migrations WHERE name = '0224_feedback_closed_at.sql')
+    THEN coalesce(closed_at, now()) END`;
+}
+
+export function screenshotPath(key: string | null): string | null {
+  if (!key?.startsWith("local:")) return null;
+  const name = key.slice("local:".length);
+  return /^[\w-][\w.-]*$/.test(name) ? path.join(config.dataDir, "feedback-screenshots", name) : null;
+}
+
 const HOUR = 3600_000;
 /** Different reports a source may save in a rolling hour: genuine reporters never sent more over 90 days, while 10 kept letting spam in. */
 const MAX_SUBMISSIONS = 3;
@@ -80,21 +96,6 @@ export async function resetFeedbackSubmissionState(source: string, db: Db = sql)
   await db`DELETE FROM feedback_submission_state WHERE source_hash = ${source}`;
 }
 
-/**
- * The page a report came from, as the admin opens it: a web address or a path on this site. A script or data
- * address (the form takes it from a link) is dropped and the report kept; a leading "//" or "/\" leaves the site.
- */
-function pageAddress(raw: string | null | undefined): string | null {
-  const page = raw?.trim().slice(0, 500);
-  if (!page) return null;
-  if (page.startsWith("/")) return /^\/[/\\]/.test(page) ? null : page;
-  try {
-    return ["http:", "https:"].includes(new URL(page).protocol) ? page : null;
-  } catch {
-    return null;
-  }
-}
-
 export interface FeedbackInput {
   content: string;
   email?: string | null;
@@ -110,7 +111,7 @@ export async function submitFeedback(input: FeedbackInput): Promise<{ id: number
   if (content.length > 5000) throw new FeedbackRejected(400, "invalid_request", "反馈内容最多 5000 字。");
   const email = input.email?.trim() || null;
   if (email && (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw new FeedbackRejected(400, "invalid_request", "邮箱格式不正确。");
-  const pageUrl = pageAddress(input.pageUrl);
+  const pageUrl = feedbackPage(input.pageUrl);
   const source = feedbackSourceHash(input.ip, input.userAgent);
   const network = `network:${createHmac("sha256", identifierSecret()).update(input.ip).digest("base64url")}`;
   // A ban holds under every key the source is known by.
@@ -245,9 +246,9 @@ async function readsAsNoise(fb: { id: number; content: string; screenshot_key: s
     model: await modelFor("feedback"),
     purpose: "judge_feedback",
     subject: `feedback:${fb.id}`,
-    promptVersion: "feedback-noise-2026-11-09.1",
+    promptVersion: "feedback-noise-2026-12-16.1",
     system: NOISE_SYSTEM,
-    user: JSON.stringify({ content: fb.content, has_screenshot: fb.screenshot_key !== null, source_page: sourcePage }),
+    user: JSON.stringify({ content: redactContacts(fb.content), has_screenshot: fb.screenshot_key !== null, source_page: sourcePage }),
     schema: z.object({ noise: z.boolean() }),
     temperature: 0,
     maxTokens: 512,
@@ -265,11 +266,11 @@ async function readsAsNoise(fb: { id: number; content: string; screenshot_key: s
 async function pushFeedback(id: number): Promise<"sent" | "kept" | "disabled" | "dropped"> {
   if (!feedbackPushEnabled()) return "disabled";
   const [fb] = await sql<{ id: number; content: string; screenshot_key: string | null; page_url: string | null; status: string }[]>`
-    SELECT id, content, screenshot_key, page_url, status FROM feedback WHERE id = ${id} AND forwarded_at IS NULL`;
+    SELECT id, content, screenshot_key, page_url, status FROM feedback WHERE id = ${id} AND forwarded_at IS NULL AND forward_error IS NOT NULL`;
   if (fb?.status === "new" && (await readsAsNoise(fb).catch(() => false))) {
     const dropped = await sql.begin(async (tx) => {
-      const rows = await tx`UPDATE feedback SET status = 'spam', kind = 'other', note = ${`${beijingStamp(new Date())} 模型判断没有内容，未转发`}, forward_error = NULL, updated_at = now()
-        WHERE id = ${id} AND status = 'new' RETURNING id`;
+      const rows = await tx`UPDATE feedback SET status = 'spam', closed_at = ${feedbackClosedAt("spam")}, kind = 'other', note = ${`${beijingStamp(new Date())} 模型判断没有内容，未转发`}, forward_error = NULL, updated_at = now()
+        WHERE id = ${id} AND status = 'new' AND forward_error IS NOT NULL RETURNING id`;
       if (rows.length) await audit("feedback-auto", "feedback.update", `feedback:${id}`, "模型判断没有内容", { status: "new" }, { status: "spam", kind: "other" }, { db: tx });
       return rows.length > 0;
     });
@@ -282,15 +283,6 @@ async function pushFeedback(id: number): Promise<"sent" | "kept" | "disabled" | 
 export function feedbackPushEnabled(): boolean {
   return feishuInternalEnabled()
     && (credential("integrations", "FEISHU_INTERNAL_CHAT_ID") !== null || credential("integrations", "FEISHU_ALERT_WEBHOOK_URL") !== null);
-}
-
-/**
- * Whether screenshots wait here only until they reach the internal Feishu chat, which keeps them from
- * then on (the database keeps just the image key). Without the chat the file here is the screenshot
- * itself: the backups keep it and nothing expires it.
- */
-export function screenshotsForwarded(): boolean {
-  return feishuInternalEnabled() && credential("integrations", "FEISHU_INTERNAL_CHAT_ID") !== null;
 }
 
 /**

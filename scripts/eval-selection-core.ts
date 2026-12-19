@@ -1,7 +1,7 @@
 // Selection evaluation cases (one human gold decision per line) and their metrics. Whether a case is
 // selected is the site's own rule (editorial/analyze.ts), never a copy of it.
 import { z } from "zod";
-import { scoresSelect, type AnalysisRun } from "@aihot/backend/editorial/analyze";
+import { scoresSelect, type AnalysisRun, type AnalyzeInputArticle } from "@aihot/backend/editorial/analyze";
 import { binaryMetrics, nonEmpty, nullableString, parseCasesJsonl, round, SamplingContext } from "./eval-tools.ts";
 
 /** "either": both decisions are acceptable; such cases stay out of the decisive metrics. */
@@ -18,6 +18,17 @@ const GoldRow = z.object({
     publishedAt: nullableString.refine((value) => value === null || !Number.isNaN(new Date(value).getTime()), "publishedAt is not a valid date"),
     bodyZh: nullableString,
     bodyOriginal: nullableString,
+    revision: z.number().int().positive().optional(),
+    author: z.string().nullish(),
+    url: z.string().optional(),
+    publicationTime: z.string().nullish(),
+    excerpt: z.string().nullish(),
+    bodyStatus: z.string().optional(),
+    mediaKinds: z.array(z.string()).optional(),
+    xPost: z.object({
+      text: z.string(), authorName: z.string(), handle: z.string(),
+      quoted: z.object({ text: z.string(), handle: z.string() }).nullable(),
+    }).nullish(),
   }),
   sourceFacts: z.object({
     sourceKind: nonEmpty,
@@ -26,14 +37,44 @@ const GoldRow = z.object({
     language: nullableString,
     // The source's tags as the collector stores them: the scoring input's account class is derived from them.
     tags: z.array(z.string()).optional(),
+    selectionClass: z.string().nullish(),
+    fetchesBody: z.boolean().optional(),
   }),
-  samplingContext: SamplingContext.optional(),
+  samplingContext: SamplingContext.extend({
+    eventType: z.string().nullish(), contentType: z.string().nullish(),
+  }).optional(),
   gold: z.object({ decision: z.enum(GOLD_DECISIONS) }),
 });
 export type SelectionGoldRow = z.infer<typeof GoldRow>;
 
 /** Validate the entire gold set before filtering or sending any model requests. */
 export const parseSelectionGoldJsonl = (text: string): SelectionGoldRow[] => parseCasesJsonl(text, GoldRow);
+
+export function selectionInput(r: SelectionGoldRow): AnalyzeInputArticle {
+  const m = r.material;
+  const isX = r.sourceFacts.sourceKind === "x_search";
+  const body = m.bodyOriginal ?? m.bodyZh ?? null;
+  return {
+    id: `gold-${r.caseId}`,
+    revision: m.revision ?? 1,
+    bodyStatus: m.bodyStatus ?? "ok",
+    title: m.originalTitle || m.title,
+    url: m.url ?? "https://example.invalid/" + r.caseId,
+    author: m.author ?? null,
+    publicationTime: m.publicationTime,
+    publishedAt: m.publishedAt ? new Date(m.publishedAt) : null,
+    bodyText: body,
+    excerpt: m.excerpt ?? null,
+    // A missing xPost key denotes a legacy gold case. An explicit null means no post was captured.
+    xPost: m.xPost !== undefined ? m.xPost : isX ? { authorName: m.sourceName, handle: "", text: body ?? m.title } : null,
+    media: (m.mediaKinds ?? []).map(kind => ({ kind })),
+    source: {
+      name: m.sourceName, kind: r.sourceFacts.sourceKind, tier: r.sourceFacts.sourceTier ?? "T2",
+      firstParty: r.sourceFacts.firstParty ?? false, tags: r.sourceFacts.tags,
+      selectionClass: r.sourceFacts.selectionClass, fetchesBody: r.sourceFacts.fetchesBody,
+    },
+  };
+}
 
 export interface SelectionMetricCase {
   gold: SelectionGoldDecision;
@@ -67,10 +108,26 @@ export function selectionMetrics(cases: SelectionMetricCase[]) {
     completeAccuracy: m.completeAccuracy,
     precision: m.precision,
     recall: m.recall,
+    falsePositiveRate: m.fp + m.tn ? round(m.fp / (m.fp + m.tn)) : null,
+    falseDiscoveryRate: m.fp + m.tp ? round(m.fp / (m.fp + m.tp)) : null,
+    falseNegativeRate: m.fn + m.tp ? round(m.fn / (m.fn + m.tp)) : null,
     f1: m.f1,
     selectedRate: round((m.tp + m.fp) / Math.max(1, m.answered)),
     // A property of the labelled decisive set, not of whichever cases a model happened to answer.
     goldSelectRate: round(decisive.filter((row) => row.gold === "select").length / Math.max(1, decisive.length)),
+  };
+}
+
+/** No labels or source data are inferred for legacy cases. Every slice includes its own denominator. */
+export function selectionBreakdown(rows: (SelectionMetricCase & { sample: SelectionGoldRow })[]) {
+  const by = (key: (sample: SelectionGoldRow) => string | null | undefined) =>
+    Object.fromEntries([...Map.groupBy(rows, row => key(row.sample) || "unknown")]
+      .map(([name, group]) => [name, selectionMetrics(group)]));
+  return {
+    source: by(r => r.material.sourceName),
+    contentType: by(r => r.samplingContext?.contentType),
+    eventType: by(r => r.samplingContext?.eventType),
+    sourceTags: by(r => r.sourceFacts.tags === undefined ? "missing" : "recorded"),
   };
 }
 

@@ -19,7 +19,7 @@ export function admitListing<C extends Candidate>(candidates: C[], source: Sourc
 
 /** The config keys noiseFiltered reads; mp.ts passes its narrow source row (MpSource). */
 export interface NoiseFilterSource {
-  config: { ingestNoiseFilter?: { dropMarkers?: string[]; dropMarkersTitleOnly?: string[]; keepIfMatches?: string[] }; denyCategories?: string[]; allowCategories?: string[] };
+  config: { ingestNoiseFilter?: { dropMarkers?: string[]; dropMarkersTitleOnly?: string[]; dropColumnLabels?: string[]; keepIfMatches?: string[] }; denyCategories?: string[]; allowCategories?: string[] };
 }
 
 export function noiseFiltered(c: Candidate, source: NoiseFilterSource): boolean {
@@ -34,6 +34,11 @@ export function noiseFiltered(c: Candidate, source: NoiseFilterSource): boolean 
   const title = c.title.toLowerCase();
   const hay = `${title}\n${(c.excerpt ?? "").toLowerCase()}`;
   if (has(hay, f.keepIfMatches)) return false;
+  if (f.dropColumnLabels?.length) {
+    // 固定栏目名只认独立的首尾字段。单词出现在报道里或合成词的连字符后不算。
+    const fields = title.split(/[:：|｜—–]|\s+-\s+/);
+    if (f.dropColumnLabels.some(label => [fields[0].trim(), fields.at(-1)!.trim()].includes(label.trim().toLowerCase()))) return true;
+  }
   return has(title, f.dropMarkersTitleOnly) || has(hay, f.dropMarkers);
 }
 

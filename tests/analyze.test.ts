@@ -5,8 +5,10 @@
 import { gate, pointModels, Reply, stub, tag } from "./setup.ts";
 import { analysisStep, SELECTING_SCORE, type AnalysisStep } from "./analysis-steps.ts";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { promisify } from "node:util";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { after, before, test } from "node:test";
@@ -40,7 +42,7 @@ const invalidStructures: Record<string, object> = {
   MISSING_FACT: { scope: "unknown" },
   INVALID_FACT: { scope: "unknown", fact: "a title" },
 };
-const MARKERS = ["CLEAR", "RESCUE", "LOW", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT", "INSUFFICIENT", ...Object.keys(invalidStructures)];
+const MARKERS = ["PRICE_TRIM", "CLEAR", "RESCUE", "LOW", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT", "INSUFFICIENT", ...Object.keys(invalidStructures)];
 // The scores sit a few points around the pack's T1 threshold and understand floor, so each case means
 // the same after a site recalibrates them: selected when the two add up to 2 × T1, written like a
 // selected item when they add up to more than 2 × FLOOR, translated otherwise.
@@ -74,6 +76,7 @@ const provider = await stub(async (_hit, req) => {
     await waiting.release.promise;
   }
   if (step === "prefilter") return answer({ label: marker === "OFFTOPIC" || marker === "BARE" ? "BLOCK" : marker === "VAGUE" ? "UNKNOWN" : "PASS", reason: "测试" });
+  if (step === "score" && marker === "PRICE_TRIM") return answer({ attentionScore: 46, exclusion: "minor_single_trim_raise" });
   if (step === "score") return answer({ attentionScore: scoreAnswers[marker]?.shift() ?? SELECTING_SCORE });
   // Copy with a word a site keeps from readers (added to the pack's list below), and its mended form: whole (WORDY),
   // refused by the provider, with a number changed, or with as many such words as before.
@@ -98,6 +101,35 @@ const provider = await stub(async (_hit, req) => {
   return answer(`title_zh: 翻译标题 ${marker}\nsummary_zh: 翻译摘要 ${marker}。第二句补充影响。`);
 });
 pointModels(provider.url);
+
+const SHUTDOWN_SOURCE = `test-analyze-stop-${T}`;
+let active: {
+  calls: AnalysisStep[];
+  scoreAsked: ReturnType<typeof gate<void>>;
+  structureAsked: ReturnType<typeof gate<void>>;
+  scoreAnswer: ReturnType<typeof gate<void>>;
+  structureAnswer: ReturnType<typeof gate<void>>;
+  writingAsked?: ReturnType<typeof gate<void>>;
+  writingAnswer?: ReturnType<typeof gate<void>>;
+  failScore: boolean;
+};
+const shutdownProvider = await stub(async (_hit, request) => {
+  const step = analysisStep(request.body);
+  active.calls.push(step);
+  const count = active.calls.filter(s => s === step).length;
+  if (step === "score" && count === 1) {
+    active.scoreAsked.open(); await active.scoreAnswer.promise;
+    if (active.failScore) return new Reply(503, { error: "temporary score outage" });
+  }
+  if (step === "structure" && count === 1) { active.structureAsked.open(); await active.structureAnswer.promise; }
+  if (step === "understand" && active.writingAnswer) { active.writingAsked!.open(); await active.writingAnswer.promise; }
+  const content = step === "prefilter" ? { label: "PASS", reason: "AI model release" }
+    : step === "score" ? { attentionScore: SELECTING_SCORE }
+      : step === "structure" ? { category: "new-car", tags: ["新车上市"], subjects: [], scope: "unknown", fact: { title: "新新车上市" } }
+        : { itemType: "new_car", authorRole: "principal", tags: ["新车上市"], editorialJudgment: "模型有明确的能力提升", titleZh: `新新车上市 ${T}`, summaryZh: "新车上市并提供了评测和价格。" };
+  return { id: `stub-${active.calls.length}`, choices: [{ message: { content: JSON.stringify(content) } }], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } };
+});
+const children = new Set<ReturnType<typeof spawn>>();
 
 before(async () => {
   await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, next_fetch_at) VALUES
@@ -393,6 +425,30 @@ test("an 外文-tagged X account's take on a domestic matter scores but does not
   assert.deepEqual([domestic!.output!.selected, domestic!.output!.score], [true, T1], "国内媒体的同样材料照常精选");
 });
 
+test("selection eval uses the current foreign X policy for local and overseas stories, including the sweep", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "gold-"));
+  const gold = path.join(dir, "samples.jsonl");
+  const model = "glm-5.3-flash-selection";
+  const cases = ["中国工厂投产", "欧洲工厂投产", "欧洲工厂投产"].map((title, index) => ({
+    caseId: String(index), material: { title, sourceName: index === 2 ? "国内号" : "外文号", bodyOriginal: title + LONG },
+    sourceFacts: { sourceKind: "x_search", sourceTier: "T1", tags: index === 2 ? [] : ["外文"] },
+    samplingContext: { contentType: "company", eventType: "产能" },
+    gold: { decision: index ? "select" : "reject" },
+  }));
+  writeFileSync(gold, cases.map(r => JSON.stringify(r)).join("\n"));
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    path.join(REPO_ROOT, "scripts/eval-selection.ts"), "--gold", gold, "--no-import", "--split", "all", "--models", model,
+  ], { env: { ...process.env, AIHOT_DATA_DIR: dir } });
+  const out = stdout.match(/^report: (.+)$/m)?.[1];
+  assert.ok(out && path.dirname(out) === path.join(dir, "eval"));
+  const { summary, cases: evaluated, sweep, breakdown } = JSON.parse(readFileSync(out, "utf8")).models[model];
+  assert.deepEqual(evaluated.map((c: { caseId: string; score: number; decision: string }) =>
+    [c.caseId, c.score, c.decision]).sort(), [["0", T1, "reject"], ["1", T1, "reject"], ["2", T1, "select"]]);
+  assert.deepEqual([summary.coverage, summary.precision, summary.recall, summary.falseNegativeRate], [1, 1, 0.5, 0.5]);
+  assert.equal(sweep.find((s: { t: number }) => s.t === T1).R, 0.5);
+  assert.deepEqual([breakdown.source.外文号.fn, breakdown.contentType.company.tn, breakdown.eventType.产能.tp], [1, 1, 1]);
+});
+
 test("after the admin gives a source a class, analysing again holds the paid scores against the class floor", async () => {
   // Scores that select from an ordinary official source and stay under the class floor.
   const id = await article("ECOSYS", { sourceId: CLASSED_SOURCE });
@@ -422,35 +478,6 @@ test("analysing the same revision again reuses every paid answer", async () => {
 
 // Exercise the real queue callback and process shutdown: already sent model answers must settle
 // before the DB closes, and the next process must recover using those receipts.
-
-const SHUTDOWN_SOURCE = `test-analyze-stop-${T}`;
-let active: {
-  calls: AnalysisStep[];
-  scoreAsked: ReturnType<typeof gate<void>>;
-  structureAsked: ReturnType<typeof gate<void>>;
-  scoreAnswer: ReturnType<typeof gate<void>>;
-  structureAnswer: ReturnType<typeof gate<void>>;
-  writingAsked?: ReturnType<typeof gate<void>>;
-  writingAnswer?: ReturnType<typeof gate<void>>;
-  failScore: boolean;
-};
-const shutdownProvider = await stub(async (_hit, request) => {
-  const step = analysisStep(request.body);
-  active.calls.push(step);
-  const count = active.calls.filter(s => s === step).length;
-  if (step === "score" && count === 1) {
-    active.scoreAsked.open(); await active.scoreAnswer.promise;
-    if (active.failScore) return new Reply(503, { error: "temporary score outage" });
-  }
-  if (step === "structure" && count === 1) { active.structureAsked.open(); await active.structureAnswer.promise; }
-  if (step === "understand" && active.writingAnswer) { active.writingAsked!.open(); await active.writingAnswer.promise; }
-  const content = step === "prefilter" ? { label: "PASS", reason: "AI model release" }
-    : step === "score" ? { attentionScore: SELECTING_SCORE }
-      : step === "structure" ? { category: "new-car", tags: ["新车上市"], subjects: [], scope: "unknown", fact: { title: "新新车上市" } }
-        : { itemType: "new_car", authorRole: "principal", tags: ["新车上市"], editorialJudgment: "模型有明确的能力提升", titleZh: `新新车上市 ${T}`, summaryZh: "新车上市并提供了评测和价格。" };
-  return { id: `stub-${active.calls.length}`, choices: [{ message: { content: JSON.stringify(content) } }], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } };
-});
-const children = new Set<ReturnType<typeof spawn>>();
 
 function worker(queue: string) {
   const script = `
@@ -687,4 +714,67 @@ test("a failed analysis commit rolls back its judgement and receipt completion; 
   assert.ok(completed.every(r => r.status === "completed"));
   assert.deepEqual({ ...(await sql`SELECT selected, selection_candidate FROM publications WHERE article_id=${articleId}`)[0] },
     { selected: false, selection_candidate: true }, "saved analysis nominates a candidate while news identity is pending");
+});
+
+test("a source tagged 外文 while an X candidate waits for grouping cannot get an automatic seat", async () => {
+  const { publishArticle } = await import("@aihot/backend/publication/publish");
+  const id = await article("TAGCHANGEDX", { sourceId: X_SOURCE });
+  await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,category,title_zh,summary_zh,score,selected,output)
+    SELECT id,revision,'rule','pass','new-car','测试发布','高分待分组的报道',91,true,'{}' FROM articles WHERE id=${id}`;
+  await sql`UPDATE articles SET grouping_status='complete', grouped_at=now(), selection_adds_value=true WHERE id=${id}`;
+  let publishing: ReturnType<typeof publishArticle> | undefined;
+  await sql.begin(async tx => {
+    await tx`SELECT pg_advisory_xact_lock(hashtext('report_candidates'))`;
+    publishing = publishArticle(id);
+    for (let attempts = 0; ; attempts++) {
+      const blocked = await tx`SELECT 1 FROM pg_locks
+        WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+          AND objid=hashtext('report_candidates')::oid AND NOT granted`;
+      if (blocked.length) break;
+      assert.ok(attempts < 300, "publication did not reach the release lock");
+      await delay(10);
+    }
+    const [s] = await sql`SELECT updated_at FROM sources WHERE id=${X_SOURCE}`;
+    await updateSource(X_SOURCE, { version: s!.updated_at.toISOString(), patch: { tags: ["外文"] }, reason: "fixture" }, "fixture");
+  });
+  await publishing;
+  const [out] = await sql`SELECT visibility, selected, selection_candidate FROM publications WHERE article_id=${id}`;
+  assert.deepEqual([out!.visibility, out!.selected, out!.selection_candidate], ["public", false, false]);
+  assert.equal((await sql`SELECT 1 FROM selected_state WHERE article_id=${id} AND in_set`).length, 0);
+  const { overrideFields } = await import("@aihot/backend/admin/content");
+  const adjust = (version: number, fields: Record<string, unknown>, clear?: string[]) =>
+    overrideFields(id, { version, fields, clear, reason: "fixture" }, "fixture");
+  await adjust(0, { selected: true });
+  await adjust(1, { title: "人工调整标题" });
+  assert.equal((await publishArticle(id))?.selected, true);
+  await adjust(2, {}, ["selected"]);
+  const [reverted] = await sql`SELECT selected,selection_candidate,visibility FROM publications WHERE article_id=${id}`;
+  assert.deepEqual({ ...reverted }, { selected: false, selection_candidate: false, visibility: "public" });
+  assert.equal((await sql`SELECT 1 FROM selected_state WHERE article_id=${id} AND in_set`).length, 0);
+  assert.equal((await publishArticle(id))?.selected, false);
+});
+
+test("the explicit price exception keeps both weighted scores but prevents automatic selection at every ordinary tier", async () => {
+  const { ScoreSchema, shownScore } = await import("@aihot/backend/editorial/analyze");
+  for (const attentionScore of [null, true, false, [], ["98"], "", " ", "0x60", "2e1"]) {
+    assert.equal(ScoreSchema.safeParse({ attentionScore }).success, false);
+  }
+  assert.equal(ScoreSchema.parse({ attentionScore: " 98 " }).attentionScore, 98);
+  // This file already fills the simulated provider's minute window. Age only the
+  // test database's earlier calls, preserving both its quota and its history.
+  await sql`UPDATE receipt_attempts SET started_at = started_at - interval '2 minutes'
+    WHERE service = 'zhipu' AND started_at > now() - interval '1 minute'`;
+  const id = await article("PRICE_TRIM", { title: "PRICE_TRIM 单一版本从39.99万上调到40.99万，其他版本不变" });
+  const result = await analyzeArticle(id);
+  assert.equal(calls("PRICE_TRIM").filter(step => step === "score").length, 2);
+  assert.deepEqual([result!.output!.score, (await row(id)).selected], [46, false]);
+  const small = ScoreSchema.parse({ attentionScore: 46, exclusion: "minor_single_trim_raise" });
+  const scores = { threshold: 40, model: "fixture", values: [46, 46], receiptIds: [], reused: false };
+  for (const tier of ["T1", "T1_5", "T2"]) {
+    const threshold = selectionThreshold({ tier });
+    const held = { ...scores, exclusion: small.exclusion };
+    assert.equal(shownScore(held), 46);
+    assert.equal(scoresSelect(held, threshold), false);
+    assert.equal(scoresSelect(scores, threshold), true);
+  }
 });

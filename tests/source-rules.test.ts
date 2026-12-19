@@ -135,3 +135,57 @@ test("detail HTML supplies the ordinary extracted body once, while short pages k
   assert.equal(await extractArticleBody(full!.id), "skipped");
   assert.equal(pageReads.get(`/p/b-${T}`), 1, "known listings and extraction never download the same confirmed body again");
 });
+
+test("source drift identifies live auto-selection changes separately from tier and ordinary tag differences", async () => {
+  const { sourceDriftOf } = await import("@aihot/backend/sources/drift");
+  const source = { id: "source", kind: "x_search", enabled: true, tier: "T2", tags: ["记者"] };
+  const foreign = { ...source, tags: ["记者", "外文"] };
+  const [allowed] = sourceDriftOf([source], [{ ...foreign, tier: "T1_5" }]).problems;
+  assert.equal(allowed?.autoSelection, "unexpectedlyAllowed");
+  assert.deepEqual(allowed?.fields?.sort(), ["tags", "tier"]);
+  assert.equal(sourceDriftOf([foreign], [source]).problems[0]?.autoSelection, "unexpectedlyBlocked");
+  for (const patch of [{ kind: "rss" }, { enabled: false }]) {
+    const [ordinary] = sourceDriftOf([{ ...source, ...patch }], [{ ...foreign, ...patch }]).problems;
+    assert.deepEqual(ordinary?.fields, ["tags"]);
+    assert.equal(ordinary?.autoSelection, undefined);
+  }
+});
+
+// This file's throwaway database only. No remote calls, and the extra row uses a manifest ID to exercise checkSourceDrift itself.
+test("drift distinguishes current admin edits, hides request secrets and reports recent source quality", async () => {
+  const { checkSourceDrift } = await import("@aihot/backend/operations/source-drift");
+  const { sourceDriftOf } = await import("@aihot/backend/sources/drift");
+  const entry = { id: "web-nfra-news", name: "fixture", enabled: true, kind: "json_list",
+    config: { sectionIds: [2,1], headers: { "test-secret-name": "test-secret-value" },
+      bodyJson: { query: "test-secret-value" }, detail: { publishedAtSelector: "old" }, ingestNoiseFilter: { dropMarkers: ["a"] } } };
+  const reordered = { ...entry, config: Object.fromEntries(Object.entries(entry.config).reverse()) };
+  assert.deepEqual(sourceDriftOf([entry], [reordered]).problems, []);
+  const report = sourceDriftOf([entry], [{ ...entry, kind: "web_list", config: { sectionIds: [1,2], headers: {}, bodyJson: {},
+    detail: { publishedAtSelector: "new" }, ingestNoiseFilter: { dropMarkers: ["b"] } } }]);
+  assert.deepEqual(report.problems[0]!.fields, ["bodyJson","detail.publishedAtSelector","headers","ingestNoiseFilter.dropMarkers","kind","sectionIds"]);
+  assert.doesNotMatch(JSON.stringify(report), /test-secret/);
+
+  const [row] = await sql`INSERT INTO sources(id,name,kind,config,tier,last_ok_at)
+    VALUES(${entry.id},'fixture','json_list','{}','T1',now()) RETURNING updated_at`;
+  await updateSource(entry.id, { patch: { config: { headers: entry.config.headers, publishedAtPath: "other" } },
+    version: (row!.updated_at as Date).toISOString() }, "test");
+  await sql`INSERT INTO fetch_runs(source_id,status,started_at,finished_at) VALUES(${entry.id},'ok',now()-interval '2 seconds',now())`;
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,body_status,body_text,discovered_at,timeline_at,published_at,published_at_claim)
+    VALUES('q1',${entry.id},'quality1','https://example.org/q1','ok','ok','body',now(),now(),now(),now()),
+          ('q2',${entry.id},'quality2','https://example.org/q2','bad time','pending',null,now(),now(),null,now()+interval '2 hours')`;
+  const daily = await checkSourceDrift();
+  const mismatch = daily.problems.find(p => p.id === entry.id && p.kind === "configMismatch");
+  assert.deepEqual(mismatch?.adminEdits, ["headers","publishedAtPath"]);
+  assert.doesNotMatch(JSON.stringify(daily), /test-secret/);
+  const monitored = daily.quality.find(q => q.id === entry.id)!;
+  assert.ok(monitored.last_ok_at);
+  assert.deepEqual([monitored.duration_ms,monitored.received_24h,monitored.usable_24h,monitored.body_ratio,monitored.undated_24h,monitored.future_24h],
+    [2000,2,1,0.5,1,1]);
+  await sql`UPDATE sources SET config = '{"publishedAtPath":"later"}' WHERE id=${entry.id}`;
+  assert.equal((await checkSourceDrift()).problems.find(p => p.id === entry.id)?.adminEdits, undefined);
+  const [current] = await sql`SELECT updated_at FROM sources WHERE id = ${entry.id}`;
+  await updateSource(entry.id, { patch: { tier: "T2" }, version: (current!.updated_at as Date).toISOString() }, "test");
+  assert.deepEqual((await checkSourceDrift()).problems.find(p => p.id === entry.id)?.adminEdits, ["tier"]);
+  await sql`UPDATE sources SET tier = 'T1_5' WHERE id = ${entry.id}`;
+  assert.equal((await checkSourceDrift()).problems.find(p => p.id === entry.id)?.adminEdits, undefined);
+});

@@ -1,17 +1,24 @@
 // Recovery must finish the same evaluation that failed, and commit the release, queue and audit together.
-import { gate, pointModels, Reply, stub, tag } from "./setup.ts";
+import { gate, pointModels, Reply, stub, stubEmbedding, tag } from "./setup.ts";
 import { analysisStep, SELECTING_SCORE } from "./analysis-steps.ts";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { after, afterEach, before, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
+import { runsOverview } from "@aihot/backend/admin/runs";
+import { costsOverview } from "@aihot/backend/admin/costs";
 import { groupArticle } from "@aihot/backend/events/group";
 import { upsertMaterial } from "@aihot/backend/content/materials";
-import { rerun } from "@aihot/backend/admin/content";
+import { contentChain, rerun } from "@aihot/backend/admin/content";
 import { processArticle, queueProcessing, registerContentJobs, sweepUnprocessed } from "@aihot/backend/jobs/content";
 import { enqueue, getBoss, QUEUES, stopBoss } from "@aihot/backend/jobs/queue";
 import { recoverStaleWork, releaseReceipt } from "@aihot/backend/operations/recover";
-import { ReceiptUnknownError } from "@aihot/backend/providers/receipts";
+import { paidRequest, ReceiptUnknownError } from "@aihot/backend/providers/receipts";
+import { composeDaily, dueDaily } from "@aihot/backend/reports/compose";
+import { analyzeArticle } from "@aihot/backend/editorial/analyze";
+import { publishArticle } from "@aihot/backend/publication/publish";
+import { loadReport } from "@aihot/backend/publication/reports";
+import { addDays } from "@aihot/contracts/time";
 
 const T = tag();
 const SOURCE = `recovery-${T}`;
@@ -20,6 +27,9 @@ let refuseScore = true;
 const calls: string[] = [];
 let heldFailure: { input: string; asked: ReturnType<typeof gate<void>>; release: ReturnType<typeof gate<void>> } | null = null;
 const provider = await stub(async (_hit, request) => {
+  if (request.url.endsWith("/embeddings")) {
+    return { data: (JSON.parse(request.body).input as string[]).map((text, index) => ({ index, embedding: stubEmbedding(text) })) };
+  }
   if (heldFailure && request.body.includes(heldFailure.input)) {
     heldFailure.asked.open();
     await heldFailure.release.promise;
@@ -33,6 +43,8 @@ const provider = await stub(async (_hit, request) => {
   }
   const content = step === "prefilter" ? { label: original ? "BLOCK" : "PASS", reason: "local fixture" }
     : step === "score" ? { attentionScore: SELECTING_SCORE }
+    : step === "structure" && request.body.includes("full-flow") ? { category: "new-car", tags: [], subjects: [], scope: "single",
+        fact: { title: "实验室发布模型", subject: "实验室", action: "发布", object: "模型", occurredAt: null, evidence: "AI lab release", conditions: [] } }
     : step === "structure" ? { category: "new-car", tags: [], subjects: [], scope: "unknown", fact: null }
     : { itemType: "new_car", authorRole: "principal", tags: ["新车上市"], editorialJudgment: "模型能力提升", titleZh: `新判断 ${T}`, summaryZh: "新车上市并提供评测和价格。" };
   return { choices: [{ message: { content: JSON.stringify(content) } }] };
@@ -48,10 +60,10 @@ afterEach(async () => {
   await sql`DELETE FROM pgboss.job WHERE data->>'articleId' IN (SELECT id FROM articles WHERE source_id=${SOURCE})`;
 });
 
-async function article(name: string) {
+async function article(name: string, backfill: string | null = "test fixture") {
   return (await upsertMaterial({ sourceId: SOURCE, url: `https://example.org/${T}/${name}`, title: `AI model ${T} ${name}`,
     bodyText: `AI lab release ${T} ${name}. ` + "The new model includes benchmark and price details. ".repeat(12),
-    bodyStatus: "ok", via: "fetch", backfill: "test fixture", publishedAt: new Date() })).articleId;
+    bodyStatus: "ok", via: "fetch", backfill, publishedAt: new Date() })).articleId;
 }
 
 /** Wakes this process's analysis workers to fetch now, instead of waiting out their polling interval. */
@@ -97,6 +109,40 @@ test("a failed audit rolls back the receipt release and the processing job", asy
   for (const job of jobs) await boss.complete(QUEUES.analyze, job.id);
 });
 
+// A dedicated database and tagged, in-memory provider. Distinct articles share the exact input key.
+test("a pruned receipt charges and resumes the current buyer only, never a different revision", async () => {
+  const original = await article("first-buyer"), buyer = await article("next-buyer");
+  const request = (id: string) => ({ service: "shared-test", purpose: "score_article", subject: `article:${id}@1`, identity: { T } });
+  const { receiptId } = await paidRequest(request(original), async () => ({
+    response: {}, cost: { amount: 3, currency: "CNY", basis: "actual" },
+  }));
+  await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,score,selected,receipt_ids)
+    VALUES (${original},1,'model','pass',90,true,ARRAY[${receiptId}::bigint]), (${buyer},1,'model','pass',90,true,ARRAY[${receiptId}::bigint])`;
+  const analysisCost = async (id: string) => (await contentChain(id))!.analyses[0]!.receipts[0]!.cost;
+  assert.equal(await analysisCost(original), 3);
+  assert.equal(await analysisCost(buyer), null, "reusing another article's receipt does not buy it again");
+  await sql`UPDATE receipts SET bodies_pruned=true, request=NULL, response=NULL WHERE id=${receiptId}`;
+  await assert.rejects(paidRequest(request(buyer), async () => { throw new Error("lost"); }), ReceiptUnknownError);
+  await sql`UPDATE articles SET processing_state='failed', processing_error=${`receipt ${receiptId} outcome unknown`}
+    WHERE id IN (${original},${buyer})`;
+  assert.equal((await runsOverview()).receipts.issues.find(r => r.id === receiptId)?.subject, `article:${buyer}@1`);
+  const top = (await costsOverview()).topSubjects;
+  assert.equal(top.find(r => r.subject === `article:${original}`)?.calls, 1);
+  assert.equal(top.find(r => r.subject === `article:${buyer}`)?.calls, 1);
+  const released = await releaseReceipt(receiptId, { billed: null, note: "manual check" }, "test");
+  assert.equal(released?.requeued, true);
+  const jobs = await sql`SELECT data FROM pgboss.job WHERE data->>'articleId' IN (${buyer}, ${original})`;
+  assert.deepEqual(jobs.map(row => row.data.articleId), [buyer]);
+  await sql`DELETE FROM pgboss.job WHERE data->>'articleId' = ${buyer}`;
+  await assert.rejects(paidRequest(request(buyer), async () => { throw new Error("lost again"); }), ReceiptUnknownError);
+  await sql`UPDATE articles SET revision=2, processing_state='failed' WHERE id=${buyer}`;
+  assert.equal((await releaseReceipt(receiptId, { billed: false, note: "old version" }, "test"))?.requeued, false);
+  assert.equal((await sql`SELECT 1 FROM pgboss.job WHERE data->>'articleId' IN (${buyer}, ${original})`).length, 0);
+  await paidRequest(request(buyer), async () => ({ response: {}, cost: { amount: 4, currency: "CNY", basis: "actual" } }));
+  assert.equal(await analysisCost(original), 3, "a later purchase cannot change the original article's cost");
+  assert.equal(await analysisCost(buyer), null, "the old analysis still predates this article's new purchase");
+});
+
 test("an authorized recovery preserves unknown billing instead of claiming no charge", async () => {
   const id = await article("billing-unknown");
   await sql`UPDATE articles SET processing_state='failed',processing_error='unknown receipt' WHERE id=${id}`;
@@ -117,6 +163,9 @@ test("a manual re-evaluation survives extraction, a lost job, and receipt releas
   const attemptTag = `admin:${T}`;
   const boss = await getBoss();
   await queueProcessing(id, { attemptTag });
+  const before = provider.hits();
+  assert.equal((await processArticle(id)).state, "stale", "an older automatic task must not buy a new evaluation");
+  assert.equal(provider.hits(), before);
   await queuedMinuteAgo();
   const [job] = await boss.fetch(QUEUES.analyze);
   assert.ok(job);
@@ -220,6 +269,101 @@ test("only fresh automatic archive analysis waits for a discounted window, with 
   const [ready] = await sql`SELECT data FROM pgboss.job WHERE name=${QUEUES.analyze} AND data->>'articleId'=${due}`;
   assert.equal((await processArticle(due, ready!.data)).state, "block", "on time, the archive is evaluated normally");
   assert.equal((await processArticle(due, ready!.data)).state, "stale", "a replay no longer owns the evaluation");
+});
+
+test("a paused evaluation only resumes its own pending revision, stage and manual request", async () => {
+  const id = await article("paused");
+  const before = provider.hits();
+  await sql`INSERT INTO settings(key,value) VALUES('cost.hardCap','{"monthlyCNY":0.000001}')`;
+  try {
+    await sql`UPDATE articles SET processing_attempts=2, created_at=now()-interval '10 minutes' WHERE id=${id}`;
+    assert.equal((await processArticle(id)).state, "waiting");
+    assert.equal((await sql`SELECT processing_attempts FROM articles WHERE id=${id}`)[0]!.processing_attempts, 2);
+  } finally {
+    await sql`DELETE FROM settings WHERE key='cost.hardCap'`;
+  }
+  await sql`UPDATE articles SET processing_retry_at=now()-interval '1 minute' WHERE id=${id}`;
+  await sweepUnprocessed();
+  await sweepUnprocessed();
+  const jobs = await sql`SELECT data FROM pgboss.job WHERE data->>'articleId'=${id}`;
+  assert.equal(jobs.length, 1);
+  await sql`INSERT INTO editorial_overrides(article_id,fields,visibility,reason,version,updated_by)
+    VALUES (${id},'{}','withdrawn','removed by editor',1,'test')`;
+  await processArticle(id, jobs[0]!.data);
+  await sql`DELETE FROM editorial_overrides WHERE article_id=${id}`;
+  await sql`UPDATE articles SET processing_attempt_tag='admin:second' WHERE id=${id}`;
+  await processArticle(id, jobs[0]!.data);
+  await sql`UPDATE articles SET processing_attempt_tag=NULL, processing_wait=processing_wait || '{"step":"extract"}' WHERE id=${id}`;
+  await processArticle(id, jobs[0]!.data);
+  await sql`UPDATE articles SET processing_wait=processing_wait || '{"step":"analyze"}' WHERE id=${id}`;
+  assert.equal(provider.hits(), before);
+  assert.equal((await processArticle(id, jobs[0]!.data)).state, "block");
+  assert.equal(provider.hits(), before + 1);
+  await processArticle(id, jobs[0]!.data);
+  assert.equal(provider.hits(), before + 1, "replay of the same job is free");
+});
+
+test("a committed re-evaluation survives a lost publication job without buying a second verdict", async () => {
+  await getBoss();
+  const id = await article("interrupted-block");
+  const attemptTag = `admin:recheck-${T}`;
+  await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,score,selected,title_zh,summary_zh,category)
+    VALUES (${id},1,'rule','pass',90,true,'旧标题','旧摘要','new-car')`;
+  assert.equal((await publishArticle(id, { releasedAt: new Date() }))?.selected, true);
+  await sql`UPDATE articles SET processing_attempt_tag=${attemptTag}, processing_state='new', created_at=now()-interval '1 hour',
+    processing_wait='{"step":"analyze","window":"month","revision":1}' WHERE id=${id}`;
+  // Stop immediately after the same commit as the queue handler, before publication or cleanup.
+  const result = await analyzeArticle(id, { attemptTag });
+  assert.equal(result!.output!.relevance, "block");
+  const hits = provider.hits();
+  await sweepUnprocessed();
+  await sweepUnprocessed();
+  const jobs = await sql`SELECT data FROM pgboss.job WHERE data->>'articleId'=${id} AND name=${QUEUES.analyze}`;
+  assert.equal(jobs.length, 1);
+  await processArticle(id, { ...jobs[0]!.data, attemptTag: "admin:wrong" });
+  assert.equal((await contentChain(id))!.publication?.selected, true);
+  await processArticle(id, jobs[0]!.data);
+  await processArticle(id, jobs[0]!.data);
+  const chain = (await contentChain(id))!;
+  assert.notEqual(chain.publication?.selected, true);
+  assert.equal(chain.analyses.length, 2);
+  assert.equal(provider.hits(), hits);
+  assert.equal((await sql`SELECT processing_wait FROM articles WHERE id=${id}`)[0]!.processing_wait, null);
+});
+
+test("a paused report can resume analysis and grouping and appear in the public daily exactly once", async () => {
+  const id = await article("full-flow", null);
+  const before = provider.hits();
+  original = false;
+  refuseScore = false;
+  try {
+    await sql`INSERT INTO settings(key,value) VALUES('cost.hardCap','{"monthlyCNY":0.000001}')`;
+    assert.equal((await processArticle(id)).state, "waiting");
+    assert.equal(provider.hits(), before);
+    await sql`DELETE FROM settings WHERE key='cost.hardCap'`;
+    await sql`UPDATE articles SET processing_retry_at=now()-interval '1 minute', created_at=now()-interval '10 minutes' WHERE id=${id}`;
+    await sweepUnprocessed();
+    const [job] = await sql`SELECT data FROM pgboss.job WHERE data->>'articleId'=${id} AND name=${QUEUES.analyze}`;
+    assert.equal((await processArticle(id, job!.data)).state, "pass");
+    await groupArticle(id);
+    const [publication] = await sql`SELECT selected, visible_after FROM publications WHERE article_id=${id}`;
+    assert.equal(publication!.selected, true);
+    const date = addDays(dueDaily(publication!.visible_after), 1);
+    const hits = provider.hits();
+    await composeDaily(date);
+    await composeDaily(date);
+    const issue = await loadReport("daily", date);
+    const items = [...issue!.sections.flatMap(s => s.items), ...issue!.flashes];
+    assert.equal(items.filter(item => item.itemId === id && item.available).length, 1);
+    assert.equal(provider.hits(), hits);
+  } finally {
+    await sql`DELETE FROM settings WHERE key='cost.hardCap'`;
+    // Leave no selected card for the archive test below to face.
+    await sql`DELETE FROM pgboss.job WHERE data->>'articleId'=${id}`;
+    await sql`DELETE FROM articles WHERE id=${id}`;
+    original = true;
+    refuseScore = true;
+  }
 });
 
 test("a temporary provider failure resumes the manual evaluation instead of reinstalling the old verdict", async () => {

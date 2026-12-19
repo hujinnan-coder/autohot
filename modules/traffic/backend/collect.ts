@@ -5,10 +5,11 @@
 // and one page view counts once however often its report arrives.
 import { randomUUID } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { redactContacts } from "@aihot/backend/lib/privacy";
 import { z } from "zod";
 import { clientIp } from "@aihot/api/http/respond";
 import { limited } from "@aihot/api/routes/ingest";
-import { addDays, beijingDate, beijingTime } from "@aihot/contracts/time";
+import { addDays, BEIJING_TIMEZONE, beijingDate, beijingTime } from "@aihot/contracts/time";
 import { sql } from "@aihot/backend/db";
 import { agentOf, aiProduct, classifyApi, classifyPath, classifyReferrer, clientClass, statusClass, type Agent } from "./classify.ts";
 import { isVisitor, networkAddress, placeOf } from "./geo.ts";
@@ -23,6 +24,13 @@ export const MAX_MS = 4 * 3600_000;
  *  counts remain. The api's own counts are already small and stay longer. */
 export const RAW_DAYS = 30;
 export const API_DAYS = 400;
+export const SEARCH_DAYS = 365;
+// The first full Beijing day after this migration starts the new policy. Never rewrite legacy words on expiry.
+const SEARCH_MIGRATION = "0224_analytics_daily_search_expiry_idx.sql";
+function searchMigrationDay() {
+  return sql`(SELECT (applied_at AT TIME ZONE ${BEIJING_TIMEZONE})::date FROM schema_migrations WHERE name = ${SEARCH_MIGRATION})`;
+}
+
 /** One address may send this many reports a minute; a reader sends a handful. */
 const REPORTS_PER_MINUTE = 240;
 const BUFFER_ROWS = 20_000;
@@ -41,9 +49,9 @@ const report = z.discriminatedUnion("k", [
   }),
   z.object({ k: z.literal("en"), id: UUID, p: PATH, ms: z.number().int().min(0).max(MAX_MS) }),
   z.object({ k: z.literal("ob"), id: UUID, p: PATH, u: z.string().min(8).max(600) }),
-  z.object({ k: z.literal("q"), id: UUID, q: z.string().min(1).max(60) }),
+  z.object({ k: z.literal("q"), id: UUID, q: z.string().min(1).max(120).refine(q => [...q].length <= 60) }),
 ]);
-const payload = z.object({ v: z.literal(1), s: z.string().regex(/^[0-9a-f]{32}$/).optional(), e: z.array(report).max(20) });
+const payload = z.object({ v: z.literal(1), s: z.string().regex(/^[0-9a-f]{32}$/).optional(), e: z.array(z.unknown()).max(20) });
 /** What a search is counted as: a row of its own, on the search page's address. */
 const SEARCH_PAGE = { path: "/all", type: "search" } as const;
 
@@ -146,7 +154,10 @@ export function takeBeacon(input: { ip: string; userAgent: string; host: string 
   const network = networkAddress(input.ip);
   const session = visit ? sessionId(visit, day) : null;
   let taken = 0;
-  for (const event of events) {
+  for (const raw of events) {
+    const one = report.safeParse(raw);
+    if (!one.success) { refused.shape += 1; continue; }
+    const event = one.data;
     // Asked first: a page view turned away for lack of room must not be remembered as one already taken.
     if (buffer.length >= BUFFER_ROWS) { refused.overflow += 1; continue; }
     // A search is said with the page view it was typed in (its id); one typed on a search page already open has an id of its own.
@@ -177,6 +188,7 @@ export function takeBeacon(input: { ip: string; userAgent: string; host: string 
       row.kind = KIND.search;
       row.target = wellFormed(event.q).replace(/[\u0000-\u001f\u007f]/g, " ").trim();
       if (!row.target) { refused.shape += 1; continue; }
+      if (redactContacts(row.target) !== row.target.normalize("NFKC") || row.target.normalize("NFKC").includes("@")) continue;
     }
     buffer.push(row);
     taken += 1;
@@ -277,7 +289,16 @@ function scheduleApiFlushNow(): void {
   if (apiWriting) return;
   apiWriting = true;
   if (apiTimer) { clearTimeout(apiTimer); apiTimer = null; }
-  write(async () => { try { await flushApi(); } finally { apiWriting = false; } });
+  write(async () => {
+    try {
+      await flushApi();
+    } finally {
+      apiWriting = false;
+      // Failed rows were returned, or the timer for fresh counts fired during this write.
+      // A quiet site may have no next request to start another timer.
+      if (apiHits.size) scheduleApiFlush();
+    }
+  });
 }
 
 function write(job: () => Promise<void>): void {
@@ -323,8 +344,8 @@ async function flushApi(): Promise<void> {
     try {
       await sql`INSERT INTO analytics_api_hourly ${sql(batch)} ON CONFLICT (hour, exit, path, status, client, browser) DO UPDATE SET hits = analytics_api_hourly.hits + EXCLUDED.hits`;
     } catch (error) {
-      console.warn(JSON.stringify({ level: "warn", msg: "traffic: could not write api counts", counts: batch.length, error: String(error).slice(0, 200) }));
-      for (const row of batch) {
+      console.warn(JSON.stringify({ level: "warn", msg: "traffic: could not write api counts", counts: rows.length - i, failedBatch: batch.length }));
+      for (const row of rows.slice(i)) {
         const kept = apiHits.get(apiKey(row));
         if (kept) kept.hits += row.hits;
         else apiHits.set(apiKey(row), row);
@@ -343,13 +364,17 @@ export async function flushTraffic(): Promise<void> {
   await writing;
   await flushEvents();
   await flushApi();
+  if (apiHits.size) scheduleApiFlush();
 }
 
 // ---- The day's counts ----------------------------------------------------------------------------------------------
 
 /** What page views are counted by, each in rows of its own for the day. */
 const PAGE_DIMENSIONS: ReadonlyArray<readonly [string, string]> = [
-  ["type", "ptype"], ["nav", "nav_kind::text"], ["device", "device"], ["browser", "browser"], ["browser_version", "browser || ' ' || coalesce(bver, '')"], ["os", "os"],
+  // Older page views may lack these dimensions. Group missing values with the
+  // existing unknown bucket so a sparse page cannot block daily expiry.
+  ["type", "coalesce(ptype, '')"], ["nav", "coalesce(nav_kind::text, '')"], ["device", "coalesce(device, '')"],
+  ["browser", "coalesce(browser, '')"], ["browser_version", "coalesce(browser || ' ' || coalesce(bver, ''), '')"], ["os", "coalesce(os, '')"],
   ["app", "coalesce(app, '')"], ["lang", "coalesce(lang, '')"], ["screen", "coalesce(screen, '')"], ["country", "coalesce(country, '')"], ["region", "coalesce(region, '')"],
   ["city", "coalesce(city, '')"], ["isp", "coalesce(isp, '')"],
 ];
@@ -385,10 +410,13 @@ async function countDayLocked(day: string, seal: boolean): Promise<number> {
     const [sealed] = await tx`SELECT 1 FROM analytics_daily WHERE day = ${day} AND dim = 'sealed'`;
     if (sealed) return 0;
     // Asked under the lock: before it came, the day may have been counted in full and its reports removed.
-    const [kept] = await tx<{ n: number }[]>`SELECT (count(*) > 0)::int AS n FROM analytics_events WHERE day = ${day}`;
-    if (!kept!.n) return 0;
+    const [kept] = await tx<{ reports: boolean; protect: boolean | null }[]>`
+      SELECT EXISTS(SELECT 1 FROM analytics_events WHERE day = ${day}) AS reports,
+             ${day}::date > ${searchMigrationDay()} AS protect`;
+    if (!kept!.reports) return 0;
+    if (kept!.protect === null) throw new Error(`traffic rollup requires migration ${SEARCH_MIGRATION}`);
     await tx`DELETE FROM analytics_daily WHERE day = ${day} AND dim <> 'sealed'`;
-    await tx.unsafe(dayCounts(), [day]);
+    await tx.unsafe(dayCounts(kept!.protect), [day]);
     if (seal) {
       // Counted and removed under the one lock: a recount that waited for it cannot see the day half gone.
       const gone = await tx`DELETE FROM analytics_events WHERE day = ${day} RETURNING 1`;
@@ -404,13 +432,29 @@ async function countDayLocked(day: string, seal: boolean): Promise<number> {
 const VISIT_COUNTS = "count(*)::int, count(DISTINCT p.visitor)::int, count(DISTINCT p.session)::int, 0::int, 0::bigint, 0::bigint, 0::int, 0::int";
 
 /** The one statement that counts a day from its reports into analytics_daily. */
-function dayCounts(): string {
+function dayCounts(protectSearch: boolean): string {
   const byPage = PAGE_DIMENSIONS.map(([dim, column]) =>
     `, d_${dim} AS (INSERT INTO analytics_daily SELECT $1, '${dim}', ${column}, count(*)::int, count(DISTINCT visitor)::int, ${ZERO} FROM pv GROUP BY ${column} RETURNING 1)`).join("");
   const byVisit = VISIT_DIMENSIONS.map(([dim, column]) =>
     `, v_${dim} AS (INSERT INTO analytics_daily
         SELECT $1, '${dim}', v.${column}, ${VISIT_COUNTS} FROM visit v JOIN pv p ON p.session = v.session
         WHERE v.${column} IS NOT NULL GROUP BY v.${column} RETURNING 1)`).join("");
+  // Restored blanks must share the folded bucket, never form a second row with the same key.
+  // Recount readers from events after folding, since one person may have
+  // searched for several rare terms. GROUPING distinguishes the day's total from the folded bucket.
+  const search = protectSearch ? `queries AS MATERIALIZED (
+      SELECT target, visitor FROM analytics_events WHERE day = $1 AND kind = ${KIND.search} AND target IS NOT NULL
+    ), named AS (
+      SELECT target FROM queries WHERE target ~ '[^[:space:]]' GROUP BY target HAVING count(DISTINCT visitor) >= 3
+    ), s AS (INSERT INTO analytics_daily
+      SELECT $1, CASE WHEN grouping(n.target) = 1 THEN 'search_total' ELSE 'search' END, coalesce(n.target, ''),
+             count(*)::int, count(DISTINCT q.visitor)::int, ${ZERO}
+      FROM queries q LEFT JOIN named n ON n.target = q.target
+      GROUP BY GROUPING SETS ((n.target), ()) HAVING count(*) > 0 RETURNING 1
+    )` : `s AS (INSERT INTO analytics_daily
+      SELECT $1, 'search', target, count(*)::int, count(DISTINCT visitor)::int, ${ZERO}
+      FROM analytics_events WHERE day = $1 AND kind = ${KIND.search} AND target IS NOT NULL GROUP BY target RETURNING 1
+    )`;
   return `WITH raw AS MATERIALIZED (
       SELECT * FROM analytics_events WHERE day = $1 AND kind = ${KIND.pageview}
     ), dwell AS MATERIALIZED (
@@ -437,11 +481,8 @@ function dayCounts(): string {
              coalesce(sum(dwell), 0)::bigint, count(dwell)::int, coalesce(sum(outbound), 0)::int FROM pv GROUP BY path RETURNING 1
     ), pr AS (INSERT INTO analytics_daily
       SELECT $1, 'page_ref', path || chr(9) || coalesce(ref_group, ''), count(*)::int, count(DISTINCT visitor)::int, ${ZERO}
-      FROM pv GROUP BY path, ref_group RETURNING 1
-    )${byPage}${byVisit}, s AS (INSERT INTO analytics_daily
-      SELECT $1, 'search', target, count(*)::int, count(DISTINCT visitor)::int, ${ZERO}
-      FROM analytics_events WHERE day = $1 AND kind = ${KIND.search} AND target IS NOT NULL GROUP BY target RETURNING 1
-    ), o AS (INSERT INTO analytics_daily
+      FROM pv GROUP BY path, coalesce(ref_group, '') RETURNING 1
+    )${byPage}${byVisit}, ${search}, o AS (INSERT INTO analytics_daily
       SELECT $1, 'outbound', target, count(*)::int, count(DISTINCT visitor)::int, ${ZERO}
       FROM analytics_events WHERE day = $1 AND kind = ${KIND.outbound} AND target IS NOT NULL GROUP BY target RETURNING 1
     ) SELECT 1`;
@@ -470,7 +511,12 @@ export async function trafficRetention(now = new Date()): Promise<Record<string,
   }
   const raw = await sql`DELETE FROM analytics_events WHERE day < ${cutoff}`;
   const api = await sql`DELETE FROM analytics_api_hourly WHERE hour < ${new Date(now.getTime() - API_DAYS * 86400_000)}`;
-  return { analyticsEvents: removed + raw.count, analyticsApiHours: api.count };
+  // Only expire a day's breakdown if its exact totals have been counted under the new rules.
+  const terms = await sql`
+    DELETE FROM analytics_daily d WHERE d.dim = 'search' AND d.day < ${addDays(beijingDate(now), 1 - SEARCH_DAYS)}
+      AND d.day > ${searchMigrationDay()}
+      AND EXISTS (SELECT 1 FROM analytics_daily t WHERE t.day = d.day AND t.dim = 'search_total' AND t.key = '')`;
+  return { analyticsEvents: removed + raw.count, analyticsApiHours: api.count, analyticsSearchRows: terms.count };
 }
 
 /** Page views per minute over the last `minutes`, by the minute they arrived. */

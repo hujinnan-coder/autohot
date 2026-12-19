@@ -45,7 +45,7 @@ export interface RedirectRule {
 const ENGINE_REDIRECTS: RedirectRule[] = [
   {
     match: "regex",
-    path: "^/(all|about|agent|changelog|feedback|starred|more|privacy|terms)/+$",
+    path: "^/(all|about|agent|changelog|feedback|starred|tools|more|privacy|terms)/+$",
     status: 301,
     location: "/$1",
     keepQuery: true,
@@ -246,5 +246,5 @@ export function isApiOwned(pathname: string): boolean {
  * (ModulePage.gray, mounted under /preview/) that only people on the preview list see.
  */
 export function isPrivatePage(pathname: string): boolean {
-  return /^\/(?:admin|preview)(?:\/|$)/i.test(pathname);
+  return /^\/(?:(?:admin|preview)(?:\/|$)|(?:agent|more)\/?$)/i.test(pathname);
 }

@@ -1,6 +1,7 @@
 // Item detail and Markdown export, both behind the same visibility and licence rules.
 import type { OutlineEntry, SiteItemDetail, StoryRef } from "@aihot/contracts/site";
 import { ITEM_COPY, SITE } from "@aihot/site";
+import { markdownText } from "./markdown.ts";
 import { bodyToMarkdown } from "../content/markdown.ts";
 import { withCover, type Cover } from "../content/cover.ts";
 import { sql } from "../db.ts";
@@ -8,7 +9,7 @@ import { isChineseText, pageLanguage, stripTagMarkup } from "../lib/text.ts";
 import { proxyBodyImages } from "../media/imgproxy.ts";
 import { textToHtml } from "../content/sanitize.ts";
 import { xArticleBody } from "../content/posts.ts";
-import { eventPageCondition, exportTranslation, isChineseBody, ITEM_COLUMNS, ITEM_FROM, seatHolders, showsPost, thinPageCondition, toItemSummary, xView, type ItemRow } from "./items.ts";
+import { eventPageCondition, exportTranslation, isChineseBody, ITEM_COLUMNS, ITEM_FROM, seatHolders, showsPost, thinPageCondition, toItemSummary, publicOriginalTitle, xView, type ItemRow } from "./items.ts";
 import { evidenceCondition, listedCondition } from "./scope.ts";
 import { itemUrl, siteUrl } from "./links.ts";
 import { hasItemPage, publicSourceName } from "./rules.ts";
@@ -17,6 +18,7 @@ import { firstDaily } from "./reports.ts";
 import { mentionsIn } from "./mentions.ts";
 
 interface DetailRow extends ItemRow {
+  corrections: SiteItemDetail["corrections"] | null;
   /** A post's long X Article as its page shows it (xArticleHtml); lists leave it out. */
   x_article_html: string | null;
   body_html: string | null;
@@ -51,7 +53,10 @@ function withOutline(html: string): { html: string; outline: OutlineEntry[] } {
 
 async function loadRow(id: string, now = new Date()): Promise<DetailRow | null> {
   const [row] = await sql<DetailRow[]>`
-    SELECT ${ITEM_COLUMNS}, CASE WHEN p.body_mode = 'full' THEN a.x_article->>'html' END AS x_article_html,
+    SELECT ${ITEM_COLUMNS},
+      CASE WHEN p.visibility = 'public' AND NOT p.suppress_original THEN
+        (SELECT o.fields->'publicCorrections' FROM editorial_overrides o WHERE o.article_id = p.article_id)
+      END AS corrections, CASE WHEN s.site_fulltext AND p.body_mode = 'full' THEN a.x_article->>'html' END AS x_article_html,
       a.body_html, a.body_text, a.body_status, a.cover, tr.body_html AS tr_html, tr.complete AS tr_complete,
       ${topicMembership()} AS topics, ${thinPageCondition()} AS thin, ${eventPageCondition(now)} AS event_page
     ${ITEM_FROM}
@@ -205,6 +210,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
   const sameEvent = holders.get(row.id) ?? null;
   const item: SiteItemDetail = {
     ...summary,
+    ...(row.corrections?.length ? { corrections: row.corrections.map(({ at, note }) => ({ at, note })) } : {}),
     x,
     weibo: row.channel === "weibo" ? { author: row.author ?? summary.source.name } : null,
     ...(sameEvent ? { reason: null, sameEvent } : {}),
@@ -245,13 +251,15 @@ export async function exportMarkdown(id: string): Promise<{ filename: string; bo
   const row = await loadRow(id);
   if (!row || !markdownAvailable(row)) return null;
   const lines: string[] = [];
-  lines.push(`# ${row.title}`, "");
-  if (row.original_title) lines.push(`> 原标题：${row.original_title}`, "");
+  lines.push(`# ${row.title}`, "", "> 标题、摘要或译文可能由 AI 生成，请对照原文核实。", "");
+  const originalTitle = publicOriginalTitle(row);
+  if (originalTitle) lines.push(`> 原标题：${originalTitle}`, "");
   lines.push(`- 来源：${publicSourceName(row.source_name)}`);
   // Without a reliable date from the original, the time it was collected says so.
   lines.push(row.published_at ? `- 发布时间：${row.published_at.toISOString()}` : `- 收录时间：${row.discovered_at.toISOString()}`);
   lines.push(`- ${SITE.name}：${itemUrl(row.id)}`);
   lines.push(`- 原文：${row.url}`, "");
+  for (const { at, note } of row.corrections ?? []) lines.push(`> 事实更正 · ${at} · ${markdownText(note)}`, "");
   if (row.summary) lines.push("## 摘要", "", row.summary, "");
   if (row.selected && row.seat && row.reason) lines.push(`## ${ITEM_COPY.reasonLabel}`, "", row.reason, "");
   if (showsPost(row) && row.x_post) {

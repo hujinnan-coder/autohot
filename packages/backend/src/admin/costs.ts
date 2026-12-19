@@ -247,9 +247,9 @@ function addAttemptSpend(totals: Map<string, number>, row: CostRow) {
 async function topSubjects(since: Date, services: string[]): Promise<AdminCosts["topSubjects"]> {
   const rows = await sql<(CostRow & { subject: string })[]>`
     WITH usage AS (
-      SELECT regexp_replace(r.subject, '@[0-9]+$', '') AS subject, a.service, a.model, ${attemptCostTotals(services)}
+      SELECT regexp_replace(coalesce(a.subject, r.subject), '@[0-9]+$', '') AS subject, a.service, a.model, ${attemptCostTotals(services)}
       FROM receipt_attempts a JOIN receipts r ON r.id = a.receipt_id
-      WHERE a.origin = 'live' AND a.started_at >= ${since} AND r.subject LIKE 'article:%'
+      WHERE a.origin = 'live' AND a.started_at >= ${since} AND coalesce(a.subject, r.subject) LIKE 'article:%'
       GROUP BY 1, a.service, a.model, a.currency
     )
     SELECT u.*, ${usagePrices} FROM usage u`;

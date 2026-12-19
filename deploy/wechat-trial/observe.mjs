@@ -1,3 +1,4 @@
+import { stamp } from "./compare.mjs";
 import fs from "node:fs";
 import http from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
@@ -18,7 +19,6 @@ if (!fs.existsSync('/state/started')) save('started',String(start));
 const state = filterState(JSON.parse(read('/state/observations.json','{"pages":{},"free":[]}')));
 save('observations.json',JSON.stringify(state));
 const labels = ["原文按时","原文晚到","同标题","疑似相关","未见"];
-const stamp = t => t ? new Date((t+8*3600)*1000).toISOString().slice(0,19).replace('T',' ') : '—';
 const get = url => guardedFetch(url,{route:'direct',timeoutMs:15000,maxBytes:4000000,maxRedirects:0});
 const channelName = k => k==='latepost' ? '晚点官网（主站已采）' : channels.find(x=>x[0]===k)[2];
 

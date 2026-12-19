@@ -69,12 +69,13 @@ export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): 
   if (rows.length === 0) return null;
   // 同秒并列（同账号一次扫描写的两帖）必须有一个确定的胜负，否则结算写库后下次读取
   // 行序一翻就「漂移」震荡（2026-12-13 fact 12335 实录）：时间并列时按 article_id 定序。
-  // 调用方的查询要选回 p.article_id 本名列（只别名成 id 不算），这里才读得到。
-  const byTime = (a: T, b: T) => a.timeline_at.getTime() - b.timeline_at.getTime() || (a.article_id ?? "").localeCompare(b.article_id ?? "");
-  const byTimeDesc = (a: T, b: T) => b.timeline_at.getTime() - a.timeline_at.getTime() || (a.article_id ?? "").localeCompare(b.article_id ?? "");
+  // 部分读取层保留本名 article_id，部分用 id 别名。
+  const byId = (a: T, b: T) => (a.article_id ?? a.id ?? "").localeCompare(b.article_id ?? b.id ?? "");
+  const byTime = (a: T, b: T) => a.timeline_at.getTime() - b.timeline_at.getTime() || byId(a, b);
+  const byTimeDesc = (a: T, b: T) => b.timeline_at.getTime() - a.timeline_at.getTime() || byId(a, b);
   // 当事人 = 官方一手源、owner 匹配的发言者，以及高管/官方号微博（独立源清单，站长 12-01 起的 102 个；
   // 跨主体的清单成员不算——12-05 余岳峰案，subjectMismatch 判负后落到媒体轨）。
-  const party = rows.filter((r) => representativePriority(r) === 0 || (isIndependentSelectedSource(r.source_id!) && !subjectMismatch(r))).sort(byTime)[0];
+  const party = rows.filter((r) => representativePriority(r) === 0).sort(byTime)[0];
   if (party) return party;
   const fuller = rows.filter((r) => representativePriority(r) === 1).sort(byTimeDesc)[0];
   if (fuller) return fuller;
@@ -86,7 +87,9 @@ export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): 
   // 同分量按发布早；微博与媒体的先后不在这里——有媒体先报时微博稿已在折叠规则里
   // 让出（rules.ts seatCandidates）。
   const byFollowers = (a: T, b: T) => (b.author_followers ?? -1) - (a.author_followers ?? -1) || byTime(a, b);
-  return [...rows].sort(byFollowers)[0]!;
+  // 有非转述稿时，转述不能靠账号分量抢卡。全是转述时也不以粉丝数改变首报。
+  const original = rows.filter((r) => !r.restates_others);
+  return original.length ? original.sort(byFollowers)[0]! : [...rows].sort(byTime)[0]!;
 }
 
 export type RepresentativeRow = Partial<RepresentativeIdentity> & {

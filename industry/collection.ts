@@ -1,16 +1,26 @@
 // Google News also returns general business news and dealer inventory.
-const chinaBrand = /\b(?:BYD|Geely|Chery|GWM|Haval|Changan|SAIC|MG|Omoda|Jaecoo|Leapmotor|Zeekr|Denza|Jetour|XPeng|Nio|Lynk & Co|Great Wall Motors?|CATL|EVE Energy|Gotion|Ebro|Lepas|Yangwang|Hongqi|Dongfeng|BAIC|JAC Motors|Foton|Maxus|Zhongtong)\b|比亚迪|吉利|奇瑞|จีลี่|บีวายดี|เชอรี่|ฉางอัน|Джили|Хавейл|Чери/iu;
+const chinaBrand = /\b(?:BYD|Geely|Chery|GWM|Haval|Changan|SAIC|GAC|Wuling|Chirey|Omoda|Jaecoo|Leapmotor|Zeekr|Denza|Jetour|XPeng|Nio|Lynk & Co|Great Wall Motors?|CATL|EVE Energy|Gotion|Ebro|Lepas|Yangwang|Hongqi|Dongfeng|BAIC|JAC Motors|Foton|Maxus|Zhongtong)\b|比亚迪|吉利|奇瑞|จีลี่|บีวายดี|เชอรี่|ฉางอัน|Джили|Хавейл|Чери|Чанган/iu;
 const chinaMarket = /\bchin[aeoê]|pekin|beijing|tiongkok|kína|китай|จีน|中国/iu;
-const mobility = /\b(?:cars?|automakers?|autos?|vehicles?|trucks?|EVs?|SUVs?|battery|batteries|motor|coches?|carros?|mobil|baterai|montadoras?|NEVs?)\b|autom[oó]|ve[ií]cul|eléctric|elétric|bater[ií]a|autó|akkumulátor|jármű|fahrzeug|wagen|batterie|autobauer|авто|машин|утильсбор|электромоб|รถ|ยานยนต์/iu;
+const mobility = /\b(?:cars?|automakers?|autos?|vehicles?|trucks?|EVs?|SUVs?|battery|batteries|motor|coches?|carros?|mobil|baterai|montadoras?|NEVs?)\b|autom[oó]|ve[ií]cul|eléctric|elétric|bater[ií]a|autó|akkumulátor|jármű|fahrzeug|wagen|batterie|autobauer|elektroauto|авто|машин|утильсбор|электромоб|รถ|ยานยนต์/iu;
 
-export function overseasHeadline(feedUrl: string, publisher: string, title: string): string | null {
+export function overseasHeadline(feedUrl: string, publisher: string, title: string, sourceName: string): string | null {
   const domain = URL.parse(feedUrl)?.searchParams.get("q")?.match(/^site:([\w.-]+)\s/)?.[1];
-  const host = URL.parse(publisher)?.hostname;
+  const origin = URL.parse(publisher);
+  if (!origin || !["https:", "http:"].includes(origin.protocol)) return null;
+  const host = origin.hostname;
   if (!domain || !host || (host !== domain && !host.endsWith("." + domain))) return null;
-  if (/^(?:stage|arcxp-stage|community|search|epaper)\./i.test(host)) return null;
-  const headline = title.replace(/ - [^-]+$/, "").trim();
-  if (/^(?:used |demo |weekend drive:|\d+ stories )|\b(?:roundup|week in review|weekly digest|promo code|gift guide|used cars for sale|price and specs)\b/i.test(headline)) return null;
-  return chinaBrand.test(headline) || (chinaMarket.test(headline) && mobility.test(headline)) ? headline : null;
+  if (/(?:^|\.)(?:stage|arcxp-stage|community|search|epaper)\./i.test(host)) return null;
+  // Only remove the feed's actual source name. A dash can introduce a price or a qualification.
+  const suffix = " - " + sourceName;
+  const headline = sourceName && title.endsWith(suffix) ? title.slice(0, -suffix.length).trim() : title;
+  // A safety recall of used vehicles is news even when the first word looks like a listing.
+  if (/^used /i.test(headline) && (/\bfor sale\b/i.test(headline)
+    || !/\b(?:recalled|safety recall|recall over|recall for)\b/i.test(headline))) return null;
+  if (/^(?:demo |weekend drive:|\d+ stories )|\b(?:roundup|week in review|weekly digest|promo code|gift guide|used cars for sale|price and specs)\b/i.test(headline)) return null;
+  // MG is also a dosage unit. Keep the car maker, but do not admit medicine by its weight.
+  const brands = headline.replace(/\d\s*mg\b/gi, "");
+  return chinaBrand.test(brands) || /\bMG\b/i.test(brands)
+    || ((chinaMarket.test(headline) || /\bJAC\b/i.test(headline)) && mobility.test(headline)) ? headline : null;
 }
 
 // Feeder lists Top Gear headlines and links only. The origin refuses server-side page reads.
@@ -46,13 +56,19 @@ export const xAccountMinutes = (id: string) => xAccounts.get(id)?.minutes;
 export function keepXPost(id: string, text: string): boolean {
   const rule = xAccounts.get(id);
   if (!rule) return true;
-  if (/shop\.tesla\.com|adventure accessories|black friday|weekly roundup|week in review|supercharger badges/i.test(text)) return false;
+  const shop = /shop\.tesla\.com/i.test(text);
+  text = text.replace(/https?:\/\/\S+/gi, " ").trim();
+  // Explicit safety and employment events can be quoted alongside a seasonal promotion.
+  const recall = /\b(?:product recalls?|safety recalls?|recalls? \d+|recall of|recall for|recalled|rappel de \d+)\b/i.test(text);
+  const incident = /\b(?:fatal (?:crash|accident|collision)|safety investigation|cut(?:s|ting)? [\d,]+ (?:factory )?jobs|layoffs?)\b/i.test(text);
+  if (recall || incident) return (!rule.keep && recall) || rule.keep?.(text) === true || automotive.test(text) || (recall && /voitures?|véhicules?/i.test(text));
+  if (shop || /adventure accessories|black friday|weekly roundup|week in review|supercharger badges/i.test(text)) return false;
   if (id === "x-waymo" && /official(?:ly the)? ride-hail|wrapped fleet|holiday wardrobe|@dunemovie|AI in Motion|drop a comment|table tennis/i.test(text)) return false;
   if (id === "x-robotaxi" && /【引用 @|^thanks for welcoming us/i.test(text)
       && !/launch|expand|available|service area|rollout|price|fare|miles|safety|collision|incident|crash|disabilit|blind|\$\d/i.test(text)) return false;
   if (/\b(?:happy holidays|merry christmas|happy new year|happy thanksgiving|giveaway|promo code|shop now|book (?:your |a )?(?:test|demo) drive|order (?:yours|now))\b/i.test(text)
-      && !/robotaxi|cybercab|driverless|rollout|approved|recall|tariff|charging stations|more cars/i.test(text)) return false;
-  return !rule.keep || rule.keep(text.replace(/https?:\/\/\S+/gi, ""));
+      && !/launch|expand|available|service area|rollout|approved|recall|tariff|charging stations|more cars|collision|crash/i.test(text)) return false;
+  return !rule.keep || rule.keep(text);
 }
 
 // The official endpoint returns a persistent HTTP challenge from the production network.

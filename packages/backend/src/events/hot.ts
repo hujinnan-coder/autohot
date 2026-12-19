@@ -193,8 +193,8 @@ const BOARD_LIMIT = 50;
 // Fetch a batch at once even when many candidates fail the foreign-source rule. An article can
 // contribute to multiple stories, so the membership tie-breaker runs separately for each story.
 async function rankingReports(ids: number[], at: Date) {
-  const reports = await sql<Array<RepresentativeIdentity & { story_id: number; article_id: string; url: string; source_id: string; source_name: string; selected: boolean; score: number | null; at: Date; timeline_at: Date; body_mode: "full" | "summary"; fact_id: number; home_relevant: boolean }>>`
-    SELECT DISTINCT ON (f.story_id, p.article_id) f.story_id, p.article_id, p.url, s.id AS source_id, p.selected, p.score, p.timeline_at, p.body_mode,
+  const reports = await sql<Array<RepresentativeIdentity & { story_id: number; article_id: string; url: string; source_id: string; source_name: string; selected: boolean; seat: boolean; score: number | null; at: Date; timeline_at: Date; body_mode: "full" | "summary"; fact_id: number; home_relevant: boolean }>>`
+    SELECT DISTINCT ON (f.story_id, p.article_id) f.story_id, p.article_id, p.url, s.id AS source_id, p.selected, p.seat, p.score, p.timeline_at, p.body_mode,
            f.id AS fact_id, ${REPRESENTATIVE_COLUMNS}, coalesce(p.published_at, p.discovered_at) AS at, ${homeRelevantCondition()} AS home_relevant
     FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
     JOIN sources s ON s.id = p.source_id
@@ -267,12 +267,17 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
     // so a single high-scoring follow-up cannot take the link.
     type Report = (typeof reports)[number];
     const byFact = new Map<number, Report[]>();
-    for (const report of reports) byFact.set(report.fact_id, [...(byFact.get(report.fact_id) ?? []), report]);
+    for (const report of reports) {
+      const group = byFact.get(report.fact_id);
+      if (group) group.push(report);
+      else byFact.set(report.fact_id, [report]);
+    }
     const sourceCount = (list: Report[]) => new Set(list.map((report) => report.source_id)).size;
     const firstSeen = (list: Report[]) => Math.min(...list.map((report) => report.timeline_at.getTime()));
     const members = [...byFact.values()].sort((a, b) => sourceCount(b) - sourceCount(a) || firstSeen(a) - firstSeen(b) || a[0]!.fact_id - b[0]!.fact_id)[0]!;
     const selected = members.filter((report) => report.selected);
-    const rep = holdSeatRepresentative(selected.length ? selected : members) ?? members[0]!;
+    const seated = selected.filter(report => report.seat);
+    const rep = holdSeatRepresentative(seated.length ? seated : selected.length ? selected : members) ?? members[0]!;
     const participants = await sql<{ name: string; kind: "editorial" | "signal"; tier: string; at: Date }[]>`
       SELECT DISTINCT ON (cs.participant_key) s.name, cs.kind, s.tier, cs.observed_at AS at
       FROM ${currentSignals()} cs JOIN sources s ON s.id = cs.source_id

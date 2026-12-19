@@ -158,9 +158,10 @@ export async function composeStoryDigest(storyId: number, opts: { rewrite?: bool
   // A report falling out of the 40 most recent reports is not a correction. Hold back only
   // rewrites whose previous inputs still stand, even when one of those reports has aged out.
   const saved = new Set(last?.article_ids);
+  const essential = opts.automatic && !opts.rewrite && !reused && await neededForEditionOrHot(storyId, reports);
   if (opts.automatic && !opts.rewrite && !reused && !legacyLongStory && story.origin !== "manual" && reports.length > 1
       && (!last ? story.digest === null : (story.digest === last.digest && last.inputs_hash === digestInputsHash(reports.filter(r => saved.has(r.id)))))
-      && !(await neededForEditionOrHot(storyId, reports))) {
+      && !essential) {
     const when = routineDigestTime(storyId, selection, last?.article_ids ?? [], await spendPace(), new Date());
     if (when === "skip") return { updated: false };
     if (when !== "write") return { updated: false, deferUntil: when };
@@ -186,7 +187,7 @@ export async function composeStoryDigest(storyId: number, opts: { rewrite?: bool
     return { updated: cleared.count > 0 };
   }
   const res = reused ? { data: { title: "", digest: last!.digest }, receiptId: last!.receipt_id } : await chatJson({
-    model: await modelFor("digest"), purpose: "story_digest", subject: `story:${storyId}@${ids.length}`, promptVersion: DIGEST_PROMPT_VERSION,
+    model: await modelFor("digest"), purpose: "story_digest", workload: essential ? "essential_digest" : "auxiliary", subject: `story:${storyId}@${ids.length}`, promptVersion: DIGEST_PROMPT_VERSION,
     system: DIGEST_SYSTEM, user, schema: DigestSchema, ...DIGEST_SAMPLING,
   });
   const reviewed = editorialPolicy().reviewStoryDigest

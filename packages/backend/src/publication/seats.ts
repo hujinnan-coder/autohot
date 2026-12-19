@@ -11,11 +11,13 @@ import { ownFactEvidenceCondition } from "./scope.ts";
 // or of its fact's story, alias `f` — is older than it.
 const storyPress = sql`EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 ON f2.id = p2.fact_id
   WHERE p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo' AND p2.timeline_at < p.timeline_at
-    AND (p2.fact_id = p.fact_id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id)))`;
+    AND (p2.fact_id = f.id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id)))`;
 
 /** What the seat rule reads of a publication. Joins: `p` publications, `s` sources, `f` the report's own fact. */
-export const SEAT_COLUMNS = sql`p.article_id, p.source_id, p.channel, p.body_mode, p.score, p.timeline_at, p.selected, p.seat, ${REPRESENTATIVE_COLUMNS},
-  (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds, ${storyPress} AS "storyPress"`;
+export const CANDIDATE_COLUMNS = sql`p.article_id, p.source_id, p.channel, p.body_mode, p.score, p.timeline_at, ${REPRESENTATIVE_COLUMNS},
+  CASE WHEN p.channel = 'weibo' THEN ${storyPress} ELSE false END AS "storyPress"`;
+export const SEAT_COLUMNS = sql`${CANDIDATE_COLUMNS}, p.selected, p.seat,
+  (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds`;
 
 export interface SeatRow extends RepresentativeIdentity {
   article_id: string;

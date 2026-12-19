@@ -13,7 +13,7 @@ import {
   FEED_ITEM_COLUMNS, ITEM_FROM, categoryCondition, channelCondition, tagCondition, toFeedItemSummary,
   type ItemRow,
 } from "./items.ts";
-import { compositeCondition, evidenceCondition, homeEligibleCondition, listedCondition, ownFactEvidenceCondition, selectedCondition, storyReportCondition } from "./scope.ts";
+import { visibleSourceCondition, compositeCondition, evidenceCondition, homeEligibleCondition, listedCondition, ownFactEvidenceCondition, selectedCondition, storyReportCondition } from "./scope.ts";
 
 export interface TimelineQuery extends TimelineFilters {
   cursor?: string | null;
@@ -64,7 +64,7 @@ async function coveredFactsWithin(now: Date, since: Date, until: Date | null) {
   return (await sql<{ fact_id: number }[]>`
     SELECT b.fact_id
     FROM (SELECT DISTINCT p.fact_id FROM publications p
-      WHERE p.visibility = 'public' AND p.selected AND p.sort_at >= ${since} ${until ? sql`AND p.sort_at < ${until}` : sql``}
+      WHERE p.visibility = 'public' AND ${visibleSourceCondition()} AND p.selected AND p.sort_at >= ${since} ${until ? sql`AND p.sort_at < ${until}` : sql``}
         AND p.fact_id IS NOT NULL) b
     CROSS JOIN LATERAL (
       SELECT 1 FROM publications p JOIN sources s ON s.id = p.source_id
@@ -154,7 +154,7 @@ function storyFirstPress() {
   return sql`SELECT asked.story_id, min(p.timeline_at) AS first_at
     FROM asked CROSS JOIN LATERAL (
       SELECT p.timeline_at FROM facts f JOIN publications p ON p.fact_id = f.id
-      WHERE f.story_id = asked.story_id AND p.channel <> 'weibo' AND p.visibility = 'public' AND p.eligible
+      WHERE f.story_id = asked.story_id AND p.channel <> 'weibo' AND p.visibility = 'public' AND ${visibleSourceCondition()} AND p.eligible
       OFFSET 0
     ) p
     GROUP BY asked.story_id`;
@@ -315,7 +315,7 @@ async function windowMembers(q: TimelineQuery, now: Date, coveredFactIds: readon
 /** The oldest selected public report under the page's cheap filters: no card of this timeline is older. */
 function oldestSelected(q: TimelineQuery) {
   return sql<{ oldest: Date | null }[]>`
-    SELECT min(p.sort_at) AS oldest FROM publications p WHERE p.visibility = 'public' AND p.selected ${filterSql(q)}`;
+    SELECT min(p.sort_at) AS oldest FROM publications p WHERE p.visibility = 'public' AND ${visibleSourceCondition()} AND p.selected ${filterSql(q)}`;
 }
 
 /** A cursor: the page before ended with the card anchored at `a` (ms), key `g`; the next page starts after it. */
@@ -476,4 +476,14 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const last = page[page.length - 1];
   const nextCursor = hasMore && last ? encodeCursor("tl2", { a: last.anchor, g: last.gk, b: bind }) : null;
   return { filters: { channel: q.channel, category: q.category, tag: q.tag }, cards, nextCursor, dayCounts };
+}
+
+/** Validate a standby answer without waiting on the publications read it covers.
+ * Source restrictions take effect even before a rebuild writes a ledger entry. */
+export async function timelineAccessVersion(): Promise<string> {
+  const [row] = await sql<{ version: string }[]>`
+    SELECT (SELECT coalesce(max(seq), 0) FROM selected_ledger)::text || ':' ||
+      md5(coalesce(string_agg(concat_ws(':', id, participation_mode, site_fulltext, syndicate_fulltext), ',' ORDER BY id), '')) AS version
+    FROM sources WHERE participation_mode = 'isolated' OR site_fulltext OR syndicate_fulltext`;
+  return row!.version;
 }

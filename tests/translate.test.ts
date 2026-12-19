@@ -488,6 +488,22 @@ test("a selected X long article is translated as its page shows it: the article,
   const md = (await app.inject({method:'GET',url:`/items/${long}/markdown`})).body;
   assert.match(md, /## 正文 · 中文译文[\s\S]*价格是二十美元[\s\S]*## 正文 · 原文[\s\S]*The price is twenty dollars/);
   assert.ok((await app.inject({method:'GET',url:'/feed/full.xml'})).body.includes('价格是二十美元'), 'the full feed carries the complete translation');
+
+  // Downgrade the source before the stored projection has been refreshed. The long translation
+  // shares a column with short post translations. Keep the introduction without leaking the article.
+  await sql`UPDATE publications SET tags=${[T]} WHERE article_id=${long}`;
+  await sql`UPDATE sources SET site_fulltext=false WHERE id=${source}`;
+  for (const url of [`/api/site/items/${long}`, `/items/${long}/markdown`, `/api/site/pool?tag=${T}`]) {
+    const response = await app.inject({ method: 'GET', url });
+    assert.equal(response.statusCode, 200, url);
+    if (url.startsWith("/api/site/pool")) {
+      const [item] = response.json().items;
+      assert.equal(item.id, long);
+      assert.equal(item.x.article, false);
+      assert.equal(item.summary, "摘要");
+    } else assert.ok(response.body.includes(intro), url);
+    assert.doesNotMatch(response.body, /价格是二十美元|The price is twenty dollars/, url);
+  }
 });
 
 test("a post quoting a long-article post gets the quoted words translated, not the article's translation", async () => {

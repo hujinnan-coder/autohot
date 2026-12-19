@@ -4,7 +4,7 @@
 import { addDays, beijingDate, beijingMidnight, beijingTime } from "@aihot/contracts/time";
 import { sql } from "@aihot/backend/db";
 import { findTopic } from "@aihot/backend/publication/topics";
-import { activeReaders, KIND, NAV_KIND, RAW_DAYS, recentMinutes, rollupDay, trafficHealth } from "./collect.ts";
+import { activeReaders, KIND, NAV_KIND, RAW_DAYS, recentMinutes, rollupDay, SEARCH_DAYS, trafficHealth } from "./collect.ts";
 import { AI_LABELS, APP_LABELS, BROWSER_LABELS, CLIENT_LABELS, DEVICE_LABELS, EXIT_LABELS, OS_LABELS, PAGE_TYPES, REF_LABELS, classifyPath, languageLabel, refHostLabel, type RefGroup } from "./classify.ts";
 import { geoLoaded } from "./geo.ts";
 import type { TrafficApi, TrafficAudience, TrafficBrowsers, TrafficOverview, TrafficPages, TrafficRow, TrafficSources, TrafficStatus, TrafficTotals } from "../types.ts";
@@ -40,7 +40,11 @@ async function dayCount(day: string, dims: readonly string[]): Promise<Map<strin
     SELECT dim, key, pv, uv, sessions, bounced, duration_ms::float8 AS duration_ms, dwell_ms::float8 AS dwell_ms, dwell_n, outbound
     FROM analytics_daily WHERE day = ${day} AND dim = ANY(${dims as never}) ORDER BY dim, pv DESC, key`;
   const by = new Map<string, TrafficRow[]>();
-  for (const r of rows) by.set(r.dim, [...(by.get(r.dim) ?? []), row(r)]);
+  for (const r of rows) {
+    const list = by.get(r.dim);
+    if (list) list.push(row(r));
+    else by.set(r.dim, [row(r)]);
+  }
   return by;
 }
 
@@ -48,12 +52,13 @@ async function dayCount(day: string, dims: readonly string[]): Promise<Map<strin
 const dayRows = async (day: string, dim: string): Promise<TrafficRow[]> => (await dayCount(day, [dim])).get(dim) ?? [];
 
 /** A range's most read, most come from, most searched or most read from: each day's counts summed, so its readers are an upper bound. */
-async function rangeRows(from: string, to: string, dim: string, by: "pv" | "uv" | "sessions"): Promise<Counted[]> {
-  return sql<Counted[]>`
-    SELECT key, sum(pv)::int AS pv, sum(uv)::int AS uv, sum(sessions)::int AS sessions, 0::int AS bounced, 0::float8 AS duration_ms,
+async function rangeRows(from: string, to: string, dim: string, by: "pv" | "uv" | "sessions"): Promise<(Counted & { total: number })[]> {
+  // The map needs every province. Bound high-cardinality lists after computing their full denominator.
+  return sql<(Counted & { total: number })[]>`
+    SELECT key, sum(sum(uv)) OVER ()::float8 AS total, sum(pv)::int AS pv, sum(uv)::int AS uv, sum(sessions)::int AS sessions, 0::int AS bounced, 0::float8 AS duration_ms,
            coalesce(sum(dwell_ms), 0)::float8 AS dwell_ms, 0::int AS dwell_n, coalesce(sum(outbound), 0)::int AS outbound
     FROM analytics_daily WHERE dim = ${dim} AND day >= ${from} AND day <= ${to} GROUP BY key
-    ORDER BY sum(${sql.unsafe(by)}) DESC, key LIMIT 12`;
+    ORDER BY sum(${sql.unsafe(by)}) DESC, key ${dim === "region" ? sql`` : sql`LIMIT 12`}`;
 }
 
 /** What an address on the site is called: a report's or an event's own title, a topic's name, else the page's kind. */
@@ -86,6 +91,9 @@ async function named(rows: TrafficRow[]): Promise<TrafficRow[]> {
 }
 
 const labeled = (rows: TrafficRow[], labels: Readonly<Record<string, string>>) => rows.map((r) => ({ ...r, label: r.key ? (labels[r.key] ?? r.key) : "未知" }));
+
+// The empty key is a group. A reader can also have typed the literal word 其他.
+const searchRow = (r: TrafficRow) => ({ ...r, label: !r.key ? "其他" : r.key === "其他" ? "“其他”" : r.key });
 
 const COUNTRY_LABELS: Readonly<Record<string, string>> = {
   CN: "中国", US: "美国", JP: "日本", KR: "韩国", SG: "新加坡", DE: "德国", GB: "英国", FR: "法国", AU: "澳大利亚", CA: "加拿大", IN: "印度", RU: "俄罗斯",
@@ -124,8 +132,11 @@ export async function overview(days: number, now = new Date()): Promise<TrafficO
     // The range's own most read pages, where its visits came from and what was searched.
     top: await named(read.map(row)),
     sources: labeled(came.map(row), REF_LABELS),
-    search: searched.map(row),
-    places: { regions: labeled(regions.map(row), {}), cities: labeled(cities.map(row), {}), networks: labeled(networks.map(row), {}) },
+    search: searched.map(r => searchRow(row(r))),
+    places: {
+      regions: labeled(regions.map(row), {}), cities: labeled(cities.map(row), {}), networks: labeled(networks.map(row), {}),
+      totals: { regions: regions[0]?.total ?? 0, cities: cities[0]?.total ?? 0, networks: networks[0]?.total ?? 0 },
+    },
     firstDay: first,
     updated: beijingTime(updated),
     now: now.toISOString(),
@@ -153,7 +164,7 @@ export async function pages(date: string, page: string | null, now = new Date())
     date,
     total: count.get("total")?.[0]?.pv ?? 0,
     types: (count.get("type") ?? []).map((r) => ({ ...r, label: PAGE_TYPES[r.key] ?? r.key })),
-    pages: (await named(count.get("page") ?? [])).filter((r) => !page || r.key === page).slice(0, TOP),
+    pages: await named((count.get("page") ?? []).filter((r) => !page || r.key === page).slice(0, TOP)),
     outbound: (count.get("outbound") ?? []).slice(0, TOP).map((r) => ({ ...r, label: r.key.replace(/^https?:\/\//, "") })),
     page,
     refs: (count.get("page_ref") ?? []).filter((r) => r.key.startsWith(`${page}\t`)).map((r) => ({ ...r, key: r.key.slice(page!.length + 1), label: REF_LABELS[r.key.slice(page!.length + 1) as RefGroup] ?? r.key })),
@@ -162,7 +173,11 @@ export async function pages(date: string, page: string | null, now = new Date())
 
 export async function sources(date: string, now = new Date()): Promise<TrafficSources> {
   await fresh(date, now);
-  const count = await dayCount(date, ["ref", "page_ref", "host", "entry", "search"]);
+  const count = await dayCount(date, ["ref", "page_ref", "host", "entry", "search", "search_total"]);
+  const search = count.get("search") ?? [];
+  const total = count.get("search_total")?.[0];
+  // New days have distinct-reader totals. Hide expired terms even while daily maintenance is pending.
+  const totalsOnly = total && (!search.length || date < addDays(beijingDate(now), 1 - SEARCH_DAYS));
   // Where page views came from, every page together: a reader behind several pages is not one reader here, so
   // only views are added up.
   const views = new Map<string, number>();
@@ -176,7 +191,7 @@ export async function sources(date: string, now = new Date()): Promise<TrafficSo
     views: [...views].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([key, pv]) => ({ ...empty(key), label: REF_LABELS[key as RefGroup] ?? key, pv })),
     hosts: (count.get("host") ?? []).map((r) => ({ ...r, label: refHostLabel(r.key) })),
     entries: await named((count.get("entry") ?? []).slice(0, TOP)),
-    search: (count.get("search") ?? []).slice(0, TOP),
+    search: totalsOnly ? [{ ...total, label: "全部搜索" }] : search.slice(0, TOP).map(searchRow),
   };
 }
 

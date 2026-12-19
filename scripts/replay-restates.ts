@@ -1,14 +1,14 @@
 // 一次性（站长 2026-12-02 批准）：restatesOthers 口径收紧后的判准验证。
 // 取近 14 天「同 fact 存在 ≥2 小时更早公开报道」的 news 精选稿，把【新稿 + 更早公开报道】
 // 按归组判定的真实形态（batchUser：更早报道作为"已公开精选"对照）喂给 group 模型，
-// 输出每条的 selection 判定 JSONL，人工核对判准。无写库。
+// 输出每条的 selection 判定 JSONL，人工核对判准。模型请求会记账及写入回执，不改文章或归组。
 // 用法：node scripts/replay-restates.ts [limit=40]
 import { sql, closeDb } from "../packages/backend/src/db.ts";
 import { installModules } from "../packages/backend/src/modules.ts";
 import { SERVER_MODULES } from "@aihot/site/modules/server";
 import { chatJson } from "../packages/backend/src/providers/llm.ts";
 import { modelRoute } from "../packages/backend/src/editorial/models.ts";
-import { BATCH_SYSTEM, BatchSchema, batchUser, type CandidateView, type ReportView } from "../packages/backend/src/events/relate.ts";
+import { BATCH_SYSTEM, batchSchemaFor, batchUser, type CandidateView, type ReportView } from "../packages/backend/src/events/relate.ts";
 
 const limit = Number(process.argv[2] ?? 40);
 installModules([...SERVER_MODULES]);
@@ -62,8 +62,8 @@ for (const s of samples) {
   };
   try {
     const res = await chatJson({
-      ...await modelRoute("group"), purpose: "group_article", subject: `replay:${s.article_id}`, promptVersion: "replay-restates",
-      system: BATCH_SYSTEM, user: batchUser(query, [cand]), schema: BatchSchema, temperature: 0, maxTokens: 520,
+      ...await modelRoute("group"), purpose: "group_article", workload: "auxiliary", subject: `replay:${s.article_id}`, promptVersion: "replay-restates",
+      system: BATCH_SYSTEM, user: batchUser(query, [cand]), schema: batchSchemaFor(1), temperature: 0, maxTokens: 520,
     });
     const sel = res.data.selection;
     console.log(JSON.stringify({

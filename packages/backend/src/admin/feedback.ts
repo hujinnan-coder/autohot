@@ -1,14 +1,13 @@
 // Feedback handling: list, status, kind and note, the pool of suggested ideas, per-source bans, and
-// deletion on request (privacy notice: feedback material is removed once handling ends or when the sender asks).
+// deletion on request. Closed feedback also has a daily retention schedule.
+import { feedbackPage } from "@aihot/contracts/feedback";
 import type { AdminFeedback, BeforeJson } from "@aihot/contracts/admin";
 import { readFile, unlink } from "node:fs/promises";
-import path from "node:path";
 import sharp from "sharp";
-import { config } from "../config.ts";
 import { sql } from "../db.ts";
 import { audit, Conflict } from "../audit.ts";
 import { downloadImage } from "../notify/feishu.ts";
-import { feedbackEmailKey, resetFeedbackSubmissionState } from "../operations/feedback.ts";
+import { feedbackClosedAt, feedbackEmailKey, resetFeedbackSubmissionState, screenshotPath } from "../operations/feedback.ts";
 
 export const FEEDBACK_STATUSES = ["new", "triaged", "replied", "resolved", "spam"] as const;
 export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
@@ -23,8 +22,9 @@ export async function listFeedback(f: { status?: string; kind?: string; idea?: s
   const q = f.q?.trim() ? `%${f.q.trim()}%` : null;
   const [rows, counts, kinds, ideas, bans] = await Promise.all([
     sql<Omit<BeforeJson<AdminFeedback["rows"][number]>, "email_banned">[]>`
-    SELECT fb.id, fb.content, fb.email, fb.page_url, split_part(fb.screenshot_key, ':', 1) AS screenshot, fb.source_hash, fb.status, fb.kind, fb.idea, fb.note,
-           fb.forwarded_at, fb.forward_error, fb.created_at, fb.updated_at,
+    SELECT fb.id, fb.content, fb.email, fb.page_url, CASE WHEN NOT fb.screenshot_delete_pending AND fb.erased_at IS NULL AND (fb.closed_at IS NULL OR fb.closed_at > now() - interval '720 hours')
+             THEN split_part(fb.screenshot_key, ':', 1) END AS screenshot, fb.source_hash, fb.status, fb.kind, fb.idea, fb.note,
+           fb.forwarded_at, fb.forward_error, fb.created_at, fb.updated_at, fb.closed_at,
            EXISTS (SELECT 1 FROM feedback_bans b WHERE b.source_hash = fb.source_hash AND (b.expires_at IS NULL OR b.expires_at > now())) AS banned,
            (SELECT count(*)::int FROM feedback o WHERE o.source_hash = fb.source_hash) AS from_source
     FROM feedback fb
@@ -46,7 +46,7 @@ export async function listFeedback(f: { status?: string; kind?: string; idea?: s
     SELECT source_hash FROM feedback_bans WHERE source_hash IN ${sql(emailKeys)}
       AND (expires_at IS NULL OR expires_at > now())`).map(b => b.source_hash) : []);
   return {
-    page, rows: rows.map(r => ({ ...r, email_banned: !!r.email && emailBans.has(feedbackEmailKey(r.email)) })),
+    page, rows: rows.map(r => ({ ...r, page_url: feedbackPage(r.page_url), email_banned: !!r.email && emailBans.has(feedbackEmailKey(r.email)) })),
     counts: Object.fromEntries(counts.map((c) => [c.status, c.n])), kinds: Object.fromEntries(kinds.map((c) => [c.kind, c.n])), ideas, bans,
   };
 }
@@ -78,7 +78,7 @@ export async function updateFeedback(id: number, input: { status?: string; kind?
     const kind = input.kind === undefined ? before.kind : input.kind;
     if (idea && kind !== "suggestion") throw new Error("只有建议能归入建议池");
     const [after] = await tx`
-      UPDATE feedback SET status = coalesce(${input.status ?? null}, status), kind = ${kind},
+      UPDATE feedback SET status = coalesce(${input.status ?? null}, status), closed_at = ${feedbackClosedAt(input.status)}, kind = ${kind},
         idea = ${kind === "suggestion" ? (idea === undefined ? before.idea : idea) : null},
         note = ${input.note === undefined ? before.note : input.note}, updated_at = now()
       WHERE id = ${id} RETURNING id, status, kind, idea, note, updated_at`;
@@ -117,14 +117,9 @@ export async function unbanSource(sourceHash: string, actor: string) {
   });
 }
 
-function screenshotPath(key: string | null): string | null {
-  if (!key?.startsWith("local:")) return null;
-  const name = key.slice("local:".length);
-  return /^[\w.-]+$/.test(name) ? path.join(config.dataDir, "feedback-screenshots", name) : null;
-}
-
 export async function feedbackScreenshot(id: number): Promise<string | null> {
-  const [row] = await sql<{ screenshot_key: string | null }[]>`SELECT screenshot_key FROM feedback WHERE id = ${id}`;
+  const [row] = await sql<{ screenshot_key: string | null }[]>`SELECT screenshot_key FROM feedback WHERE id = ${id}
+    AND NOT screenshot_delete_pending AND erased_at IS NULL AND (closed_at IS NULL OR closed_at > now() - interval '720 hours')`;
   return screenshotPath(row?.screenshot_key ?? null);
 }
 
@@ -133,7 +128,8 @@ export async function feedbackScreenshot(id: number): Promise<string | null> {
  * still waiting here. Null when the report has none, or it is gone.
  */
 export async function readFeedbackScreenshot(id: number): Promise<Buffer | null> {
-  const [row] = await sql<{ screenshot_key: string | null }[]>`SELECT screenshot_key FROM feedback WHERE id = ${id}`;
+  const [row] = await sql<{ screenshot_key: string | null }[]>`SELECT screenshot_key FROM feedback WHERE id = ${id}
+    AND NOT screenshot_delete_pending AND erased_at IS NULL AND (closed_at IS NULL OR closed_at > now() - interval '720 hours')`;
   const key = row?.screenshot_key ?? null;
   const file = screenshotPath(key);
   const data = key?.startsWith("feishu:") ? await downloadImage(key.slice("feishu:".length)) : file ? await readFile(file).catch(() => null) : null;
@@ -143,11 +139,18 @@ export async function readFeedbackScreenshot(id: number): Promise<Buffer | null>
 /** Removes the sender's material (text, email, page, screenshot) and keeps only the handling record. */
 export async function eraseFeedback(id: number, reason: string, actor: string) {
   if (!reason.trim()) throw new Error("reason is required");
-  const [row] = await sql<{ screenshot_key: string | null }[]>`SELECT screenshot_key FROM feedback WHERE id = ${id}`;
-  if (!row) return null;
-  const file = screenshotPath(row.screenshot_key);
-  if (file) await unlink(file).catch(() => {});
-  await sql`UPDATE feedback SET content = '（已按要求删除）', email = NULL, page_url = NULL, screenshot_key = NULL, updated_at = now() WHERE id = ${id}`;
-  await audit(actor, "feedback.erase", `feedback:${id}`, reason, null, null);
+  const result = await sql.begin(async tx => {
+    const [row] = await tx<{ screenshot_key: string | null }[]>`SELECT screenshot_key FROM feedback WHERE id = ${id} FOR UPDATE`;
+    if (!row) return null;
+    const file = screenshotPath(row.screenshot_key);
+    let retry = false;
+    if (file) await unlink(file).catch(error => { retry = error.code !== "ENOENT"; });
+    await tx`UPDATE feedback SET erased_at = coalesce(erased_at, now()), content = '（已按要求删除）', email = NULL, page_url = NULL,
+      screenshot_delete_pending = ${retry}, screenshot_key = ${retry ? row.screenshot_key : null}, forward_error = NULL, updated_at = now() WHERE id = ${id}`;
+    await audit(actor, "feedback.erase", `feedback:${id}`, reason, null, { retry }, { db: tx });
+    return { retry };
+  });
+  if (!result) return null;
+  if (result.retry) throw new Conflict("正文及联系方式已清除，截图删除失败，请修复文件权限后重试");
   return { erased: true };
 }

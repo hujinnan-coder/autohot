@@ -186,13 +186,14 @@ export async function fetchJsonList(source: SourceRow): Promise<Candidate[]> {
   const candidates: Candidate[] = [];
   for (const id of sectionIds) {
     const config = { ...source.config, url: url.replaceAll("{section}", String(id)),
-      urlTemplate: urlTemplate?.replaceAll("{section}", String(id)) };
-    candidates.push(...await fetchPage({ ...source, config }));
+      urlTemplate: urlTemplate?.replaceAll("{section}", String(id)),
+      urlTemplateFallback: source.config.urlTemplateFallback?.replaceAll("{section}", String(id)) };
+    candidates.push(...await fetchPage({ ...source, config }, id));
   }
   return candidates;
 }
 
-async function fetchPage(source: SourceRow): Promise<Candidate[]> {
+async function fetchPage(source: SourceRow, section?: number): Promise<Candidate[]> {
   const c = source.config;
   const url = String(c.url ?? "");
   const headers: Record<string, string> = { accept: "application/json, text/html;q=0.9", ...languageHeaders(c.acceptLanguage), ...(c.headers ?? {}) };
@@ -261,7 +262,9 @@ async function fetchPage(source: SourceRow): Promise<Candidate[]> {
       excerpt: summary ? collapseWhitespace(stripTags(summary)).slice(0, 2000) : null,
       bodyText: summaryIsBody ? stripTags(summary!) : null,
       bodyStatus: summaryIsBody ? "ok" : "pending",
-      raw: { externalId: externalId ?? null },
+      // 同一文号可在不同栏目重复。保存时就限定作用域，后续按 externalId 复用身份时也保持独立。
+      raw: { externalId: section !== undefined && (typeof externalId === "number" || typeof externalId === "string" && externalId)
+        ? `${section}:${externalId}` : externalId ?? null },
     });
   }
   if (items.length > 0 && out.length === 0 && !c.requireBoolean && !c.minNumeric) throw new FetchError("no items mapped (check title/url paths)");

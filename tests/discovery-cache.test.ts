@@ -13,7 +13,7 @@ test("sitemap responses and rebuild failures preserve the original freshness dea
   const now = Date.now();
   t.mock.timers.enable({ apis: ["Date"], now });
   const id = `discovery-${tag()}`;
-  await sql`INSERT INTO sources (id,name,kind,tier,participation_mode) VALUES (${id},'Discovery','rss','T1','editorial')`;
+  await sql`INSERT INTO sources (id,name,kind,tier,participation_mode,site_fulltext) VALUES (${id},'Discovery','rss','T1','editorial',true)`;
   // A full article: a page with only its summary stays out of the sitemap (publication/items.ts thinPageCondition).
   const body = "Discovery body. ".repeat(40);
   await sql`INSERT INTO articles (id,source_id,identity_key,url,title,timeline_at,discovered_at,body_status,body_text,body_html)

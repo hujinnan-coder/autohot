@@ -13,7 +13,7 @@ import { X_VIDEO_MODE } from "./imgproxy.ts";
 import { isXVideoUrl } from "../lib/video-url.ts";
 import { luma, ssim } from "./similarity.ts";
 import { recordUpstream, upstreamAllowed } from "./upstream.ts";
-import { withImageSlot } from "./gate.ts";
+import { withColdImageSlot, withImageSlot } from "./gate.ts";
 
 const CACHE_DIR = path.join(config.dataDir, "imgcache");
 const ORIGINAL_TTL_MS = 60_000;
@@ -221,16 +221,21 @@ async function produce(url: string, mode: string): Promise<PreparedImage> {
   } catch {
     // not cached
   }
-  const res = await original(url);
-  const suppliedType = res.headers.get("content-type") ?? "";
-  if (mode === X_VIDEO_MODE && (suppliedType.split(";")[0] !== "video/mp4" || res.body.toString("ascii", 4, 8) !== "ftyp")) {
-    throw new Error("upstream did not serve an MP4");
-  }
-  const image = mode === X_VIDEO_MODE ? { body: res.body, type: "video/mp4" } : await resizeImage(res.body, suppliedType, mode);
-  await mkdir(path.dirname(file), { recursive: true });
-  await saveImage(file, image);
-  if (image.type === "image/svg+xml" && image.body.length > SVG_PASSTHROUGH_MAX_BYTES) await writeFile(`${file}.prepared`, "original");
-  return cachedImage(file, image.body, image.type, mode);
+  // Known upstream failures should not wait behind unrelated slow originals. Recheck inside original too.
+  const failed = failures.get(url);
+  if (failed && failed.until > Date.now()) throw failed.error;
+  return withColdImageSlot(async () => {
+    const res = await original(url);
+    const suppliedType = res.headers.get("content-type") ?? "";
+    if (mode === X_VIDEO_MODE && (suppliedType.split(";")[0] !== "video/mp4" || res.body.toString("ascii", 4, 8) !== "ftyp")) {
+      throw new Error("upstream did not serve an MP4");
+    }
+    const image = mode === X_VIDEO_MODE ? { body: res.body, type: "video/mp4" } : await resizeImage(res.body, suppliedType, mode);
+    await mkdir(path.dirname(file), { recursive: true });
+    await saveImage(file, image);
+    if (image.type === "image/svg+xml" && image.body.length > SVG_PASSTHROUGH_MAX_BYTES) await writeFile(`${file}.prepared`, "original");
+    return cachedImage(file, image.body, image.type, mode);
+  });
 }
 
 /** Most frames × pixels an animation may have to be re-encoded (all frames are decoded at once). */

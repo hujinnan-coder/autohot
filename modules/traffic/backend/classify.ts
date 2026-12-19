@@ -233,7 +233,7 @@ export function refHostLabel(host: string): string {
 export const PAGE_TYPES: Readonly<Record<string, string>> = {
   home: "首页", pool: "全部动态", hot: "热点", item: "条目", item_original: "原文页", story: "事件", daily: "日报", weekly: "周报", monthly: "月报",
   topics: "主题", topic: "主题页", search: "站内搜索", about: "关于", terms: "条款", privacy: "隐私说明", changelog: "更新日志", feedback: "意见反馈",
-  more: "更多", starred: "收藏", agent: "Agent", following: "关注", account: "读者账号",
+  more: "我的", tools: "更多", starred: "收藏", agent: "Agent", following: "关注", account: "读者账号",
 };
 
 const ITEM_ID = /^[0-9a-z]{20,32}$/;
@@ -248,7 +248,7 @@ const STORY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 const FIXED_PAGES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/$/, "home"], [/^\/all$/, "pool"], [/^\/hot$/, "hot"], [/^\/daily(\/archive)?$/, "daily"], [/^\/weekly$/, "weekly"], [/^\/monthly$/, "monthly"],
   [/^\/topics$/, "topics"], [/^\/about$/, "about"], [/^\/terms$/, "terms"], [/^\/privacy$/, "privacy"], [/^\/changelog$/, "changelog"],
-  [/^\/feedback$/, "feedback"], [/^\/more$/, "more"], [/^\/starred$/, "starred"], [/^\/agent$/, "agent"], [/^\/following$/, "following"],
+  [/^\/feedback$/, "feedback"], [/^\/more$/, "more"], [/^\/tools$/, "tools"], [/^\/starred$/, "starred"], [/^\/agent$/, "agent"], [/^\/following$/, "following"],
   [/^\/(join|apply|register|login|account)(\/pending)?$/, "account"],
 ];
 

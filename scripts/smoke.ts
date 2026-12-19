@@ -12,7 +12,7 @@ const LOCAL_BASE = /^https?:\/\/(?:127\.0\.0\.1|\[::1\]|localhost)(?::\d+)?\/?$/
 const PULL_HEADERS: Record<string, string> = process.env.ORIGIN_PULL_SECRET && LOCAL_BASE.test(base) && !process.env.NODE_USE_ENV_PROXY
   ? { "X-Origin-Pull": process.env.ORIGIN_PULL_SECRET } : {};
 
-const PAGES = ["/", "/all", "/hot", "/daily", "/daily/archive", "/topics", "/starred", "/about", "/changelog", "/feedback", "/terms", "/privacy", "/admin/login"];
+const PAGES = ["/", "/all", "/hot", "/daily", "/daily/archive", "/topics", "/tools", "/starred", "/about", "/changelog", "/feedback", "/terms", "/privacy", "/admin/login"];
 const MACHINE: Array<[path: string, type: RegExp]> = [
   ["/api/health", /json/],
   ["/api/v1/items", /json/],

@@ -158,11 +158,14 @@ export interface OutlineEntry {
   level: number;
 }
 
+export interface PublicCorrection { at: string; note: string }
+
 /**
  * An article page (/api/site/items/:id) in one language: Chinese (the article itself or its translation)
  * unless …/original asks for the original. Only the body shown is sent, with its outline.
  */
 export interface SiteItemDetail extends ItemSummary {
+  corrections?: PublicCorrection[];
   /** The post with all its media; its text is the body, and the post it quotes is set as that body is. */
   x: (Omit<XPostView, "text" | "translation" | "quoted"> & { quoted: QuotedPostView | null }) | null;
   /** Selected, but its fact's seat is held by this report: marked 同事件, without a reason of its own. */
@@ -269,6 +272,9 @@ export interface HeatPoint {
 }
 
 export interface StoryReportView {
+  undated?: boolean;
+  evidence?: "restatement" | "supplement";
+  corrections?: PublicCorrection[];
   id: string;
   title: string;
   summary: string | null;
@@ -281,9 +287,12 @@ export interface StoryReportView {
  * What the fact's current report stands for (站长 2026-12-02): the party involved confirmed it, an
  * account with surer sources than the earlier reports, a trusted outlet, or the first report of the news.
  */
-export type StoryTrack = "party" | "fullest" | "authority" | "first";
+export type StoryTrack = "party" | "fullest" | "authority" | "first" | "representative";
 
 export interface StoryFactView {
+  firstReportId: string;
+  firstSeenAt: string;
+  latestSeenAt: string;
   factId: string;
   title: string;
   firstReportAt: string;
@@ -561,6 +570,8 @@ export interface TopicsResponse {
 
 /** Phone search only needs links, not the topic pages or full hot ranking. */
 export interface SearchSuggestions {
+  /** Only on the results page. The phone overlay stays small. */
+  daily?: Array<Pick<ReportIndexEntry, "key" | "title">>;
   topics: Array<TopicLink & { group: TopicGroupKey }>;
   hot: Array<{ rank: number; title: string; to: string }>;
 }

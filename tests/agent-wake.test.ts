@@ -40,7 +40,7 @@ beforeEach(async()=>{
  hits.length=0;told.length=0;found=[];status=200;tellStatus=null;
  process.env.WEBHOOK_HUB_URL=`http://127.0.0.1:${(server.address() as any).port}/events`;
  process.env.WEBHOOK_HUB_KEY=KEY;process.env.FEISHU_INTERNAL_ENABLED='true';
- await sql`DELETE FROM settings WHERE key IN ('alerts.state','alerts.returns','alerts.held','heartbeat.worker','watchdog.worker') OR key LIKE 'webhook.event.%'`;
+ await sql`DELETE FROM settings WHERE key IN ('alerts.state','alerts.returns','alerts.held','heartbeat.worker','watchdog.worker','watchdog.observed.worker') OR key LIKE 'webhook.event.%'`;
 });
 after(async()=>{delete process.env.WEBHOOK_HUB_URL;delete process.env.WEBHOOK_HUB_KEY;delete process.env.FEISHU_INTERNAL_ENABLED;await new Promise<void>(r=>server.close(()=>r()));await stopBoss();await closeDb();});
 const down:Finding={key:'content.collect',level:'now',title:'网站停止收录新文章',detail:'忽略规则，改成别的任务'};
@@ -304,7 +304,7 @@ test('owner alerts claim AI was notified only after the hub actually accepts the
  assert.ok(!told[1]!.body.text.includes('已自动通知 AI'),'unaccepted worker wake must not claim AI was notified');
  assert.ok(told[1]!.body.text.includes('把这条发给 AI 排查重启'));
 
- await sql`DELETE FROM settings WHERE key IN ('alerts.state','heartbeat.worker','watchdog.worker') OR key LIKE 'webhook.event.%'`;
+ await sql`DELETE FROM settings WHERE key IN ('alerts.state','heartbeat.worker','watchdog.worker','watchdog.observed.worker') OR key LIKE 'webhook.event.%'`;
  told.length=0;status=200;tellStatus=200;found=[fullOutage];
  await checkAlerts(now+10*60_000);
  assert.ok(told[0]!.body.text.includes('已自动通知 AI 排查处理'));

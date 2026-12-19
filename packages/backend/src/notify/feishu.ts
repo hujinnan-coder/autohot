@@ -1,3 +1,4 @@
+import { feedbackPage } from "@aihot/contracts/feedback";
 // Feishu delivery uses the message app for internal feedback, operations alerts and image uploads.
 // Content groups use custom bot webhooks, and so do
 // alerts when FEISHU_ALERT_WEBHOOK_URL is set (they are plain text; feedback screenshots need the app).
@@ -82,6 +83,8 @@ export type Level = "now" | "today" | "later";
 interface FindingFields {
   key: string;
   level: Level;
+  /** Newly observed source policy changes must not wait behind an ordinary configuration reminder. */
+  sourceRisks?: ("selection" | "fulltext")[];
   /** Plain words: no queue, unit or table names. */
   title: string;
   /** What readers see, or what it costs. */
@@ -272,24 +275,28 @@ async function screenshotFor(fb: { id: number; screenshot_key: string | null; cr
   if (key === "gone:missing") return { imageKey: null, note: "（截图文件已不存在）" };
   if (!key?.startsWith("local:")) return { imageKey: null, note: null };
   const file = path.join(config.dataDir, "feedback-screenshots", key.slice("local:".length));
-  const data = await readFile(file).catch(() => null);
-  if (!data) {
-    await sql`UPDATE feedback SET screenshot_key = 'gone:missing' WHERE id = ${fb.id}`;
-    return { imageKey: null, note: "（截图文件已不存在）" };
+  const data = await readFile(file).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  let imageKey: string | null = null;
+  if (data) {
+    try {
+      imageKey = await uploadImage(data, path.basename(file));
+    } catch (error) {
+      if (!(error instanceof ImageRefusedError) && Date.now() - fb.created_at.getTime() < SCREENSHOT_GIVE_UP_MS) throw error;
+    }
   }
-  try {
-    const imageKey = await uploadImage(data, path.basename(file));
-    await sql`UPDATE feedback SET screenshot_key = ${`feishu:${imageKey}`} WHERE id = ${fb.id}`;
-    await unlink(file).catch(() => {});
-    return { imageKey, note: null };
-  } catch (error) {
-    // The forwarding sweep tries again; after a day, or at once when Feishu refuses the picture itself,
-    // the text goes without it.
-    if (!(error instanceof ImageRefusedError) && Date.now() - fb.created_at.getTime() < SCREENSHOT_GIVE_UP_MS) throw error;
-    await sql`UPDATE feedback SET screenshot_key = 'gone:upload' WHERE id = ${fb.id}`;
-    await unlink(file).catch(() => {});
-    return { imageKey: null, note: "（截图未能上传，已删除）" };
-  }
+  const next = imageKey ? `feishu:${imageKey}` : data ? "gone:upload" : "gone:missing";
+  // Upload without a lock. If erasure or another sender won, do not restore the image.
+  const changed = await sql.begin(async tx => {
+    const rows = await tx`UPDATE feedback SET screenshot_key = ${next}
+      WHERE id = ${fb.id} AND screenshot_key = ${key} AND forwarded_at IS NULL AND forward_error IS NOT NULL`;
+    if (rows.count && data) await unlink(file).catch(error => { if (error.code !== "ENOENT") throw error; });
+    return rows.count;
+  });
+  if (changed) fb.screenshot_key = next;
+  return { imageKey, note: imageKey ? null : data ? "（截图未能上传，已删除）" : "（截图文件已不存在）" };
 }
 
 /**
@@ -306,34 +313,42 @@ export async function forwardFeedbackToFeishu(id: number, tell = true): Promise<
   const chat = credential("integrations", "FEISHU_INTERNAL_CHAT_ID");
   const webhook = chat ? null : credential("integrations", "FEISHU_ALERT_WEBHOOK_URL");
   if (!chat && !webhook) return "disabled";
-  const [fb] = await sql<{ id: number; content: string; email: string | null; note: string | null; page_url: string | null; screenshot_key: string | null; created_at: Date }[]>`
-    SELECT id, content, email, note, page_url, screenshot_key, created_at FROM feedback WHERE id = ${id} AND forwarded_at IS NULL`;
-  if (!fb) return "disabled";
+  const [pending] = await sql<{ id: number; screenshot_key: string | null; created_at: Date }[]>`
+    SELECT id, screenshot_key, created_at FROM feedback WHERE id = ${id} AND forwarded_at IS NULL AND forward_error IS NOT NULL`;
+  if (!pending) return "disabled";
   try {
-    // A webhook cannot take the picture; there is nothing to upload for it.
-    const shot = chat ? await screenshotFor(fb) : null;
-    if (!tell) {
-      await sql`UPDATE feedback SET forward_error = NULL WHERE id = ${id}`;
-      return "kept";
-    }
-    const lines = [fb.content, `页面：${fb.page_url ?? "—"}`, `邮箱：${fb.email ?? "（未留）"}`];
-    if (fb.note) lines.push(fb.note);
-    if (chat) {
-      const paragraphs: unknown[][] = lines.map((text) => [{ tag: "text", text }]);
-      if (shot?.imageKey) paragraphs.push([{ tag: "img", image_key: shot.imageKey }]);
-      else if (shot?.note) paragraphs.push([{ tag: "text", text: shot.note }]);
-      await sendToChat(chat, "post", { zh_cn: { title: `反馈 #${fb.id}`, content: paragraphs } });
-    } else {
-      if (fb.screenshot_key) lines.push(`截图：后台「反馈」第 ${fb.id} 条查看`);
-      for (const piece of webhookPieces(`反馈 #${fb.id}\n${lines.join("\n")}`)) {
-        const result = await webhookTurn(() => sendWebhook(webhook!, { msg_type: "text", content: { text: piece } }));
-        if (result.status !== "sent") throw new Error(`feishu feedback webhook ${result.status}: ${result.body}`);
+    const shot = chat ? await screenshotFor(pending) : null;
+    // Serialize only the final handoff with erasure and expiry. Once erasure returns,
+    // no earlier upload may initiate another send. Use the freshly locked fields.
+    return await sql.begin(async tx => {
+      const [fb] = await tx<{ id: number; content: string; email: string | null; note: string | null; page_url: string | null; screenshot_key: string | null }[]>`
+        SELECT id, content, email, note, page_url, screenshot_key FROM feedback WHERE id = ${id}
+          AND forwarded_at IS NULL AND forward_error IS NOT NULL AND screenshot_key IS NOT DISTINCT FROM ${pending.screenshot_key}
+          AND erased_at IS NULL FOR UPDATE`;
+      if (!fb) return "disabled" as const;
+      if (!tell) {
+        await tx`UPDATE feedback SET forward_error = NULL WHERE id = ${id}`;
+        return "kept" as const;
       }
-    }
-    await sql`UPDATE feedback SET forwarded_at = now(), forward_error = NULL WHERE id = ${id}`;
-    return "sent";
+      const lines = [fb.content, `页面：${feedbackPage(fb.page_url) ?? "—"}`, `邮箱：${fb.email ?? "（未留）"}`];
+      if (fb.note) lines.push(fb.note);
+      if (chat) {
+        const paragraphs: unknown[][] = lines.map((text) => [{ tag: "text", text }]);
+        if (shot?.imageKey) paragraphs.push([{ tag: "img", image_key: shot.imageKey }]);
+        else if (shot?.note) paragraphs.push([{ tag: "text", text: shot.note }]);
+        await sendToChat(chat, "post", { zh_cn: { title: `反馈 #${fb.id}`, content: paragraphs } });
+      } else {
+        if (fb.screenshot_key) lines.push(`截图：后台「反馈」第 ${fb.id} 条查看`);
+        for (const piece of webhookPieces(`反馈 #${fb.id}\n${lines.join("\n")}`)) {
+          const result = await webhookTurn(() => sendWebhook(webhook!, { msg_type: "text", content: { text: piece } }));
+          if (result.status !== "sent") throw new Error(`feishu feedback webhook ${result.status}: ${result.body}`);
+        }
+      }
+      await tx`UPDATE feedback SET forwarded_at = now(), forward_error = NULL WHERE id = ${id}`;
+      return "sent" as const;
+    });
   } catch (error) {
-    await sql`UPDATE feedback SET forward_error = ${String(error instanceof Error ? error.message : error).slice(0, 300)} WHERE id = ${id}`;
+    await sql`UPDATE feedback SET forward_error = ${String(error instanceof Error ? error.message : error).slice(0, 300)} WHERE id = ${id} AND forwarded_at IS NULL AND forward_error IS NOT NULL`;
     throw error;
   }
 }

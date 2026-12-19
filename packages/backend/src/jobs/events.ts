@@ -5,24 +5,55 @@ import { composeStoryDigest } from "../events/digest.ts";
 import { groupingPriority, settleNonEditorial } from "./content.ts";
 import { enqueue, ensureQueue, QUEUES, work, type JobData } from "./queue.ts";
 import { sql } from "../db.ts";
+import { BudgetExceededError, budgetMessage } from "../providers/receipts.ts";
+import { editorAllowsRecovery } from "../publication/scope.ts";
 import { isHistorical, newsCondition } from "../content/materials.ts";
 import { storyTexts, type StoryText } from "../publication/story-text.ts";
 
 export async function registerEventJobs(boss: PgBoss) {
   // Serial on purpose: two reports of the same new fact must not both create it.
-  await work(boss, QUEUES.group, { localConcurrency: 1, pollingIntervalSeconds: 0.5 }, async (data) => {
-    const { articleId, signalOnly, regroup } = data;
-    // A discussion post comes here straight from collection: record it first (settleNonEditorial).
-    if (signalOnly && !(await settleNonEditorial(articleId)).group) return { verdict: "skipped" };
-    const result = await groupArticle(articleId, { signalOnly, regroup });
-    if (result.storyId && !result.verdict.startsWith("signal")) await enqueueDigest(result.storyId, regroup);
-    return result;
-  });
+  await work(boss, QUEUES.group, { localConcurrency: 1, pollingIntervalSeconds: 0.5 }, runGroupingJob);
   await work(boss, QUEUES.digest, { localConcurrency: 3, pollingIntervalSeconds: 5 }, runDigestJob);
 }
 
+export async function runGroupingJob(data: JobData["events.group"]) {
+  const { articleId, signalOnly, regroup, resumeRevision } = data;
+  // The first failure already left the report pending. A correction or a new revision has its own job.
+  if (resumeRevision !== undefined) {
+    const [waiting] = await sql`SELECT 1 FROM articles WHERE id = ${articleId} AND revision = ${resumeRevision}
+      AND grouping_status = 'pending' AND grouping_error LIKE ${"%" + budgetMessage("%", "%")}
+      AND ${editorAllowsRecovery(sql`articles.id`)}`;
+    if (!waiting) return { verdict: "skipped" };
+  }
+  if (signalOnly && !(await settleNonEditorial(articleId)).group) return { verdict: "skipped" };
+  try {
+    const result = await groupArticle(articleId, { signalOnly, queuedRegroup: regroup, resumeRevision });
+    if (result.storyId && !result.verdict.startsWith("signal")) await enqueueDigest(result.storyId, result.regrouped || regroup);
+    return result;
+  } catch (error) {
+    if (!(error instanceof BudgetExceededError)) throw error;
+    const [row] = await sql<{ revision: number; published_at: Date | null; discovered_at: Date; backfill: boolean }[]>`
+      SELECT revision, published_at, discovered_at, backfill FROM articles
+      WHERE id = ${articleId} AND grouping_status = 'pending' AND grouping_error = ${String(error)}`;
+    if (row) await enqueue(QUEUES.group, { ...data, resumeRevision: row.revision }, {
+      singletonKey: `waiting:${articleId}:${row.revision}`, startAfter: error.retryAfterSeconds,
+      priority: regroup ? 1 : groupingPriority({ signal: !!signalOnly, historical: isHistorical(row) }),
+    });
+    return { verdict: "waiting" };
+  }
+}
+
 export async function runDigestJob({ storyId, automatic }: JobData["events.digest"]) {
-  const result = await composeStoryDigest(storyId, { automatic });
+  const result = await composeStoryDigest(storyId, { automatic }).catch(async (error) => {
+    if (!(error instanceof BudgetExceededError)) throw error;
+    // Do not hold up corrections. The handler resolves current evidence and checks for unchanged
+    // inputs before sending, so a rewrite that has since completed does not buy another digest.
+    await enqueue(QUEUES.digest, { storyId, automatic }, {
+      singletonKey: `story:${storyId}:budget:${automatic ? "routine" : "immediate"}`,
+      startAfter: error.retryAfterSeconds, priority: automatic ? -1 : 0,
+    });
+    return { updated: false, deferUntil: undefined };
+  });
   if (result.deferUntil) {
     // A correction, a selection or a regroup must never wait behind an off-peak job.
     await enqueue(QUEUES.digest, { storyId, automatic: true }, {
@@ -90,11 +121,12 @@ export async function enqueueDigest(storyId: number, immediate?: boolean): Promi
 export async function sweepUngrouped(): Promise<{ enqueued: number }> {
   await ensureQueue(QUEUES.group);
   return sql.begin(async (tx) => {
-    const rows = await tx<{ id: string; participation_mode: string; backfill: boolean; published_at: Date | null; discovered_at: Date }[]>`
-      SELECT a.id, s.participation_mode, a.backfill, a.published_at, a.discovered_at FROM articles a JOIN sources s ON s.id = a.source_id
+    const rows = await tx<{ id: string; participation_mode: string; manual: boolean; backfill: boolean; published_at: Date | null; discovered_at: Date }[]>`
+      SELECT a.id, s.participation_mode, a.regroup_revision IS NOT DISTINCT FROM a.revision AS manual, a.backfill, a.published_at, a.discovered_at FROM articles a JOIN sources s ON s.id = a.source_id
       WHERE a.grouping_status = 'pending' AND a.created_at < now() - interval '3 minutes'
-        AND (s.participation_mode = 'editorial' AND a.processing_state = 'analyzed' AND EXISTS (
-              SELECT 1 FROM analyses an WHERE an.article_id = a.id AND an.input_revision = a.revision AND an.relevance = 'pass')
+        AND ${editorAllowsRecovery(sql`a.id`)}
+        AND (s.participation_mode = 'editorial' AND a.processing_state = 'analyzed' AND (
+              SELECT an.relevance FROM analyses an WHERE an.article_id = a.id AND an.input_revision = a.revision ORDER BY an.id DESC LIMIT 1) = 'pass'
           OR s.participation_mode = 'hot_signal' AND a.processing_state = 'skipped' AND ${newsCondition})
         AND NOT EXISTS (SELECT 1 FROM pgboss.job j WHERE j.name = ${QUEUES.group}
           AND j.data->>'articleId' = a.id AND j.state IN ('created', 'active', 'retry'))
@@ -102,8 +134,8 @@ export async function sweepUngrouped(): Promise<{ enqueued: number }> {
     let enqueued = 0;
     for (const row of rows) {
       const signal = row.participation_mode !== "editorial";
-      const priority = groupingPriority({ signal, historical: isHistorical(row) });
-      const data = signal ? { articleId: row.id, signalOnly: true } : { articleId: row.id };
+      const priority = row.manual ? 1 : groupingPriority({ signal, historical: isHistorical(row) });
+      const data = { articleId: row.id, ...(signal && { signalOnly: true }), ...(row.manual && { regroup: true }) };
       if (await enqueue(QUEUES.group, data, { singletonKey: row.id, priority }, tx)) enqueued += 1;
     }
     return { enqueued };

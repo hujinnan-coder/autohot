@@ -58,7 +58,8 @@ async function fixture(options: {
     VALUES (${source}, '许可测试来源', ${kind}, 'T1', ${options.mode ?? "editorial"}, ${options.full ?? false}, ${options.syndicate ?? true}, 'https://example.org/source.png', '2100-01-01')`;
   // Found, published and released a minute ago: a rolling window that ends at the reader's clock holds it.
   const minuteAgo = new Date(Date.now() - 60_000);
-  const { articleId: id } = await upsertMaterial({ sourceId: source, url, title: `Original title ${key}`, language: "en",
+  const { articleId: id } = await upsertMaterial({ sourceId: source, url, title: (POLICY.xPostIsFullText && xPost?.text) || `Original title ${key}`, language: "en",
+    media: xPost?.media ?? [],
     bodyText: options.bodyStatus === "none" ? null : main, bodyHtml: options.bodyStatus === "none" ? null : `<p>${main}</p>`,
     bodyStatus: options.bodyStatus ?? "ok", xPost, via: "fetch", publishedAt: minuteAgo, discoveredAt: minuteAgo });
   await sql`INSERT INTO analyses (article_id, input_revision, origin, relevance, category, title_zh, summary_zh, reason_zh, tags, score, selected)
@@ -164,6 +165,32 @@ test("R02: an unlicensed X post without a summary cannot enable Markdown", hides
 
 test("R03: every list projection retains the item without unlicensed X content", hidesPosts, async () => {
   await summaryLists(await fixture());
+});
+
+test("R03: strict revocation also covers pre-rebuild X headlines, pictures, search and sync payloads", hidesPosts, async () => {
+  const cursor = (await get("/api/v1/selected/snapshot")).json().cursor;
+  const f = await fixture({ full: true });
+  await sql`UPDATE sources SET site_fulltext=false, syndicate_fulltext=false WHERE id=${f.source}`;
+  const check = async () => {
+    await summaryDetail(f);
+    await summaryMarkdown(f);
+    await summaryLists(f);
+    const pool = (await get(`/api/site/pool?tag=${f.key}`)).json();
+    assert.ok(!JSON.stringify(pool).includes('"cover":{'));
+    for (const url of ["/api/v1/items?mode=selected", "/api/v1/selected/snapshot",
+      "/api/v1/selected/changes?cursor=" + encodeURIComponent(cursor)]) {
+      const response = await get(url);
+      assert.ok(response.body.includes(f.id), url);
+      noContent(response.body, f);
+    }
+    for (const tab of ["time", "relevance"]) {
+      const response = await get(`/api/site/pool?q=${encodeURIComponent(f.main)}&tab=${tab}`);
+      assert.ok(!response.body.includes(f.id));
+    }
+  };
+  await check();
+  await republishSource(f.source);
+  await check();
 });
 
 test("R04: revoking only site fulltext keeps editorial summaries after republishing", hidesPosts, async () => {

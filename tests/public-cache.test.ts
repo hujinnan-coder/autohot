@@ -115,7 +115,7 @@ test('the last answer covers a read that fails or is slow for a while; a hung re
     calls.push(key);
     if (!hold) return Promise.resolve(answer);
     return new Promise<string>((resolve, reject) => { release = { ok: resolve, fail: reject }; });
-  }, { waitMs: 30, giveUpMs: 500, maxAgeMs: 300_000, onFailure: (error) => failures.push(error as Error) });
+  }, { maxKeys: 40, waitMs: 30, giveUpMs: 500, maxAgeMs: 300_000, onFailure: (error) => failures.push(error as Error) });
 
   // Before the first answer there is nothing to fall back on: the reader waits, then gets the error.
   hold = true;
@@ -225,4 +225,28 @@ test('the home timeline answers with its previous answer while its read is slow 
   assert.equal(back.status, 200);
   assert.equal(back.cache, 'public, max-age=60, s-maxage=60');
   assert.equal(back.warning, undefined);
+  await sql`UPDATE sources SET participation_mode='isolated' WHERE id=${T}`;
+  try {
+    await sql.begin(async tx => {
+      await tx`LOCK TABLE publications IN ACCESS EXCLUSIVE MODE`;
+      const blocked = await home();
+      assert.equal(blocked.status, 503);
+      assert.equal(blocked.body.includes(listed), false);
+    });
+  } finally {
+    await sql`UPDATE sources SET participation_mode='editorial' WHERE id=${T}`;
+  }
+});
+
+test('standby discards the least recently refreshed key at capacity', async () => {
+  // A separate per-test cache with an in-memory upstream. No timers need to fire.
+  let up = true;
+  const read = standby((key: string) => key, async (key: string) => {
+    if (!up) throw new Error('unavailable');
+    return key;
+  }, { maxKeys: 2, waitMs: 20, giveUpMs: 2000, maxAgeMs: 300_000, onFailure: () => {} });
+  for (const key of ['first', 'second', 'first', 'third']) await read(key);
+  up = false;
+  await assert.rejects(read('second'), /unavailable/);
+  assert.deepEqual(await read('first'), { value: 'first', stale: true });
 });

@@ -114,7 +114,7 @@ export function keepIndustryPost(text: string): boolean {
   return /车|试驾|智驾|驾驶|座舱|底盘|轮胎|电池|充电|闪充|快充|换电|新能源|混动|续航|三电|销量|交付|下线|清关|平行进口|赛道|圈速|电驱|激光雷达|比亚迪|小鹏|问界|鸿蒙智行|蔚来|理想[LiM]|极氪|腾势|吉利|大众安徽|长城|特斯拉|地平线|华为乾崑|小米[SY]|Robotaxi|OTA|DMS|FSD|ADAS|FFR|CarPlay|SUV|PHEV|BEV|ET5|MEGA|SU7|YU7|L[234]级/i.test(text);
 }
 
-export async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "failed" | "budget" | "skipped"> {
+export async function scanAccount(row: DueAccount, tick: Date, read: typeof readPublicTimeline): Promise<"ok" | "failed" | "budget" | "skipped"> {
   const sourceId = row.source_id;
   const account = accounts.get(sourceId);
   if (!account) return "skipped";
@@ -130,11 +130,14 @@ export async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "
   let receiptId: number | undefined;
   let timeline: ReturnType<typeof parseTimeline>;
   try {
-    const direct = await readPublicTimeline(uid);
+    const direct = await read(uid);
     shutdownSignal.signal.throwIfAborted();
     if (direct) {
       timeline = direct;
     } else {
+      if (credential("collectors", "JINA_API_KEY") && (await spendPace()).emergency) {
+        throw new BudgetExceededError("jina", "priority", 3600);
+      }
       const page = await jinaRead("https://m.weibo.cn/u/" + uid, {
         purpose: "source_listing",
         subject: "weibo:" + uid,
@@ -151,7 +154,10 @@ export async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "
     const budget = error instanceof BudgetExceededError;
     const outcome = { found: 0, created: 0, error: errorMessage(error) };
     if (budget || shutdownSignal.signal.aborted) {
-      await finishRun(sql, run.id, "skipped", outcome);
+      await sql.begin(async tx => {
+        const changed = await finishRun(tx, run.id, "skipped", outcome);
+        if (budget && changed.count) await tx`UPDATE weibo_monitor_due SET next_due_at = ${dueAt} WHERE source_id = ${sourceId}`;
+      });
       return budget ? "budget" : "skipped";
     }
     await sql.begin(tx => recordResult(tx, run.id, sourceId, dueAt, outcome, receiptId));
@@ -167,8 +173,13 @@ export async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "
   try {
     created = await sql.begin(async tx => {
       let created = 0;
-      for (let i = 0; i < itemsToIngest.length; i += MAX_ITEMS) {
-        const batch = itemsToIngest.slice(i, i + MAX_ITEMS).map(item => ({ ...item, url: weiboUrlForIngest(item.url) }));
+      // 短帖变成长帖后页面可能直接给出地址。补链已认领、尚未投影的 mid 不能在这里另建一条。
+      await tx`SELECT id FROM sources WHERE id = ${sourceId} FOR NO KEY UPDATE`;
+      const pending = await tx`SELECT mid FROM weibo_link_pending WHERE source_id = ${sourceId}`;
+      const reserved = new Set(pending.map(row => `https://m.weibo.cn/status/${row.mid}`));
+      const ready = itemsToIngest.filter(item => !reserved.has(item.url));
+      for (let i = 0; i < ready.length; i += MAX_ITEMS) {
+        const batch = ready.slice(i, i + MAX_ITEMS).map(item => ({ ...item, url: weiboUrlForIngest(item.url) }));
         created += (await ingestItems({ sourceId, items: batch }, { collectorTx: tx })).created;
       }
       const recorded = await recordResult(tx, run.id, sourceId, dueAt, { found: items.length, created, error: null }, receiptId);
@@ -203,10 +214,7 @@ export async function scanAccount(row: DueAccount, tick: Date): Promise<"ok" | "
   return "ok";
 }
 
-export async function scanDueAccounts() {
-  if (credential("collectors", "JINA_API_KEY") && (await spendPace()).emergency) {
-    return { checked: 0, failed: 0, budgetStopped: true };
-  }
+export async function scanDueAccounts(read = readPublicTimeline) {
   const tick = tickTime(new Date());
   // The worker's singleton schedule serializes these ticks across worker processes.
   const readDue = (priority: boolean, limit: number) => sql<DueAccount[]>`
@@ -217,10 +225,10 @@ export async function scanDueAccounts() {
   const result = { checked: 0, failed: 0, budgetStopped: false };
   for (const row of due) {
     if (shutdownSignal.signal.aborted) break;
-    const status = await scanAccount(row, tick);
+    const status = await scanAccount(row, tick, read);
     if (status === "budget") {
       result.budgetStopped = true;
-      break;
+      continue;
     }
     if (status === "ok" || status === "failed") result.checked += 1;
     if (status === "failed") result.failed += 1;

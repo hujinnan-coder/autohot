@@ -72,6 +72,8 @@ test('withdrawing a named lead preserves the replacement headline and its own fr
   for (const [name, lead] of Object.entries({ site: outlets.site!.lead, v1: outlets.v1.lead, index: { title: outlets.index.leadTitle, leadParagraph: outlets.index.leadParagraph }, feed: { title: outlets.feed.headline, leadParagraph: outlets.feed.leadParagraph } })) {
     assert.deepEqual(lead, { title: replacement.title, leadParagraph: replacement.summary }, name);
   }
+  assert.ok(!JSON.stringify(outlets.site).includes(removed.title), 'the placeholder does not expose a withdrawn short post');
+  assert.ok(!JSON.stringify(outlets.site).includes(removed.summary));
   assert.ok(outlets.agent.includes(replacement.summary));
   assert.ok((await reportFeed('daily')).includes(replacement.summary));
 });
@@ -103,6 +105,7 @@ test('daily, weekly and monthly citations share the public list release boundary
         : { themes: [{ heading: 'News', storyRefs: [pending, visible] }] }) });
       const site = (await loadReport(kind, key))!;
       assert.equal(site.sections[0]!.items[0]!.available, false, 'website marks the unavailable citation');
+      assert.ok(!JSON.stringify(site).includes(pending.title));
       const detail = kind === 'daily' ? (await v1Daily(key))!.report : (await v1Period(kind, key))!.report;
       assert.ok(!JSON.stringify(detail).includes(pending.title), 'v1 omits unreleased citations and replaces the headline');
       const feed = (await feedIssues(kind, 30)).find((r) => r.key === key)!;

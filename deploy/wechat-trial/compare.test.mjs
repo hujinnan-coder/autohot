@@ -79,3 +79,13 @@ test("only the final complete review may arm the verified account",()=>{
   assert.equal(eligible(row,start,final,false),false);
   assert.equal(eligible(row,start,final+86400,true),false);
 });
+
+import { stamp } from "./compare.mjs";
+test("reports use Beijing day, month and year at midnight", () => {
+  assert.equal(stamp(0), "—");
+  for (const day of ["2026-12-31", "2027-02-28", "2027-03-02"]) {
+    const t = Date.parse(day + "T16:00:00Z") / 1000;
+    assert.equal(stamp(t-1),day+" 23:59:59");
+    assert.equal(stamp(t),new Date((t+86400)*1000).toISOString().slice(0,10)+" 00:00:00");
+  }
+});

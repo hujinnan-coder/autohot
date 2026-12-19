@@ -252,7 +252,7 @@ export interface AdminContentChain {
   analyses: Array<{
     id: number; origin: string; model: string | null; prompt_version: string | null; input_revision: number; relevance: string | null; category: string | null;
     score: number | null; selected: boolean | null; title_zh: string | null; reason_zh: string | null; created_at: Timestamp;
-    receipts: Array<{ id: number; status: string; service: string; model: string | null; cost: number | null; at: Timestamp }>;
+    receipts: Array<{ id: number; status: string; bodiesPruned: boolean; service: string; model: string | null; cost: number | null; currency: string | null; at: Timestamp }>;
   }>;
   publication: AdminPublication | null;
   override: { fields: Record<string, unknown>; visibility: string | null; reason: string | null; version: number; updated_by: string; updated_at: Timestamp } | null;
@@ -272,6 +272,8 @@ export interface AdminFeedbackRow {
   page_url: string | null;
   /** local (viewable here until forwarded), feishu (in the internal chat), gone (could not be forwarded), or null. */
   screenshot: "local" | "feishu" | "gone" | null;
+  /** Start of the current retention period. Legacy and open feedback are not scheduled. */
+  closed_at: Timestamp | null;
   source_hash: string;
   status: string;
   /** bug, suggestion, question or other; null until handled. */
@@ -303,6 +305,7 @@ export interface AdminFeedback {
 
 export interface AdminReceiptIssue {
   id: number;
+  bodies_pruned: boolean;
   service: string;
   model: string | null;
   purpose: string;
@@ -327,9 +330,10 @@ export interface AdminDeliveryIssue {
 }
 
 export interface AdminRuns {
+  queueReady: boolean;
   checkedAt: Timestamp;
   processes: Array<{ role: string; pid: number; host: string; release: string; startedAt: Timestamp; at: Timestamp; alive: boolean }>;
-  jobs: Array<{ job: string; started_at: Timestamp; finished_at: Timestamp | null; status: string; error: string | null; failed_24h: number; runs_24h: number }>;
+  jobs: Array<{ job: string; started_at: Timestamp; finished_at: Timestamp | null; status: string; error: string | null; failed_24h: number; runs_24h: number; last_ok: Timestamp | null }>;
   timeline: Array<{ id: number; job: string; started_at: Timestamp; finished_at: Timestamp | null; status: string; error: string | null }>;
   queues: Array<{ name: string; state: string; n: number; oldest: Timestamp }>;
   failedJobs: Array<{ name: string; failed: number; last: Timestamp | null; last_output: string | null }>;
@@ -343,6 +347,15 @@ export interface AdminRuns {
     next_fetch_at: Timestamp | null; interval_minutes: number; last_error: string | null;
   }>;
   receipts: { counts: Record<string, number>; issues: AdminReceiptIssue[] };
+  health: {
+    sources: { enabled: number; healthy: number; disabled: number; paused: number; provider: number };
+    important: Array<{ id: string; name: string; last_ok_at: Timestamp | null }>;
+    waits: Array<{ step: string; reason: string; tasks: number; sources: number; since: Timestamp | null; retry: Timestamp | null }>;
+    pipeline: { unconfirmed: number; analysis: number; grouping: number; publication: number; differences: number; example: string | null };
+    daily: { end: Timestamp; judged: number };
+    recoveries: Array<{ role: string; at: Timestamp }>;
+    runway: AdminCosts["runway"];
+  };
   deliveries: AdminDeliveryIssue[];
   errors: Array<{ error: string; n: number; last: Timestamp; example: string }>;
   retrying: { count: number; next: Timestamp | null };
@@ -507,7 +520,8 @@ export interface AdminCosts {
   runway: Array<{
     accounts: string[];
     currency: string;
-    balance: number;
+    balance: number | null;
+    manual?: { amount: number; at: string };
     dailySpend: number | null;
     daysLeft: number | null;
   }>;

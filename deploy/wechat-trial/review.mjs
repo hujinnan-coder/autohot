@@ -1,10 +1,10 @@
+import { stamp } from "./compare.mjs";
 import fs from "node:fs";
 import { wechatPostUrl } from "../../packages/backend/src/lib/url.ts";
 import { accounts, channels, compare, filterState, latepost } from "./compare.mjs";
 
 const day = 86400;
 const money = n => Number(n.toFixed(4));
-const stamp = n => new Date((n+28800)*1000).toISOString().slice(0,19).replace("T"," ");
 
 export function audit(receipts,state,lines,start,now,complete) {
   const end=start+14*day;

@@ -89,11 +89,15 @@ function postText(article: Element): string {
   return stripTags(article.innerHTML);
 }
 
-function statusPath(block: Element | null, fullTextOnly = false): string | undefined {
+function statusPath(block: Element | null): string | undefined {
+  let path: string | undefined;
   for (const link of block?.querySelectorAll('a[href^="/status/"]') ?? []) {
     const href = link.getAttribute("href");
-    if (href && /^\/status\/\d+$/.test(href) && (!fullTextOnly || collapseWhitespace(link.textContent ?? "") === "全文")) return href;
+    if (!href || !/^\/status\/[1-9]\d*$/.test(href) || collapseWhitespace(link.textContent ?? "") !== "全文") continue;
+    if (path && path !== href) return;
+    path = href;
   }
+  return path;
 }
 
 export function parseTimeline(html: string, { now = new Date(), uid }: { now?: Date; uid?: string } = {}) {
@@ -113,9 +117,9 @@ export function parseTimeline(html: string, { now = new Date(), uid }: { now?: D
     const repost = article.querySelector(".weibo-rp");
     const own = repost ? article.querySelector(".weibo-og") : null;
     // 转发稿只有自己评论的「全文」控件指向自己的帖子。
-    const status = repost ? statusPath(own, true) : statusPath(article);
+    const status = statusPath(repost ? own : article);
     // 原帖的 mid 取被转原文的「全文」控件：原帖正文里也可能带着指向别的帖子的状态链接。
-    const originStatus = statusPath(repost, true) ?? statusPath(repost);
+    const originStatus = statusPath(repost);
     const time = postHeader(article)?.querySelector("span.time") ?? article.querySelector("span.time:not(.weibo-media span)");
     const publishedAt = parseWeiboDisplayDate(time?.textContent ?? "", now)?.toISOString() ?? null;
     const media = postMedia(article);

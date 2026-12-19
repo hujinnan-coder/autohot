@@ -39,7 +39,7 @@ after(async () => {
 });
 
 async function read(path: string) {
-  return (await fetchRss({ config: { feedUrl: root + path }, participation_mode: "editorial" } as never)).candidates;
+  return (await fetchRss({ id: "rss-example", config: { feedUrl: root + path }, participation_mode: "editorial" } as never)).candidates;
 }
 
 test("Atom article links honor absolute xml:base on feed, entry and link", async () => {

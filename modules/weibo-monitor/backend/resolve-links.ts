@@ -2,8 +2,10 @@
 
 import { sql } from "@aihot/backend/db";
 import { shutdownSignal } from "@aihot/backend/lib/shutdown";
-import { stripTags, truncate } from "@aihot/backend/lib/text";
-import { publishArticle, setPublicationUrl } from "@aihot/backend/publication/publish";
+import { stripTags } from "@aihot/backend/lib/text";
+import { groupingReset } from "@aihot/backend/content/provenance";
+import { enqueue, QUEUES } from "@aihot/backend/jobs/queue";
+import { republishTx } from "@aihot/backend/publication/publish";
 import { chromium, type Browser } from "playwright-core";
 import { parseWeiboDate, type WeiboRepost } from "./timeline.ts";
 
@@ -16,6 +18,7 @@ let linkResolutionDone: Promise<void> | undefined;
 
 interface PendingArticle {
   article_id: string;
+  revision: number;
   source_id: string;
   body_text: string | null;
   title: string;
@@ -34,6 +37,7 @@ interface Mblog {
 interface TimelineMblog {
   mid?: unknown;
   text?: unknown;
+  user?: { id?: unknown; idstr?: unknown };
   created_at?: unknown;
   retweeted_status?: { mid?: unknown; id?: unknown; text?: unknown } | null;
 }
@@ -43,25 +47,22 @@ interface TimelineResponse {
 }
 
 export function matchMblog<T extends Mblog>(articleNorm: string, mblogs: readonly T[], articleAt?: Date): T | null {
-  if (!articleNorm) return null;
-  // 中文正文里空白没有语义：水合 DOM 存的正文话题间带空格（#A# #B#），接口返回的 text 不带（#A##B#），
-  // 匹配前两侧都去掉全部空白，否则同一段话配不上。
   const needle = articleNorm.replace(/\s+/g, "");
-  let best: T | null = null;
-  let bestLength = 0;
-  let bestDistance = Infinity;
-  for (const mblog of mblogs) {
-    const text = stripTags(mblog.text).replace(/\s+/g, "");
-    if (!text.includes(needle)) continue;
-    const distance = articleAt && mblog.createdAt
-      ? Math.abs(articleAt.getTime() - mblog.createdAt.getTime()) : Infinity;
-    if (text.length > bestLength || (text.length === bestLength && distance < bestDistance)) {
-      best = mblog;
-      bestLength = text.length;
-      bestDistance = distance;
-    }
-  }
-  return best;
+  if (!needle) return null;
+  // 整篇优先。时间线有截断和话题装饰，只有一条可信匹配才可消歧，不能猜最长的一条。
+  const originals = mblogs.filter(post => !post.retweeted);
+  const exact = originals.filter(post => plainText(post.text) === needle);
+  const candidates = exact.length ? exact : originals.filter(post => {
+    const text = plainText(post.text);
+    return text.replace(/^(?:#[^#]+#)+/, "") === needle || (Math.min(needle.length, text.length) >= 60 &&
+      (sameComment(needle, text) || text.endsWith("…") && text.startsWith(needle)));
+  });
+  if (candidates.length === 1) return candidates[0];
+  if (!articleAt || !exact.length || candidates.some(post => !post.createdAt)) return null;
+  const distance = (post: T) => Math.abs(+articleAt - +post.createdAt!);
+  const closest = Math.min(...candidates.map(distance));
+  const nearest = candidates.filter(post => distance(post) === closest);
+  return nearest.length === 1 ? nearest[0] : null;
 }
 
 /** 接口文字里长帖结尾的「全文」是个链接：页面解析去掉了这类控件（timeline.ts 的 postText），这里同样去掉再比。 */
@@ -73,7 +74,7 @@ function plainText(html: string): string {
 function sameComment(comment: string, text: string): boolean {
   if (comment === text) return true;
   const [shorter, longer] = comment.length <= text.length ? [comment, text] : [text, comment];
-  return shorter.endsWith("…") && longer.startsWith(shorter.slice(0, -1));
+  return shorter.length > 1 && shorter.endsWith("…") && longer.startsWith(shorter.slice(0, -1));
 }
 
 /**
@@ -82,17 +83,20 @@ function sameComment(comment: string, text: string): boolean {
  */
 export function matchRepost<T extends Mblog>(repost: WeiboRepost, articleNorm: string, mblogs: readonly T[]): T | null {
   const comment = repost.comment.replace(/\s+/g, "");
+  const body = articleNorm.replace(/\s+/g, "");
   const originMid = repost.origin_mid;
   if (!comment && !originMid) return null;
   const matches = mblogs.filter(({ text, retweeted }) => {
     if (!retweeted || (originMid && retweeted.mid !== originMid)) return false;
     if (comment && !sameComment(comment, plainText(text))) return false;
-    if (originMid) return true;
-    // 没有原帖 mid 时只认原文开头，且要出现在评论之后：评论里引用的原文不算。
-    const originPrefix = truncate(plainText(retweeted.text), 40, "");
-    const quoted = comment ? articleNorm.indexOf(comment) : -1;
-    const originText = quoted < 0 ? articleNorm : articleNorm.slice(quoted + comment.length);
-    return originPrefix !== "" && originText.includes(originPrefix);
+    // 旧记录的 mid 可能来自正文里的第三方链接。只要能看到原文，就核对整个可见片段。
+    if (!body && originMid) return true;
+    if (!body.startsWith(comment)) return false;
+    const originText = body.slice(comment.length).replace(/^@[^:：]+[:：]/, "");
+    const quoted = plainText(retweeted.text);
+    if (!originText || !quoted) return false;
+    return originText === quoted || (Math.min(originText.length, quoted.length) >= 40 &&
+      (sameComment(originText, quoted) || quoted.startsWith(originText)));
   });
   return matches.length === 1 ? matches[0] : null;
 }
@@ -100,7 +104,7 @@ export function matchRepost<T extends Mblog>(repost: WeiboRepost, articleNorm: s
 function mblogId(mid: unknown): string | null {
   if (typeof mid !== "string" && !(typeof mid === "number" && Number.isSafeInteger(mid))) return null;
   const id = String(mid);
-  return /^\d+$/.test(id) ? id : null;
+  return /^[1-9]\d*$/.test(id) ? id : null;
 }
 
 async function captureMblogs(browser: Browser, uid: string, navigationTimeoutMs = 45_000): Promise<Mblog[]> {
@@ -119,7 +123,9 @@ async function captureMblogs(browser: Browser, uid: string, navigationTimeoutMs 
     captured = true;
     for (const card of cards) {
       if (card?.card_type !== 9 || !card.mblog) continue;
-      const { mid, text, created_at, retweeted_status } = card.mblog;
+      const { mid, text, created_at, retweeted_status, user } = card.mblog;
+      const author = user?.idstr ?? user?.id;
+      if (author != null && String(author) !== uid) continue;
       const id = mblogId(mid);
       if (!id || typeof text !== "string") continue;
       const previous = mblogs.get(id);
@@ -127,6 +133,7 @@ async function captureMblogs(browser: Browser, uid: string, navigationTimeoutMs 
       const originMid = mblogId(retweeted_status?.mid ?? retweeted_status?.id);
       const retweeted = originMid && typeof retweeted_status?.text === "string"
         ? { mid: originMid, text: retweeted_status.text } : undefined;
+      if (retweeted_status && !retweeted) continue;
       mblogs.set(id, {
         mid: id,
         text,
@@ -147,56 +154,98 @@ async function captureMblogs(browser: Browser, uid: string, navigationTimeoutMs 
   }
 }
 
-export async function resolveAuthor(sourceId: string, articles: PendingArticle[], mblogs: Mblog[], signal: AbortSignal) {
-  const { resolvedIds, publishedIds, skipped } = await sql.begin(async tx => {
-    // 手动回填可能与定时任务重叠。锁住同一信源，再读取已占用的真链接。
-    await tx`SELECT id FROM sources WHERE id = ${sourceId} FOR UPDATE`;
-    const linked = await tx<{ url: string }[]>`
-      SELECT url FROM articles WHERE source_id = ${sourceId} AND url = ANY(${mblogs.map(post => statusUrl(post.mid))}::text[])`;
-    const usedUrls = new Set(linked.map(row => row.url));
-    const available = mblogs.filter(post => !usedUrls.has(statusUrl(post.mid)));
-    // 原创短帖的正文可能是某条转发评论的开头：它只在自己的帖子（不带转发的卡片）里找。
-    const originals = available.filter(post => !post.retweeted);
-    const resolvedIds: string[] = [];
-    const publishedIds: string[] = [];
-    let skipped = 0;
-    for (const article of articles) {
-      if (signal.aborted) break;
-      const body = article.body_text ?? "";
-      const repost = article.raw?.weibo_repost;
-      const post = repost
-        ? matchRepost(repost, body.replace(/\s+/g, ""), available)
-        : matchMblog(truncate(stripTags(body) || stripTags(article.title), 60, "").replace(/\s+/g, ""), originals,
-          article.published_at ?? article.timeline_at);
-      if (post) {
-        const url = statusUrl(post.mid);
-        // 合成链接仍作入库身份。
-        const updated = await tx`UPDATE articles SET url = ${url} WHERE id = ${article.article_id}
-          AND source_id = ${sourceId} AND url LIKE ${PENDING_URL}`;
-        if (updated.count) {
-          // 发布过的条目，读者看到的地址随事务一起改；还没发布的只改条目地址，第一次发布留给分析。
-          if (await setPublicationUrl(tx, article.article_id, url)) publishedIds.push(article.article_id);
-          available.splice(available.indexOf(post), 1);
-          resolvedIds.push(article.article_id);
-          continue;
-        }
-      }
-      skipped += 1;
+// 先记住短暂可见的首屏匹配。释放源锁以后，每次只在一个条目的事务里拿发布席位和同步账本锁。
+// 归组中的旧判断会按 URL 和版本校验失效，由同一条串行队列接手，不在采集进程里调用模型。
+async function applyLink(articleId: string, signal: AbortSignal) {
+  return sql.begin(async tx => {
+    const [article] = await tx<{ source_id: string; revision: number }[]>`
+      SELECT source_id, revision FROM articles WHERE id = ${articleId} FOR UPDATE`;
+    const [link] = await tx<{ source_id: string; revision: number; mid: string }[]>`
+      DELETE FROM weibo_link_pending WHERE article_id = ${articleId} RETURNING source_id, revision, mid`;
+    if (!link || !article || link.revision !== article.revision || link.source_id !== article.source_id) return false;
+    const url = statusUrl(link.mid);
+    const updated = await tx`UPDATE articles SET url = ${url}, updated_at = now()
+      WHERE id = ${articleId} AND url LIKE ${PENDING_URL} AND NOT EXISTS (
+        SELECT 1 FROM articles WHERE url = ${url} OR identity_key = ${"url:" + url})`;
+    if (!updated.count) return false;
+    if ((await tx`SELECT 1 FROM publications WHERE article_id = ${articleId}`).length) {
+      // 沿用人工归属、已确认的历史导入和等待失败回执的状态。只有实际缺了卡面比对的候选需要补判。
+      const needed = await tx`UPDATE articles a SET ${groupingReset()}
+        WHERE a.id = ${articleId} AND (a.grouping_status = 'pending'
+          OR (a.grouping_status = 'complete' AND a.selection_adds_value IS NOT NULL))
+          AND NOT EXISTS (SELECT 1 FROM grouping_overrides WHERE article_id = a.id)
+          AND NOT EXISTS (SELECT 1 FROM fact_articles WHERE article_id = a.id AND manual)
+          AND EXISTS (
+            SELECT 1 FROM sources s
+            JOIN LATERAL (SELECT selected, relevance FROM analyses WHERE article_id = a.id
+              AND input_revision = a.revision ORDER BY id DESC LIMIT 1) an ON true
+            LEFT JOIN editorial_overrides o ON o.article_id = a.id
+            WHERE s.id = a.source_id AND s.participation_mode = 'editorial' AND coalesce(o.fields->>'relevance', an.relevance) = 'pass'
+              AND coalesce(o.visibility, 'public') = 'public'
+              AND coalesce(o.fields->'selected', to_jsonb(an.selected)) = 'true'::jsonb)`;
+      await republishTx(tx, articleId);
+      if (needed.count) await enqueue(QUEUES.group, { articleId }, { singletonKey: articleId }, tx);
     }
-    return { resolvedIds, publishedIds, skipped };
+    signal.throwIfAborted();
+    return true;
   });
+}
 
-  // The link transaction must release its source and article locks before publication takes seat and ledger locks.
+export async function resumeWeiboLinks(signal: AbortSignal, ids?: string[]) {
+  const pending = ids ?? (await sql`SELECT article_id FROM weibo_link_pending ORDER BY created_at, article_id`)
+    .map(row => String(row.article_id));
+  let resolved = 0;
   let failed = false;
-  for (const articleId of publishedIds) {
+  for (const id of pending) {
+    if (signal.aborted) break;
     try {
-      await publishArticle(articleId);
+      if (await applyLink(id, signal)) resolved++;
     } catch (error) {
-      console.error(`微博条目 ${articleId} 补链后重发布失败`, error);
+      if (signal.aborted) break;
+      console.error(`微博条目 ${id} 补链未提交，下轮恢复`, error);
       failed = true;
     }
   }
-  return { resolved: resolvedIds.length, skipped, failed };
+  return { resolved, failed };
+}
+
+export async function resolveAuthor(sourceId: string, articles: PendingArticle[], mblogs: Mblog[], signal: AbortSignal) {
+  const ids = await sql.begin(async tx => {
+    await tx`SELECT id FROM sources WHERE id = ${sourceId} FOR NO KEY UPDATE`;
+    const current = await tx<PendingArticle[]>`
+      SELECT id AS article_id, revision, source_id, title, body_text, raw, published_at, timeline_at
+      FROM articles WHERE source_id = ${sourceId} AND id = ANY(${articles.map(a => a.article_id)})
+        AND url LIKE ${PENDING_URL} ORDER BY id FOR UPDATE`;
+    const revisions = new Map(articles.map(a => [a.article_id, a.revision]));
+    const posts = mblogs.filter(post => mblogId(post.mid));
+    const urls = posts.map(post => statusUrl(post.mid));
+    const linked = await tx`SELECT url, identity_key FROM articles
+      WHERE url = ANY(${urls}::text[]) OR identity_key = ANY(${urls.map(url => "url:" + url)}::text[])`;
+    const used = new Set(linked.flatMap(row => [row.url, row.identity_key.replace(/^url:/, "")]));
+    const matches = new Map<string, PendingArticle | null>();
+    for (const article of current) {
+      if (signal.aborted) return [];
+      if (revisions.get(article.article_id) !== article.revision) continue;
+      const body = article.body_text ?? "";
+      const repost = article.raw?.weibo_repost;
+      // 对完整候选集合做双向唯一校验。已被占用的强匹配不能退而分给另一条弱匹配。
+      const post = repost
+        ? matchRepost(repost, body.replace(/\s+/g, ""), posts)
+        : matchMblog(stripTags(body) || stripTags(article.title), posts, article.published_at ?? article.timeline_at);
+      if (post && !used.has(statusUrl(post.mid))) matches.set(post.mid, matches.has(post.mid) ? null : article);
+    }
+    // 跨作者的重复卡片也按同一 mid 顺序认领。
+    for (const [mid, article] of [...matches].sort(([a], [b]) => a.localeCompare(b))) {
+      if (!article) continue;
+      await tx`INSERT INTO weibo_link_pending(article_id, revision, source_id, mid)
+        VALUES (${article.article_id}, ${article.revision}, ${sourceId}, ${mid}) ON CONFLICT DO NOTHING`;
+    }
+    const pending = await tx<{ article_id: string }[]>`SELECT article_id FROM weibo_link_pending
+      WHERE source_id = ${sourceId} AND article_id = ANY(${current.map(row => row.article_id)}::text[]) ORDER BY article_id`;
+    return pending.map(row => row.article_id);
+  });
+  const { resolved, failed } = await resumeWeiboLinks(signal, ids);
+  return { resolved, skipped: articles.length - ids.length, failed };
 }
 
 async function withLinkResolution<T>(run: () => Promise<T>): Promise<T> {
@@ -243,7 +292,7 @@ export async function resolveNewPosts(
     const signal = AbortSignal.any([AbortSignal.timeout(2 * 60_000), shutdownSignal.signal]);
     // 近两小时的待补条目都要，包括扫描刚入库、还没分析发布的。
     const articles = await sql<PendingArticle[]>`
-      SELECT id AS article_id, source_id, body_text, title, timeline_at, published_at, raw
+      SELECT id AS article_id, revision, source_id, body_text, title, timeline_at, published_at, raw
       FROM articles WHERE source_id = ${sourceId} AND url LIKE ${PENDING_URL}
         AND discovered_at >= now() - interval '2 hours'
       ORDER BY timeline_at DESC, id DESC LIMIT 30`;
@@ -268,10 +317,11 @@ export async function resolvePendingWeiboLinks(
 
 async function resolvePending(maxAuthors: number, attemptedAuthors: Set<string>) {
   const signal = AbortSignal.any([AbortSignal.timeout(20 * 60_000), shutdownSignal.signal]);
-  const result = { resolved: 0, authors: 0, skipped: 0, failed: 0 };
+  const recovered = await resumeWeiboLinks(signal);
+  const result = { resolved: recovered.resolved, authors: 0, skipped: 0, failed: Number(recovered.failed) };
   const pending = await sql<PendingArticle[]>`
     WITH pending AS (
-      SELECT p.article_id, s.id AS source_id, a.body_text, a.title, a.timeline_at, a.published_at, a.raw
+      SELECT p.article_id, a.revision, s.id AS source_id, a.body_text, a.title, a.timeline_at, a.published_at, a.raw
       FROM articles a JOIN publications p ON p.article_id = a.id JOIN sources s ON s.id = a.source_id
       WHERE a.url LIKE ${PENDING_URL} AND s.id ~ '^weibopage-[0-9]+$'
         AND NOT (s.id = ANY(${[...attemptedAuthors]}::text[]))
@@ -288,7 +338,7 @@ async function resolvePending(maxAuthors: number, attemptedAuthors: Set<string>)
     browser = await launchBrowser();
   } catch (error) {
     console.error("微博真链接解析器启动 Chromium 失败", error);
-    return { ...result, failed: 1 };
+    return { ...result, failed: result.failed + 1 };
   }
   let closing: Promise<void> | undefined;
   const closeBrowser = () => closing ??= browser.close().catch(error => console.error("关闭 Chromium 失败", error));

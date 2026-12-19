@@ -14,6 +14,9 @@ import { extractArticleBody } from '@aihot/backend/content/extract';
 import { buildScoreInput, loadAnalyzeInput } from '@aihot/backend/editorial/analyze';
 import { collectSource } from '@aihot/backend/sources/collect';
 import { groupArticle } from '@aihot/backend/events/group';
+import { overrideFields, setVisibility } from '@aihot/backend/admin/content';
+import { storyAnswer } from "@aihot/backend/publication/agent";
+import { loadStoryDetail, v1Story } from "@aihot/backend/publication/stories";
 import { publishArticle } from '@aihot/backend/publication/publish';
 import { selectedContent } from '@aihot/backend/notify/selected-content';
 import { dailyEdition } from '@aihot/backend/reports/edition';
@@ -136,4 +139,92 @@ test('a report arriving days after its story went quiet does not enter selection
   await highScore(fresh);
   await publishArticle(fresh);
   assert.equal((await sql`SELECT selected FROM publications WHERE article_id=${fresh}`)[0]!.selected,true);
+});
+
+test("story gap is inclusive at 96 hours and does not remove the evidence for its next development", async () => {
+  const start = Date.now() - 100 * 3600_000;
+  for (const delta of [-1, 0, 1]) {
+    const [story] = await sql`INSERT INTO stories(public_id,title,first_report_at) VALUES (${randomUUID()},'Gap test',${new Date(start)}) RETURNING id`;
+    const [fact] = await sql`INSERT INTO facts(public_id,story_id,title) VALUES (${randomUUID()},${story!.id},'Gap evidence') RETURNING id`;
+    async function add(label: string, publishedAt: Date | null, releasedAt?: Date) {
+      const id = (await upsertMaterial({ sourceId: SOURCE, url: `${base}/gap-${delta}-${label}`, title: label,
+        bodyText: body, via: "fetch", publishedAt })).articleId;
+      await highScore(id);
+      await sql`INSERT INTO fact_articles(fact_id,article_id,role) VALUES (${fact!.id},${id},'report')`;
+      await publishArticle(id, { releasedAt, historicalSelection: releasedAt ? true : undefined });
+      const [published] = await sql`SELECT visibility, selected FROM publications WHERE article_id=${id}`;
+      assert.equal(published!.visibility, "public");
+      return { id, selected: published!.selected };
+    }
+    const boundary = new Date(start + 96 * 3600_000 + delta);
+    const first = await add("first", new Date(start));
+    assert.equal(first.selected, true);
+    const late = await add("follow", boundary);
+    assert.equal(late.selected, delta < 0);
+    assert.ok((await loadStoryDetail(story!.id))?.timeline.some(r => r.id === late.id));
+    if (delta === 0) {
+      assert.equal((await publishArticle(late.id, { releasedAt: boundary }))?.selected, false);
+      // An editor cannot override the 96-hour gap. Only a visible predecessor can establish it.
+      await overrideFields(late.id, { fields: { selected: true }, version: 0, reason: "人工恢复精选" }, "tester");
+      const [gap] = await sql`SELECT selected, visibility FROM publications WHERE article_id=${late.id}`;
+      assert.deepEqual({ ...gap }, { selected: false, visibility: "public" });
+      await setVisibility(first.id, { visibility: "withdrawn", version: 0, reason: "撤下早报" }, "tester");
+      await publishArticle(late.id);
+      assert.equal((await sql`SELECT selected FROM publications WHERE article_id=${late.id}`)[0]!.selected, true, "no earlier public evidence remains");
+      await setVisibility(first.id, { visibility: "public", version: 1, reason: "早报恢复" }, "tester");
+      assert.ok((await loadStoryDetail(story!.id))?.timeline.some(r => r.id === first.id));
+      await publishArticle(late.id);
+      assert.equal((await sql`SELECT selected FROM publications WHERE article_id=${late.id}`)[0]!.selected, false);
+    }
+    assert.equal((await add("active", new Date(+boundary + 60_000))).selected, true);
+    const imported = await add("imported", boundary, boundary);
+    assert.equal(imported.selected, true);
+    assert.equal((await publishArticle(imported.id))?.selected, true, "rebuilding keeps an explicit import");
+    await overrideFields(imported.id, { fields: { title: "导入后的标题修订" }, version: 0, reason: "校正" }, "fixture");
+    assert.equal((await sql`SELECT selected FROM publications WHERE article_id=${imported.id}`)[0]!.selected, true);
+    const missing = await add("undated", null);
+    assert.ok((await loadStoryDetail(story!.id))?.timeline.find(r => r.id === missing.id)?.undated);
+    await sql`UPDATE publications SET discovered_at=${new Date(start-1000)} WHERE article_id=${missing.id}`;
+    const result = (await v1Story(story!.id))!.story;
+    assert.ok(result.firstReportUndated);
+    assert.ok(result.reports.find(r => r.id === missing.id)?.undated);
+    for (const via of ['http', 'mcp'] as const) {
+      const body = storyAnswer(result, 50, via);
+      assert.match(body, /最早收录/);
+      assert.match(body, /收录于 /);
+      assert.doesNotMatch(body, /首次报道/);
+    }
+  }
+});
+
+// Separate story and source fixture in this file's database. A hidden midweek report cannot
+// keep Friday's story active. Revisions apply to the candidate on publication, never retroactively.
+test("the gap uses the last visible, released report, even when it was not selected", async () => {
+  const start = Date.parse("2026-03-01T00:00:00Z");
+  const [story] = await sql`INSERT INTO stories(public_id,title,first_report_at) VALUES (${randomUUID()},'Visible history',${new Date(start)}) RETURNING id`;
+  const [fact] = await sql`INSERT INTO facts(public_id,story_id,title) VALUES (${randomUUID()},${story!.id},'Public evidence') RETURNING id`;
+  async function report(day: number) {
+    const id = (await upsertMaterial({ sourceId: SOURCE, url: `${base}/bridge-${day}`, title: `Bridge day ${day}`,
+      bodyText: body, via: "fetch", publishedAt: new Date(start + day * 86400_000) })).articleId;
+    await highScore(id);
+    await sql`INSERT INTO fact_articles(fact_id,article_id,role) VALUES (${fact!.id},${id},'report')`;
+    await publishArticle(id);
+    return id;
+  }
+  await report(0);
+  const middle = await report(3);
+  const latest = await report(5);
+  const selected = async () => (await sql`SELECT selected FROM publications WHERE article_id=${latest}`)[0]!.selected;
+  assert.equal(await selected(), true);
+  await setVisibility(middle, { visibility: "withdrawn", version: 0, reason: "撤下中间稿" }, "tester");
+  assert.equal(await selected(), true, "no bulk historical reassessment");
+  await publishArticle(latest);
+  assert.equal(await selected(), false);
+  await setVisibility(middle, { visibility: "public", version: 1, reason: "恢复中间稿" }, "tester");
+  await sql`UPDATE publications SET selected = true, visible_after = now() + interval '1 hour' WHERE article_id=${middle}`;
+  await publishArticle(latest);
+  assert.equal(await selected(), false, "a scheduled report is not yet evidence");
+  await sql`UPDATE publications SET selected = false, seat = false WHERE article_id=${middle}`;
+  await publishArticle(latest);
+  assert.equal(await selected(), true, "ordinary public reports count, including those outside selection");
 });

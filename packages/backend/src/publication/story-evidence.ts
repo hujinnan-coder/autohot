@@ -34,7 +34,7 @@ export function digestFactEvidence(report: Omit<DigestReport, "story_id" | "sele
     extractedEvidence: typeof fact.evidence === "string" ? fact.evidence : null };
 }
 
-export async function digestReports(db: Db, storyIds: number[], now = new Date()): Promise<DigestReport[]> {
+export async function digestReports(db: Db, storyIds: number[], now = new Date(), articleIds?: string[]): Promise<DigestReport[]> {
   if (!storyIds.length) return [];
   return db<DigestReport[]>`
     SELECT DISTINCT ON (f.story_id, p.article_id) f.story_id, p.article_id AS id, p.title, p.summary,
@@ -46,7 +46,8 @@ export async function digestReports(db: Db, storyIds: number[], now = new Date()
       CASE WHEN NOT p.suppress_original THEN an.output->'fact' END AS structured_fact
     FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
     JOIN sources s ON s.id = p.source_id LEFT JOIN analyses an ON an.id = p.analysis_id
-    WHERE f.story_id = ANY(${storyIds}::bigint[]) AND ${evidenceCondition()} AND ${listedCondition(now)}
+    WHERE f.story_id = ANY(${storyIds}::bigint[]) AND ${articleIds ? db`p.article_id = ANY(${articleIds}::text[])` : db`true`}
+      AND ${evidenceCondition()} AND ${listedCondition(now)}
     ORDER BY f.story_id, p.article_id, (fa.role = 'primary') DESC, f.id`;
 }
 

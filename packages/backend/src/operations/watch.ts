@@ -27,62 +27,63 @@ const API_DOWN: Finding = {
   action: "把这条发给 AI 排查重启",
 };
 
-/**
- * Alerts once when a heartbeat is older than half an hour, and once when it recovers. The stored state
- * stays put on send errors so the next check can retry. The lock prevents duplicate sends during a deploy.
- */
+type Observation = {
+  state: "starting" | "up" | "down";
+  since: string;
+  lastCheckAt: string;
+  recoveredAt?: string;
+};
+
+// Keep observations independent of the last owner notification. A night-time recovery ends the
+// incident immediately, even if both its recovery and the next alert must wait until morning.
 async function checkHeartbeat(down: Finding, watcher: "api" | "worker", now: number): Promise<void> {
-  const heartbeatKey = `heartbeat.${down.key}`;
   const watchdogKey = `watchdog.${down.key}`;
-  const [hb] = await sql<{ updated_at: Date }[]>`SELECT updated_at FROM settings WHERE key = ${heartbeatKey}`;
-  if (!hb) return;
-  if (nightQuiet(now)) {
-    // Wake the agent with the same occurrence ID without consuming the morning group alert.
-    if (now - hb.updated_at.getTime() > STALE_MS) {
-      await wakeAgent({ ...down, since: hb.updated_at }, now);
-      await flushAgentEvents();
-    }
-    return;
-  }
-  const wentDown = await sql.begin(async (tx) => {
+  const observedKey = `watchdog.observed.${down.key}`;
+  const result = await sql.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtext(${watchdogKey}))`;
-    const [hb] = await tx<{ updated_at: Date }[]>`SELECT updated_at FROM settings WHERE key = ${heartbeatKey}`;
-    if (!hb) return null;
-    const [prior] = await tx<{ value: { state: "up" | "down"; since: string; lastCheckAt?: string } }[]>`SELECT value FROM settings WHERE key = ${watchdogKey}`;
-    // A check that waited on the lock must not undo a newer round's verdict: a round whose moment passed
-    // while it waited is judged at the newer of the two. The last check's own stamp only counts while it
-    // is still recent enough to matter, so a night's gap (quiet checks write no state) does not skew this.
-    const lastCheck = prior ? Date.parse(prior.value.lastCheckAt ?? "") : NaN;
-    const at = Number.isFinite(lastCheck) && lastCheck > now - STALE_MS ? Math.max(now, lastCheck) : now;
-    const stale = at - hb.updated_at.getTime() > STALE_MS;
-    const state = stale ? "down" : "up";
-    if (prior?.value.state === state) {
-      // The verdict is unchanged, but this check must still be stamped: a delayed earlier round is judged
-      // at the newer moment only if the newer round recorded itself.
-      await tx`UPDATE settings SET value = value || ${tx.json({ lastCheckAt: new Date(at).toISOString() })} WHERE key = ${watchdogKey}`;
-      return stale ? { since: new Date(prior.value.since) } : null;
+    const [hb] = await tx<{ updated_at: Date }[]>`SELECT updated_at FROM settings WHERE key = ${`heartbeat.${down.key}`}`;
+    const records = await tx<{ key: string; value: Observation }[]>`
+      SELECT key, value FROM settings WHERE key IN (${watchdogKey}, ${observedKey})`;
+    const told = records.find(r => r.key === watchdogKey)?.value;
+    const prior = records.find(r => r.key === observedKey)?.value ?? told;
+    // A delayed check cannot undo a newer verdict. With no heartbeat at all, time from the
+    // first observation, even across restarts of the other process.
+    const at = Math.max(now, Date.parse(prior?.lastCheckAt ?? "") || 0);
+    const stamp = new Date(at).toISOString();
+    const last = hb?.updated_at ?? new Date(prior?.state === "up" ? prior.lastCheckAt : prior?.since ?? stamp);
+    const stale = at - last.getTime() > STALE_MS;
+    const state = stale ? "down" : hb ? "up" : "starting";
+    const since = prior?.state === state ? prior.since : state === "up" ? stamp : last.toISOString();
+    const recoveredAt = prior?.state === "down" && state === "up" ? stamp : prior?.recoveredAt;
+    const observed: Observation = { state, since, lastCheckAt: stamp, ...(recoveredAt ? { recoveredAt } : {}) };
+    const store = (key: string, value: Observation) => tx`
+      INSERT INTO settings (key, value, updated_by) VALUES (${key}, ${tx.json(value)}, ${watcher})
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
+    await store(observedKey, observed);
+    try {
+      const woken = stale && await wakeAgent({ ...down, since: new Date(since) }, at);
+      if (nightQuiet(at) || state === "starting") return;
+      if (told?.state === "down") {
+        if (stale && told.since === since) return;
+        const recovered = recoveredAt ?? stamp;
+        const msg = formatRecovery(down.title, new Date(told.since), Date.parse(recovered));
+        if (await sendAlert(msg.title, msg.lines) !== "sent") return;
+        await store(watchdogKey, { state: "up", since: recovered, lastCheckAt: stamp });
+      }
+      if (stale) {
+        const shown = woken
+          ? { ...down, action: "已自动通知 AI 排查重启；如果半小时还没收到“已恢复”再问 AI" }
+          : down;
+        const msg = formatAlert(shown, new Date(since), at);
+        if (await sendAlert(msg.title, msg.lines) !== "sent") return;
+      }
+      if (stale || !told) await store(watchdogKey, observed);
+    } catch (error) {
+      // Commit the observation and any already accepted recovery before reporting a send failure.
+      return { error };
     }
-    // A first check that finds the process running only records it. A transition is stored only after its
-    // message was accepted: a disabled channel must not consume the telling (the next check retries).
-    if (stale) {
-      const woken = await wakeAgent({ ...down, since: hb.updated_at }, now);
-      const shown = woken
-        ? { ...down, action: "已自动通知 AI 排查重启；如果半小时还没收到“已恢复”再问 AI" }
-        : down;
-      const msg = formatAlert(shown, hb.updated_at, at);
-      if (await sendAlert(msg.title, msg.lines) !== "sent") return null;
-    } else if (prior) {
-      const msg = formatRecovery(down.title, new Date(prior.value.since), at);
-      if (await sendAlert(msg.title, msg.lines) !== "sent") return null;
-    }
-    // "since" of a down state is the last heartbeat, so the recovery can say how long it lasted.
-    const since = stale ? hb.updated_at : new Date(at);
-    await tx`INSERT INTO settings (key, value, updated_by) VALUES (${watchdogKey}, ${tx.json({ state, since: since.toISOString(), lastCheckAt: new Date(at).toISOString() })}, ${watcher})
-             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
-    return stale ? { since: hb.updated_at } : null;
   });
-  // The hub deduplicates uncertain sends by their persisted occurrence ID.
-  if (wentDown) await wakeAgent({ ...down, since: wentDown.since }, now);
+  if (result) throw result.error;
   await flushAgentEvents();
 }
 

@@ -51,12 +51,13 @@ process.env.FEISHU_INTERNAL_CHAT_ID = "oc_test";
 // Feishu's message app, answered here: uploads and sends fail while the switches say so.
 const feishu = { uploadFails: false, uploadRefused: false, uploads: 0, uploaded: null as Buffer | null, sendFails: false, sent: [] as Array<{ title: string; content: unknown[][] }>, webhookFails: false, hooks: [] as string[] };
 const MODEL_URL = "https://model.test/v1";
-const model = { noise: false, fails: false, calls: 0 };
+const model = { payload: "", noise: false, fails: false, calls: 0 };
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
   if (url.startsWith(MODEL_URL)) {
     model.calls += 1;
+    model.payload = String(init?.body);
     if (model.fails) return new Response("down", { status: 500 });
     return Response.json({ choices: [{ message: { content: JSON.stringify({ noise: model.noise }) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
   }
@@ -84,6 +85,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   throw new Error(`unexpected request ${url}`);
 }) as typeof fetch;
 
+const uploadApp = await buildApp();
 after(async () => {
   globalThis.fetch = realFetch;
   await uploadApp.close();
@@ -157,7 +159,7 @@ test("a picture Feishu refuses is dropped at once, and the text still goes", asy
   assert.ok(!existsSync(file));
 });
 
-test("screenshots left behind are removed after a week, whether or not forwarding ran; without the chat they stay", async () => {
+test("old orphan screenshots expire even without a chat, referenced screenshots stay", async () => {
   const dir = path.join(config.dataDir, "feedback-screenshots");
   mkdirSync(dir, { recursive: true });
   const stale = path.join(dir, `stale-${T}.png`);
@@ -165,15 +167,17 @@ test("screenshots left behind are removed after a week, whether or not forwardin
   writeFileSync(stale, "x");
   writeFileSync(recent, "x");
   const nineDaysAgo = new Date(Date.now() - 9 * 86400_000);
+  const open = await submit();
+  utimesSync(open.file, nineDaysAgo, nineDaysAgo);
   utimesSync(stale, nineDaysAgo, nineDaysAgo);
   process.env.FEISHU_INTERNAL_ENABLED = "false";
-  assert.equal((await dailyRetention()).deletedScreenshots, 0);
-  assert.ok(existsSync(stale), "a screenshot nobody forwards is the only copy");
+  assert.ok((await dailyRetention()).deletedScreenshots >= 1);
+  assert.ok(existsSync(open.file));
   process.env.FEISHU_INTERNAL_ENABLED = "true";
-  const result = await dailyRetention();
-  assert.ok(result.deletedScreenshots >= 1);
+  await dailyRetention();
   assert.ok(!existsSync(stale));
   assert.ok(existsSync(recent), "a screenshot still waiting for forwarding stays");
+  assert.ok(existsSync(open.file), "open feedback keeps its referenced file even if the chat is now enabled");
 });
 
 test("content security policy reports are kept for the last thirty Beijing days: the daily cleanup removes an older day's file and leaves the rest", async () => {
@@ -260,8 +264,10 @@ test("a report the model reads as empty is marked spam and not pushed; a real on
     assert.equal((await record(handled)).status, "triaged");
 
     model.noise = false;
-    const real = await pending("搜索打不开");
+    const real = await pending("搜索打不开 test@example.invalid +86 138-0000-0000 https://example.invalid/?secret=test 测试用户@example.invalid 电话 139‐1234‐5678 ١٣٨٠٠٠٠٠٠٠٠ 139／8888／8888");
     await forwardPendingFeedback();
+    assert.match(model.payload, /搜索打不开/);
+    assert.doesNotMatch(model.payload, /test@example|138-0000|secret=test|测试用户@|139‐1234|١٣٨|8888/);
     assert.ok(sentFor(real));
     assert.equal((await record(real)).status, "new");
 
@@ -340,6 +346,71 @@ const ask = (content: string, ip: string) => {
   delete process.env.FEISHU_INTERNAL_ENABLED;
   return submitFeedback({ content: `${content} ${T}`, ip, userAgent: "Firefox" });
 };
+
+// This file owns its database, data directory and mock chat. Advance only the retention clock.
+test("closure starts two periods, reopening suspends both and old feedback is not enrolled", async () => {
+  const { id, file } = await submit();
+  const day = 86400_000;
+  const prior = await ask("旧反馈", "198.51.100.201");
+  await sql`UPDATE feedback SET created_at = '2000-01-01', email = 'legacy@example.org' WHERE id = ${prior.id}`;
+  await handle(prior.id, { status: "resolved" });
+  await sql`UPDATE feedback SET email = 'new@example.org', page_url = '/all' WHERE id = ${id}`;
+  const read = async () => (await sql`SELECT content, page_url, email, screenshot_key, closed_at, note FROM feedback WHERE id = ${id}`)[0]!;
+  const original = await read();
+  await handle(id, { status: "resolved" });
+  const first = (await read()).closed_at;
+  assert.ok(first);
+  await handle(id, { note: "已核实" });
+  assert.deepEqual((await read()).closed_at, first, "a note does not extend retention");
+  await handle(id, { status: "replied" });
+  assert.equal((await read()).closed_at, null);
+  await dailyRetention(new Date(+first + 181 * day));
+  assert.equal((await read()).email, original.email);
+  assert.ok(existsSync(file));
+  await handle(id, { status: "resolved" });
+  const closed = new Date("2030-05-01T00:00:00.000Z");
+  await sql`UPDATE feedback SET closed_at = ${closed} WHERE id = ${id}`;
+  const at = (days: number, delta = 0) => dailyRetention(new Date(+closed + days * day + delta));
+  await at(30, -1);
+  assert.equal((await read()).email, original.email);
+  assert.ok(existsSync(file));
+  await at(30);
+  const after = await read();
+  assert.equal(after.email, null);
+  assert.equal(after.screenshot_key, null);
+  assert.ok(!existsSync(file));
+  assert.equal(after.content, original.content);
+  await at(180, -1);
+  assert.equal((await read()).content, original.content);
+  await at(180);
+  const expired = await read();
+  assert.equal(expired.content, "（已到期清除）");
+  assert.equal(expired.page_url, null);
+  assert.equal(expired.note, "已核实");
+  assert.equal((await at(181)).expiredFeedbackBodies, 0);
+  assert.deepEqual(await read(), expired);
+  assert.equal((await listFeedback({ id: prior.id })).rows[0]!.email, "legacy@example.org");
+});
+
+test("an inaccessible local picture does not block the other expiries and is retried without touching Feishu", async t => {
+  const { id, file } = await submit();
+  rmSync(file);
+  mkdirSync(file);
+  t.after(() => rmSync(file, { recursive: true, force: true }));
+  const remote = await ask("截图已转发", "198.51.100.202");
+  await sql`UPDATE feedback SET screenshot_key = 'feishu:local-fixture' WHERE id = ${remote.id}`;
+  await handle(id, { status: "spam" });
+  await handle(remote.id, { status: "resolved" });
+  await sql`UPDATE feedback SET email = 'test@example.org' WHERE id IN (${id}, ${remote.id})`;
+  const deadline = new Date(Date.now() + 31 * 86400_000);
+  await assert.rejects(dailyRetention(deadline), new RegExp(`Feedback screenshots not removed for reports: ${id}$`));
+  assert.equal((await listFeedback({ id })).rows[0]!.email, null);
+  assert.equal((await state(remote.id)).screenshot_key, null);
+  assert.ok((await state(id)).screenshot_key?.startsWith("local:"));
+  rmSync(file, { recursive: true });
+  await dailyRetention(deadline);
+  assert.equal((await state(id)).screenshot_key, null);
+});
 
 test("handling records what each feedback is, and suggestions for the same idea add up by sender", async () => {
   const idea = `GitHub 热点项目榜 ${T}`;
@@ -434,6 +505,7 @@ test("normal corrections and security reports retain code, changed contacts, pag
 test("the page a report came from is kept only as a web address or a site path; the report itself is kept either way", async t => {
   disableFeedbackForwarding(t);
   const pages: Array<[string, string | null]> = [
+    ["/all?q=review17word#abc", "/all"], ["https://site.test/all?q=review17word", "https://site.test/all"],
     ["https://news.example/items/abc", "https://news.example/items/abc"], ["/leaderboard?from=feedback", "/leaderboard?from=feedback"],
     ["javascript:alert(document.domain)", null], [" JavaScript:alert(1)", null], ["data:text/html,<script>alert(1)</script>", null],
     ["//evil.example/x", null], ["mailto:someone@example.com", null], ["not a page", null],
@@ -628,7 +700,7 @@ test("the authenticated moderation API enforces the pause on multipart submissio
   }
 });
 
-const uploadApp = await buildApp();
+
 
 /** A real PNG of noise, about `bytes` long (noise does not compress). */
 const png = (bytes: number) => {
@@ -814,4 +886,67 @@ test("through the web server, feedback is limited by the address the web decided
   } finally {
     await published.close();
   }
+});
+
+test("erasing feedback while its upload is pending prevents both the send and the image writeback", async () => {
+  const { id } = await submit();
+  const original = globalThis.fetch;
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  globalThis.fetch = (async (input, init) => {
+    if (String(input instanceof Request ? input.url : input).endsWith("/im/v1/images")) {
+      entered.resolve();
+      await resume.promise;
+    }
+    return original(input, init);
+  }) as typeof fetch;
+  const attempt = forwardFeedbackToFeishu(id);
+  try {
+    await Promise.race([entered.promise, attempt.then(() => assert.fail("expected upload"))]);
+    await eraseFeedback(id, "清除", "test");
+    resume.resolve();
+    await attempt;
+    assert.equal(sentFor(id), undefined);
+    assert.deepEqual(await state(id), { forwarded: false, screenshot_key: null, forward_error: null });
+  } finally {
+    resume.resolve();
+    globalThis.fetch = original;
+  }
+});
+
+test("manual erasure retains a failed file for retry, cancels forwarding and removes old pending errors", async () => {
+  const { id, file } = await submit();
+  // A reader can type the same words as the erasure notice.
+  await sql`UPDATE feedback SET content='（已按要求删除）' WHERE id=${id}`;
+  await dailyRetention(new Date());
+  assert.ok(existsSync(file));
+  await handle(id, { status: "resolved" });
+  rmSync(file);
+  mkdirSync(file);
+  await assert.rejects(eraseFeedback(id, "清除", "test"), /截图/);
+  assert.match((await state(id)).screenshot_key!, /^local:/);
+  assert.equal((await state(id)).forward_error, null);
+  rmSync(file, { recursive: true });
+  writeFileSync(file, "fixture");
+  await eraseFeedback(id, "清除", "test");
+  assert.equal(existsSync(file), false);
+  await sql`UPDATE feedback SET forward_error='pending' WHERE id=${id}`;
+  await dailyRetention(new Date(Date.now() + 181 * 86400_000));
+  assert.equal((await state(id)).forward_error, null);
+});
+
+test("reopening cannot restore a screenshot whose expiry unlink still needs retrying", async () => {
+  const { id, file } = await submit();
+  await handle(id, { status: "resolved" });
+  const bytes = await readFile(file);
+  rmSync(file);
+  mkdirSync(file);
+  await assert.rejects(dailyRetention(new Date(Date.now() + 31 * 86400_000)), /screenshots not removed/);
+  rmSync(file, { recursive: true });
+  writeFileSync(file, bytes);
+  await handle(id, { status: "triaged" });
+  assert.equal(await readFeedbackScreenshot(id), null);
+  await dailyRetention();
+  assert.equal((await state(id)).screenshot_key, null);
+  assert.ok(!existsSync(file));
 });

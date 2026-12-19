@@ -6,7 +6,7 @@ import { SITE } from "@aihot/site";
 import { beijingWeekday } from "@aihot/contracts/time";
 import { brandMark, clamp, FALLBACK_FONTS, h, nameMark, renderPng, SITE_HOST, type Node } from "./og.ts";
 
-export const POSTER_TEMPLATE_VERSION = "poster-2026-12-15.2";
+export const POSTER_TEMPLATE_VERSION = "poster-2026-12-16.1";
 const WIDTH = 1080;
 const HEIGHT = 1920;
 
@@ -20,7 +20,7 @@ export type Poster = {
   headlines?: PosterHeadline[];
   date: string;
 } & (
-  | { source: string; score: number | null }
+  | { source: string; score: number | null; hint?: string }
   | { meta: string | null; hint: string }
   | { issueNumber: number; hint: string }
 );
@@ -75,7 +75,7 @@ async function dailyTree(p: Poster & { issueNumber: number; hint: string }, qr: 
       h("div", { display: "flex", flexDirection: "column", flex: 1 }, [
         h("div", { display: "flex", fontSize: 42, fontWeight: 700, color: INK }, "长按识别，阅读本期日报"),
         h("div", { display: "flex", marginTop: 10, fontSize: 32, color: "#47595e" }, p.hint),
-        h("div", { display: "flex", marginTop: 22, fontSize: 30, fontWeight: 700, color: ACCENT }, SITE_HOST),
+        h("div", { display: "flex", marginTop: 22, fontSize: 30, fontWeight: 700, color: ACCENT }, `${SITE_HOST} · 含 AI 生成内容`),
       ]),
       h("div", { display: "flex", padding: 32, backgroundColor: "#ffffff" }, [
         h("img", { width: 196, height: 196 }, undefined, { src: qr, width: 196, height: 196 }),
@@ -148,8 +148,8 @@ async function tree(p: Poster): Promise<Node> {
           h("img", { width: 208, height: 208 }, undefined, { src: qr, width: 208, height: 208 }),
           h("div", { display: "flex", flexDirection: "column", marginLeft: 44, flex: 1 }, [
             h("div", { display: "flex", fontSize: 40, fontWeight: 700, color: INK }, "长按识别二维码"),
-            h("div", { display: "flex", marginTop: 14, fontSize: 30, lineHeight: 1.5, color: "#66757a" }, article ? "阅读全文、中文译文与原文链接" : p.hint),
-            h("div", { display: "flex", marginTop: 22, fontSize: 28, color: ACCENT }, SITE_HOST),
+            h("div", { display: "flex", marginTop: 14, fontSize: 30, lineHeight: 1.5, color: "#66757a" }, p.hint ?? "查看报道来源"),
+            h("div", { display: "flex", marginTop: 22, fontSize: 28, color: ACCENT }, `${SITE_HOST} · 含 AI 生成内容`),
           ]),
         ],
       ),

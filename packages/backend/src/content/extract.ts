@@ -878,7 +878,7 @@ export async function extractFromUrl(url: string, subject: string, rules: PageRu
     if (text.length < MIN_BODY_CHARS) return null;
     return { html, text, images: [], via: "jina" };
   } catch (error) {
-    if (error instanceof BudgetExceededError || error instanceof UnavailablePageError) return null;
+    if (error instanceof UnavailablePageError) return null;
     throw error;
   }
 }
@@ -894,6 +894,15 @@ export function pageFetchable(url: string, sourceKind: string): boolean {
   }
 }
 
+// Same-revision completions do not run reviseMaterial. Advance the wait in the body write:
+// even if the worker stops here, the sweep must queue analysis, never another paid extraction.
+const finishExtraction = sql`
+  processing_queued_at = CASE WHEN processing_wait->>'step' = 'extract' THEN NULL ELSE processing_queued_at END,
+  processing_retry_at = CASE WHEN processing_wait->>'step' = 'extract' THEN NULL ELSE processing_retry_at END,
+  processing_attempts = CASE WHEN processing_wait->>'step' = 'extract' THEN 0 ELSE processing_attempts END,
+  processing_error = CASE WHEN processing_wait->>'step' = 'extract' THEN NULL ELSE processing_error END,
+  processing_wait = CASE WHEN processing_wait->>'step' = 'extract' THEN NULL ELSE processing_wait END`;
+
 /** Fetches and stores the body of one article. Unconfirmed bodies are recorded as such. */
 export async function extractArticleBody(articleId: string): Promise<"ok" | "unconfirmed" | "skipped"> {
   const [a] = await sql<{ id: string; url: string; body_status: string; revision: number; x_post: { tweetId?: string } | null; config: SourceRow["config"] }[]>`
@@ -901,7 +910,12 @@ export async function extractArticleBody(articleId: string): Promise<"ok" | "unc
     FROM articles a JOIN sources s ON s.id = a.source_id WHERE a.id = ${articleId}`;
   if (!a || a.body_status === "ok") return "skipped";
   if (a.x_post?.tweetId) return extractXArticle(a.id, a.x_post.tweetId, a.revision);
-  const got = await extractFromUrl(a.url, `article:${a.id}`, pageRules(a.config));
+  const got = await extractFromUrl(a.url, `article:${a.id}@${a.revision}`, pageRules(a.config)).catch(async (error) => {
+    // An old fallback can be refused after a newer revision has already arrived.
+    if (error instanceof BudgetExceededError && !(await sql`SELECT 1 FROM articles WHERE id = ${articleId} AND revision = ${a.revision} AND body_status <> 'ok'`).length)
+      return null;
+    throw error;
+  });
   if (!got) {
     return markUnconfirmed(articleId, a.revision);
   }
@@ -917,7 +931,7 @@ export async function extractArticleBody(articleId: string): Promise<"ok" | "unc
     const cover = got.cover ? sql.json(got.cover as never) : null;
     if (!time && hash === row.content_hash) {
       await updatePresentation(tx, articleId, { html: got.html, media: row.media.length ? row.media : got.images, cover: got.cover ?? undefined });
-      await tx`UPDATE articles SET body_status = 'ok', cover = coalesce(cover, ${cover}::jsonb), updated_at = now() WHERE id = ${articleId}`;
+      await tx`UPDATE articles SET body_status = 'ok', cover = coalesce(cover, ${cover}::jsonb), ${finishExtraction}, updated_at = now() WHERE id = ${articleId}`;
       return "ok";
     }
     await reviseMaterial(tx, articleId, {
@@ -930,7 +944,7 @@ export async function extractArticleBody(articleId: string): Promise<"ok" | "unc
 }
 
 async function markUnconfirmed(articleId: string, revision: number): Promise<"unconfirmed" | "skipped"> {
-  const rows = await sql`UPDATE articles SET body_status = 'unconfirmed', updated_at = now()
+  const rows = await sql`UPDATE articles SET body_status = 'unconfirmed', ${finishExtraction}, updated_at = now()
     WHERE id = ${articleId} AND revision = ${revision} AND body_status <> 'ok' RETURNING id`;
   return rows.length ? "unconfirmed" : "skipped";
 }
@@ -942,7 +956,7 @@ async function markUnconfirmed(articleId: string, revision: number): Promise<"un
  * the judging steps are told the article was not fetched.
  */
 async function extractXArticle(articleId: string, tweetId: string, revision: number): Promise<"ok" | "unconfirmed" | "skipped"> {
-  const found = await getArticle(tweetId, { purpose: "x_article", subject: `article:${articleId}` });
+  const found = await getArticle(tweetId, { purpose: "x_article", subject: `article:${articleId}@${revision}` });
   const got = found ? xArticleText(found, `https://x.com/i/status/${tweetId}`) : null;
   if (!got) {
     return markUnconfirmed(articleId, revision);
@@ -965,7 +979,7 @@ async function extractXArticle(articleId: string, tweetId: string, revision: num
       if (got.html) {
         await updatePresentation(tx, articleId, { xArticleHtml: got.html });
       }
-      await tx`UPDATE articles SET body_status = 'ok', x_article = ${tx.json(got as never)}, updated_at = now() WHERE id = ${articleId}`;
+      await tx`UPDATE articles SET body_status = 'ok', x_article = ${tx.json(got as never)}, ${finishExtraction}, updated_at = now() WHERE id = ${articleId}`;
       return "ok";
     }
     await reviseMaterial(tx, articleId, {

@@ -108,7 +108,7 @@ test("a missing target stays unconfirmed and its paid response is reused, not bo
   assert.equal(readerHits, hits + 1);
   const [article] = await sql`SELECT body_status,body_text,body_html,excerpt FROM articles WHERE id=${articleId}`;
   assert.deepEqual({ ...article }, { body_status: "unconfirmed", body_text: null, body_html: null, excerpt });
-  const [receipt] = await sql`SELECT status,attempts,usage FROM receipts WHERE subject=${`article:${articleId}`}`;
+  const [receipt] = await sql`SELECT status,attempts,usage FROM receipts WHERE subject=${`article:${articleId}@1`}`;
   assert.equal(receipt!.status, "received");
   assert.equal(receipt!.attempts, 1);
   assert.equal(receipt!.usage.tokens, 100);

@@ -54,6 +54,7 @@ export interface ChatJsonOptions<S extends z.ZodType> {
   /** One independently operated, evaluated backup. Only availability failures switch providers. */
   fallbackModel?: string;
   purpose: string;
+  workload?: ReceiptRequest["workload"];
   subject: string;
   promptVersion: string;
   system: string;
@@ -138,7 +139,7 @@ function requestFor<S extends z.ZodType>(opts: ChatJsonOptions<S>, spec: ModelSp
   const remoteImage = images.some((part) => !part.image_url.url.startsWith("data:"));
   const unboundedExtra = Object.keys(spec.extra ?? {}).some((key) => UNBOUNDED_EXTRA.has(key));
   const request: ReceiptRequest = {
-    service: spec.service, model: spec.model, purpose: opts.purpose, subject: opts.subject,
+    service: spec.service, model: spec.model, purpose: opts.purpose, subject: opts.subject, workload: opts.workload,
     identity: { model: spec.model, promptVersion: opts.promptVersion, system: sha256(opts.system), user: sha256(userText), temperature, maxTokens, extra: spec.extra ?? null },
     requestSummary: { promptVersion: opts.promptVersion, systemHash: sha256(opts.system), userHash: sha256(userText), userChars: userText.length, temperature, maxTokens },
     attemptTag: opts.attemptTag,

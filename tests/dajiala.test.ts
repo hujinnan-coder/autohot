@@ -87,6 +87,43 @@ test("a post dropped by ingestNoiseFilter is never stored and never spends a bod
   historyPosts = null;
 });
 
+for (const newest of [1, 2]) test(`a WeChat check finishes a stored post without buying a new one with the core reserve (newest ${newest})`, async () => {
+  const sourceId = `${MP_SOURCE}-reserve-${newest}`;
+  const posts = [1, 2].map(n => ({
+    url: `${MP_URL}-reserve-${newest}-${n}`, sn: `reserve-${T}-${newest}-${n}`, title: `行业要闻 ${n}`,
+    post_time: Math.floor(Date.now() / 1000) - (n === newest ? 1 : 2) * 600, digest: "摘要",
+  }));
+  let lists = 0;
+  const bodies: string[] = [];
+  const provider = await stub((_hit, req) => {
+    if (req.url.includes("post_history")) return { code: 0, data: posts.slice(0, ++lists) };
+    bodies.push(new URL(req.url, "http://localhost").searchParams.get("url")!);
+    if (bodies.length === 1) return new Reply(503, { error: "busy" });
+    return { code: 0, content: "<p>补齐正文</p>" };
+  });
+  const saved = process.env.DAJIALA_BASE_URL;
+  process.env.DAJIALA_BASE_URL = provider.url;
+  try {
+    await sql`INSERT INTO sources (id, name, kind, config, tier, participation_mode)
+              VALUES (${sourceId}, 'Test mp reserve', 'mp_account', ${sql.json({ ghid: sourceId })}, 'T1', 'editorial')`;
+    assert.equal((await checkMpAccount(sourceId, "manual")).status, "ok");
+    // The list costs ¥1 and brings the total to ¥78. Only the two yuan reserved for core work remain.
+    await sql`INSERT INTO service_prices (service, currency, per_request) VALUES ('dajiala','CNY',1)`;
+    await sql`INSERT INTO settings (key,value) VALUES ('cost.hardCap','{"monthlyCNY":80}'),
+      ('cost.hardCap.opening',jsonb_build_object('month',to_char(now() AT TIME ZONE 'Asia/Shanghai','YYYY-MM'),'cny',77))`;
+    assert.equal((await checkMpAccount(sourceId, "schedule")).status, "skipped");
+    assert.deepEqual(bodies, [posts[0]!.url, posts[0]!.url]);
+    const rows = await sql`SELECT url, body_status FROM articles WHERE source_id = ${sourceId}`;
+    assert.deepEqual(rows.map(row => [row.url, row.body_status]), [[posts[0]!.url, "ok"]]);
+  } finally {
+    process.env.DAJIALA_BASE_URL = saved;
+    await provider.close();
+    await sql`DELETE FROM settings WHERE key IN ('cost.hardCap','cost.hardCap.opening')`;
+    await sql`DELETE FROM receipts WHERE service = 'dajiala' AND subject = ${sourceId}`;
+    await sql`DELETE FROM service_prices WHERE service = 'dajiala' AND model = ''`;
+  }
+});
+
 /** A plain HTTP origin for redirect answers; `hits` records every request it receives. */
 async function origin(answer: (url: URL, res: http.ServerResponse) => void) {
   const hits: string[] = [];

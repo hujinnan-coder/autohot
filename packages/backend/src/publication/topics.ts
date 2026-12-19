@@ -17,6 +17,7 @@ import { cached, type Cached } from "../lib/cache.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { serverModules } from "../modules.ts";
 import { FEED_ITEM_COLUMNS, ITEM_FROM, toFeedItemSummary, type ItemRow } from "./items.ts";
+import { POLICY } from "@aihot/site";
 import { evidenceCondition, listedCondition, ownFactEvidenceCondition, seatedCondition, selectedCondition, storyReportCondition } from "./scope.ts";
 
 export interface Topic {
@@ -120,7 +121,7 @@ export function topicBrowseLinks() {
 function topicMatch(tags: ReturnType<typeof sql>, pattern: ReturnType<typeof sql>, model: ReturnType<typeof sql>) {
   // A social post's original title can contain the entire post, including unrelated models.
   return sql`p.tags && ${tags} AND (${pattern} IS NULL OR p.title ~* ${pattern} OR (NOT ${model} AND (
-    coalesce(p.original_title, '') ~* ${pattern}
+    (${POLICY.xPostIsFullText ? sql`p.channel <> 'x' AND` : sql``} coalesce(p.original_title, '') ~* ${pattern})
     OR (SELECT count(*) FROM unnest(p.tags) AS e(tag) WHERE e.tag LIKE 'entity:%') = 1)))`;
 }
 
@@ -128,10 +129,14 @@ function topicMatch(tags: ReturnType<typeof sql>, pattern: ReturnType<typeof sql
  * The topics report `p` belongs to, in topic order: its tags meet the topic's and, for a company, the
  * title names it or it is the report's only subject company.
  */
-export function topicMembership(topics: Topic[] = TOPICS) {
+function topicRows(topics: Topic[]) {
   const rows = topics.map((t) => ({ slug: t.slug, tags: t.tags, pattern: t.pattern, model: !!t.modelOf, position: position(t.slug) }));
+  return sql`jsonb_to_recordset(${sql.json(rows)}::jsonb) AS t(slug text, tags text[], pattern text, model boolean, position int)`;
+}
+
+export function topicMembership(topics: Topic[] = TOPICS) {
   return sql`ARRAY(
-    SELECT t.slug FROM jsonb_to_recordset(${sql.json(rows)}::jsonb) AS t(slug text, tags text[], pattern text, model boolean, position int)
+    SELECT t.slug FROM ${topicRows(topics)}
     WHERE ${topicMatch(sql`t.tags`, sql`t.pattern`, sql`t.model`)}
     ORDER BY t.position)`;
 }
@@ -212,7 +217,7 @@ async function readSeats(now: Date, ids?: string[], topics: Topic[] = TOPICS): P
   const rows = await sql<SeatRow[]>`
     WITH seats AS (
       SELECT p.article_id AS id, p.revision, p.timeline_at AS at, p.visible_after AS released, p.title, p.score, (s.tier = 'T1') AS first_party,
-        p.category, p.original_title, p.published_at, p.tags, p.fact_id,
+        p.category, ${POLICY.xPostIsFullText ? sql`CASE WHEN p.channel <> 'x' THEN p.original_title END` : sql`p.original_title`} AS original_title, p.published_at, p.tags, p.fact_id,
         f.subject AS fact_subject, f.action AS fact_action, f.occurred_at AS fact_occurred_at, a.output->>'scope' AS scope,
         st.public_id::text AS story, ${topicMembership(topics)} AS topics
       FROM publications p JOIN sources s ON s.id = p.source_id
@@ -425,14 +430,20 @@ const STORY_TOPICS = 6;
 
 /** The topics of a story's reports, most reports first. */
 export async function topicsOfStory(storyId: number, now = new Date()): Promise<TopicLink[]> {
-  const rows = await sql<{ topics: string[] }[]>`
-    SELECT DISTINCT ON (p.article_id) ${topicMembership()} AS topics
-    FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
-    JOIN sources s ON s.id = p.source_id
-    WHERE f.story_id = ${storyId} AND ${evidenceCondition()} AND ${storyReportCondition(now)}
-    ORDER BY p.article_id`;
-  const reports = new Map<string, number>();
-  for (const r of rows) for (const slug of r.topics) reports.set(slug, (reports.get(slug) ?? 0) + 1);
-  const slugs = [...reports].sort(([a, x], [b, y]) => y - x || position(a) - position(b)).map(([slug]) => slug);
-  return topicLinks(slugs.slice(0, STORY_TOPICS));
+  // Expand the directory once and return just the six counts' winners. A report linked to
+  // several facts still contributes at most once to a topic.
+  const rows = await sql<{ slug: string }[]>`
+    WITH reports AS MATERIALIZED (
+      SELECT DISTINCT ON (p.article_id) p.article_id, p.tags, p.title, p.channel, p.original_title
+      FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
+      JOIN sources s ON s.id = p.source_id
+      WHERE f.story_id = ${storyId} AND ${evidenceCondition()} AND ${storyReportCondition(now)}
+      ORDER BY p.article_id
+    ), directory AS (
+      SELECT t.*, unnest(t.tags) AS tag FROM ${topicRows(TOPICS)}
+    )
+    SELECT t.slug FROM reports p CROSS JOIN LATERAL unnest(p.tags) AS e(tag)
+    JOIN directory t ON t.tag = e.tag WHERE ${topicMatch(sql`t.tags`, sql`t.pattern`, sql`t.model`)}
+    GROUP BY t.slug, t.position ORDER BY count(DISTINCT p.article_id) DESC, t.position LIMIT ${STORY_TOPICS}`;
+  return topicLinks(rows.map(r => r.slug));
 }

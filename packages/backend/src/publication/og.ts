@@ -62,14 +62,19 @@ export async function loadLandingSamples(now = new Date()): Promise<ReaderPrevie
 export async function loadItemShare(id: string) {
   const [row] = await sql<{
     id: string; title: string; summary: string | null; category: CategoryKey | null; selected: boolean;
-    score: number | null; reason: string | null; timeline_at: Date; source_name: string; source_mode: string; visibility: string;
+    has_body: boolean; score: number | null; reason: string | null; timeline_at: Date; source_name: string; source_mode: string; visibility: string;
   }[]>`SELECT p.article_id AS id, p.title, p.summary, p.category, p.selected, p.score, p.timeline_at,
       CASE WHEN ${seatedCondition(new Date())} THEN p.reason END AS reason,
-      s.name AS source_name, s.participation_mode AS source_mode, p.visibility
+      s.name AS source_name, s.participation_mode AS source_mode, p.visibility,
+      (p.body_mode = 'full' AND s.site_fulltext AND p.channel <> 'x' AND EXISTS (
+        SELECT 1 FROM articles a WHERE a.id = p.article_id AND a.body_html IS NOT NULL AND a.body_html <> ''
+      )) AS has_body
     FROM publications p JOIN sources s ON s.id = p.source_id WHERE p.article_id = ${id}`;
   if (!row || !hasItemPage({ visibility: row.visibility, sourceMode: row.source_mode })) return null;
   const summaryOnly = row.visibility === 'summary-only';
-  return { id: row.id, title: row.title, summary: row.summary, reason: row.reason, category: summaryOnly ? null : row.category, selected: !summaryOnly && row.selected,
+  // A translation may be partial, stale or absent. Only promise what this public page can show.
+  const hint = !summaryOnly && row.has_body ? "查看正文与原文链接" : row.summary ? "查看摘要与原文链接" : "查看报道来源";
+  return { id: row.id, hint, title: row.title, summary: row.summary, reason: row.reason, category: summaryOnly ? null : row.category, selected: !summaryOnly && row.selected,
     score: summaryOnly || row.score === null ? null : Math.round(Number(row.score)), timelineAt: row.timeline_at.toISOString(),
     source: { name: publicSourceName(row.source_name) } };
 }
@@ -82,7 +87,7 @@ export async function loadItemOgCard(id: string): Promise<OgCard | null> {
     kicker: item.category ? CATEGORY_LABELS[item.category] : withSubject('动态'),
     title: item.title,
     subtitle: item.summary,
-    meta: `${item.source.name} · ${beijingDate(item.timelineAt)}`,
+    meta: `含 AI 生成内容 · ${item.source.name} · ${beijingDate(item.timelineAt)}`,
     badge: item.selected && item.score !== null && ITEM_COPY.showScore ? { value: String(Math.round(item.score)), label: '精选评分' } : null,
   };
 }

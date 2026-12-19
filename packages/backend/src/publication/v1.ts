@@ -1,9 +1,10 @@
 // v1 items and the selected sync (snapshot + changes), read from the same public read layer.
 import type { PublicApiCategoryKey } from "@aihot/contracts/taxonomy";
+import { POLICY } from "@aihot/site";
 import { sql, type Db } from "../db.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
 import { newShortId } from "../lib/ids.ts";
-import { publicCategoryCondition, API_ITEM_COLUMNS, API_ITEM_FROM, type ApiItemRow } from "./items.ts";
+import { publicCategoryCondition, API_ITEM_COLUMNS, API_ITEM_FROM, publicOriginalTitle, type ApiItemRow } from "./items.ts";
 import { browsedCondition, listedCondition, seatedCondition } from "./scope.ts";
 import { publicMatchCondition, searchTerms, withSearchCapacity } from "./pool.ts";
 import { sharedSearch } from "../lib/cache.ts";
@@ -28,7 +29,7 @@ export interface V1ItemsResult {
 
 export function rowToV1(row: ApiItemRow): V1ItemPayload {
   return v1Payload({
-    articleId: row.id, title: row.title, originalTitle: row.original_title, summary: row.summary, sourceName: row.source_name,
+    articleId: row.id, title: row.title, originalTitle: publicOriginalTitle(row), summary: row.summary, sourceName: row.source_name,
     url: row.url, publishedAt: row.published_at, discoveredAt: row.discovered_at, category: row.category,
     score: row.score === null ? null : Number(row.score), selected: row.selected, reason: row.reason,
   });
@@ -122,6 +123,9 @@ function minimalOf(item: V1ItemPayload) {
 // Drop unused wide fields before crossing the database connection; minimalOf remains the output
 // whitelist, preserving its omission of absent keys and all existing null values.
 function ledgerPayload(minimal: boolean, payload = sql`payload`) {
+  // A pre-policy snapshot can still carry the first line of an X post.
+  if (!minimal && POLICY.xPostIsFullText) return sql`CASE WHEN p.channel = 'x'
+    THEN jsonb_set((${payload}), '{originalTitle}', 'null'::jsonb) ELSE ${payload} END`;
   return minimal ? sql`(${payload} - ARRAY['originalTitle', 'summary', 'reason', 'attribution']::text[]) #- '{links,original}'` : payload;
 }
 

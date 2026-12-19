@@ -20,6 +20,7 @@ export interface LabelingItem {
   /** Only once labeled. */
   score: number | null;
   threshold: number | null;
+  selected: boolean | null;
   mark: { decision: Decision; value: Value | null; note: string | null; labeledAt: string } | null;
 }
 

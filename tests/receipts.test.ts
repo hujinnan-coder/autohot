@@ -15,8 +15,9 @@ import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { chatJson } from "@aihot/backend/providers/llm";
 import { embeddingsAvailable } from "@aihot/backend/providers/embeddings";
-import { assertAccepted, costCapMonthSpend, failureKind, FREE, HARD_CAP_REFUSED_KEY, ProviderRejectedError, BudgetExceededError, logicalKeyFor, markStalePendingReceipts, ModelOutputError, paidRequest, PER_REQUEST, pruneReceiptBodies, providerStopKey, readCostHardCap, ReceiptUnknownError, releaseUnknownReceipt, type CostCapRefusal } from "@aihot/backend/providers/receipts";
+import { asAuxiliary, assertAccepted, costCapMonthSpend, failureKind, FREE, HARD_CAP_REFUSED_KEY, ProviderRejectedError, BudgetExceededError, logicalKeyFor, markStalePendingReceipts, ModelOutputError, paidRequest, PER_REQUEST, pruneReceiptBodies, providerStopKey, readCostHardCap, ReceiptUnknownError, releaseUnknownReceipt, type CostCapRefusal } from "@aihot/backend/providers/receipts";
 import { autoReleaseUnknownReceipts } from "@aihot/backend/operations/recover";
+import { spendLimits } from "@aihot/site/models";
 import { assessPace } from "@aihot/backend/operations/spend-pace";
 import { updateCostHardCap } from "@aihot/backend/admin/costs";
 import { Conflict } from "@aihot/backend/audit";
@@ -627,12 +628,39 @@ test("pace uses whole Beijing days, keeps headroom for core work and returns to 
   assert.equal(assessPace(period.start, 1000, { ...period, settledCNY: 0, reservedCNY: 0 }, [], false).tight, false);
 });
 
+test("at least 2.5% is left for core work without relaxing the earlier fixed ceilings", () => {
+  assert.deepEqual(spendLimits(1500), { auxiliary: 1462.5, collection: 1462.5, coreReserve: 37.5 });
+  assert.deepEqual(spendLimits(1800), { auxiliary: 1755, collection: 1755, coreReserve: 45 });
+  assert.deepEqual(spendLimits(1950), { auxiliary: 1900, collection: 1901.25, coreReserve: 48.75 });
+  assert.deepEqual(spendLimits(2000), { auxiliary: 1900, collection: 1950, coreReserve: 50 });
+  assert.deepEqual(spendLimits(3000), { auxiliary: 1900, collection: 1950, coreReserve: 1050 });
+  assert.equal(spendLimits(0.01).collection, 0.00975);
+  assert.equal(spendLimits(0.000001).collection, 0);
+  assert.equal(spendLimits(0.000041).collection, 0.000039);
+});
+
+test("the reserve alone does not trigger conservation at month start and reservations do count towards both lines", () => {
+  const start = beijingAt("2026-11-01", "00:00"), end = beijingAt("2026-12-01", "00:00");
+  const pace = (cap: number, settledCNY = 0, reservedCNY = 0) =>
+    assessPace(start, cap, { start, end, settledCNY, reservedCNY }, [], false);
+  assert.equal(pace(1500).target, 1500);
+  assert.equal(pace(1500, 1462, 0.499999).emergency, false);
+  assert.equal(pace(1500, 1462, 0.5).emergency, true);
+  assert.equal(pace(1800).conserve, false);
+  assert.equal(pace(1800).dailyCNY, 58.5);
+  assert.equal(pace(1800).target, 1800);
+  assert.equal(pace(1800, 1754, 1).emergency, true);
+  assert.equal(pace(1950, 1899, 1).coreOnly, true);
+  assert.equal(pace(1950, 1899, 1).emergency, false);
+  assert.equal(pace(1950, 1900, 1.25).emergency, true);
+});
+
 test("a confirmed adjustment credits earlier settlements once, never the opening or a reserved call", async () => {
   const service = `cap-reconcile-${tag()}`;
   await clearCapSpend();
   await setCap({ monthlyCNY: 10 });
   await price({ service, perRequest: 6 });
-  const req = (k: number) => ({ service, purpose: "invariant_test", identity: { k }, costBound: PER_REQUEST });
+  const req = (k: number) => ({ service, purpose: "score_article", identity: { k }, costBound: PER_REQUEST });
   const send = async () => ({ response: { ok: true } });
   try {
     await paidRequest(req(1), send);
@@ -650,6 +678,40 @@ test("a confirmed adjustment credits earlier settlements once, never the opening
     assert.deepEqual(await spend(), [12, 0], "later charges cannot satisfy an earlier reconciliation");
   } finally {
     await sql`DELETE FROM settings WHERE key = 'cost.hardCap.reconciliation'`;
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(service);
+  }
+});
+
+for (const [monthlyCNY, collection, core] of [[1500, 1462.5, 37.5], [1800, 1755, 45], [1950, 1901.25, 48.75], [1.000001, 0.975, 0.025001]] as const)
+test(`paid collection cannot use the final core allowance of the ¥${monthlyCNY} cap`, async () => {
+  const service = `cap-low-${tag()}`;
+  await clearCapSpend();
+  await setCap({ monthlyCNY });
+  await price({ service, perRequest: collection });
+  const request = (purpose: string) => ({ service, purpose, identity: { purpose }, costBound: PER_REQUEST });
+  try {
+    await paidRequest(request("source_listing"), async () => {
+      assert.deepEqual(await spend(), [0, collection]);
+      await price({ service, perRequest: 0.000001 });
+      for (const purpose of ["source_fetch", "mp_history", "body_fallback", "eval_story_digest", "eval_relation_pair", "story_digest", "translate_body", "product_node", "unclassified"]) {
+        await assert.rejects(paidRequest(request(purpose), async () => assert.fail("using core reserve")), refusedByCap("priority"));
+      }
+      for (const purpose of ["score_article", "group_article", "prefilter_article"]) {
+        await assert.rejects(asAuxiliary(async () => {
+          await Promise.resolve();
+          return paidRequest(request(purpose), async () => assert.fail("queued backfill spent reserve"));
+        }), refusedByCap("priority"));
+        await assert.rejects(paidRequest({ ...request(purpose), workload: "auxiliary" }, async () => assert.fail("evaluation spent reserve")), refusedByCap("priority"));
+      }
+      return { response: {} };
+    });
+    await price({ service, perRequest: core });
+    await paidRequest(request("score_article"), async () => ({ response: {} }));
+    await assert.rejects(paidRequest(request("report_daily"), async () => assert.fail("over budget")), refusedByCap("month"));
+    assert.deepEqual(await spend(), [monthlyCNY, 0]);
+  } finally {
     await setCap(null);
     await clearCapSpend();
     await dropPrices(service);
@@ -714,7 +776,7 @@ test("services running at the same time share one monthly allowance: the last of
     // The first is held in flight (its reservation committed) until the second has been answered.
     const entered = gate<void>(), release = gate<void>();
     const sent: string[] = [];
-    const first = paidRequest({ service: a, purpose: "invariant_test", identity: { t: T, k: 1 }, costBound: { inputTokens: 600_000, maxOutputTokens: 0 } }, async () => {
+    const first = paidRequest({ service: a, purpose: "score_article", identity: { t: T, k: 1 }, costBound: { inputTokens: 600_000, maxOutputTokens: 0 } }, async () => {
       sent.push(a);
       entered.open();
       await release.promise;
@@ -722,7 +784,7 @@ test("services running at the same time share one monthly allowance: the last of
     });
     await entered.promise;
     // Each would reserve ¥0.60 of the ¥1.00: while the first holds its ¥0.60, the second is refused before it is sent.
-    await assert.rejects(paidRequest({ service: b, purpose: "invariant_test", identity: { t: T, k: 2 }, costBound: { inputTokens: 600_000, maxOutputTokens: 0 } }, async () => {
+    await assert.rejects(paidRequest({ service: b, purpose: "score_article", identity: { t: T, k: 2 }, costBound: { inputTokens: 600_000, maxOutputTokens: 0 } }, async () => {
       sent.push(b);
       return { response: { ok: true }, usage: { prompt_tokens: 100_000, completion_tokens: 0 } };
     }), refusedByCap("month"));
@@ -732,7 +794,7 @@ test("services running at the same time share one monthly allowance: the last of
     assert.equal((await first).reused, false);
     // The first settled at its usage, so ¥0.90 of the allowance is back. An answer that reports no
     // usage is not guessed below its bound: it settles at what it reserved.
-    const next = { service: a, purpose: "invariant_test", identity: { t: T, k: "next" }, costBound: { inputTokens: 900_000, maxOutputTokens: 0 } };
+    const next = { service: a, purpose: "score_article", identity: { t: T, k: "next" }, costBound: { inputTokens: 900_000, maxOutputTokens: 0 } };
     assert.equal((await paidRequest(next, async () => ({ response: { ok: true } }))).reused, false);
     assert.deepEqual(await attemptsOf(logicalKeyFor(next)), [{ reserved_cny: 0.9, settled_cny: 0.9, status: "received" }]);
     assert.deepEqual(await spend(), [1, 0]);
@@ -750,7 +812,7 @@ test("a request the cap refuses is never sent; one the provider turns away gives
   await setCap({ monthlyCNY: 1 });
   await sql`DELETE FROM settings WHERE key = ${HARD_CAP_REFUSED_KEY}`;
   try {
-    const request = (k: string, tokens: number) => ({ service: s, purpose: "invariant_test", identity: { t: T, k }, costBound: { inputTokens: tokens, maxOutputTokens: 0 } });
+    const request = (k: string, tokens: number) => ({ service: s, purpose: "score_article", identity: { t: T, k }, costBound: { inputTokens: tokens, maxOutputTokens: 0 } });
     await paidRequest(request("spent", 900_000), async () => ({ response: {}, usage: { prompt_tokens: 900_000 } }));
     let sends = 0;
     await assert.rejects(paidRequest(request("too-big", 200_000), async () => { sends += 1; return { response: {} }; }), refusedByCap("month"));
@@ -1117,7 +1179,7 @@ test("a request that fits the allowance exactly is admitted, and a reservation i
   await setCap({ monthlyCNY: 0.3 });
   await clearCapSpend();
   try {
-    const request = (k: string, tokens: number) => ({ service: s, purpose: "invariant_test", identity: { t: T, k }, costBound: { inputTokens: tokens, maxOutputTokens: 0 } });
+    const request = (k: string, tokens: number) => ({ service: s, purpose: "score_article", identity: { t: T, k }, costBound: { inputTokens: tokens, maxOutputTokens: 0 } });
     await paidRequest(request("tenth", 100_000), async () => ({ response: {}, usage: { prompt_tokens: 100_000 } }));
     // ¥0.10 settled, then exactly the remaining ¥0.20: 0.1 + 0.2 is not above 0.3.
     await paidRequest(request("fifth", 200_000), async () => ({ response: {}, usage: { prompt_tokens: 0 } }));
@@ -1133,7 +1195,7 @@ test("a request that fits the allowance exactly is admitted, and a reservation i
   await price({ service: s, input: 0.4 });
   await setCap({ monthlyCNY: 1 });
   try {
-    const tiny = { service: s, purpose: "invariant_test", identity: { t: T, k: "tiny" }, costBound: { inputTokens: 1, maxOutputTokens: 0 } };
+    const tiny = { service: s, purpose: "score_article", identity: { t: T, k: "tiny" }, costBound: { inputTokens: 1, maxOutputTokens: 0 } };
     await paidRequest(tiny, async () => ({ response: {}, usage: { prompt_tokens: 1, completion_tokens: 0 } }));
     // A cost below the column's precision is not stored as nothing: it takes the millionth it rounds up to.
     assert.deepEqual(await attemptsOf(logicalKeyFor(tiny)), [{ reserved_cny: 0.000001, settled_cny: 0.000001, status: "received" }]);
@@ -1153,12 +1215,12 @@ test("what nothing is charged for never stands in the month's comparison, and a 
   try {
     // A million tokens at $10,000.10 a million, at 7.9: ¥79,000.79 to the cent. In a double the product
     // is a hair above, which would refuse a request that fits the allowance exactly.
-    const exact = { service: s, purpose: "invariant_test", identity: { t: T, k: "exact" }, costBound: { inputTokens: 1_000_000, maxOutputTokens: 0 } };
+    const exact = { service: s, purpose: "score_article", identity: { t: T, k: "exact" }, costBound: { inputTokens: 1_000_000, maxOutputTokens: 0 } };
     await paidRequest(exact, async () => ({ response: {}, usage: { prompt_tokens: 1_000_000, completion_tokens: 0 } }));
     assert.deepEqual(await attemptsOf(logicalKeyFor(exact)), [{ reserved_cny: 79_000.79, settled_cny: 79_000.79, status: "received" }]);
     // The allowance is now used to the last millionth, and a free call still goes through.
-    await assert.rejects(paidRequest({ service: s, purpose: "invariant_test", identity: { t: T, k: "more" }, costBound: { inputTokens: 1, maxOutputTokens: 0 } }, async () => ({ response: {} })), refusedByCap("month"));
-    await paidRequest({ service: `cap-free-exact-${T}`, purpose: "invariant_test", identity: { t: T }, costBound: FREE }, async () => ({ response: {} }));
+    await assert.rejects(paidRequest({ service: s, purpose: "score_article", identity: { t: T, k: "more" }, costBound: { inputTokens: 1, maxOutputTokens: 0 } }, async () => ({ response: {} })), refusedByCap("month"));
+    await paidRequest({ service: `cap-free-exact-${T}`, purpose: "score_article", identity: { t: T }, costBound: FREE }, async () => ({ response: {} }));
   } finally {
     await setCap(null);
     await clearCapSpend();
@@ -1202,6 +1264,51 @@ test("a reservation made under the cap is settled by its answer after the cap is
     await setCap(null);
     await clearCapSpend();
     await dropPrices(s);
+  }
+});
+
+test("enabling the cap waits for an uncommitted admission before admitting a second service", async () => {
+  const a = `cap-start-${tag()}`, b = `cap-new-${tag()}`;
+  await clearCapSpend();
+  await setCap(null);
+  await price({ service: a, perRequest: 83.5 });
+  await price({ service: b, perRequest: 1450 });
+  const checking = gate(), commit = gate(), sent = gate(), finish = gate();
+  const pending = paidRequest({ service: a, purpose: "score_article", identity: a, costBound: PER_REQUEST }, async () => {
+    sent.open();
+    await finish.promise;
+    return { response: {} };
+  }, async () => {
+    checking.open();
+    await commit.promise;
+  });
+  await checking.promise;
+  let saved = false;
+  const activation = updateCostHardCap({ monthlyCNY: 1500 }, "test").then(() => { saved = true; });
+  try {
+    const deadline = Date.now() + 5000;
+    while (!saved) {
+      const blocked = await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+        AND state = 'active' AND wait_event_type = 'Lock'`;
+      if (blocked.length || saved) break;
+      assert.ok(Date.now() < deadline, "waiting for the budget change to reach the database");
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    commit.open();
+    await Promise.all([activation, sent.promise]);
+    assert.deepEqual(await spend(), [0, 83.5]);
+    await assert.rejects(paidRequest({ service: b, purpose: "source_listing", identity: b, costBound: PER_REQUEST },
+      async () => assert.fail("overlapping admission escaped the new cap")), refusedByCap("month"));
+    finish.open();
+    await pending;
+    assert.deepEqual(await spend(), [83.5, 0]);
+  } finally {
+    commit.open();
+    finish.open();
+    await Promise.allSettled([pending, activation]);
+    await updateCostHardCap({ monthlyCNY: null }, "test");
+    await clearCapSpend();
+    await dropPrices(a, b);
   }
 });
 
@@ -1265,4 +1372,35 @@ test("the bound of a request is saved with its receipt", async () => {
   const [row] = await sql<{ bound: unknown }[]>`SELECT request->'costBound' AS bound FROM receipts WHERE id = ${receiptId}`;
   assert.deepEqual(row!.bound, { inputTokens: 12, maxOutputTokens: 3456 });
   await sql`DELETE FROM receipts WHERE id = ${receiptId}`;
+});
+
+test("the last microyuan at each 1500 CNY boundary is usable exactly once", async () => {
+  const service = `cap-micro-${tag()}`;
+  let calls = 0;
+  const run = async (purpose: string, amount: number, key: number) => {
+    await price({ service, perRequest: amount });
+    return paidRequest({ service, purpose, identity: { key }, costBound: PER_REQUEST }, async () => {
+      calls++;
+      return { response: {} };
+    });
+  };
+  await clearCapSpend();
+  await setCap({ monthlyCNY: 1500 });
+  try {
+    await run("source_listing", 1462.499999, 1);
+    await assert.rejects(run("source_listing", 0.000002, 2), refusedByCap("priority"));
+    await run("source_listing", 0.000001, 3);
+    assert.deepEqual(await spend(), [1462.5, 0]);
+    await assert.rejects(run("eval_story_digest", 0.000001, 4), refusedByCap("priority"));
+    await run("group_article", 37.499999, 5);
+    await assert.rejects(run("score_article", 0.000002, 6), refusedByCap("month"));
+    await run("score_article", 0.000001, 7);
+    await assert.rejects(run("report_daily", 0.000001, 8), refusedByCap("month"));
+    assert.deepEqual(await spend(), [1500, 0]);
+    assert.equal(calls, 4);
+  } finally {
+    await setCap(null);
+    await clearCapSpend();
+    await dropPrices(service);
+  }
 });

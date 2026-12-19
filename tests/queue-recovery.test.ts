@@ -377,6 +377,24 @@ test("a worker whose lock session ends stops with the lock-lost status, and only
   assert.equal(await lockHolder("worker_instance"), null);
 });
 
+// Only this file's database, process and advisory-lock session. Leave the heartbeat row locked
+// throughout shutdown so the child cannot rely on a database response to meet its deadline.
+test("a permanently blocked heartbeat cannot hold a worker past its lock-loss deadline", async (t) => {
+  const worker = startWorker(t);
+  const holder = await holding(worker);
+  await worker.until(line => line.msg === "worker started");
+  const blocker = postgres(config.databaseUrl, { max: 1, connect_timeout: 10, onnotice: () => {} });
+  try {
+    await blocker`BEGIN`;
+    await blocker`LOCK TABLE settings IN SHARE MODE`;
+    assert.ok((await sql`SELECT pg_terminate_backend(${holder}) AS terminated`)[0]?.terminated);
+    assert.deepEqual(await worker.exited(), [75, null], worker.output());
+    assert.ok(worker.lines.some(line => line.msg === "worker shutdown cut off" && line.stage === "heartbeat"), worker.output());
+  } finally {
+    await blocker.end({ timeout: 0 });
+  }
+});
+
 test("repeated signals drain the worker once and it exits normally", async (t) => {
   const worker = startWorker(t);
   await worker.until((line) => line.msg === "worker started");

@@ -83,10 +83,11 @@ export async function mpHistory(ghid: string, opts: { subject: string; window: s
 }
 
 /** Plain-text body of one article (mode 1: text with image markers). */
-export async function mpArticle(articleUrl: string, opts: { subject: string; identity: string }): Promise<MpArticle> {
+export async function mpArticle(articleUrl: string, opts: { subject: string; identity: string; retryBody?: boolean }): Promise<MpArticle> {
   const { url, key } = base();
   const receipt = await paidRequest(
-    { service: "dajiala", purpose: "mp_article", subject: opts.subject, identity: { article: opts.identity }, requestSummary: { url: articleUrl }, costBound: PER_REQUEST },
+    { service: "dajiala", purpose: "mp_article", subject: opts.subject, identity: { article: opts.identity },
+      requestSummary: { url: articleUrl }, costBound: PER_REQUEST, collecting: !opts.retryBody },
     async () => {
       const res = await guardedFetch(`${url}/fbmain/monitor/v3/article_detail?${new URLSearchParams({ url: articleUrl, key, mode: "1", verifycode: "" })}`, {
         redirectPolicy: "same-origin",

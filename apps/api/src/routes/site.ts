@@ -11,7 +11,7 @@ import { exportMarkdown, loadItemDetail } from "@aihot/backend/publication/detai
 import { dailyMarkdown, hotMarkdown, storyMarkdown } from "@aihot/backend/publication/markdown";
 import { itemUrl } from "@aihot/backend/publication/links";
 import { loadPool, SearchBusyError } from "@aihot/backend/publication/pool";
-import { loadTimeline } from "@aihot/backend/publication/timeline";
+import { loadTimeline, timelineAccessVersion } from "@aihot/backend/publication/timeline";
 import { loadStoryFollowups } from "@aihot/backend/publication/followups";
 import { loadGroupReports } from "@aihot/backend/publication/groups";
 import { hotSearchLinks, loadHotStrip } from "@aihot/backend/publication/hot";
@@ -22,7 +22,7 @@ import { itemAvailability } from "@aihot/backend/publication/availability";
 import { listTopicSummaries, loadTopicPage, topicBrowseLinks } from "@aihot/backend/publication/topics";
 import { registerFeedback } from "./feedback.ts";
 import { limited } from "./ingest.ts";
-import { loadHot, loadStoryDetail, resolveStory } from "@aihot/backend/publication/stories";
+import { loadHot, loadStoryDetail, loadStoryExport, resolveStory } from "@aihot/backend/publication/stories";
 import { listReports, loadReport, reportNavigation, loadReportNavigation, loadReportMonth, type ReportKind } from "@aihot/backend/publication/reports";
 import { clientIp, looseQuery, QueryError, sendJsonWithEtag, sendProblem } from "../http/respond.ts";
 
@@ -98,13 +98,15 @@ function sendMarkdown(reply: FastifyReply, md: { filename: string; url: string; 
 }
 
 export function registerSite(app: FastifyInstance) {
-  // The home page's answer. A read that fails or is slow is covered by the last one for five minutes (a
-  // withdrawal may then show for that long), answered where no cache keeps it; the read goes on shared.
+  // Keep a fallback only for an unchanged publication and source access version.
   const homeTimeline = standby(
     (limit: number) => String(limit),
-    (limit: number) => Promise.all([loadTimeline({ channel: "all", category: null, tag: null, cursor: null, limit }), loadHotStrip()])
-      .then(([data, hot]) => ({ ...data, hot })),
-    { waitMs: 1_000, giveUpMs: 10_000, maxAgeMs: 5 * 60_000, onFailure: (error) => app.log.warn({ err: error }, "home timeline read failed") },
+    async (limit: number) => {
+      const version = await timelineAccessVersion();
+      const [data, hot] = await Promise.all([loadTimeline({ channel: "all", category: null, tag: null, cursor: null, limit }), loadHotStrip()]);
+      return { version, payload: { ...data, hot } };
+    },
+    { maxKeys: 40, waitMs: 1_000, giveUpMs: 10_000, maxAgeMs: 5 * 60_000, onFailure: (error) => app.log.warn({ err: error }, "home timeline read failed") },
   );
 
   // Browsers post a page's Content-Security-Policy violations here (apps/web/app/lib/csp.ts). Each is one
@@ -161,19 +163,24 @@ export function registerSite(app: FastifyInstance) {
   app.get("/api/site/timeline", siteHandler(async (req, reply) => {
     const q = looseQuery(req);
     const filters = parseFilters(q);
-    const limit = Math.min(Math.max(Number(q.limit) || 20, 1), 40);
+    const size = Number(q.limit);
+    const limit = Number.isInteger(size) && size > 0 ? Math.min(size, 40) : 20;
     const unfiltered = filters.channel === "all" && !filters.category && !filters.tag && !q.cursor;
     if (unfiltered) {
       const served = await homeTimeline(limit);
       // The kept answer may be up to five minutes old: no cache holds it, and it says so.
       if (served.stale) {
+        if (served.value.version !== await timelineAccessVersion()) {
+          reply.header("Cache-Control", "no-store");
+          return sendProblem(req, reply, { status: 503, code: "temporarily_unavailable", detail: "temporarily unavailable", retryAfter: 10 });
+        }
         req.log = req.log.child({ reason: "home_timeline_stale" });
         reply.header("Warning", '110 - "Response is stale"');
-        return sendJsonWithEtag(req, reply, served.value, { etagPrefix: "tl", cacheControl: "no-store" });
+        return sendJsonWithEtag(req, reply, served.value.payload, { etagPrefix: "tl", cacheControl: "no-store" });
       }
       // Any cache in front and the home page built from this answer share one absolute deadline.
       reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
-      return sendJsonWithEtag(req, reply, served.value, { etagPrefix: "tl", cacheControl: "public, max-age=60, s-maxage=60" });
+      return sendJsonWithEtag(req, reply, served.value.payload, { etagPrefix: "tl", cacheControl: "public, max-age=60, s-maxage=60" });
     }
     const data = await loadTimeline({ ...filters, cursor: q.cursor || null, limit });
     // Any cache in front and the home page built from this answer share one absolute deadline.
@@ -246,6 +253,9 @@ export function registerSite(app: FastifyInstance) {
 
   app.get('/api/site/search/suggestions', siteHandler(async (req, reply) => {
     const body: SearchSuggestions = { topics: topicBrowseLinks(), hot: await hotSearchLinks() };
+    if (looseQuery(req).related === "1") {
+      body.daily = (await listReports("daily", 30)).map(({ key, title }) => ({ key, title }));
+    }
     return sendJsonWithEtag(req, reply, body, { etagPrefix: 'suggestions', cacheControl: 'public, max-age=30, s-maxage=30, must-revalidate' });
   }));
 
@@ -346,7 +356,7 @@ export function registerSite(app: FastifyInstance) {
     if (found.kind === "merged") {
       return reply.code(308).header("Location", `/api/site/stories/${found.target}/markdown`).header("Cache-Control", "public, max-age=300").send();
     }
-    const story = found.kind === "found" ? await loadStoryDetail(found.storyId, undefined, "export") : null;
+    const story = found.kind === "found" ? await loadStoryExport(found.storyId) : null;
     return sendMarkdown(reply, story && storyMarkdown(story), 60);
   }));
 

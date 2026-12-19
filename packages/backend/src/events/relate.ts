@@ -34,6 +34,7 @@ export interface ReportView {
   summary: string | null;
   /** Saved source evidence for the current value judgement; identity candidates stay concise. */
   sourceText?: string | null;
+  category?: string | null;
   scope?: "single" | "composite" | "unknown";
   frame?: { subject?: string | null; action?: string | null; object?: string | null; occurredAt?: string | null } | null;
 }
@@ -59,6 +60,8 @@ export interface CandidateView {
 
 export interface SelectionValue {
   addsValue: boolean;
+  /** An explicit editorial exclusion independent of prior selected coverage. */
+  noIndependentFinding?: boolean;
   reason: string;
   fullerSource?: boolean;
   /** The report's sources are someone else's ("据 XX 报道", a post it restates) with nothing confirmed on its own. */
@@ -87,6 +90,7 @@ export const BatchSchema = z.object({
     .array(z.object({ id: z.string().regex(/^C[1-9]\d*$/), relation: RelationSchema, confidence: z.number().min(0).max(1), note: z.string().max(400).catch("") })),
   selection: z.object({
     addsValue: z.boolean(),
+    noIndependentFinding: z.boolean().optional(),
     reason: z.string().trim().min(1).max(400),
     // The report carries sources the selected coverage lacks (more parties confirmed, documents
     // obtained): a fuller account of the same news, not a repeat of it. Absent or false folds as before.
@@ -96,6 +100,10 @@ export const BatchSchema = z.object({
     restatesOthers: z.boolean().optional().catch(false),
   }),
 });
+
+export function batchSchemaFor(count: number) {
+  return BatchSchema.refine(value => completeDecisions(value.decisions, count), "Every candidate requires exactly one decision");
+}
 
 export const PairSchema = z.object({
   a: z.string().max(400).catch(""),
@@ -116,6 +124,7 @@ export function describeReport(r: ReportView, label: string, extra = "", summary
     `标题：${r.title}`,
     `来源：${r.source}${r.firstParty ? "（当事方/官方）" : ""}｜发布时间：${describePublicationTime(r.at, r.publicationTime)}`,
     `摘要：${(r.summary ?? "").slice(0, summaryLimit) || "（无）"}`,
+    r.category ? `分类：${r.category}` : null,
     r.scope && r.scope !== "unknown" ? `资料范围：${r.scope === "composite" ? "多个独立发生的综合稿" : "单一具体发生或议题"}` : null,
     f && (f.subject || f.action || f.object)
       ? `事实要素：主体=${f.subject || "?"}；动作=${f.action || "?"}；对象=${f.object || "?"}；日期=${f.occurredAt || "未知"}`

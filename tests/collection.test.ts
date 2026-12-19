@@ -780,3 +780,41 @@ test("a storage failure in the tail does not advance the feed's validator; the r
   assert.equal((await collectSource(id)).found, 0);
   assert.equal(listing.requests.at(-1)!.status, 304);
 });
+
+// Local listing, file-local source and a fixed clock. Both runs exercise real admission, storage and cursors.
+test("sixteen sections fail together, then backfill the newest across all sections and retain local IDs", async t => {
+  const now = Date.parse("2026-12-15T10:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const sections = Array.from({ length: 16 }, (_, i) => i + 1);
+  const requests: number[] = [];
+  let failed = true;
+  const server = await stub((_hit, req) => {
+    const section = Number(req.url.slice(1));
+    requests.push(section);
+    if (failed && section === 9) return new Reply(400, {});
+    return [{ title: "公告 " + section, doc: 42, time: now - (17-section)*60_000 }];
+  });
+  const id = "sections-" + T;
+  try {
+    const listing = { url: server.url + "/{section}", sectionIds: sections, titlePaths: ["title"],
+      urlTemplate: server.url + "/view?docId={doc}&itemId={section}", publishedAtPath: "time", publishedAtUnit: "epoch_ms",
+      externalIdPath: "doc", _aihot: { initialBackfillLimit: 3 } };
+    await sql`INSERT INTO sources(id,name,kind,config,tier) VALUES (${id},'Test sections','json_list',${sql.json(listing)},'T1')`;
+    assert.equal((await collectSource(id)).status, "failed");
+    assert.deepEqual(requests, sections.slice(0, 9));
+    assert.equal((await sql`SELECT 1 FROM articles WHERE source_id=${id}`).length, 0);
+    const [failure] = await sql`SELECT last_ok_at,cursor,fail_count FROM sources WHERE id=${id}`;
+    assert.deepEqual(failure, { last_ok_at: null, cursor: null, fail_count: 1 });
+    requests.length = 0;
+    failed = false;
+    assert.equal((await collectSource(id)).created, 3);
+    assert.deepEqual(requests, sections);
+    const saved = () => sql`SELECT title,revision FROM articles WHERE source_id=${id} ORDER BY published_at DESC`;
+    assert.deepEqual((await saved()).map(a => a.title), ["公告 16", "公告 15", "公告 14"]);
+    assert.equal((await collectSource(id)).created, 13);
+    assert.equal((await collectSource(id)).created, 0);
+    assert.deepEqual((await saved()).map(a => [a.title, a.revision]), sections.toReversed().map(n => ["公告 " + n, 1]));
+    assert.deepEqual((await sql`SELECT status FROM fetch_runs WHERE source_id=${id} ORDER BY id`).map(r => r.status),
+      ["failed", "ok", "ok", "ok"]);
+  } finally { await server.close(); }
+});

@@ -196,7 +196,7 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
       if (source.id.startsWith("rss-overseas-")) {
         // Google repeats the headline in the description. Never extract the redirect as article text.
         const publisher = text(it.source?.["@url"]);
-        const headline = overseasHeadline(url, publisher, title);
+        const headline = overseasHeadline(url, publisher, title, collapseWhitespace(stripTags(text(it.source))));
         if (!headline || !link.startsWith("https://news.google.com/rss/articles/")) continue;
         out.push({
           url: link, title: headline, bodyStatus: "unconfirmed",

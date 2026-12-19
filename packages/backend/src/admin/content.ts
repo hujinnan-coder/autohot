@@ -206,8 +206,16 @@ export async function contentChain(id: string): Promise<Chain | null> {
     sql<Chain["analyses"]>`
       SELECT an.id, an.origin, an.model, an.prompt_version, an.input_revision, an.relevance, an.category, an.score, an.selected, an.title_zh, an.reason_zh,
              an.created_at,
-             (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'status', r.status, 'service', r.service, 'model', r.model, 'cost', r.cost, 'at', r.created_at) ORDER BY r.id), '[]'::jsonb)
-                FROM receipts r WHERE r.id = ANY(an.receipt_ids)) AS receipts
+             (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'status', r.status, 'service', r.service, 'model', r.model,
+                'bodiesPruned', r.bodies_pruned, 'at', r.created_at, 'currency', paid.currency,
+                'cost', CASE WHEN coalesce(paid.subject, r.subject) = concat('article:', an.article_id, '@', an.input_revision)
+                             THEN paid.cost END) ORDER BY r.id), '[]'::jsonb)
+                FROM receipts r
+                -- Reuse can cross articles. A subsequent purchase can also change r.cost.
+                LEFT JOIN LATERAL (SELECT subject, cost, currency FROM receipt_attempts
+                  WHERE receipt_id = r.id AND status = 'received' AND finished_at <= an.created_at
+                  ORDER BY attempt DESC LIMIT 1) paid ON true
+                WHERE r.id = ANY(an.receipt_ids)) AS receipts
       FROM analyses an WHERE an.article_id = ${id} ORDER BY an.created_at DESC LIMIT 10`,
     sql<BeforeJson<AdminPublication>[]>`SELECT * FROM publications WHERE article_id = ${id}`,
     sql<NonNullable<Chain["override"]>[]>`SELECT fields, visibility, reason, version, updated_by, updated_at FROM editorial_overrides WHERE article_id = ${id}`,
@@ -300,21 +308,32 @@ const FieldsSchema = z
   .strict();
 
 /** Manual corrections win over model output; `clear` removes a correction. */
-export async function overrideFields(id: string, input: { fields: unknown; clear?: string[]; reason: string; version: number }, actor: string) {
+export async function overrideFields(id: string, input: { fields: unknown; clear?: string[]; publicCorrection?: string; reason: string; version: number }, actor: string) {
   z.object({ reason: z.string().trim().min(1), version: z.number().int().nonnegative(), clear: z.array(z.string()).optional() }).parse(input);
   const fields = FieldsSchema.parse(input.fields ?? {});
+  // Only a deliberate public note becomes reader-facing. Never infer a correction from the
+  // audit reason, an editor's name, previous copy or an ordinary spelling edit.
+  const note = z.string().trim().min(1).max(240).optional().parse(input.publicCorrection);
   const published = await sql.begin(async (tx) => {
     const before = await overrideRow(id, tx);
     if (before.version !== input.version) throw new Conflict(STALE);
     const next: Record<string, unknown> = { ...before.fields, ...fields };
-    for (const k of input.clear ?? []) delete next[k];
+    for (const k of input.clear ?? []) if (k !== "publicCorrections") delete next[k];
+    if (note) {
+      const prior = Array.isArray(before.fields.publicCorrections) ? before.fields.publicCorrections : [];
+      next.publicCorrections = [...prior, { at: new Date().toISOString(), note }];
+    }
     await tx`
       INSERT INTO editorial_overrides (article_id, fields, reason, version, updated_by) VALUES (${id}, ${tx.json(next as never)}, ${input.reason}, 1, ${actor})
       ON CONFLICT (article_id) DO UPDATE SET fields = EXCLUDED.fields, reason = EXCLUDED.reason, version = editorial_overrides.version + 1, updated_by = EXCLUDED.updated_by, updated_at = now()`;
-    const published = await publishArticleTx(tx, id);
+    const published = await publishArticleTx(tx, id, {
+      clearedManualSelection: before.fields.selected === true && next.selected === undefined,
+    });
     await syncArticleEventCopyTx(tx, id);
+    if (published?.changed || note) {
+      await emit("articleChanged", { id, kind: "content", reduced: published?.reduced, reason: "manual correction" }, tx);
+    }
     if (published?.changed) {
-      await emit("articleChanged", { id, kind: "content", reduced: published.reduced, reason: "manual correction" }, tx);
       const changedFields = new Set([...Object.keys(fields), ...(input.clear ?? [])]);
       if (changedFields.has("category") || changedFields.has("tags")) await correctReportClassification(tx, id, input.reason);
       const [st] = await tx<{ story_id: number | null }[]>`SELECT story_id FROM publications WHERE article_id = ${id}`;
@@ -350,7 +369,7 @@ export async function rerun(id: string, step: AdminRerun["step"], requestId: str
     let jobId: string | null;
     if (step === "group") jobId = await requestRegroup(id, requestId, tx);
     else {
-      await tx`UPDATE articles SET processing_state = 'new', processing_error = NULL, processing_attempts = 0, processing_retry_at = NULL,
+      await tx`UPDATE articles SET processing_state = 'new', processing_wait = NULL, processing_error = NULL, processing_attempts = 0, processing_retry_at = NULL,
                   body_status = CASE WHEN ${step === "extract"} THEN 'pending' ELSE body_status END WHERE id = ${id}`;
       jobId = await queueProcessing(id, { step, ...(step === "analyze" ? { attemptTag: `admin:${requestId}` } : {}), db: tx });
     }

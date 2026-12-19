@@ -129,6 +129,31 @@ test("platform spend sums adjacent pairs with both snapshots inside the window",
   assert.deepEqual((await costsOverview(1)).platform, platform);
 });
 
+// Dedicated test database, fixture-scoped snapshot and attempt ledger; no balance API calls.
+test("a manual balance deducts live charges since the snapshot, not just the selected window", async (t) => {
+  const [r] = await sql`INSERT INTO receipts(logical_key,service,purpose,status)
+    VALUES (${fixture},'socialdata','source_fetch','completed') RETURNING id`;
+  t.after(async () => {
+    await sql`DELETE FROM receipts WHERE id=${r!.id}`;
+    await sql`DELETE FROM provider_balances WHERE raw->>'fixture'=${fixture} AND service='socialdata'`;
+  });
+  await sql`INSERT INTO provider_balances(service,account,currency,balance,is_available,raw,fetched_at)
+    VALUES ('socialdata','SOCIALDATA_API_KEY','USD',6,true,${sql.json({ fixture })},now()-interval '10 days')`;
+  await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status,origin,cost,cost_basis,currency,started_at)
+    VALUES (${r!.id},1,'socialdata','received','live',9,'estimated','USD',now()-interval '11 days'),
+           (${r!.id},2,'socialdata','received','live',3,'estimated','USD',now()-interval '8 days'),
+           (${r!.id},3,'socialdata','received','live',1,'estimated','USD',now()),
+           (${r!.id},4,'socialdata','received','replay',4,'estimated','USD',now())`;
+  const read = async () => (await balanceRunway(7)).find(r => r.accounts.includes("SOCIALDATA_API_KEY"))!;
+  const estimated = await read();
+  assert.equal(estimated.manual?.amount, 6);
+  assert.equal(estimated.balance, 2);
+  assert.equal(estimated.daysLeft, 2);
+  await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status) VALUES(${r!.id},5,'socialdata','unknown')`;
+  assert.equal((await read()).balance, null);
+  assert.equal((await read()).daysLeft, null);
+});
+
 test("balance runway combines shared credentials and averages across Beijing days with calls", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: beijingAt("2026-11-21", "12:00") });
   const accounts = ["DEEPSEEK_API_KEY", "LLM_API_KEY"];

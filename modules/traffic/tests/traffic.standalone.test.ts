@@ -71,6 +71,8 @@ test("only an address the site serves is a page, and a content page only by a we
   const page = (path: string) => classifyPath(path);
   assert.deepEqual(page("/"), { path: "/", type: "home" });
   assert.deepEqual(page("/all/"), { path: "/all", type: "pool" });
+  assert.deepEqual(page("/tools"), { path: "/tools", type: "tools" });
+  assert.deepEqual(page("/more"), { path: "/more", type: "more" });
   assert.deepEqual(page("/About"), { path: "/about", type: "about" }, "the router matches a fixed page in any case");
   assert.deepEqual(page("/daily/archive"), { path: "/daily/archive", type: "daily" });
   assert.deepEqual(page("/Weekly/2026-W50"), { path: "/weekly/2026-W50", type: "weekly" }, "a week's key keeps its capital W: the back office links to what it counted");
@@ -228,6 +230,7 @@ test("each migration is one statement a live site may run, and the raw reports a
   assert.deepEqual(files, [
     "0213_analytics_events.sql", "0214_analytics_events_day_kind_idx.sql", "0215_analytics_events_at_idx.sql", "0216_analytics_events_pageview_nav_idx.sql",
     "0217_analytics_daily.sql", "0218_analytics_api_hourly.sql", "0219_analytics_events_vacuum.sql",
+    "0224_analytics_daily_search_expiry_idx.sql",
   ]);
   for (const file of files) {
     const plan = migrationPlan(readFileSync(new URL(file, dir), "utf8"));

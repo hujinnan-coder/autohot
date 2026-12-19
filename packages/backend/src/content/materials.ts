@@ -211,6 +211,14 @@ export async function materialIdentityForUrl(url: string, db: Db = sql, verified
   const key = identityKeyForUrl(url), normalized = normalizeUrl(url);
   if (!key || !normalized) return key;
   const u = new URL(normalized);
+  // 补链后保留首页短帖的 identity_key，才能认回下一次扫描的占位地址。
+  // 页面改为直接给出真地址时，复用同一行，避免同一条微博再次入库。
+  if (u.origin === "https://m.weibo.cn" && /^\/status\/[1-9]\d*$/.test(u.pathname) && !u.username && !u.password) {
+    const address = u.origin + u.pathname;
+    const [post] = await db`SELECT identity_key FROM articles WHERE url = ${address} OR identity_key = ${"url:" + address}
+      ORDER BY discovered_at, id LIMIT 1`;
+    return post?.identity_key ?? "url:" + address;
+  }
   if (u.hostname !== "mp.weixin.qq.com" || u.username || u.password || !/^\/s(?:\/[^/]+)?$/.test(u.pathname)) return key;
   const access = new URL(verifiedAccessUrl ?? normalized);
   const post = wechatPostUrl(normalized), short = access.pathname.startsWith("/s/") ? access.origin + access.pathname : null;
@@ -473,7 +481,7 @@ export async function updatePresentation(
 export async function reviseMaterial(db: Db, articleId: string, revision: { set: ReturnType<typeof sql>; hash: string; title: string; bodyText: string | null }): Promise<void> {
   const [row] = await db<{ revision: number }[]>`
     UPDATE articles SET ${revision.set}, revision = revision + 1, content_hash = ${revision.hash}, ${groupingReset()},
-      processing_state = 'new', processing_attempts = 0, processing_retry_at = NULL, processing_error = NULL, processing_queued_at = NULL,
+      processing_state = 'new', processing_wait = NULL, processing_attempts = 0, processing_retry_at = NULL, processing_error = NULL, processing_queued_at = NULL,
       updated_at = now()
     WHERE id = ${articleId}
     RETURNING revision`;

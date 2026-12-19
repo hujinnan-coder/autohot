@@ -79,7 +79,7 @@ test("a label keeps the material as judged, shows the model's score after, and e
   assert.equal(gold.gold.decision, "select");
   assert.equal(gold.material.title, "欧盟调整对华电动车关税");
   assert.equal(gold.material.bodyOriginal, "欧盟调整对华电动车关税的正文");
-  assert.deepEqual(gold.sourceFacts, { sourceKind: "rss", sourceTier: "T2", firstParty: false, language: null });
+  assert.deepEqual(gold.sourceFacts, { sourceKind: "rss", sourceTier: "T2", firstParty: false, language: null, tags: [], selectionClass: null, fetchesBody: false });
   assert.equal(gold.samplingContext?.samplingStratum, "market");
 });
 
@@ -93,6 +93,47 @@ test("relabeling replaces the label and undoing returns the item to the queue", 
   assert.ok((await labelingPage({ band: "mid" }, "csrf")).items.some((i) => i.articleId === id));
   await assert.rejects(markArticle(id, { decision: "maybe" }, "admin:1"));
   assert.equal(await markArticle("no-such-article", { decision: "select" }, "admin:1"), false);
+});
+
+test("review separates split scores, source policy and human misses without revealing scores before labeling", async () => {
+  const split = await scored("分歧", 75);
+  const policy = await scored("超过门槛仍排除", 85);
+  const missed = await scored("低分漏选", 40);
+  const all = [split, policy, missed];
+  await sql`UPDATE analyses SET output = output || '{"scores":[70,80]}'::jsonb WHERE article_id=${split}`;
+  await sql`UPDATE analyses SET output = output || '{"scores":[85,85]}'::jsonb WHERE article_id=${policy}`;
+  await markArticle(missed, { decision: "select" }, "admin:1");
+  const suspects = await labelingPage({ review: "miss" }, "");
+  assert.deepEqual(ids(suspects, all), [split, policy]);
+  assert.ok(suspects.items.every(i => i.score === null && i.selected === null));
+  assert.deepEqual(ids(await labelingPage({ review: "border" }, ""), all), [split]);
+  assert.deepEqual(ids(await labelingPage({ review: "conflict" }, ""), all), [policy]);
+  for (const review of ["miss", "conflict"]) {
+    const done = await labelingPage({ review, view: "done" }, "");
+    assert.deepEqual(ids(done, all), [missed]);
+    assert.equal(done.items.find(i => i.articleId === missed)?.selected, false);
+  }
+});
+
+test("selection errors use the right denominator and legacy labels keep unknown slices", async () => {
+  const { selectionBreakdown } = await import("../../../scripts/eval-selection-core.ts");
+  const [sample] = parseSelectionGoldJsonl(JSON.stringify({
+    caseId: "legacy", material: { title: "旧素材", sourceName: "媒体" },
+    sourceFacts: { sourceKind: "rss" }, gold: { decision: "select" },
+  }));
+  const report = selectionBreakdown([
+    { sample: sample!, gold: "select", decision: "select" },
+    { sample: sample!, gold: "select", decision: "reject" },
+    { sample: sample!, gold: "reject", decision: "select" },
+    { sample: sample!, gold: "reject", decision: "reject" },
+    { sample: sample!, gold: "reject", decision: "reject" },
+    { sample: sample!, gold: "reject", decision: null },
+    { sample: sample!, gold: "either", decision: "select" },
+  ]);
+  const m = report.source.媒体!;
+  assert.deepEqual([m.precision, m.recall, m.falsePositiveRate, m.falseDiscoveryRate, m.falseNegativeRate], [0.5, 0.5, 0.333, 0.5, 0.5]);
+  assert.deepEqual([m.errors, m.either, m.decisive, m.coverage], [1, 1, 5, 0.833]);
+  assert.deepEqual([report.contentType.unknown, report.eventType.unknown, report.sourceTags.missing], [m, m, m]);
 });
 
 test("the rolling 48-hour queue uses publication time, with discovery as the fallback, and keeps older gold", async () => {
@@ -126,4 +167,47 @@ test("labels are only for a signed-in admin", async () => {
   const write = await app.inject({ method: "PUT", url: `/api/admin/labeling/${id}`, payload: { decision: "select" } });
   assert.equal(write.statusCode, 401);
   assert.equal((await sql`SELECT 1 FROM labeling_marks WHERE article_id = ${id}`).length, 0);
+});
+
+// Each article and source live in this file's database copy. No model calls are required.
+test("a gold snapshot renders the same prefilter and score input and stays frozen when relabeled", async () => {
+  const { buildScoreInput, loadAnalyzeInput, selectionThreshold } = await import("@aihot/backend/editorial/analyze");
+  const { prefilterUser } = await import("@aihot/backend/editorial/writing");
+  const { selectionInput } = await import("../../../scripts/eval-selection-core.ts");
+  for (const label of ["官方号", "高管", "车评人", "行业组织"]) {
+    const name = "account-" + tag();
+    await sql`INSERT INTO sources(id,name,kind,tier,tags,selection_class)
+      VALUES (${name},'测试账号','x_search','T1',${[label]},'data')`;
+    const id = await scored("新车价格 " + label, 45, "pass", name);
+    await sql`UPDATE articles SET publication_time='2026-12-12',author='张三', x_post=${sql.json({
+      text: "细节", handle: "account", authorName: "张三", quoted: { text: "原文", handle: "origin" },
+      media: [{kind: "image", url: "https://example.org/m.jpg?token=test-secret"}],
+    })} WHERE id=${id}`;
+    await sql`UPDATE analyses SET tags=ARRAY['新车上市'], output=output || '{"itemType":"new_car"}'::jsonb WHERE article_id=${id}`;
+    const live = (await loadAnalyzeInput(id))!;
+    assert.equal(await markArticle(id, { decision: "select" }, "admin:1"), true);
+    await sql`UPDATE sources SET tags=ARRAY['媒体'] WHERE id=${name}`;
+    await sql`UPDATE articles SET title='改后', revision=2 WHERE id=${id}`;
+    await sql`INSERT INTO analyses (article_id,input_revision,origin,relevance,score,selected,title_zh)
+      VALUES (${id},2,'rule','pass',95,true,'新版本')`;
+    assert.equal(await markArticle(id, { decision: "either" }, "admin:1"), true);
+    const reviewed = (await labelingPage({ view: "done" }, "")).items.find(i => i.articleId === id)!;
+    assert.deepEqual([reviewed.title, reviewed.score, reviewed.selected], [live.title, 45, false]);
+    const lines = (await goldLines()).join("\n");
+    assert.doesNotMatch(lines, /test-secret/);
+    const frozen = parseSelectionGoldJsonl(lines).find(r => r.caseId === id)!;
+    assert.equal(frozen.gold.decision, "either");
+    assert.deepEqual(frozen.sourceFacts.tags, [label]);
+    assert.equal(frozen.samplingContext?.eventType, "新车上市");
+    assert.equal(frozen.samplingContext?.contentType, "new_car");
+    const offline = selectionInput(frozen);
+    assert.equal(prefilterUser(offline), prefilterUser(live));
+    assert.equal(buildScoreInput(offline), buildScoreInput(live));
+    assert.equal(selectionThreshold(offline.source), selectionThreshold(live.source));
+    assert.ok(buildScoreInput(offline).includes(label === "车评人" ? "自媒体（个人博主）" : "官方、机构或当事人"));
+  }
+  const blocked = await scored("曾通过后拦截", 73);
+  await sql`INSERT INTO analyses (article_id,input_revision,origin,relevance) VALUES (${blocked},1,'rule','block')`;
+  assert.equal(await markArticle(blocked, { decision: "select" }, "admin:1"), false);
+  assert.deepEqual(ids(await labelingPage({}, ""), [blocked]), []);
 });

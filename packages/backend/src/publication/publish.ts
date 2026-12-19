@@ -2,7 +2,8 @@
 // manual overrides and grouping, then record selected-set changes in the sync ledger.
 // Rebuilding only re-reads stored results; it never calls a model.
 import { toPublicApiCategory } from "@aihot/contracts/taxonomy";
-import { SITE } from "@aihot/site";
+import { excludeAutoSelection } from "@aihot/industry/selection";
+import { POLICY, SITE } from "@aihot/site";
 import { one, sql, type Tx } from "../db.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { collapseWhitespace, isChineseText } from "../lib/text.ts";
@@ -16,7 +17,7 @@ import { editorialPolicy, emit } from "../modules.ts";
 import {
   bodyModeOf, channelOf, displayTags, isIndexable, isPoolEligible, isSelectable, mayRedistribute, publicSourceName, type SourceFacts,
 } from "./rules.ts";
-import { latestCompositeCondition } from "./scope.ts";
+import { evidenceCondition, latestCompositeCondition, storyReportCondition } from "./scope.ts";
 
 interface ArticleRow {
   id: string;
@@ -60,6 +61,8 @@ interface OverrideRow {
 }
 
 interface PublicationRow {
+  analysis_id: number | null;
+  imported_selection_at: Date | null;
   article_id: string;
   source_id: string;
   first_party: boolean;
@@ -114,9 +117,14 @@ export interface PublishOptions {
   now?: Date;
   /** Historical import: the item was already public, so it is released at its discovery time. */
   releasedAt?: Date | null;
+  /** Trusted historical importer only. A release time alone carries no selection decision. */
+  historicalSelection?: true;
+  /** A cleared manual selection must qualify for automatic selection again. */
+  clearedManualSelection?: boolean;
 }
 
 export interface PublishResult {
+  gapAfter?: string;
   articleId: string;
   changed: boolean;
   /** First prepared content or selection only adds to its detail; corrections also change what lists show. */
@@ -267,8 +275,8 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
     await tx`UPDATE articles SET grouping_status = 'complete', grouped_at = coalesce(grouped_at, ${options.releasedAt}) WHERE id = ${articleId}`;
     article.grouping_status = "complete";
   }
-  const [source] = await tx<SourceFacts[]>`
-    SELECT id, name, kind, tier, participation_mode, site_fulltext, syndicate_fulltext FROM sources WHERE id = ${article.source_id}`;
+  const [source] = await tx<(SourceFacts & { tags: string[] })[]>`
+    SELECT id, name, kind, tags, tier, participation_mode, site_fulltext, syndicate_fulltext FROM sources WHERE id = ${article.source_id}`;
   if (!source) return null;
   const [analysis] = await tx<AnalysisRow[]>`
     SELECT id, input_revision, relevance, category, tags, subjects, title_zh, summary_zh, reason_zh, score, selected, output
@@ -298,6 +306,15 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
   // Reports wait for in-flight publication transactions before taking their candidate snapshot.
   // Stamp releases after all lock waits, which can cross an edition's cutoff.
   await tx`SELECT pg_advisory_xact_lock_shared(hashtext('report_candidates'))`;
+  // Source policy may have changed during either lock wait. Hold a shared row
+  // lock through the commit so an automatic X selection and a tag edit serialize.
+  if (source.kind === "x_search" || hasXPost) {
+    const [current] = await tx<(SourceFacts & { tags: string[] })[]>`
+      SELECT id, name, kind, tags, tier, participation_mode, site_fulltext, syndicate_fulltext
+      FROM sources WHERE id = ${article.source_id} FOR SHARE`;
+    if (!current) return null;
+    Object.assign(source, current);
+  }
   const now = options.now ?? new Date();
 
   const f = override?.fields ?? {};
@@ -312,8 +329,12 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
   // An X post carries its Chinese in the summary and translation; without a Chinese title its own
   // text is the title, where an article would still be a half-finished card.
   const zhTitle = analysis?.title_zh?.trim() ? analysis.title_zh : null;
-  const original = suppressOriginal ? null : originalPostCopy(article.x_post, article.url, article.x_article);
-  const title = pickString(f.title, original?.title ?? zhTitle ?? (!suppressOriginal && (isChineseTitle || article.x_post) ? collapseWhitespace(article.title) : null));
+  // X's source title is the first line of the post. In strict mode it cannot
+  // substitute for editorial copy, even while the body is licensed on site.
+  const strictPost = channel === "x" && POLICY.xPostIsFullText;
+  const postCopy = suppressOriginal ? null : originalPostCopy(article.x_post, article.url, article.x_article);
+  const original = strictPost ? null : postCopy;
+  const title = pickString(f.title, original?.title ?? zhTitle ?? (!suppressOriginal && !strictPost && (isChineseTitle || article.x_post) ? collapseWhitespace(article.title) : null));
   const summary = pickString(f.summary, original ? original.summary : analysis?.summary_zh ?? null);
   const category = pickString(f.category, analysis?.category ?? null);
   const entityTags = (analysis?.subjects ?? []).map((s) => `entity:${s}`);
@@ -322,11 +343,17 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
     : [...new Set([...(analysis?.tags ?? []), ...entityTags])];
   const score = f.score === null || typeof f.score === "number" ? f.score : analysis?.score ?? null;
   const relevance = typeof f.relevance === "string" ? (f.relevance as string) : analysis?.relevance ?? null;
-  const judgedSelected = typeof f.selected === "boolean" ? (f.selected as boolean) : analysis?.selected ?? null;
+  // A candidate may wait for grouping while the source changes. Do not retrospectively
+  // revoke an existing seat or a documented import simply because a tag was added.
+  const imported = previous?.imported_selection_at ?? (options.historicalSelection && options.releasedAt && (!previous || previous.selected) ? options.releasedAt : null);
+  const keepImport = !!imported && f.selected === undefined && (!previous ||
+    (previous.selected && previous.analysis_id === analysis?.id));
+  const autoBlocked = (!previous?.selected || options.clearedManualSelection) && !keepImport && excludeAutoSelection(source);
+  const judgedSelected = typeof f.selected === "boolean" ? f.selected : autoBlocked ? false : analysis?.selected ?? null;
   // Material from an isolated source reaches no public surface at all: not even a detail page.
   // A blocked item goes too, unless an editor's index decision keeps the archive readable: like
   // override.visibility, a human curation outranks the model's relevance verdict.
-  const visibility = source.participation_mode === "isolated"
+  const visibility = source.participation_mode === "isolated" || (strictPost && !title)
     ? "withdrawn"
     : (override?.visibility
         ?? (withdrawnByAnalysis || (relevance === "block" && !previous?.seo_indexed_at) || (suppressOriginal && !title)
@@ -334,27 +361,30 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
 
   // An undated archive has a readable detail page, but its discovery is not a news timestamp.
   // Explicit imports can retain an editorial decision already published elsewhere.
-  const eligible = isPoolEligible({ participationMode: source.participation_mode, relevance, title, summary, originalPost: !!original })
+  const eligible = isPoolEligible({ participationMode: source.participation_mode, relevance, title, summary, originalPost: !!postCopy })
     && (!article.backfill || article.published_at !== null || !!options.releasedAt);
   // A Weibo post still on its profile placeholder opens the author's page, not the post: it cannot enter 精选,
   // whatever the judgement or an editorial override says. Judged on the article's current url, so the
   // republication after weibo-monitor resolves the link uses the stored judgement.
   const selectionCandidate = !isWeiboPlaceholderUrl(article.url) && isSelectable(eligible, judgedSelected, source.tier);
-  // 事件断档：距该事件上一条报道 ≥4 天的迟到稿不再进精选——事件平息后的复盘与翻旧账不算今日
+  // 事件断档：距事件页上一条公开证据 ≥4 天的迟到稿不再进精选，人工恢复也一样。复盘与翻旧账不算今日
   // 热点（站长 2026-12-14 点名：一财智驾险深度稿在事件首报 6 天后凭「最全」轨拿卡）。报道仍挂
   // 事件页作证据；事件真重燃时连续报道自然重新进窗。4 天按 60 天精选分布定：98% 的精选稿距
   // 事件上一条报道不到 2 天，间隔 ≥4 天的只有 0.7%。历史导入维持其已确认的公开决策。
   let staleStory = false;
-  if (selectionCandidate && !options.releasedAt && membership?.story_id != null && article.published_at != null) {
+  let gapAfter: string | undefined;
+  if (selectionCandidate && !keepImport && membership?.story_id != null && article.published_at != null) {
     const [prev] = await tx<{ max: Date | null }[]>`
-      SELECT max(a.published_at) AS max
+      SELECT max(p.published_at) AS max
       FROM fact_articles fa
       JOIN facts f ON f.id = fa.fact_id
-      JOIN articles a ON a.id = fa.article_id
-      WHERE f.story_id = ${membership.story_id} AND fa.role IN ('primary', 'report')
-        AND a.id <> ${articleId} AND a.published_at < ${article.published_at}`;
+      JOIN publications p ON p.article_id = fa.article_id
+      JOIN sources s ON s.id = p.source_id
+      WHERE f.story_id = ${membership.story_id} AND ${storyReportCondition(now)} AND ${evidenceCondition()}
+        AND p.article_id <> ${articleId} AND p.published_at < ${article.published_at}`;
     const prevPub = prev?.max ?? null;
-    staleStory = prevPub !== null && article.published_at.getTime() - prevPub.getTime() > 4 * 86400_000;
+    staleStory = prevPub !== null && article.published_at.getTime() - prevPub.getTime() >= 96 * 3600_000;
+    if (prevPub && staleStory) gapAfter = prevPub.toISOString();
   }
   // Scoring nominates a report; a completed identity/value decision admits it to selection.
   // Nothing releases a candidate without one: a timeout, a missing or invalid answer is no evidence the
@@ -366,7 +396,7 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
   const hasBody = !!article.body_text || !!article.x_post?.text || !!article.x_post?.media?.length || !!article.x_post?.quoted?.text;
   const bodyMode = suppressOriginal ? "summary" : bodyModeOf(source, article.body_status, hasBody);
   const syndicate = suppressOriginal ? false : mayRedistribute(source, bodyMode);
-  const originalTitle = suppressOriginal || (isChineseTitle && title === collapseWhitespace(article.title)) ? null : collapseWhitespace(article.title);
+  const originalTitle = suppressOriginal || strictPost || (isChineseTitle && title === collapseWhitespace(article.title)) ? null : collapseWhitespace(article.title);
 
   // Waiting candidates are readable in the pool, with no selected seat, sync entry or push.
   // Completion stamps the actual release after lock waits, including across report cutoffs.
@@ -385,7 +415,7 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
 
   const next = {
     source_id: source.id, first_party: source.tier === "T1",
-    visibility, eligible, selected, selection_candidate: selectionCandidate, title: title ?? (suppressOriginal ? "" : collapseWhitespace(article.title)), original_title: originalTitle, summary, reason,
+    visibility, eligible, selected, selection_candidate: selectionCandidate, title: title ?? (suppressOriginal || strictPost ? "" : collapseWhitespace(article.title)), original_title: originalTitle, summary, reason,
     category, tags, score: round1(score), body_mode: bodyMode, suppress_original: suppressOriginal, story_id: membership?.story_id ?? null, fact_id: membership?.fact_id ?? null,
     indexable, url: article.url, channel, syndicate, published_at: article.published_at, discovered_at: article.discovered_at,
     timeline_at: article.timeline_at, backfill: article.backfill, sort_at: sortAt, visible_after: visibleAfter,
@@ -416,12 +446,13 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
   await tx`
     INSERT INTO publications (article_id, analysis_id, revision, visibility, eligible, selected, selection_candidate, title, original_title, summary,
       reason, category, tags, score, source_id, channel, first_party, url, author_followers, published_at, discovered_at, timeline_at, backfill,
-      selected_ready_at, visible_after, body_mode, suppress_original, syndicate, indexable, story_id, fact_id, search_text, sort_at, updated_at)
+      selected_ready_at, visible_after, body_mode, suppress_original, syndicate, indexable, story_id, fact_id, search_text, sort_at, imported_selection_at, updated_at)
     VALUES (${articleId}, ${analysis?.id ?? null}, ${revision}, ${visibility}, ${eligible}, ${selected}, ${selectionCandidate}, ${next.title},
       ${originalTitle}, ${summary}, ${reason}, ${category}, ${tags}, ${next.score}, ${source.id}, ${channel}, ${source.tier === "T1"},
       ${article.url}, ${article.author_followers}, ${article.published_at}, ${article.discovered_at}, ${article.timeline_at}, ${article.backfill},
-      ${selectedReadyAt}, ${visibleAfter}, ${bodyMode}, ${suppressOriginal}, ${syndicate}, ${indexable}, ${next.story_id}, ${next.fact_id}, ${searchText}, ${sortAt}, now())
+      ${selectedReadyAt}, ${visibleAfter}, ${bodyMode}, ${suppressOriginal}, ${syndicate}, ${indexable}, ${next.story_id}, ${next.fact_id}, ${searchText}, ${sortAt}, ${selected && keepImport ? imported : null}, now())
     ON CONFLICT (article_id) DO UPDATE SET
+      imported_selection_at = EXCLUDED.imported_selection_at,
       analysis_id = EXCLUDED.analysis_id, revision = EXCLUDED.revision, visibility = EXCLUDED.visibility,
       eligible = EXCLUDED.eligible, selected = EXCLUDED.selected, selection_candidate = EXCLUDED.selection_candidate, title = EXCLUDED.title, original_title = EXCLUDED.original_title,
       summary = EXCLUDED.summary, reason = EXCLUDED.reason, category = EXCLUDED.category, tags = EXCLUDED.tags,
@@ -431,7 +462,7 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
       visible_after = EXCLUDED.visible_after, body_mode = EXCLUDED.body_mode, suppress_original = EXCLUDED.suppress_original, syndicate = EXCLUDED.syndicate,
       indexable = EXCLUDED.indexable, story_id = EXCLUDED.story_id, fact_id = EXCLUDED.fact_id,
       search_text = EXCLUDED.search_text, sort_at = EXCLUDED.sort_at, updated_at = now()
-    WHERE (publications.analysis_id, publications.revision, publications.visibility, publications.eligible,
+    WHERE (publications.imported_selection_at, publications.analysis_id, publications.revision, publications.visibility, publications.eligible,
         publications.selected, publications.selection_candidate, publications.title, publications.original_title, publications.summary,
         publications.reason, publications.category, publications.tags, publications.score,
         publications.source_id, publications.channel, publications.first_party, publications.url, publications.author_followers,
@@ -439,7 +470,7 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
         publications.selected_ready_at, publications.visible_after, publications.body_mode, publications.suppress_original, publications.syndicate,
         publications.indexable, publications.story_id, publications.fact_id, publications.search_text,
         publications.sort_at)
-      IS DISTINCT FROM (EXCLUDED.analysis_id, EXCLUDED.revision, EXCLUDED.visibility, EXCLUDED.eligible,
+      IS DISTINCT FROM (EXCLUDED.imported_selection_at, EXCLUDED.analysis_id, EXCLUDED.revision, EXCLUDED.visibility, EXCLUDED.eligible,
         EXCLUDED.selected, EXCLUDED.selection_candidate, EXCLUDED.title, EXCLUDED.original_title, EXCLUDED.summary,
         EXCLUDED.reason, EXCLUDED.category, EXCLUDED.tags, EXCLUDED.score,
         EXCLUDED.source_id, EXCLUDED.channel, EXCLUDED.first_party, EXCLUDED.url, EXCLUDED.author_followers,
@@ -492,7 +523,7 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
       (previous!.selected && !selected) ||
       (previous!.body_mode === "full" && bodyMode !== "full") ||
       (!previous!.suppress_original && suppressOriginal));
-  return { articleId, changed, changeKind, selected, visibility, ledger, reduced };
+  return { articleId, changed, changeKind, selected, visibility, ledger, reduced, ...(gapAfter && { gapAfter }) };
 }
 
 /**
@@ -503,15 +534,6 @@ export async function setSeoDecision(tx: Tx, articleId: string, indexed: boolean
   await tx`UPDATE publications SET seo_indexed_at = CASE WHEN ${indexed} THEN coalesce(seo_indexed_at, now()) ELSE NULL END,
               seo_excluded_at = CASE WHEN ${indexed} THEN NULL ELSE now() END WHERE article_id = ${articleId}`;
   return publishArticleTx(tx, articleId);
-}
-
-/**
- * A reader link found only after publication (a Weibo post's address, read later from the author's
- * page): the projection's link follows the article's. Nothing else about the publication changes.
- * Returns whether the article has a publication; one that was never published only changes its material.
- */
-export async function setPublicationUrl(tx: Tx, articleId: string, url: string): Promise<boolean> {
-  return (await tx`UPDATE publications SET url = ${url} WHERE article_id = ${articleId}`).count > 0;
 }
 
 /**

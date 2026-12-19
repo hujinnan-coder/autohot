@@ -1,15 +1,15 @@
 // Stories (events) and the hot ranking through the public read layer. The website sees heat values;
 // v1 and MCP only see ranks and counts.
-import type { HeatPoint, HotResponse, StoryDetail, StoryFactView, StoryReportView, StoryTimelineView } from "@aihot/contracts/site";
+import type { HeatPoint, HotResponse, StoryDetail, StoryTimelineView } from "@aihot/contracts/site";
 import type { ReaderPreview } from "@aihot/contracts/reader";
-import { SITE } from "@aihot/site";
+import { POLICY, SITE } from "@aihot/site";
 import { sql } from "../db.ts";
 import { shared } from "../lib/cache.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { behindSources, currentSignals, heatSeries, sourceClocks, type HotRanking } from "../events/hot.ts";
 import { relatedEvidence, RELATED_MIN_REPORTS } from "../events/related.ts";
-import { holdSeatRepresentative, representativePriority, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
-import { compositeCondition, evidenceCondition, listedCondition, storyReportCondition } from "./scope.ts";
+import { DEFAULT_TIMELINE, reportView, storyContent } from "./story-content.ts";
+import { evidenceCondition, listedCondition, storyReportCondition } from "./scope.ts";
 import { publicSourceName } from "./rules.ts";
 import { boardRows, latestHotRanking, rankingExtras } from "./hot.ts";
 import { storyTexts } from "./story-text.ts";
@@ -49,102 +49,54 @@ export async function resolveStory(publicId: string): Promise<StoryLookup> {
   return { kind: "found", storyId: s!.id, publicId };
 }
 
-interface ReportRow extends RepresentativeIdentity {
-  role: string;
-  body_mode: "full" | "summary";
-  score: number | null;
-  timeline_at: Date;
-  id: string;
-  title: string;
-  summary: string | null;
-  url: string;
-  selected: boolean;
-  at: Date;
-  source_id: string;
-  source_name: string;
-  first_party: boolean;
-  fact_id: number;
-}
-
-/**
- * Every report linked to the story's facts that has a public page (rules.hasItemPage: editorial source,
- * summarised or not), mentions included (an article's other events). New grouping only links
- * pool-eligible articles; imported hot stories also carry reports the pool leaves out. hot_signal
- * material only adds heat and is not listed.
- */
-async function storyReports(storyId: number, now: Date): Promise<ReportRow[]> {
-  return sql<ReportRow[]>`
-    SELECT DISTINCT ON (p.article_id) p.article_id, p.article_id AS id, p.title, p.summary, p.url, p.selected,
-      coalesce(p.published_at, p.discovered_at) AS at, s.id AS source_id, s.name AS source_name,
-      (s.tier = 'T1') AS first_party, f.id AS fact_id,
-      CASE WHEN ${compositeCondition()} THEN 'mention' ELSE fa.role END AS role, p.body_mode, p.score, p.timeline_at, ${REPRESENTATIVE_COLUMNS}
-    FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
-    JOIN sources s ON s.id = p.source_id
-    WHERE f.story_id = ${storyId} AND ${storyReportCondition(now)}
-    ORDER BY p.article_id, (fa.role = 'primary') DESC, (fa.role <> 'mention') DESC, f.id`;
-}
-
-function reportView(r: ReportRow): StoryReportView {
-  return {
-    id: r.id,
-    title: r.title,
-    summary: r.summary,
-    source: { name: publicSourceName(r.source_name), firstParty: r.first_party },
-    publishedAt: r.at.toISOString(),
-    selected: r.selected,
-  };
-}
-
-/** The story's reports newest first, its developments, and its latest and first non-mention reports. */
-async function storyContent(storyId: number, now: Date, otherReadFinished?: Promise<void>) {
-  const [s] = await sql<{ public_id: string; title: string }[]>`SELECT public_id::text, title FROM stories WHERE id = ${storyId}`;
-  if (!s) return null;
-  await otherReadFinished;
-  const reportsRead = storyReports(storyId, now);
-  const factsRead = sql<{ id: number; public_id: string; title: string }[]>`
-    SELECT id, public_id, title FROM facts WHERE story_id = ${storyId}`;
-  // An empty report list returns before the facts are needed.
-  void factsRead.catch(() => {});
-  const reports = await reportsRead;
-  if (reports.length === 0) return null;
-  reports.sort((a, b) => b.at.getTime() - a.at.getTime() || a.id.localeCompare(b.id));
-
-  const primaryReports = reports.filter((r) => r.role !== "mention");
-  const byFact = new Map<number, ReportRow[]>();
-  for (const r of primaryReports) byFact.set(r.fact_id, [...(byFact.get(r.fact_id) ?? []), r]);
-  const facts = await factsRead;
-  const developments = facts
-    .filter((f) => byFact.has(f.id))
-    .map((f) => {
-      const members = byFact.get(f.id)!;
-      const selected = members.filter((r) => r.selected);
-      const rep = holdSeatRepresentative(selected.length ? selected : members) ?? members[0]!;
-      const first = members.reduce((m, r) => (r.at < m ? r.at : m), members[0]!.at);
-      // How the account grew to the current report: the earlier reports of the news that added something
-      // readers did not have before — the first report, and each one with sources of its own — oldest first.
-      // A report that only passed on the earlier ones is a step nowhere and is left to the full list.
-      const ordered = [...members].sort((a, b) => a.at.getTime() - b.at.getTime());
-      const trackOf = (r: ReportRow): StoryFactView["track"] =>
-        representativePriority(r) === 0 ? "party" : representativePriority(r) === 1 ? "fullest" : representativePriority(r) === 2 ? "authority" : "first";
-      const chain = ordered.filter((r, i) => r.id !== rep.id && (i === 0 || (r.fuller_source && !r.restates_others)));
-      return { factId: f.public_id, title: f.title, firstReportAt: first.toISOString(), reportCount: members.length, representative: rep,
-        track: trackOf(rep), chain };
-    })
-    .sort((a, b) => Date.parse(b.firstReportAt) - Date.parse(a.firstReportAt));
-
-  const latestReport = primaryReports[0];
-  if (!latestReport) return null;
-  const firstReportAt = primaryReports[primaryReports.length - 1]!.at;
-  return { s, reports, primaryReports, developments, latestReport, firstReportAt };
-}
-
-/** The story title and the latest report available on its public timeline. */
+/** The simple reader preview has no timeline, representative selection, or charts. */
 export async function loadStoryShare(storyId: number, now = new Date()): Promise<ReaderPreview | null> {
-  const content = await storyContent(storyId, now);
-  if (!content) return null;
-  const { s, latestReport } = content;
-  return { title: s.title, summary: latestReport.summary, source: publicSourceName(latestReport.source_name), published_at: latestReport.at.toISOString() };
+  const [row] = await sql<{ title: string; summary: string | null; source: string; at: Date }[]>`
+    SELECT st.title, p.summary, s.name AS source, coalesce(p.published_at, p.discovered_at) AS at
+    FROM stories st JOIN facts f ON f.story_id = st.id JOIN fact_articles fa ON fa.fact_id = f.id
+    JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
+    WHERE st.id = ${storyId} AND st.merged_into IS NULL AND ${evidenceCondition()} AND ${storyReportCondition(now)}
+    ORDER BY at DESC, p.article_id LIMIT 1`;
+  return row ? { title: row.title, summary: row.summary, source: publicSourceName(row.source), published_at: row.at.toISOString() } : null;
 }
+
+/** Concurrent image requests share one read. Later requests revalidate against the public projection. */
+export const loadStoryForImage = shared(({ storyId, poster }: { storyId: number; poster: boolean }) => `${storyId}:${poster}`,
+  async ({ storyId, poster }) => {
+    const now = new Date();
+    let limit = 3;
+    const [initial, texts, ranking] = await Promise.all([
+      storyContent(storyId, now, poster ? "poster" : "og", limit), storyTexts([storyId], now), latestHotRanking(),
+    ]);
+    const text = texts.get(storyId)!;
+    let content = initial;
+    while (content) {
+      const { s, origin, progress, latestReport } = content;
+      const latest = text.latest ?? latestReport;
+      const summary = text.digest ?? text.summary ?? origin?.summary ?? (latest.title === s.title ? null : latest.title);
+      const seen = new Set([s.title, summary]);
+      const headlines: { title: string; summary: string }[] = [];
+      // The oldest fact is fetched separately for the introduction. It must not jump ahead of
+      // an unseen development if several recent headlines repeat the introduction.
+      for (const { representative: report } of progress.slice(0, limit)) {
+        if (!report.summary || seen.has(report.title) || seen.has(report.summary)) continue;
+        headlines.push({ title: report.title, summary: report.summary });
+        seen.add(report.title);
+        seen.add(report.summary);
+        if (headlines.length === 2) break;
+      }
+      if (headlines.length === 2 || progress.length <= limit) {
+        return {
+          publicId: s.public_id, title: s.title, sourceCount: s.sources, reportCount: s.reports,
+          rank: ranking?.entries.find(e => e.storyId === storyId)?.rank ?? null,
+          latest: latest.title, latestAt: latest.at.toISOString(), summary, headlines,
+        };
+      }
+      limit *= 2;
+      content = await storyContent(storyId, now, "poster", limit);
+    }
+    return null;
+  });
 
 async function relatedStories(storyId: number, now: Date) {
   return sql<{ public_id: string; title: string; relation: "storyline" | "related" }[]>`
@@ -162,14 +114,54 @@ async function relatedStories(storyId: number, now: Date) {
     ) ORDER BY st.latest_at DESC NULLS LAST, st.id DESC LIMIT 8`;
 }
 
-const TIMELINE_PAGE_SIZE = 100;
-const DEFAULT_TIMELINE: StoryTimelineView = { order: "desc", filter: "all", page: 1 };
+type DocumentView = StoryTimelineView | "export";
 
-export async function loadStoryDetail(
-  storyId: number,
-  now = new Date(),
-  view: StoryTimelineView | "export" = DEFAULT_TIMELINE,
-): Promise<StoryDetail | null> {
+async function storyDocument(storyId: number, now: Date, view: DocumentView) {
+  const [content, texts, related] = await Promise.all([
+    storyContent(storyId, now, view), storyTexts([storyId], now), relatedStories(storyId, now),
+  ]);
+  if (!content) return null;
+  const { s, reports, origin, progress, official, latestReport, timelinePage } = content;
+  const text = texts.get(storyId)!;
+  // Historical stories without listed evidence retain their latest readable report.
+  const latest = text.latest ?? latestReport;
+  const latestAt = latest.at;
+  const excerpt = !text.digest && !text.summary && origin?.summary ? { text: origin.summary, sourceName: publicSourceName(origin.source_name) } : null;
+  return {
+    publicId: s.public_id,
+    title: s.title,
+    status: storyStatusFor(latestAt, now.getTime()),
+    reportCount: s.reports,
+    selectedReportCount: s.selected,
+    sourceCount: s.sources,
+    firstReportAt: s.first_at.toISOString(),
+    latestAt: latestAt.toISOString(),
+    digest: text.digest,
+    digestUpdatedAt: text.digestUpdatedAt?.toISOString() ?? null,
+    summary: text.summary,
+    excerpt,
+    latest: latest.title,
+    latestReport: { id: latest.id },
+    developments: progress.map(d => ({ ...d, representative: reportView(d.representative), chain: d.chain.map(reportView) })),
+    officialReports: official.map(reportView),
+    timeline: reports.map(reportView),
+    timelinePage,
+    related: related.map((r) => ({ publicId: r.public_id, title: r.title, relation: r.relation })),
+  };
+}
+
+/** Downloads need the complete public timeline, but no charts, source lag, ranking or topic directory. */
+export const loadStoryExport = (storyId: number, now = new Date()) => storyDocument(storyId, now, "export");
+
+// Coalesce only overlapping requests for the exact same page. No result is retained after it settles.
+const sharedDetail = shared(({ storyId, view }: { storyId: number; view: StoryTimelineView }) =>
+  `${storyId}:${view.order}:${view.filter}:${view.page}`, ({ storyId, view }) => queryStoryDetail(storyId, new Date(), view));
+
+export function loadStoryDetail(storyId: number, now?: Date, view: StoryTimelineView = DEFAULT_TIMELINE) {
+  return now ? queryStoryDetail(storyId, now, view) : sharedDetail({ storyId, view });
+}
+
+async function queryStoryDetail(storyId: number, now: Date, view: StoryTimelineView): Promise<StoryDetail | null> {
   const whyRead = sql<{ p48: number; p6: number; r24: number }[]>`
     WITH cs AS (SELECT * FROM ${currentSignals()} c WHERE story_id = ${storyId} AND observed_at <= ${now})
     SELECT count(DISTINCT participant_key) FILTER (WHERE observed_at > ${now}::timestamptz - interval '48 hours') AS p48,
@@ -185,59 +177,14 @@ export async function loadStoryDetail(
                                   AND observed_at > ${now}::timestamptz - interval '48 hours' AND observed_at <= ${now}`
       : [{ n: 0 }];
   });
-  const reads = [
-    whyRead,
-    latestHotRanking(),
-    // Only hours observed in full are drawn (the chart leaves a gap otherwise), over one comparable group.
-    heatSeries(storyId, now),
-    partialRead,
-    relatedStories(storyId, now),
-    topicsOfStory(storyId, now),
-    storyTexts([storyId], now),
-  ] as const;
-  const otherReads = Promise.all(reads);
-  // A story without public content can return before these reads settle.
-  void otherReads.catch(() => {});
-  // The story row starts alongside seven reads. Its two follow-ups need one of those reads to finish.
-  const otherReadFinished = Promise.race(reads).then(() => {}, () => {});
-  const content = await storyContent(storyId, now, otherReadFinished);
-  if (!content) return null;
-  const { s, reports, primaryReports, developments, latestReport, firstReportAt } = content;
-  const [[why], ranking, heat, [partial], related, topics, texts] = await otherReads;
-  const entry = ranking?.entries.find((e) => e.storyId === storyId) ?? null;
-  const text = texts.get(storyId)!;
-  // Historical stories without listed evidence retain their latest readable report.
-  const latest = text.latest ?? latestReport;
-  const latestAt = latest.at;
-  // Without a digest or a summary of its own, the story opens with its first development's representative report.
-  const first = developments[developments.length - 1]?.representative;
-  const origin = first?.summary?.trim() ? first : primaryReports.find(r => r.summary?.trim());
-  const excerpt = !text.digest && !text.summary && origin?.summary ? { text: origin.summary, sourceName: publicSourceName(origin.source_name) } : null;
-  const selectedReports = reports.filter((r) => r.selected);
-  const { order, filter, page: requestedPage } = view === "export" ? DEFAULT_TIMELINE : view;
-  const matchingReports = filter === "selected" ? selectedReports : reports;
-  const total = matchingReports.length;
-  // A download includes the complete public timeline, already read above.
-  const pageSize = view === "export" ? reports.length : TIMELINE_PAGE_SIZE;
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(Math.max(1, Math.trunc(requestedPage) || 1), pageCount);
-  const start = (page - 1) * pageSize;
-  const orderedReports = order === "asc" ? matchingReports.toReversed() : matchingReports;
+  const [document, [why], ranking, heat, [partial], topics] = await Promise.all([
+    storyDocument(storyId, now, view), whyRead, latestHotRanking(), heatSeries(storyId, now),
+    partialRead, topicsOfStory(storyId, now),
+  ]);
+  if (!document) return null;
+  const entry = ranking?.entries.find(e => e.storyId === storyId);
   return {
-    publicId: s.public_id,
-    title: s.title,
-    status: storyStatusFor(latestAt, now.getTime()),
-    reportCount: reports.length,
-    selectedReportCount: selectedReports.length,
-    sourceCount: new Set(reports.map((r) => r.source_id)).size,
-    firstReportAt: firstReportAt.toISOString(),
-    latestAt: latestAt.toISOString(),
-    digest: text.digest,
-    digestUpdatedAt: text.digestUpdatedAt?.toISOString() ?? null,
-    summary: text.summary,
-    excerpt,
-    latest: latest.title,
-    latestReport: { id: latest.id },
+    ...document,
     whyHot: {
       participants48h: Number(why?.p48 ?? 0),
       newParticipants6h: Number(why?.p6 ?? 0),
@@ -245,15 +192,9 @@ export async function loadStoryDetail(
       observationComplete: !partial?.n,
       rank: entry?.rank ?? null,
     },
-    developments: developments.map((d) => ({ factId: d.factId, title: d.title, firstReportAt: d.firstReportAt, reportCount: d.reportCount,
-      track: d.track, representative: reportView(d.representative), chain: d.chain.map(reportView) })),
-    officialReports: reports.filter((r) => r.role !== "mention" && r.first_party).slice(0, 12).map(reportView),
-    timeline: orderedReports.slice(start, start + pageSize).map(reportView),
-    timelinePage: { order, filter, page, pageCount, total },
     heat: heat.map((h): HeatPoint => ({ hour: h.hour.toISOString(), heat: Number(h.heat), participants: h.participants })),
-    related: related.map((r) => ({ publicId: r.public_id, title: r.title, relation: r.relation })),
     topics,
-    mentions: await mentionsIn([text.digest ?? text.summary ?? excerpt?.text]),
+    mentions: await mentionsIn([document.digest ?? document.summary ?? document.excerpt?.text]),
   };
 }
 
@@ -298,6 +239,8 @@ async function queryHotCovers({ entries }: HotRanking) {
       LIMIT 1
     ) img
     WHERE p.story_id = ANY(${ids}::bigint[]) AND ${listedCondition(at)} AND NOT p.suppress_original
+      ${POLICY.xPostIsFullText ? sql`AND (p.channel <> 'x' OR (p.body_mode = 'full'
+        AND EXISTS (SELECT 1 FROM sources s WHERE s.id = p.source_id AND s.site_fulltext)))` : sql``}
     ORDER BY p.story_id, (p.article_id::text = ANY(${reps}::text[])) DESC, p.first_party DESC, p.selected DESC, coalesce(p.score, 0) DESC, p.article_id`;
   const covers = new Map(rows.map((c) => [Number(c.story_id), { url: c.m.url, width: typeof c.m.width === "number" ? c.m.width : null, height: typeof c.m.height === "number" ? c.m.height : null }]));
   return covers;
@@ -374,14 +317,16 @@ export async function v1HotTopics() {
 
 export async function v1Story(storyId: number) {
   const now = new Date();
-  const content = await storyContent(storyId, now);
+  const [content, texts, related] = await Promise.all([
+    storyContent(storyId, now, "v1"), storyTexts([storyId], now), relatedStories(storyId, now),
+  ]);
   if (!content) return null;
-  const { s, reports, latestReport, firstReportAt } = content;
+  const { s, reports, latestReport } = content;
   // The latest development and digest follow the same evidence as the website.
-  const text = (await storyTexts([storyId], now)).get(storyId)!;
+  const text = texts.get(storyId)!;
   const latest = text.latest ?? latestReport;
   const latestAt = latest.at;
-  const neighbors = (await relatedStories(storyId, now)).map((r) => {
+  const neighbors = related.map((r) => {
     const links = { aihot: storyUrl(r.public_id), api: v1StoryApiUrl(r.public_id) };
     return { publicId: r.public_id, title: r.title, relation: r.relation, links };
   });
@@ -391,20 +336,22 @@ export async function v1Story(storyId: number) {
       publicId: s.public_id,
       title: s.title,
       status: storyStatusFor(latestAt, now.getTime()) === "settled" ? ("settled" as const) : ("active" as const),
-      sourceCount: new Set(reports.map((r) => r.source_id)).size,
-      reportCount: reports.length,
-      firstReportAt: firstReportAt.toISOString(),
+      sourceCount: s.sources,
+      reportCount: s.reports,
+      firstReportAt: s.first_at.toISOString(),
+      ...(s.first_undated ? { firstReportUndated: true } : {}),
       latestAt: latestAt.toISOString(),
       latest: latest.title,
       digest: text.digest,
       digestUpdatedAt: text.digestUpdatedAt?.toISOString() ?? null,
       links: { aihot: storyUrl(s.public_id) },
-      reports: reports.slice(0, 50).map((r) => ({
+      reports: reports.map((r) => ({
         id: r.id,
         title: r.title,
         summary: r.summary,
         source: { name: r.source_name, firstParty: r.first_party },
         publishedAt: r.at.toISOString(),
+        ...(r.dated ? {} : { undated: true }),
         links: { aihot: itemUrl(r.id), original: r.url },
       })),
       storyline: neighbors.filter((n) => n.relation === "storyline"),

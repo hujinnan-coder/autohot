@@ -15,9 +15,20 @@ export function releasedCondition(now: Date) {
   return sql`(NOT p.selected OR p.visible_after <= ${now})`;
 }
 
+/** Automatic recovery may pick up unpublished work, but must respect an editor's withdrawal. */
+export function editorAllowsRecovery(article: ReturnType<typeof sql>) {
+  return sql`NOT EXISTS (SELECT 1 FROM editorial_overrides o WHERE o.article_id = ${article} AND o.visibility = 'withdrawn')`;
+}
+
+// Rebuilding publications is asynchronous. Hide an isolated source immediately,
+// including from queries without a sources join. Both source ids are non-null.
+export function visibleSourceCondition() {
+  return sql`p.source_id NOT IN (SELECT id FROM sources WHERE participation_mode = 'isolated')`;
+}
+
 /** Listed on public surfaces at `now`: public, pool eligible, and released by then. */
 export function listedCondition(now: Date) {
-  return sql`p.visibility = 'public' AND p.eligible AND ${releasedCondition(now)}`;
+  return sql`p.visibility = 'public' AND p.eligible AND ${releasedCondition(now)} AND ${visibleSourceCondition()}`;
 }
 
 /**
@@ -51,7 +62,7 @@ export function homeEligibleCondition(coveredFactIds: readonly number[]) {
 
 /** Selected set as the website shows it (home timeline, reading groups, topics): every selected report. */
 export function selectedCondition(now: Date) {
-  return sql`p.visibility = 'public' AND p.selected AND p.visible_after <= ${now}`;
+  return sql`p.visibility = 'public' AND p.selected AND p.visible_after <= ${now} AND ${visibleSourceCondition()}`;
 }
 
 /**
@@ -59,7 +70,7 @@ export function selectedCondition(now: Date) {
  * reports of each fact, plus any independently displayed selected articles (publish.ts settleSeats).
  */
 export function seatedCondition(now: Date) {
-  return sql`p.visibility = 'public' AND p.selected AND p.seat AND p.visible_after <= ${now}`;
+  return sql`p.visibility = 'public' AND p.selected AND p.seat AND p.visible_after <= ${now} AND ${visibleSourceCondition()}`;
 }
 
 /** The report was published from a composite (multi-topic) analysis: it only mentions facts. */

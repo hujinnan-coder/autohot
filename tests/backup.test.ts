@@ -89,7 +89,7 @@ async function extractSavedFiles() {
   return { destination, data };
 }
 
-test("a real paired restore opens a feedback screenshot when forwarding is disabled and uploads are absent", async () => {
+test("a paired restore retains a pending local screenshot after a switch to forwarding", async t => {
   const content = `Fictional backup feedback ${T}`;
   const { id } = await submitFeedback({ content, screenshot: { mime: "image/png", data: PNG }, ip: "203.0.113.220", userAgent: `test-${T}` });
   const [before] = await sql`SELECT screenshot_key, forward_error FROM feedback WHERE id = ${id}`;
@@ -97,6 +97,9 @@ test("a real paired restore opens a feedback screenshot when forwarding is disab
   assert.equal(before!.forward_error, "pending");
   const externalKey = `feishu:synthetic-${T}`;
   const [external] = await sql<{ id: number }[]>`INSERT INTO feedback (content, source_hash, screenshot_key) VALUES ('Fictional external reference', ${`external:${T}`}, ${externalKey}) RETURNING id`;
+  process.env.FEISHU_INTERNAL_ENABLED = "true";
+  process.env.FEISHU_INTERNAL_CHAT_ID = "fake-backup-chat";
+  t.after(() => { process.env.FEISHU_INTERNAL_ENABLED = "false"; delete process.env.FEISHU_INTERNAL_CHAT_ID; });
   const summary = await runBackup(NOW);
   assert.equal(summary.uploaded, true);
   const { destination, data } = await extractSavedFiles();
@@ -138,6 +141,10 @@ async function save(relative: string, data = PNG) {
   const file = path.join(config.dataDir, relative);
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, data);
+  if (relative.startsWith("feedback-screenshots/")) {
+    await sql`INSERT INTO feedback (content, source_hash, screenshot_key)
+      VALUES ('backup fixture', ${T}, ${"local:" + path.basename(relative)})`;
+  }
 }
 
 test("raw analytics events stay out of the dump, every other table's rows go in", async () => {

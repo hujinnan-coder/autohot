@@ -11,7 +11,7 @@ import { sendAlert } from "@aihot/backend/notify/feishu";
 
 const T = tag();
 const DAYTIME = beijingAt("2026-10-20", "12:00").getTime();
-const keys = ["heartbeat.worker", "heartbeat.api", "heartbeat.api:3001", "watchdog.worker", "watchdog.api", "alerts.unclean-exit.worker"];
+const keys = ["heartbeat.worker", "heartbeat.api", "heartbeat.api:3001", "watchdog.worker", "watchdog.api", "watchdog.observed.worker", "watchdog.observed.api", "alerts.unclean-exit.worker"];
 const envNames = ["FEISHU_APP_ID", "FEISHU_APP_SECRET", "FEISHU_ALERT_CHAT_ID", "FEISHU_ALERT_WEBHOOK_URL", "FEISHU_INTERNAL_CHAT_ID", "FEISHU_INTERNAL_ENABLED", "WEBHOOK_HUB_URL"];
 const savedEnv = new Map(envNames.map((name) => [name, process.env[name]]));
 const attempts: string[] = [];
@@ -121,7 +121,39 @@ test("the api watchdog alerts on the canonical heartbeat and reports recovery", 
   assert.equal((await watchdog("api"))?.state, "up");
 });
 
-test("quiet hours leave watchdog states in place until a daytime check", async () => {
+// Dedicated database with heartbeat/watch keys reset per test, fake clock and local notifications.
+test("a missing first heartbeat alerts once after grace and recovers on the first real beat", async () => {
+  await checkWorkerHeartbeat(DAYTIME);
+  await checkWorkerHeartbeat(DAYTIME + 30 * 60_000);
+  assert.equal(attempts.length, 0);
+  await checkWorkerHeartbeat(DAYTIME + 31 * 60_000);
+  await checkWorkerHeartbeat(DAYTIME + 35 * 60_000);
+  assert.equal(attempts.length, 1);
+  assert.equal((await watchdog("worker"))?.since, new Date(DAYTIME).toISOString());
+  await heartbeat(false, "worker", DAYTIME + 36 * 60_000);
+  await checkWorkerHeartbeat(DAYTIME + 36 * 60_000);
+  assert.match(attempts[1]!, /已恢复/);
+});
+
+test("a recovery and another outage at night give distinct incidents and ordered morning messages", async () => {
+  const night = +beijingAt("2026-10-21", "01:00"), morning = +beijingAt("2026-10-21", "08:05");
+  await heartbeat(true);
+  await checkWorkerHeartbeat(DAYTIME);
+  await heartbeat(false, "worker", night);
+  await checkWorkerHeartbeat(night);
+  assert.equal((await watchdog("observed.worker"))?.state, "up");
+  await checkWorkerHeartbeat(night + 31 * 60_000);
+  assert.equal((await watchdog("observed.worker"))?.state, "down");
+  assert.equal(attempts.length, 1);
+  await checkWorkerHeartbeat(morning);
+  await checkWorkerHeartbeat(morning + 5 * 60_000);
+  assert.equal(attempts.length, 3);
+  assert.match(attempts[1]!, /已恢复/);
+  assert.match(attempts[2]!, /后台处理服务停了/);
+  assert.equal((await watchdog("worker"))?.since, new Date(night).toISOString());
+});
+
+test("quiet hours leave the last owner notification in place until a daytime check", async () => {
   const night = beijingAt("2026-10-20", "03:00").getTime();
   const morning = beijingAt("2026-10-20", "08:05").getTime();
   const nextNight = beijingAt("2026-10-21", "03:00").getTime();

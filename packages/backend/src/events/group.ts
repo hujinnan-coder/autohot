@@ -22,15 +22,15 @@ import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { sql, type Db, type Tx } from "../db.ts";
 import { newShortId, newUuid } from "../lib/ids.ts";
 import { chatJson } from "../providers/llm.ts";
-import { completeReceipt, failedReceiptId, failureKind } from "../providers/receipts.ts";
+import { asAuxiliary, completeReceipt, failedReceiptId, failureKind } from "../providers/receipts.ts";
 import { embeddingsAvailable } from "../providers/embeddings.ts";
 import { isHistorical, newsCondition } from "../content/materials.ts";
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { groupingPriority } from "../jobs/content.ts";
 import { editorialPolicy } from "../modules.ts";
-import { publishArticle, publishArticleTx, republishTx } from "../publication/publish.ts";
+import { publishArticleTx, republishTx } from "../publication/publish.ts";
 import { isIndependentSelectedSource } from "../publication/rules.ts";
-import { holdSeatRepresentative } from "../publication/representative.ts";
+import { CANDIDATE_COLUMNS, cardHolder, type SeatRow } from "../publication/seats.ts";
 import { groupingEvidenceCondition, latestCompositeCondition } from "../publication/scope.ts";
 import { alreadyOnCard, echoesOnCard, factCard, foldsUnder, ownArticleOnCard, readerOf, retireCardTx, seenOnCard } from "./cards.ts";
 import { consolidate, liveStory, type Consolidation } from "./consolidate.ts";
@@ -38,7 +38,7 @@ import { HEAT_WINDOW_HOURS } from "./hot.ts";
 import { mergeFactInto, mergeStoryInto } from "./merge.ts";
 import { bestPerFact, candidateViews, cosine32, judgedCandidates, leadingCandidates, RECALL_DAYS, recallFacts, recallFactsByPosts, recallSelectedBackground, relatedPosts, vectorsFor, type Recalled, type CardRow } from "./recall.ts";
 import {
-  BATCH_SYSTEM, BATCH_PROMPT_VERSION, BatchSchema, PAIR_SYSTEM, PairSchema, RELATE_PROMPT_VERSION, SIGNAL_SYSTEM, SignalSchema, TIE_MIN_CONFIDENCE,
+  BATCH_SYSTEM, BATCH_PROMPT_VERSION, batchSchemaFor, PAIR_SYSTEM, PairSchema, RELATE_PROMPT_VERSION, SIGNAL_SYSTEM, SignalSchema, TIE_MIN_CONFIDENCE,
   batchUser, completeDecisions, firmlyTied, pairUser, reportText, sameOccurrence, signalTarget, signalText, storyForDevelopment, verdictsByFact,
   type CandidateView, type ReadingContext, type Relation, type ReportView, type SelectionValue, type Verdict,
 } from "./relate.ts";
@@ -66,6 +66,7 @@ const SIGNAL_TOP_FACTS = 4;
 interface ArticleRow {
   id: string;
   revision: number;
+  edit_version: number;
   title: string;
   url: string;
   published_at: Date | null;
@@ -97,12 +98,18 @@ const NO_SELECTED_COVERAGE: SelectionValue = { addsValue: true, reason: "没有�
 async function judgeBatch(articleId: string, query: ReportView, cands: CandidateView[], reading: ReadingContext[]): Promise<{ verdicts: Map<number, Verdict>; selection: SelectionValue; receiptId: number }> {
   const res = await chatJson({
     ...await modelRoute("group"), purpose: "group_article", subject: `article:${articleId}`, promptVersion: BATCH_PROMPT_VERSION,
-    system: BATCH_SYSTEM, user: batchUser(query, cands, "新报道", reading), schema: BatchSchema.refine(value => completeDecisions(value.decisions, cands.length), "Every candidate requires exactly one decision"), temperature: 0, maxTokens: 400 + 120 * cands.length,
+    system: BATCH_SYSTEM, user: batchUser(query, cands, "新报道", reading), schema: batchSchemaFor(cands.length), temperature: 0, maxTokens: 400 + 120 * cands.length,
   });
   const compared = cands.some(c => c.selected) || reading.length;
+  // Verbatim repeats have no visible increment, even if the judge found an interview in the
+  // body. Keep the identity verdict and first-party track independent of this check.
+  const repeated = (r: ReportView) => r.title.trim() === query.title.trim() && (r.summary ?? "").trim() === (query.summary ?? "").trim();
+  const duplicate = cands.some(c => c.selected && c.selectedReport && repeated(c.selectedReport)) || reading.some(r => repeated(r.report));
   return {
     verdicts: verdictsByFact(res.data.decisions, cands),
-    selection: compared ? res.data.selection : NO_SELECTED_COVERAGE,
+    selection: res.data.selection.noIndependentFinding ? { ...res.data.selection, addsValue: false }
+      : duplicate ? { addsValue: false, reason: "已公开精选的标题和摘要完全相同", restatesOthers: true }
+      : compared ? res.data.selection : NO_SELECTED_COVERAGE,
     receiptId: res.receiptId,
   };
 }
@@ -362,22 +369,41 @@ async function redirectEmptiedStories(articleId: string, storyId: number): Promi
 
 class GroupingSupersededError extends Error {}
 
-async function lockCurrentRevision(db: Db, articleId: string, revision: number) {
-  const [current] = await db<{ revision: number }[]>`SELECT revision FROM articles WHERE id = ${articleId} FOR UPDATE`;
-  if (current?.revision !== revision) throw new GroupingSupersededError("Grouping input changed; the replacement revision has its own analysis");
+// Resolving a Weibo URL and editing the public copy both change what the judge reads without
+// revising the underlying material. Never apply a late answer or error to the replacement.
+type GroupInput = Pick<ArticleRow, "revision" | "url" | "edit_version">;
+const editVersion = (id: string) => sql`coalesce((SELECT version FROM editorial_overrides WHERE article_id = ${id}), 0)`;
+
+async function lockMatchingInput(tx: Tx, articleId: string, input: GroupInput) {
+  const [current] = await tx`SELECT 1 FROM articles WHERE id = ${articleId} AND url = ${input.url} AND revision = ${input.revision} FOR UPDATE`;
+  if (!current) return false;
+  // Admin edits take the same article lock. Read the override in a new statement after a possible wait.
+  const [edit] = await tx`SELECT ${editVersion(articleId)} AS version`;
+  return edit?.version === input.edit_version;
 }
 
-async function markGrouped(articleId: string, revision: number, selection?: SelectionValue, db: Db = sql) {
-  const done = await db`UPDATE articles SET grouped_at = coalesce(grouped_at, now()), grouping_status = 'complete', grouping_receipt_id = NULL, grouping_error = NULL,
+async function lockCurrentRevision(tx: Tx, articleId: string, input: GroupInput) {
+  if (!await lockMatchingInput(tx, articleId, input)) throw new GroupingSupersededError("Grouping input changed before commit");
+}
+
+/** Callers supplying a transaction have locked and verified the input before writing the decision. */
+async function markGrouped(articleId: string, input: GroupInput, selection?: SelectionValue, db?: Tx): Promise<void> {
+  if (!db) return sql.begin(async tx => {
+    await lockCurrentRevision(tx, articleId, input);
+    await markGrouped(articleId, input, selection, tx);
+  });
+  const done = await db`UPDATE articles SET grouped_at = coalesce(grouped_at, now()), grouping_status = 'complete', regroup_revision = NULL, grouping_receipt_id = NULL, grouping_error = NULL,
     selection_adds_value = CASE WHEN ${!!selection} THEN ${selection?.addsValue ?? null} ELSE selection_adds_value END,
     selection_value_reason = CASE WHEN ${!!selection} THEN ${selection?.reason ?? null} ELSE selection_value_reason END
-    WHERE id = ${articleId} AND revision = ${revision}`;
+    WHERE id = ${articleId} AND revision = ${input.revision} AND url = ${input.url}`;
   if (!done.count) throw new GroupingSupersededError("Grouping input changed; the replacement revision has its own analysis");
 }
 
 // Entry
 
 export interface GroupResult {
+  /** The running job may predate a pending request for a manual regroup. */
+  regrouped?: true;
   verdict:
     | "same-fact" | "same-card" | "same-url" | "new-fact-in-story" | "new-story" | "roundup" | "kept" | "standalone" | "manual" | "skipped"
     | "signal" | "signal-native" | "signal-unmatched" | "historical";
@@ -405,6 +431,9 @@ export interface GroupOptions {
   signalOnly?: boolean;
   /** An editor asked for this decision again (requestRegroup): a discussion post's answered facts are offered again. */
   regroup?: boolean;
+  /** Queue deliveries must still correspond to the persisted request. */
+  queuedRegroup?: boolean;
+  resumeRevision?: number;
 }
 
 type CardReplacement = { ids: string[]; title: string };
@@ -419,36 +448,49 @@ async function publishGroupingTx(tx: Tx, articleId: string, replaces?: CardRepla
 
 export async function groupArticle(articleId: string, opts: GroupOptions = {}): Promise<GroupResult> {
   const input = await sql.begin(async tx => {
-    const [current] = await tx<{ revision: number; grouping_status: string; selection_adds_value: boolean | null }[]>`
-      SELECT revision, grouping_status, selection_adds_value FROM articles WHERE id = ${articleId} FOR UPDATE`;
-    if (!current) return null;
-    await tx`UPDATE articles SET grouping_status = 'pending', grouped_at = NULL, grouping_error = NULL, grouping_receipt_id = NULL WHERE id = ${articleId}`;
+    const [current] = await tx<{ revision: number; regroup_revision: number | null; url: string; backfill: boolean; reevaluation: boolean; grouping_status: string; selection_adds_value: boolean | null }[]>`
+      SELECT revision, regroup_revision, url, backfill, processing_attempt_tag IS NOT NULL AS reevaluation, grouping_status, selection_adds_value FROM articles WHERE id = ${articleId} FOR UPDATE`;
+    if (!current || (opts.resumeRevision !== undefined && current.revision !== opts.resumeRevision)
+      || (opts.queuedRegroup && current.regroup_revision !== current.revision)) return null;
+    const [edit] = await tx<{ edit_version: number; manual: boolean }[]>`UPDATE articles SET grouping_status = 'pending', grouped_at = NULL,
+      regroup_revision = CASE WHEN ${!!opts.regroup} THEN revision ELSE regroup_revision END,
+      grouping_error = NULL, grouping_receipt_id = NULL WHERE id = ${articleId}
+      RETURNING ${editVersion(articleId)} AS edit_version, regroup_revision IS NOT DISTINCT FROM revision AS manual`;
     // An unfinished decision (new material, a failure, an explicit regroup) must withdraw its old public
     // seat in this transaction. Ordinary repeats of a completed identity reuse it immediately without
     // a transient withdrawal.
     if (current.grouping_status !== 'complete') await publishArticleTx(tx, articleId);
-    return current;
+    return { ...current, edit_version: edit!.edit_version, manual: edit!.manual };
   });
   if (!input) return { verdict: "skipped" };
-  const revision = input.revision;
   try {
-    const { replaces, ...result } = await decide(articleId, opts, revision, input.grouping_status !== 'complete' && input.selection_adds_value === null, input.selection_adds_value);
+    const run = () => decide(articleId, { ...opts, regroup: input.manual }, input, input.grouping_status !== 'complete' && input.selection_adds_value === null, input.selection_adds_value);
+    const { replaces, ...result } = await (input.backfill || input.reevaluation || input.manual ? asAuxiliary(run) : run());
     if (result.verdict !== "new-fact-in-story") {
-      await markGrouped(articleId, revision);
-      const retired = await sql.begin(tx => publishGroupingTx(tx, articleId, replaces));
+      const retired = await sql.begin(async tx => {
+        if (replaces) await tx`SELECT id FROM articles WHERE id = ANY(${[articleId, ...replaces.ids]}) ORDER BY id FOR UPDATE`;
+        await lockCurrentRevision(tx, articleId, input);
+        await markGrouped(articleId, input, undefined, tx);
+        return publishGroupingTx(tx, articleId, replaces);
+      });
       if (retired) result.retired = retired;
     }
-    return result;
+    // Only a story digest needs the recovered intent. Keep standalone/manual results unchanged.
+    return input.manual && result.storyId ? { ...result, regrouped: true } : result;
   } catch (error) {
     // A late failed model call must not undo an editor's completed decision, or a fact already
     // committed before an optional downstream operation failed. Shutdown, budget waits and an unbilled
     // provider outage (every route rejected the request as retryable) leave work pending for the repair sweep.
+    if (error instanceof GroupingSupersededError) throw error;
     const kind = failureKind(error);
     const waiting = shutdownSignal.signal.aborted || kind === "budget" || kind === "outage";
-    await sql`UPDATE articles SET grouping_status = ${waiting ? 'pending' : 'failed'},
-      grouped_at = NULL, grouping_receipt_id = ${failedReceiptId(error)}, grouping_error = ${String(error).slice(0, 2000)}
-      WHERE id = ${articleId} AND revision = ${revision} AND grouping_status <> 'complete' AND ${!(error instanceof GroupingSupersededError)}`;
-    await publishArticle(articleId);
+    await sql.begin(async tx => {
+      if (!await lockMatchingInput(tx, articleId, input)) return;
+      await tx`UPDATE articles SET grouping_status = ${waiting ? 'pending' : 'failed'},
+        grouped_at = NULL, grouping_receipt_id = ${failedReceiptId(error)}, grouping_error = ${String(error).slice(0, 2000)}
+        WHERE id = ${articleId} AND grouping_status <> 'complete'`;
+      await republishTx(tx, articleId);
+    });
     throw error;
   }
 }
@@ -461,12 +503,12 @@ const findings = (s: SelectionValue): Pick<SelectionValue, "fullerSource" | "res
   ...(s.fullerSource ? { fullerSource: true } : {}), ...(s.restatesOthers ? { restatesOthers: true } : {}),
 });
 
-async function decide(articleId: string, opts: GroupOptions, revision: number, recheckSelection: boolean, addedValue: boolean | null): Promise<GroupResult & { replaces?: CardReplacement }> {
+async function decide(articleId: string, opts: GroupOptions, input: GroupInput, recheckSelection: boolean, addedValue: boolean | null): Promise<GroupResult & { replaces?: CardReplacement }> {
   const [a] = await sql<ArticleRow[]>`
-    SELECT a.id, a.revision, a.title, a.url, a.published_at, a.publication_time, a.discovered_at, a.grouped_at, a.body_text, a.x_post, a.backfill,
+    SELECT a.id, a.revision, ${editVersion(articleId)} AS edit_version, a.title, a.url, a.published_at, a.publication_time, a.discovered_at, a.grouped_at, a.body_text, a.x_post, a.backfill,
            s.id AS source_id, s.name AS source_name, s.signal_group_id, (s.tier = 'T1') AS first_party, s.participation_mode
     FROM articles a JOIN sources s ON s.id = a.source_id WHERE a.id = ${articleId}`;
-  if (a && a.revision !== revision) throw new GroupingSupersededError("Grouping input changed before it was read");
+  if (a && (a.revision !== input.revision || a.url !== input.url || a.edit_version !== input.edit_version)) throw new GroupingSupersededError("Grouping input changed before it was read");
   if (!a) return { verdict: "skipped" };
   const observedAt = a.published_at ?? a.discovered_at;
   const source = { id: a.source_id, signal_group_id: a.signal_group_id };
@@ -474,15 +516,18 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
   // Manual decisions win over any model decision: a manual membership, or "keep standalone".
   const manual = await manualDecision(sql, articleId);
   if (manual) {
-    await markGrouped(articleId, a.revision, { addsValue: true, reason: "人工确认的归属" });
+    await markGrouped(articleId, a, { addsValue: true, reason: "人工确认的归属" });
     return { verdict: "manual", factId: manual.factId };
   }
-  const [an] = await sql<{ input_revision: number; relevance: string | null; title_zh: string | null; summary_zh: string | null; output: Record<string, any> | null; composite: boolean; selected: boolean | null; chosen: boolean | null }[]>`
-    SELECT input_revision, relevance, title_zh, summary_zh, output, selected,
-      CASE WHEN jsonb_typeof(o.fields->'selected') = 'boolean' THEN (o.fields->>'selected')::boolean END AS chosen,
-      ${latestCompositeCondition(sql`${articleId}`)} AS composite
-    FROM analyses LEFT JOIN editorial_overrides o ON o.article_id = analyses.article_id
-    WHERE analyses.article_id = ${articleId} ORDER BY input_revision DESC, id DESC LIMIT 1`;
+  // publishArticleTx has projected the current material, including an editor's choices and original
+  // post copy. Never fill a deliberately empty card summary from the analysis or the body.
+  const [an] = await sql<{ input_revision: number; relevance: string | null; title: string; summary: string | null; category: string | null; output: Record<string, any> | null; composite: boolean; selected: boolean; edited_title: boolean; suppress_original: boolean }[]>`
+    SELECT an.input_revision, coalesce(o.fields->>'relevance', an.relevance) AS relevance,
+      p.title, p.summary, p.category, p.suppress_original, an.output, p.selection_candidate AS selected,
+      (o.fields->>'title') IS NOT NULL AS edited_title, ${latestCompositeCondition(sql`${articleId}`)} AS composite
+    FROM analyses an JOIN publications p ON p.article_id = an.article_id
+    LEFT JOIN editorial_overrides o ON o.article_id = an.article_id
+    WHERE an.article_id = ${articleId} ORDER BY an.input_revision DESC, an.id DESC LIMIT 1`;
   if (an && an.input_revision !== a.revision && a.participation_mode === "editorial") {
     throw new GroupingSupersededError("Current material revision is still waiting for analysis");
   }
@@ -490,7 +535,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
   const unsupported = unsupportedMaterial(an?.output);
   const historical = isHistorical(a);
   const left = composite || unsupported || historical
-    ? await sql.begin(async (tx) => { await lockCurrentRevision(tx, articleId, a.revision); return resetAutomatic(tx, articleId); })
+    ? await sql.begin(async (tx) => { await lockCurrentRevision(tx, articleId, a); return resetAutomatic(tx, articleId); })
     : [];
 
   const reader = a.participation_mode === "editorial" ? await readerOf(articleId) : null;
@@ -513,30 +558,28 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     }
     const article = await ownArticleOnCard(reader, ownFact);
     if (article) return { selection: { addsValue: false, reason: alreadyOnCard(article.title), ...findings(selection) } };
-    const seated = ownFact ? await factCard(ownFact) : null;
+    const seated = ownFact ? await factCard(ownFact, articleId) : null;
     if (seated) {
       // One ruling for who holds the card: the new report and the seated one go through the same
-      // holdSeatRepresentative the seat itself is settled with. The report takes the card only when
+      // cardHolder the seat itself is settled with. The report takes the card only when
       // it wins there (fuller sources, or the party itself); otherwise it folds into the fact —
       // 更替语义（站长 12-02）：被替换的卡撤出精选，晚到的转述也只留在事实的「另外 N 家报道」里。
       // The report being judged has no fact yet (membership is written after this ruling), so its
       // identity is read off the publications/sources rows alone and the fact's subject comes from
       // the fact it is about to join — an INNER JOIN on its own fact_id would always drop it here.
-      const [mine] = await sql<{ source_tier: string; publisher_role: string | null; owner_entity_id: string | null; fact_subject: string | null }[]>`
-        SELECT s.tier AS source_tier, s.config->>'publisherRole' AS publisher_role, s.owner_entity_id,
-          (SELECT subject FROM facts WHERE id = ${ownFact}) AS fact_subject
-        FROM publications p JOIN sources s ON s.id = p.source_id WHERE p.article_id = ${reader.articleId}`;
+      const [mine] = await sql<Omit<SeatRow, "holds" | "seat">[]>`
+        SELECT ${CANDIDATE_COLUMNS}
+        FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = ${ownFact}
+        WHERE p.article_id = ${reader.articleId}`;
       if (mine) {
-        // Both of the judge's findings go into the ruling: a report it calls fuller and restating is read
-        // there as restating and takes no card (站长 2026-12-02：转述他人信源的永远不换卡).
-        const mineRow = { ...mine, article_id: reader.articleId, source_id: reader.sourceId, timeline_at: reader.at,
-          body_mode: "full" as const, score: null, fuller_source: selection.fullerSource === true, restates_others: selection.restatesOthers === true };
+        const mineRow = { ...mine, fuller_source: mine.fuller_source || selection.fullerSource === true,
+          restates_others: mine.restates_others || selection.restatesOthers === true };
         // 同一篇的修订版（same-url）直接替换旧版——版本更新，不是轨道竞争。
         if (verdict === "same-url") {
           replaces = { ids: [seated.article_id], title: reader.view.title };
           return { selection };
         }
-        const winner = holdSeatRepresentative([seated, mineRow]);
+        const winner = cardHolder([seated, mineRow]);
         if (winner && winner.article_id === reader.articleId) {
           replaces = { ids: [seated.article_id], title: reader.view.title };
           return { selection };
@@ -561,7 +604,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
   // It comes back at its own date, next to the card that told it when it was news.
   if (historical) {
     const faced = await faceCards({ addsValue: true, reason: "历史资料按原文时间归档" });
-    await markGrouped(articleId, a.revision, faced.selection);
+    await markGrouped(articleId, a, faced.selection);
     return { verdict: "historical", replaces };
   }
 
@@ -569,7 +612,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
 
   // Explicitly insufficient material supplies no event identity. A missing (older) scope is separate.
   if (unsupported) {
-    await markGrouped(articleId, a.revision, { addsValue: false, reason: "材料不足以确认当前消息" });
+    await markGrouped(articleId, a, { addsValue: false, reason: "材料不足以确认当前消息" });
     return { verdict: "standalone" };
   }
 
@@ -581,7 +624,8 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     // A retry after the commit below failed still owes the article's replacement; the answers are saved.
     if (independent) await faceCards({ addsValue: addedValue !== false, reason: "" }, kept.factId);
     await sql.begin(async (tx) => {
-      await markGrouped(articleId, a.revision, undefined, tx);
+      await lockCurrentRevision(tx, articleId, a);
+      await markGrouped(articleId, a, undefined, tx);
       await syncArticleEventCopyTx(tx, articleId);
     });
     return { verdict: "kept", factId: kept.factId, storyId: kept.storyId, replaces };
@@ -589,23 +633,23 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
 
   const frame = (an?.output?.fact ?? null) as Record<string, any> | null;
   if (!an || an.relevance !== "pass") {
-    await markGrouped(articleId, a.revision, { addsValue: false, reason: "未通过内容分析" });
+    await markGrouped(articleId, a, { addsValue: false, reason: "未通过内容分析" });
     return { verdict: "standalone" };
   }
-  const title = an.title_zh || a.title;
+  const title = an.title;
   const query: ReportView = {
-    title, source: a.source_name, firstParty: a.first_party, at: a.published_at, publicationTime: a.publication_time, summary: an.summary_zh,
+    title, source: a.source_name, firstParty: a.first_party, at: a.published_at, publicationTime: a.publication_time, summary: an.summary, category: an.category,
     scope: composite ? "composite" : an.output?.scope === "single" ? "single" : "unknown",
     frame: frame ? { subject: frame.subject, action: frame.action, object: frame.object, occurredAt: frame.occurredAt } : null,
   };
-  const newTitle = String(frame?.title || title).slice(0, 60);
+  const newTitle = String(an.edited_title ? title : frame?.title || title).slice(0, 60);
 
   const { sameUrl, referenced } = await relatedPosts(a);
   // The URL settles identity, but an unseen fact still needs its first reading-value decision.
   const selectedSameUrl = sameUrl && !composite && !kept && (await candidateViews([{
     factId: sameUrl.fact_id, storyId: sameUrl.story_id, factTitle: sameUrl.fact_title, score: 1,
   }]))[0]?.selected === true;
-  const text = reportText(title, an.summary_zh);
+  const text = reportText(title, an.summary);
   // Every fact recalled at the recall floor keeps its place in front of the reading context, as before; only
   // the more similar ones are judged. One left out here must not return as coverage the report is measured against.
   const views = await candidateViews(selectedSameUrl ? [] : await recallFacts(articleId,
@@ -618,14 +662,14 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
   // What is selected is what the publication shows: an editor's choice comes before the analysis
   // (publication/publish.ts). A composite is asked about all of them: the events it mentions are all it
   // contributes, and a quarter of those mentions lie beyond the fifth.
-  const selected = an?.chosen ?? an?.selected ?? false;
+  const selected = an.selected;
   const cands = composite || selected ? judged : leadingCandidates(judged, UNSELECTED_TOP_CANDIDATES, always);
   const reading = selectedSameUrl ? [] : await recallSelectedBackground(articleId, text, RECALL_MIN_COSINE, views.map((c) => c.factId));
   let verdicts = new Map<number, Verdict>();
   let selection = NO_SELECTED_COVERAGE;
   const receipts: number[] = [];
   if (cands.length || reading.length) {
-    const judged = await judgeBatch(articleId, { ...query, sourceText: a.body_text }, cands, reading);
+    const judged = await judgeBatch(articleId, { ...query, sourceText: an.suppress_original ? null : a.body_text }, cands, reading);
     verdicts = judged.verdicts;
     selection = judged.selection;
     receipts.push(judged.receiptId);
@@ -636,7 +680,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     // answer cannot give a composite a primary/report membership or trigger consolidation.
     const receiptId = receipts[0] ?? null;
     const late = await sql.begin(async (tx) => {
-      await lockCurrentRevision(tx, articleId, a.revision);
+      await lockCurrentRevision(tx, articleId, a);
       const manual = await manualDecision(tx, articleId);
       if (manual) {
         if (receiptId !== null) await completeReceipt(tx, receiptId);
@@ -650,7 +694,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
         }
       }
       await recordDecision(tx, articleId, null, null, "roundup", cands.map((c) => ({ id: c.factId, score: c.score, ...verdicts.get(c.factId) })), receiptId);
-      await markGrouped(articleId, a.revision, selection, tx);
+      await markGrouped(articleId, a, selection, tx);
       if (receiptId !== null) await completeReceipt(tx, receiptId);
       return null;
     });
@@ -666,16 +710,16 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     // read here would let a late Weibo revision win the card and still fold when the seats are settled,
     // its fact left without one. It counts whether or not the revision recalled its own fact.
     const restates = kept.restates || selection.restatesOthers === true;
-    selection = cands.some((c) => c.factId === kept.factId && c.selected)
+    selection = !selection.noIndependentFinding && cands.some((c) => c.factId === kept.factId && c.selected)
       ? { addsValue: true, reason: "同一新闻的代表报道候选" }
       : { addsValue: selection.addsValue, reason: selection.reason };
     if (restates) selection = { ...selection, restatesOthers: true };
     // A revision keeps its fact, so it does not fold: it faces the cards again and can only stay out.
     selection = (await faceCards(selection, kept.factId)).selection;
     const late = await sql.begin(async tx => {
-      await lockCurrentRevision(tx, articleId, a.revision);
+      await lockCurrentRevision(tx, articleId, a);
       const manual = await manualDecision(tx, articleId);
-      await markGrouped(articleId, a.revision, manual ? { addsValue: true, reason: "人工确认的归属" } : selection, tx);
+      await markGrouped(articleId, a, manual ? { addsValue: true, reason: "人工确认的归属" } : selection, tx);
       if (!manual) {
         await recordDecision(tx, articleId, kept.factId, kept.storyId, "kept",
           cands.map((c) => ({ id: c.factId, score: c.score, ...verdicts.get(c.factId) })), receipts[0] ?? null);
@@ -738,7 +782,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
   if (sameUrl) decisionCandidates.push({ id: sameUrl.fact_id, score: 1, relation: "SAME_OCCURRENCE", confidence: 1 });
   // Only a fact already shown in selected has a representative slot to replace. A duplicate of
   // an unselected fact must retain the value judgement, including a prior low-increment rejection.
-  if ((verdict === "same-fact" || verdict === "same-url") && (selectedSameUrl || cands.some(c => c.factId === factId && c.selected))) {
+  if (!selection.noIndependentFinding && (verdict === "same-fact" || verdict === "same-url") && (selectedSameUrl || cands.some(c => c.factId === factId && c.selected))) {
     // The judge's fuller-source finding survives: it decides below whether the new report takes the card, and
     // so does a finding that it restates others.
     // A same-url report is the same story's own revision — it always may take the card from the stale copy.
@@ -755,7 +799,8 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     const card = faced.into;
     if (factId) {
       const from: number = factId;
-      const merged = await mergeFactInto(from, card.fact_id, `同一条新闻，并入读者已看到的卡片（报道 ${articleId}）`, "grouping");
+      const merged = await mergeFactInto(from, card.fact_id, `同一条新闻，并入读者已看到的卡片（报道 ${articleId}）`, "grouping",
+        { articleId, verify: tx => lockCurrentRevision(tx, articleId, input) });
       absorbed = merged && { from, moved: merged.moved };
     }
     factId = card.fact_id;
@@ -776,10 +821,10 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
       // Take all article locks before the story lock, in the same order as a story merge.
       await tx`SELECT id FROM articles WHERE id = ANY(${[articleId, ...replaces.ids]}) ORDER BY id FOR UPDATE`;
     }
-    await lockCurrentRevision(tx, articleId, a.revision);
+    await lockCurrentRevision(tx, articleId, a);
     const late = await manualDecision(tx, articleId);
     if (late) {
-      await markGrouped(articleId, a.revision, { addsValue: true, reason: "人工确认的归属" }, tx);
+      await markGrouped(articleId, a, { addsValue: true, reason: "人工确认的归属" }, tx);
       for (const id of receipts) await completeReceipt(tx, id);
       return { manual: late, factId: null, storyId: null };
     }
@@ -799,7 +844,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     const fact = factId ?? (await createFact(tx, story, newTitle, frame, observedAt));
     const [hasPrimary] = await tx<{ n: number }[]>`SELECT count(*) AS n FROM fact_articles WHERE fact_id = ${fact} AND role = 'primary'`;
     const role = a.first_party && Number(hasPrimary?.n ?? 0) === 0 ? "primary" : "report";
-    const suppressEvidence = Boolean(an?.output?.suppressOriginal);
+    const suppressEvidence = an.suppress_original;
     const evidence = suppressEvidence
       ? null
       : [frame?.evidence, ...(Array.isArray(frame?.conditions) ? frame.conditions.map((c: { quote?: string }) => c.quote) : [])].filter((x): x is string => typeof x === "string" && !!x).join("\n") || null;
@@ -813,7 +858,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
         restates_others = fact_articles.restates_others OR EXCLUDED.restates_others`;
     await recordSignal(tx, story, articleId, source, "editorial", observedAt);
     await recordDecision(tx, articleId, fact, story, verdict, decisionCandidates, receipts[0] ?? null);
-    await markGrouped(articleId, a.revision, selection, tx);
+    await markGrouped(articleId, a, selection, tx);
     for (const id of receipts) await completeReceipt(tx, id);
     // The next grouping under this story's lock must see the seat this decision actually took.
     const retired = addsFactToStory ? await publishGroupingTx(tx, articleId, replaces) : undefined;
@@ -847,7 +892,7 @@ async function decide(articleId: string, opts: GroupOptions, revision: number, r
     }
   }
   // The fact, new or not, may now be what earlier discussion posts were about in other words.
-  await rematch(result, articleId, reportText(title, an.summary_zh), written.factId!, SIGNAL_MIN_COSINE);
+  await rematch(result, articleId, reportText(title, an.summary), written.factId!, SIGNAL_MIN_COSINE);
   return result;
 }
 
@@ -933,7 +978,7 @@ async function groupSignal(a: ArticleRow, source: { id: string; signal_group_id:
   // reports have left the recall window, a late re-evaluation cannot meet it again.
   const write = async (target: { factId: number; storyId: number } | null, verdict: "signal" | "signal-native" | "signal-unmatched", candidates: DecisionCandidate[], receiptId: number | null = null): Promise<GroupResult> => {
     const result: GroupResult = await sql.begin(async (tx) => {
-      await lockCurrentRevision(tx, a.id, a.revision);
+      await lockCurrentRevision(tx, a.id, a);
       const manual = await manualDecision(tx, a.id);
       if (!manual) {
         await tx`DELETE FROM story_signals ss WHERE ss.article_id = ${a.id} AND (${target !== null} OR EXISTS (

@@ -303,7 +303,7 @@ export async function candidateViews(recalled: Recalled[]): Promise<CandidateVie
         s.name AS source, s.id AS source_id, (s.tier = 'T1') AS first_party, p.published_at AS at, a.publication_time AS "publicationTime",
         ${REPRESENTATIVE_COLUMNS}
       FROM publications p JOIN articles a ON a.id = p.article_id JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
-      WHERE p.fact_id = ANY(${ids}) AND ${selectedCondition(new Date())} AND ${ownFactEvidenceCondition()}`,
+      WHERE p.fact_id = ANY(${ids}) AND ${seatedCondition(new Date())} AND ${ownFactEvidenceCondition()}`,
   ]);
   const byFact = new Map(rows.map((r) => [Number(r.fact_id), r]));
   return recalled.flatMap((r) => {

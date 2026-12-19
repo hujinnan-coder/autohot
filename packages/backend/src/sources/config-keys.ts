@@ -28,7 +28,7 @@ const KEYS: Record<SourceRow["kind"], string[]> = {
 // Objects with fixed keys (headers and bodyJson are request data, free-form).
 const NESTED: Record<string, string[]> = {
   _aihot: ["initialBackfillLimit", "initialBackfillMonths"],
-  ingestNoiseFilter: ["dropMarkers", "dropMarkersTitleOnly", "keepIfMatches"],
+  ingestNoiseFilter: ["dropMarkers", "dropMarkersTitleOnly", "dropColumnLabels", "keepIfMatches"],
   itemUrlPrefixRewrite: ["from", "to"],
   requireBoolean: ["path", "equals"],
   minNumeric: ["path", "min"],
@@ -37,6 +37,12 @@ const NESTED: Record<string, string[]> = {
     "titleSelector", "titleRegex", "titleAuthoritative", "summarySelector", "preserve", "bodyUrlSuffix", "useListingUrl",
   ],
 };
+
+/** Only implemented field names can appear in reports. Free-form header names and request data stay private. */
+export function configFieldName(key: string, sub?: string): string {
+  if (!Object.values(KEYS).some(names => names.includes(key))) return "other";
+  return sub && Object.hasOwn(NESTED, key) && NESTED[key]!.includes(sub) ? `${key}.${sub}` : key;
+}
 
 /** Article widgets to preserve (PreserveRule in content/extract.ts): { selector, as: "pre" | "table" }, a code block's `code` and `caption` parts. */
 const preserveRules = (value: unknown) => Array.isArray(value) && value.every((rule) => {
@@ -91,6 +97,8 @@ export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string
     else if (VALUES[key] && !VALUES[key]!.includes(String(value))) out.push(`${key}=${String(value)}`);
     else if (NESTED[key] && value && typeof value === "object") {
       for (const sub of Object.keys(value)) if (!NESTED[key]!.includes(sub)) out.push(`${key}.${sub}`);
+      if (key === "ingestNoiseFilter" && "dropColumnLabels" in value && (!Array.isArray(value.dropColumnLabels)
+        || !value.dropColumnLabels.every(label => typeof label === "string" && label.trim()))) out.push("ingestNoiseFilter.dropColumnLabels");
       if (key === "detail" && "requiredSelector" in value && (typeof value.requiredSelector !== "string" || !value.requiredSelector.trim()
         || !("maxFetches" in value) || !Number.isSafeInteger(value.maxFetches) || Number(value.maxFetches) < 1)) out.push("detail.requiredSelector");
       if (key === "detail" && "useListingUrl" in value && (typeof value.useListingUrl !== "boolean"

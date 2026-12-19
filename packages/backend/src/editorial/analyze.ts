@@ -14,7 +14,7 @@ import { describePublicationTime } from "../sources/dates.ts";
 import { z } from "zod";
 import { CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
 import { CATEGORIES } from "@aihot/industry/taxonomy";
-import { SELECTION } from "@aihot/industry/selection";
+import { authorityClass, excludeAutoSelection, SCORE_EXCLUSION, SELECTION } from "@aihot/industry/selection";
 import { ITEM_COPY } from "@aihot/site";
 import { sql } from "../db.ts";
 import { editorialPolicy } from "../modules.ts";
@@ -75,7 +75,11 @@ const scoreCall = (model: string) => MODELS[model]?.scoreCall ?? { temperature: 
 /** The score prompt: the industry's taste (industry/prompts/selection-score.md). */
 export const SCORE_SYSTEM = promptText("selection-score");
 
-export const ScoreSchema = z.object({ attentionScore: z.coerce.number().int().min(0).max(100) });
+export const ScoreSchema = z.object({
+  attentionScore: z.union([z.number(), z.string().trim().regex(/^\d+(?:\.0+)?$/).transform(Number)])
+    .pipe(z.number().int().min(0).max(100)),
+  exclusion: z.literal(SCORE_EXCLUSION).optional(),
+});
 
 const SCORE_TIME = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
@@ -88,7 +92,7 @@ export function scoreInputTime(at: Date): string {
 }
 
 /**
- * The score input: no source facts (the prompt forbids guessing them), the publication time, the
+ * The score input: account class without a source name, the publication time, the
  * original title (items are scored before any Chinese copy exists) and the whole body.
  */
 export function buildScoreInput(a: AnalyzeInputArticle): string {
@@ -102,27 +106,12 @@ export function buildScoreInput(a: AnalyzeInputArticle): string {
   if (!body) body = a.title;
   const at = a.publishedAt;
   return [
-    "请按系统规则评估以下单篇材料所代表的事件。只输出 attentionScore。",
+    "请按系统规则评估以下单篇材料所代表的事件。严格按系统规定输出分数及适用的例外标记。",
     `【发布时间（北京时间）】\n${at ? a.publicationTime === undefined || a.publicationTime?.includes("T") ? scoreInputTime(at) : describePublicationTime(at, a.publicationTime) : "未知（收录时间不代表发布时间）"}`,
-    `【账号类别】\n${authorityClass(a)}`,
+    `【账号类别】\n${authorityClass(a.source)}`,
     `【标题】\n${a.title.trim()}`,
     `【完整正文】\n${body.length > MAX_BODY_CHARS ? body.slice(0, MAX_BODY_CHARS) : body}`,
   ].join("\n\n");
-}
-
-/**
- * 发布者的粗粒度权威类别，供「非权威个人」的噪声规则引用；只来自信源标签与采集通道，
- * 不带来源名称、品牌与 tier，模型不能靠名气抬分。个人博主（车评人标签、微博与 X 的个人账号）
- * 是「自媒体（个人）」；部委监管、行业组织与车企品牌官方账号是「官方、机构或当事人」；其余是媒体。
- */
-function authorityClass(a: AnalyzeInputArticle): string {
-  const tags = a.source.tags ?? [];
-  const official = tags.some((t) => t === "官方" || t === "官方号" || t === "高管" || t === "行业组织" || t === "当事人");
-  if (official) return "官方、机构或当事人";
-  const personal = tags.includes("车评人") || a.source.kind === "external"
-    || (a.source.kind === "x_search" && !tags.includes("媒体"))
-    || (a.source.kind === "json_list" && tags.includes("微博"));
-  return personal ? "自媒体（个人博主）" : "媒体";
 }
 
 // Step outputs
@@ -215,7 +204,7 @@ export interface AnalysisRun {
    * The independent score calls and the source's threshold they are held against; absent when the material
    * is not scored. `refused`: the model's content filter declined it, so it is not selected.
    */
-  scores: { model: string; threshold: number; values: number[]; receiptIds: number[]; reused: boolean; refused?: boolean } | null;
+  scores: { model: string; threshold: number; values: number[]; receiptIds: number[]; reused: boolean; refused?: boolean; exclusion?: typeof SCORE_EXCLUSION } | null;
   /** The reader-facing copy: `understand` (selected, near-selected), `summarize`, `verbatim` (a Chinese short post), `none`. */
   writing: {
     kind: "understand" | "summarize" | "verbatim" | "none";
@@ -238,7 +227,7 @@ export function waitsForPage(a: AnalyzeInputArticle): boolean {
   return a.bodyStatus === "pending" && !a.bodyText && !a.xPost && pageFetchable(a.url, a.source.kind);
 }
 
-type StepOpts = { attemptTag?: string; scoreModel?: string };
+type StepOpts = { workload?: "auxiliary"; attemptTag?: string; scoreModel?: string };
 type ReceiptObserver = (receiptId: number) => void;
 
 /** A stopping worker finishes the stage it is in, never starts the next. */
@@ -252,7 +241,7 @@ async function runPrefilter(a: AnalyzeInputArticle, opts: StepOpts): Promise<Non
   checkAnalysisRunning();
   const res = await chatJson({
     model,
-    purpose: "prefilter_article",
+    purpose: "prefilter_article", workload: opts.workload,
     subject: subjectOf(a),
     promptVersion: PROMPT_VERSIONS.prefilter,
     system: PREFILTER_SYSTEM,
@@ -294,6 +283,7 @@ async function runScores(
   const call = scoreCall(model);
   const input = buildScoreInput(a);
   const values: number[] = [];
+  let exclusion: typeof SCORE_EXCLUSION | undefined;
   const receiptIds: number[] = [];
   let reused = true;
   // One after the other: the second call reuses the provider's cached prompt.
@@ -301,13 +291,14 @@ async function runScores(
     checkAnalysisRunning();
     try {
       const res = await chatJson({
-        model, purpose: "score_article", subject: subjectOf(a), promptVersion: PROMPT_VERSIONS.score, system: SCORE_SYSTEM, user: input,
+        model, purpose: "score_article", workload: opts.workload, subject: subjectOf(a), promptVersion: PROMPT_VERSIONS.score, system: SCORE_SYSTEM, user: input,
         schema: ScoreSchema, temperature: call.temperature, maxTokens: call.maxTokens, timeoutMs: call.timeoutMs,
         // Each call is its own paid request; an explicit re-evaluation gets new ones.
         attemptTag: tagged(opts.attemptTag, `score-${i + 1}`),
       });
       onReceipt?.(res.receiptId);
       values.push(res.data.attentionScore);
+      exclusion ??= res.data.exclusion;
       receiptIds.push(res.receiptId);
       reused &&= res.reused;
     } catch (error) {
@@ -318,7 +309,7 @@ async function runScores(
       throw error;
     }
   }
-  return { model, threshold, values, receiptIds, reused };
+  return { model, threshold, values, receiptIds, reused, ...(exclusion && { exclusion }) };
 }
 
 /** The production score step; its threshold stays case-specific even when an evaluator shares model output. */
@@ -490,7 +481,7 @@ export function shownScore(scores: AnalysisRun["scores"]): number | null {
  */
 export function scoresSelect(scores: AnalysisRun["scores"], threshold = scores?.threshold ?? null): boolean {
   const sum = scoreSum(scores);
-  return sum !== null && threshold !== null && sum >= threshold * SCORE_CALLS;
+  return !scores?.exclusion && sum !== null && threshold !== null && sum >= threshold * SCORE_CALLS;
 }
 
 /** Runs the steps on the material as it is (or reuses their receipts) without writing business results. */
@@ -657,10 +648,8 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
       reviewReused = reviewed.reused ?? (reviewReceipts.length === 0);
     }
   }
-  // 「外文」标签的 X 账号（海外分析师与媒体的个人号）对国内事项的报道照常评分、进事件页与
-  // 首页时间线，但不判精选——精选里国内事项由国内权威媒体的报道承载（站长 2026-12-13）。
-  // 放在复核之后：复核不能恢复它；国内媒体的报道不受影响。
-  if (input.source.kind === "x_search" && input.source.tags?.includes("外文")) out.selected = false;
+  // The same source restriction applies after review and in selection evaluation.
+  if (run.scores?.exclusion || excludeAutoSelection(input.source)) out.selected = false;
   const receiptIds = [
     ...(run.prefilter ? [run.prefilter.receiptId] : []), ...(run.scores?.receiptIds ?? []), ...(run.writing?.receiptIds ?? []),
     ...(run.structure ? [run.structure.receiptId] : []), ...reviewReceipts,
@@ -668,6 +657,7 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
   const w = run.writing;
   const detail = {
     prefilter: run.prefilter && { label: run.prefilter.label, reason: run.prefilter.reason },
+    ...(run.scores?.exclusion && { scoreExclusion: run.scores.exclusion }),
     scores: out.scores, scoreModel: out.scoreModel, threshold: out.threshold, ...(out.scoreRefused ? { scoreRefused: true } : {}),
     ...(out.understandRefused ? { understandRefused: true } : {}),
     ...(stepRefused ? { stepRefused: true } : {}),
@@ -690,7 +680,12 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
       RETURNING id`;
     for (const id of receiptIds) await completeReceipt(tx, id);
     if (!stale) {
-      await tx`UPDATE articles SET processing_state = ${out.relevance === "block" ? "blocked" : "analyzed"}, processing_error = NULL WHERE id = ${articleId}`;
+      // A resumed job may stop after committing the score and before updating the public projection.
+      // Save the exact decision in the same transaction so the next attempt needs no model calls.
+      await tx`UPDATE articles SET processing_state = ${out.relevance === "block" ? "blocked" : "analyzed"}, processing_error = NULL,
+        processing_wait = CASE WHEN processing_wait->>'step' = 'analyze' AND processing_attempt_tag IS NOT DISTINCT FROM ${opts.attemptTag ?? null}
+          THEN processing_wait || ${tx.json({ analysisId: row!.id, attemptTag: opts.attemptTag ?? null })}
+          ELSE processing_wait END WHERE id = ${articleId}`;
       await syncArticleEventCopyTx(tx, articleId);
     }
     return { analysisId: row!.id, stale };

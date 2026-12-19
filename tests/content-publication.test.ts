@@ -1,7 +1,7 @@
 import { gate, stub, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { beijingDate } from "@aihot/contracts/time";
+import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { holdSeatRepresentative, representativePriority } from "@aihot/backend/publication/representative";
@@ -9,10 +9,11 @@ import { seatCandidates } from "@aihot/backend/publication/rules";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { loadStoryFollowups } from "@aihot/backend/publication/followups";
 import { loadGroupReports } from "@aihot/backend/publication/groups";
-import { loadItemDetail } from "@aihot/backend/publication/detail";
+import { storyMarkdown } from "@aihot/backend/publication/markdown";
+import { exportMarkdown, loadItemDetail } from "@aihot/backend/publication/detail";
 import { toFeedItemSummary, type ItemRow } from "@aihot/backend/publication/items";
 import { readerWeiboLink } from "@aihot/backend/publication/links";
-import { loadStoryDetail, v1HotTopics, v1Story } from "@aihot/backend/publication/stories";
+import { loadStoryDetail, loadStoryExport, loadStoryForImage, v1HotTopics, v1Story } from "@aihot/backend/publication/stories";
 import { candidates } from "@aihot/backend/reports/edition";
 import { byReportTime, composeStoryDigest, digestSelection, routineDigestTime, DIGEST_PROMPT_VERSION, DIGEST_SYSTEM, DigestSchema } from "@aihot/backend/events/digest";
 import { chatJson } from "@aihot/backend/providers/llm";
@@ -207,6 +208,9 @@ test("source tier and event ownership are separate; mentions of an entity do not
   const nobody = { ...scoop, author_followers: 20_000 };
   const bigv = { ...scoop, timeline_at: new Date(now.getTime() + 3_600_000), author_followers: 2_000_000 };
   assert.equal(holdSeatRepresentative([nobody, bigv]), bigv, "a KOL takes the card from the earlier small account");
+  const echo = { ...bigv, restates_others: true };
+  assert.equal(holdSeatRepresentative([echo, nobody]), nobody, "a large account repeating a smaller one does not take its card");
+  assert.equal(holdSeatRepresentative([nobody, echo]), nobody);
   const smallv = { ...bigv, author_followers: 800_000 };
   assert.equal(holdSeatRepresentative([bigv, smallv]), bigv, "more followers wins within the leftover track");
   const tie = { ...bigv, timeline_at: scoop.timeline_at };
@@ -969,8 +973,16 @@ test("story timeline orders, filters and paginates all public reports", async ()
   assert.deepEqual(newest.timelinePage, { order: "desc", filter: "all", page: 1, pageCount: 2, total: 101 });
   assert.equal(newest.reportCount, 101);
   assert.equal(newest.selectedReportCount, selectedIds.length);
-  const download = (await loadStoryDetail(g.storyId, now, "export"))!;
+  const download = (await loadStoryExport(g.storyId, now))!;
   assert.deepEqual(download.timeline.map((r) => r.id), ids.toReversed(), "the export includes every page of reports");
+  const markdown = storyMarkdown(download).body;
+  for (const id of ids) assert.ok(markdown.includes(id));
+  const api = (await v1Story(g.storyId))!.story;
+  assert.equal(api.reportCount, 101);
+  assert.deepEqual(api.reports.map(r => r.id), ids.toReversed().slice(0, 50));
+  const poster = await loadStoryForImage({ storyId: g.storyId, poster: true });
+  assert.equal(poster?.reportCount, 101);
+  assert.equal(poster?.summary, newest.developments[0]?.representative.summary);
 
   const oldest = (await loadStoryDetail(g.storyId, now, { order: "asc", filter: "all", page: 1 }))!;
   assert.deepEqual(oldest.timeline.map((r) => r.id), ids.slice(0, 100));
@@ -986,4 +998,60 @@ test("story timeline orders, filters and paginates all public reports", async ()
   const clamped = (await loadStoryDetail(g.storyId, now, { order: "asc", filter: "all", page: 99 }))!;
   assert.equal(clamped.timelinePage.page, clamped.timelinePage.pageCount);
   assert.deepEqual(clamped.timeline, last.timeline);
+});
+
+test("a later representative carries its own source and date across public detail and Markdown", async () => {
+  const g = await story();
+  const first = await report(await source("早报", "T2"), g, { title: "媒体最早报道", hours: 4, selected: false });
+  const winner = await report(await source("晚报", "T2"), g, { title: "后续代表报道", hours: 2 });
+  const detail = (await loadStoryDetail(g.storyId, now))!;
+  const fact = detail.developments[0]!;
+  assert.deepEqual([fact.firstReportId, fact.firstReportAt, fact.track, fact.representative.id, fact.representative.publishedAt],
+    [first, at(4).toISOString(), "representative", winner, at(2).toISOString()]);
+  const md = storyMarkdown(detail).body;
+  assert.ok(md.includes(`代表报道 · 晚报 · ${beijingDate(at(2))} ${beijingTime(at(2))}`));
+  assert.ok(md.includes(`最早报道 · ${beijingDate(at(4))} ${beijingTime(at(4))} · [早报]`));
+  assert.match(md, /AI/);
+  const official = await report(await source("官方公告", "T1"), g, { title: "当事方确认", hours: 1 });
+  const updated = (await loadStoryDetail(g.storyId, now))!.developments[0]!;
+  assert.deepEqual([updated.track, updated.representative.id, updated.chain[0]?.id], ["party", official, first]);
+  assert.equal(updated.latestSeenAt, at(1).toISOString());
+  await setVisibility(official, { visibility: "withdrawn", reason: "测试下架", version: 0 }, "editor");
+  assert.ok(!JSON.stringify(await loadStoryForImage({ storyId: g.storyId, poster: true })).includes("当事方确认"));
+});
+
+test("only an explicit public fact correction appears, without exposing the internal audit or a withdrawn item", async () => {
+  const g = await story();
+  const id = await report(await source("更正测试", "T2"), g, { title: "原始报道", hours: 3, selected: false });
+  const actor = "private-editor-id", reason = "private-audit-reason";
+  await overrideFields(id, { fields: { title: "普通改字" }, reason, version: 0 }, actor);
+  assert.equal((await loadStoryDetail(g.storyId))!.timeline[0]?.corrections, undefined);
+  const note = "更正交付日期为 12 月 20 日";
+  await overrideFields(id, { fields: { summary: "交付日期已核实" }, publicCorrection: note, reason, version: 1 }, actor);
+  const detail = (await loadStoryDetail(g.storyId))!;
+  assert.equal(detail.timeline[0]?.corrections?.[0]?.note, note);
+  assert.ok(Number.isFinite(Date.parse(detail.timeline[0]!.corrections![0]!.at)));
+  const item = await loadItemDetail(id);
+  assert.equal(item.kind, "found");
+  for (const body of [JSON.stringify(detail), storyMarkdown(detail).body, JSON.stringify(item.item), (await exportMarkdown(id))!.body]) {
+    assert.ok(body.includes(note));
+    assert.ok(!body.includes(actor) && !body.includes(reason));
+  }
+  await setVisibility(id, { visibility: "withdrawn", reason, version: 2 }, actor);
+  assert.equal(await exportMarkdown(id), null);
+  assert.equal(await loadStoryDetail(g.storyId), null);
+});
+
+test("a poster skips repeated headlines without putting the origin before intervening updates", async () => {
+  const g = await story();
+  const src = await source("poster-order", "T2");
+  await report(src, g, { title: "最早报道", hours: 8 });
+  for (const [index, title] of ["较早补充", "较新补充", "同一条消息", "同一条消息", "同一条消息"].entries()) {
+    const [fact] = await sql`INSERT INTO facts (public_id,story_id,title)
+      VALUES (${randomUUID()},${g.storyId},${title}) RETURNING id`;
+    await report(src, { ...g, factId: fact!.id }, { title, hours: 6 - index });
+  }
+  const poster = await loadStoryForImage({ storyId: g.storyId, poster: true });
+  assert.equal(poster?.summary, "最早报道");
+  assert.deepEqual(poster?.headlines.map(h => h.title), ["同一条消息", "较新补充"]);
 });
