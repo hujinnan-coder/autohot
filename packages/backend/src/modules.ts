@@ -19,6 +19,8 @@ export interface Scheduled {
   cron: string;
   run: () => Promise<unknown>;
   missed?: "skip" | "once";
+  /** Job expiry for this timer (seconds, default 3600); only a timer that can outlive the default needs one — the backup runs over an hour with its upload. */
+  expireInSeconds?: number;
   /** Read when the worker starts, after the modules are installed: false removes the schedule and its execution queue; run history remains. */
   when?: () => boolean;
 }

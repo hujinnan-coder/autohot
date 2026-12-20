@@ -64,7 +64,9 @@ const ENGINE_SCHEDULES: Scheduled[] = [
   { name: "ops.source-drift", cron: "30 9 * * *", missed: "once", run: checkSourceDrift },
   // Feedback that did not reach the internal Feishu chat when it was sent (off with FEISHU_INTERNAL_ENABLED).
   { name: "feedback.forward", cron: "*/10 * * * *", run: () => forwardPendingFeedback() },
-  ...(backupConfigured() ? [{ name: "ops.backup", cron: "10 4 * * *", missed: "once" as const, run: () => runBackup() }] : []),
+  // The dump and upload take well over an hour, past the default 3600 s job expiry: pg-boss re-ran it
+  // every night (two dumps, two uploads, two local copies), so this one timer outlives the default.
+  ...(backupConfigured() ? [{ name: "ops.backup", cron: "10 4 * * *", missed: "once" as const, expireInSeconds: 4 * 3600, run: () => runBackup() }] : []),
   { name: "reports.source-health", cron: "0 9 * * 1", missed: "once", run: () => sourceHealthWeekly() },
   ...(collecting
     ? [
@@ -85,7 +87,7 @@ export async function registerSchedules(boss: PgBoss) {
   const schedules = [...ENGINE_SCHEDULES, ...serverModules().flatMap((m) => m.schedules ?? [])].filter((s) => s.when?.() ?? true);
   for (const s of schedules) {
     const queue = `cron.${s.name}`;
-    await ensureQueue(queue, { policy: "singleton", retryLimit: 1, expireInSeconds: 3600 });
+    await ensureQueue(queue, { policy: "singleton", retryLimit: 1, expireInSeconds: s.expireInSeconds ?? 3600 });
     await boss.schedule(queue, s.cron, {}, { tz: "Asia/Shanghai", missed: s.missed ?? "skip" });
     // Schedules fire at minute boundaries; a 15 s pickup keeps them on time with a third of the polling.
     await boss.work(queue, { pollingIntervalSeconds: 15 }, async () => recordRun(s.name, s.run));

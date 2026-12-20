@@ -15,7 +15,8 @@ import { sql } from "../db.ts";
 import { screenshotPath } from "./feedback.ts";
 
 const run = promisify(execFile);
-export const KEEP_LOCAL = 3;
+// The store keeps every copy; the local ones are only for a fast restore, and two is what the disk affords.
+export const KEEP_LOCAL = 2;
 
 export interface Store {
   secretId: string;
