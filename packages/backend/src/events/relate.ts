@@ -113,6 +113,50 @@ export const PairSchema = z.object({
   confidence: z.number().min(0).max(1),
 });
 
+/**
+ * Where a report about to open a card belongs (industry/prompts/group-card.md, read after the relation
+ * rules): A is a card the reader has already seen, B the report. 站长 2026-12-20：一件事一张卡，同一件事
+ * 的各个阶段分开，每个阶段一张卡.
+ */
+export const SLOTS = ["ABOUT_CARD", "NEXT_STAGE", "SEPARATE"] as const;
+export type Slot = (typeof SLOTS)[number];
+export const CARD_SYSTEM = `${PAIR_SYSTEM}\n\n${promptText("group-card")}`;
+export const CARD_PROMPT_VERSION = promptVersion("group-pair", "group-card");
+// slot 先收成字符串再归一：复核模型偶尔写进别的值，用枚举会让整次调用作废
+export const CardPairSchema = PairSchema.extend({ slot: z.string().max(40).catch(""), stance: z.boolean().catch(false) });
+
+/** The slot a model wrote, or null when it is none of the three. */
+export function normalizeSlot(slot: string): Slot | null {
+  const s = slot.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  if ((SLOTS as readonly string[]).includes(s)) return s as Slot;
+  if (s.includes("ABOUT") || s.includes("JOIN")) return "ABOUT_CARD";
+  if (s.includes("NEXT") || s.includes("STAGE")) return "NEXT_STAGE";
+  if (s.includes("SEPARATE")) return "SEPARATE";
+  return null;
+}
+
+/**
+ * Two models' answers about the same card, read the same way round. Both must see the next stage, and the
+ * review as surely as a merge (its 0.75 was the unsure answer on the one pair of the reference cards where
+ * that would have retired a launch): a wrong NEXT_STAGE retires a card that is still news. One says about
+ * the card and one the next stage, it is about the card (neither answer would add a card). Any other
+ * answer, or one the model did not give, opens a card.
+ */
+export function cardSlot(first: Slot | null, second: Slot | null, secondConfidence = 1): Slot {
+  if (first === null || second === null) return "SEPARATE";
+  if (first === "NEXT_STAGE" && second === "NEXT_STAGE") return secondConfidence >= TIE_MIN_CONFIDENCE ? "NEXT_STAGE" : "ABOUT_CARD";
+  if (first === "SEPARATE" || second === "SEPARATE") return "SEPARATE";
+  return "ABOUT_CARD";
+}
+
+/** Whether a party's statement on the industry, a rival or its own strategy joins a card that already is the same party's (industry/prompts/group-stance-fold.md). */
+export const STANCE_FOLD_SYSTEM = promptText("group-stance-fold");
+export const STANCE_FOLD_PROMPT_VERSION = promptVersion("group-stance-fold");
+export const StanceFoldSchema = z.object({
+  a: z.string().max(400).catch(""), b: z.string().max(400).catch(""), fold: z.boolean().catch(false),
+  disclosure: z.string().max(200).catch(""), confidence: z.number().min(0).max(1),
+});
+
 export const SignalSchema = z.object({
   decisions: z.array(z.object({ id: z.string().regex(/^C[1-9]\d*$/), relation: RelationSchema, confidence: z.number().min(0).max(1) })),
 });

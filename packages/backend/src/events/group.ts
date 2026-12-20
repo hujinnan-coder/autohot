@@ -20,6 +20,7 @@
 import { modelFor, modelRoute } from "../editorial/models.ts";
 import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { sql, type Db, type Tx } from "../db.ts";
+import { audit } from "../audit.ts";
 import { newShortId, newUuid } from "../lib/ids.ts";
 import { chatJson } from "../providers/llm.ts";
 import { asAuxiliary, completeReceipt, failedReceiptId, failureKind } from "../providers/receipts.ts";
@@ -32,11 +33,11 @@ import { publishArticleTx, republishTx } from "../publication/publish.ts";
 import { isIndependentSelectedSource } from "../publication/rules.ts";
 import { CANDIDATE_COLUMNS, cardHolder, type SeatRow } from "../publication/seats.ts";
 import { groupingEvidenceCondition, latestCompositeCondition } from "../publication/scope.ts";
-import { alreadyOnCard, echoesOnCard, factCard, foldsUnder, ownArticleOnCard, readerOf, retireCardTx, seenOnCard } from "./cards.ts";
+import { alreadyOnCard, cardReports, echoesOnCard, factCard, foldsUnder, meetsCard, ownArticleOnCard, readerOf, stagePassed, stanceCard, retireCardTx } from "./cards.ts";
 import { consolidate, liveStory, type Consolidation } from "./consolidate.ts";
 import { HEAT_WINDOW_HOURS } from "./hot.ts";
 import { mergeFactInto, mergeStoryInto } from "./merge.ts";
-import { bestPerFact, candidateViews, cosine32, judgedCandidates, leadingCandidates, RECALL_DAYS, recallFacts, recallFactsByPosts, recallSelectedBackground, relatedPosts, vectorsFor, type Recalled, type CardRow } from "./recall.ts";
+import { bestPerFact, candidateViews, cosine32, judgedCandidates, leadingCandidates, RECALL_DAYS, recallFacts, recallFactsByPosts, recallSelectedBackground, relatedPosts, vectorsFor, type CardLine, type Recalled, type CardRow } from "./recall.ts";
 import {
   BATCH_SYSTEM, BATCH_PROMPT_VERSION, batchSchemaFor, PAIR_SYSTEM, PairSchema, RELATE_PROMPT_VERSION, SIGNAL_SYSTEM, SignalSchema, TIE_MIN_CONFIDENCE,
   batchUser, completeDecisions, firmlyTied, pairUser, reportText, sameOccurrence, signalTarget, signalText, storyForDevelopment, verdictsByFact,
@@ -50,6 +51,8 @@ const CANDIDATE_MIN_COSINE = 0.63;
 /** A report outside the selection only counts toward an event, so it is asked about this many of the facts it recalled. */
 const UNSELECTED_TOP_CANDIDATES = 5;
 const MAX_STORY_SELECTED_FACTS = 3;
+/** How far back the cards of a story count toward that limit (cards.ts meetsCard has compared the rest). */
+const STORY_CARD_HOURS = 72;
 /** A merge with a candidate less similar than this is confirmed by the review model before it is written. */
 const CONFIRM_BELOW_COSINE = 0.85;
 /** Discussion posts are judged only against clear candidates, and attach without a call when nearly identical to a report. */
@@ -437,13 +440,28 @@ export interface GroupOptions {
 }
 
 type CardReplacement = { ids: string[]; title: string };
+/** The card of the stage a report moved past: its fact, and the title of the report that tells the next stage. */
+type PassedStage = { fact: number; title: string };
 
-async function publishGroupingTx(tx: Tx, articleId: string, replaces?: CardReplacement): Promise<string[] | undefined> {
+/** The reports a report retires once it is shown: those it replaces by name, and every report that can hold the card of the stage it moved past. */
+const retiredBy = async (db: Db, replaces: CardReplacement | undefined, stage: PassedStage | undefined): Promise<string[]> =>
+  [...(replaces?.ids ?? []), ...(stage ? await cardReports(stage.fact, db) : [])];
+
+async function publishGroupingTx(tx: Tx, articleId: string, replaces?: CardReplacement, stage?: PassedStage): Promise<string[] | undefined> {
   const shown = await republishTx(tx, articleId);
-  // A report replaces earlier cards only in the commit that shows it.
-  if (!replaces || !shown?.selected || shown.visibility !== "public") return;
-  for (const id of replaces.ids) await retireCardTx(tx, id, replaces.title);
-  return replaces.ids;
+  // A report retires earlier cards only in the commit that shows it.
+  if (!shown?.selected || shown.visibility !== "public") return;
+  const retired = [...(replaces?.ids ?? [])];
+  if (replaces) for (const id of replaces.ids) await retireCardTx(tx, id, alreadyOnCard(replaces.title));
+  if (stage) {
+    const reason = stagePassed(stage.title);
+    const ids = await cardReports(stage.fact, tx);
+    for (const id of ids) await retireCardTx(tx, id, reason);
+    // 过期让已入选的报道成批离开精选，是自动动作里唯一的一种：留一条记录，后台审计里看得到是哪张卡带出来的。
+    await audit("grouping", "content.expire-card", `fact:${stage.fact}`, reason, null, { card: stage.title, retired: ids }, { db: tx });
+    retired.push(...ids);
+  }
+  return retired.length ? retired : undefined;
 }
 
 export async function groupArticle(articleId: string, opts: GroupOptions = {}): Promise<GroupResult> {
@@ -465,13 +483,14 @@ export async function groupArticle(articleId: string, opts: GroupOptions = {}): 
   if (!input) return { verdict: "skipped" };
   try {
     const run = () => decide(articleId, { ...opts, regroup: input.manual }, input, input.grouping_status !== 'complete' && input.selection_adds_value === null, input.selection_adds_value);
-    const { replaces, ...result } = await (input.backfill || input.reevaluation || input.manual ? asAuxiliary(run) : run());
+    const { replaces, stage, ...result } = await (input.backfill || input.reevaluation || input.manual ? asAuxiliary(run) : run());
     if (result.verdict !== "new-fact-in-story") {
       const retired = await sql.begin(async tx => {
-        if (replaces) await tx`SELECT id FROM articles WHERE id = ANY(${[articleId, ...replaces.ids]}) ORDER BY id FOR UPDATE`;
+        const ids = [articleId, ...await retiredBy(tx, replaces, stage)];
+        if (replaces || stage) await tx`SELECT id FROM articles WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
         await lockCurrentRevision(tx, articleId, input);
         await markGrouped(articleId, input, undefined, tx);
-        return publishGroupingTx(tx, articleId, replaces);
+        return publishGroupingTx(tx, articleId, replaces, stage);
       });
       if (retired) result.retired = retired;
     }
@@ -503,7 +522,7 @@ const findings = (s: SelectionValue): Pick<SelectionValue, "fullerSource" | "res
   ...(s.fullerSource ? { fullerSource: true } : {}), ...(s.restatesOthers ? { restatesOthers: true } : {}),
 });
 
-async function decide(articleId: string, opts: GroupOptions, input: GroupInput, recheckSelection: boolean, addedValue: boolean | null): Promise<GroupResult & { replaces?: CardReplacement }> {
+async function decide(articleId: string, opts: GroupOptions, input: GroupInput, recheckSelection: boolean, addedValue: boolean | null): Promise<GroupResult & { replaces?: CardReplacement; stage?: PassedStage }> {
   const [a] = await sql<ArticleRow[]>`
     SELECT a.id, a.revision, ${editVersion(articleId)} AS edit_version, a.title, a.url, a.published_at, a.publication_time, a.discovered_at, a.grouped_at, a.body_text, a.x_post, a.backfill,
            s.id AS source_id, s.name AS source_name, s.signal_group_id, (s.tier = 'T1') AS first_party, s.participation_mode
@@ -541,63 +560,79 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
   const reader = a.participation_mode === "editorial" ? await readerOf(articleId) : null;
   const independent = isIndependentSelectedSource(a.source_id);
   let replaces: CardReplacement | undefined;
+  let stage: PassedStage | undefined;
   /**
-   * A report about to be shown faces the cards readers already see, before anything is written: a
-   * failed call leaves it waiting, not a duplicate out. An article finds the posts it replaces; a post
-   * gives way to its author's article; any other report stays out, or folds when it can (`into`).
+   * A report about to be shown faces the cards readers already see, before anything is written: a failed
+   * call leaves it waiting, not a duplicate out (cards.ts). The cards of its own event line are passed in
+   * as `line` once its relation has told where it hangs. About one of them, it joins that card (`into`),
+   * whoever it comes from: a product's price, technology or configuration is that card's news whether the
+   * party or the press tells it, and the seat rule settles who faces the card. The next stage, it opens a
+   * card of its own and the card it moved past retires once this one is shown (`stage`). A statement joins
+   * the same party's earlier one. Anything else opens a card, and the value judgement decides whether it
+   * is one. An article finds the posts it replaces; a post gives way to its author's article.
    */
-  const faceCards = async (selection: SelectionValue, ownFact: number | null = null, verdict?: GroupResult["verdict"]): Promise<{ selection: SelectionValue; into?: CardRow }> => {
+  const faceCards = async (selection: SelectionValue, ownFact: number | null = null, verdict?: GroupResult["verdict"], line: CardLine | null = null):
+    Promise<{ selection: SelectionValue; into?: CardRow; stage?: CardRow }> => {
     if (!reader || !selection.addsValue) return { selection };
+    // The party's own post is the source itself, not a retelling of one: earlier press coverage does not
+    // out-vote it, and inside a fact it has joined there is no competition for the card — the seat gives
+    // it the card (the most-authority track) even when the press got there first.
+    const party: SelectionValue = { addsValue: true, reason: "当事方发布或确认，这是信源本身" };
     if (independent) {
       const echoes = await echoesOnCard(reader, ownFact);
       if (echoes.length) replaces = { ids: echoes.map((echo) => echo.article_id), title: reader.view.title };
-      // The party's own post is the source itself, not a retelling of one: earlier press coverage does
-      // not out-vote it. It enters 精选 and holds the fact's card (the most-authority track) even when
-      // the press got there first — the value judgement cannot fold it as a repeat.
-      return { selection: { addsValue: true, reason: "当事方发布或确认，这是信源本身" } };
-    }
-    const article = await ownArticleOnCard(reader, ownFact);
-    if (article) return { selection: { addsValue: false, reason: alreadyOnCard(article.title), ...findings(selection) } };
-    const seated = ownFact ? await factCard(ownFact, articleId) : null;
-    if (seated) {
-      // One ruling for who holds the card: the new report and the seated one go through the same
-      // cardHolder the seat itself is settled with. The report takes the card only when
-      // it wins there (fuller sources, or the party itself); otherwise it folds into the fact —
-      // 更替语义（站长 12-02）：被替换的卡撤出精选，晚到的转述也只留在事实的「另外 N 家报道」里。
-      // The report being judged has no fact yet (membership is written after this ruling), so its
-      // identity is read off the publications/sources rows alone and the fact's subject comes from
-      // the fact it is about to join — an INNER JOIN on its own fact_id would always drop it here.
-      const [mine] = await sql<Omit<SeatRow, "holds" | "seat">[]>`
-        SELECT ${CANDIDATE_COLUMNS}
-        FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = ${ownFact}
-        WHERE p.article_id = ${reader.articleId}`;
-      if (mine) {
-        const mineRow = { ...mine, fuller_source: mine.fuller_source || selection.fullerSource === true,
-          restates_others: mine.restates_others || selection.restatesOthers === true };
-        // 同一篇的修订版（same-url）直接替换旧版——版本更新，不是轨道竞争。
-        if (verdict === "same-url") {
-          replaces = { ids: [seated.article_id], title: reader.view.title };
-          return { selection };
+    } else {
+      const article = await ownArticleOnCard(reader, ownFact);
+      if (article) return { selection: { addsValue: false, reason: alreadyOnCard(article.title), ...findings(selection) } };
+      const seated = ownFact ? await factCard(ownFact, articleId) : null;
+      if (seated) {
+        // One ruling for who holds the card: the new report and the seated one go through the same
+        // cardHolder the seat itself is settled with. The report takes the card only when
+        // it wins there (fuller sources, or the party itself); otherwise it folds into the fact —
+        // 更替语义（站长 12-02）：被替换的卡撤出精选，晚到的转述也只留在事实的「另外 N 家报道」里。
+        // The report being judged has no fact yet (membership is written after this ruling), so its
+        // identity is read off the publications/sources rows alone and the fact's subject comes from
+        // the fact it is about to join — an INNER JOIN on its own fact_id would always drop it here.
+        const [mine] = await sql<Omit<SeatRow, "holds" | "seat">[]>`
+          SELECT ${CANDIDATE_COLUMNS}
+          FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = ${ownFact}
+          WHERE p.article_id = ${reader.articleId}`;
+        if (mine) {
+          const mineRow = { ...mine, fuller_source: mine.fuller_source || selection.fullerSource === true,
+            restates_others: mine.restates_others || selection.restatesOthers === true };
+          // 同一篇的修订版（same-url）直接替换旧版——版本更新，不是轨道竞争。
+          if (verdict === "same-url") {
+            replaces = { ids: [seated.article_id], title: reader.view.title };
+            return { selection };
+          }
+          const winner = cardHolder([seated, mineRow]);
+          if (winner && winner.article_id === reader.articleId) {
+            replaces = { ids: [seated.article_id], title: reader.view.title };
+            return { selection };
+          }
         }
-        const winner = cardHolder([seated, mineRow]);
-        if (winner && winner.article_id === reader.articleId) {
-          replaces = { ids: [seated.article_id], title: reader.view.title };
-          return { selection };
-        }
+        return { selection: { addsValue: false, reason: `同一新闻已有卡，本篇无新信源、非当事方，折叠进事实（卡：${seated.article_id}）`, ...findings(selection) } };
       }
-      return { selection: { addsValue: false, reason: `同一新闻已有卡，本篇无新信源、非当事方，折叠进事实（卡：${seated.article_id}）`, ...findings(selection) } };
     }
-    const card = await seenOnCard(reader, ownFact);
-    if (!card) return { selection };
-    // Another fact's card is some other report's: new sources may retire it, a retelling may not, whatever
-    // brought the report here (a same-url copy included — its exemption is for its own stale copy above).
-    if (selection.fullerSource && !selection.restatesOthers) {
-      replaces = { ids: [card.article_id], title: reader.view.title };
-      // No `into`: the report joins the fact on its own relation below, and the card it out-sources
-      // retires once this one is shown. Folding here would mark it a plain candidate of that card.
-      return { selection };
+    const met = await meetsCard(reader, ownFact, line);
+    if (met) {
+      if (met.slot === "NEXT_STAGE") return foldsUnder(met.card) ? { selection: independent ? party : selection, stage: met.card } : { selection };
+      // Another fact's card is some other report's: new sources may retire it, a retelling may not, whatever
+      // brought the report here (a same-url copy included — its exemption is for its own stale copy above).
+      if (!independent && foldsUnder(met.card) && selection.fullerSource && !selection.restatesOthers) {
+        replaces = { ids: [met.card.article_id], title: reader.view.title };
+        // No `into`: the report joins the fact on its own relation below, and the card it out-sources
+        // retires once this one is shown. Folding here would mark it a plain candidate of that card.
+        return { selection };
+      }
+      const faced: SelectionValue = independent ? party : { addsValue: false, reason: alreadyOnCard(met.card.title), ...findings(selection) };
+      return foldsUnder(met.card) ? { selection: faced, into: met.card } : { selection: faced };
     }
-    return { selection: { addsValue: false, reason: alreadyOnCard(card.title), ...findings(selection) }, into: card };
+    const stance = await stanceCard(reader, ownFact);
+    if (stance && foldsUnder(stance)) {
+      return { selection: independent ? party : { addsValue: false, reason: `同一当事方的又一次表态，归进已有的表态卡：${stance.title}`, ...findings(selection) }, into: stance };
+    }
+    return { selection: independent ? party : selection };
   };
 
   // History founds no event and adds no heat (isHistorical); a regroup takes it out of any it joined.
@@ -794,7 +829,12 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
   // The fact it joined then holds that same news: one happening that grew two facts. Merged before
   // this report's own decision, so a failed merge leaves the report waiting and its retry finds it.
   let absorbed: GroupResult["absorbed"];
-  const faced = await faceCards(selection, factId, verdict);
+  // The cards of its own line: the story it joins or develops, and that story's product.
+  const line: CardLine | null = storyId === null ? null
+    : { storyId, productKey: (await sql<{ product_key: string | null }[]>`SELECT product_key FROM stories WHERE id = ${storyId}`)[0]?.product_key ?? null };
+  const faced = await faceCards(selection, factId, verdict, line);
+  // 下一阶段：本篇开自己的卡；上一阶段那张卡里的精选报道在本篇公开的同一笔事务里撤出（publishGroupingTx）。
+  if (faced.stage && foldsUnder(faced.stage)) stage = { fact: faced.stage.fact_id, title: reader!.view.title };
   if (faced.into && foldsUnder(faced.into)) {
     const card = faced.into;
     if (factId) {
@@ -817,9 +857,10 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
   // manual decision made while the model was answering wins (detachFromFact takes the same lock).
   const addsFactToStory = verdict === "new-fact-in-story";
   const written = await sql.begin(async (tx) => {
-    if (addsFactToStory && replaces) {
+    if (addsFactToStory && (replaces || stage)) {
       // Take all article locks before the story lock, in the same order as a story merge.
-      await tx`SELECT id FROM articles WHERE id = ANY(${[articleId, ...replaces.ids]}) ORDER BY id FOR UPDATE`;
+      const ids = [articleId, ...await retiredBy(tx, replaces, stage)];
+      await tx`SELECT id FROM articles WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
     }
     await lockCurrentRevision(tx, articleId, a);
     const late = await manualDecision(tx, articleId);
@@ -831,12 +872,17 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
     if (storyId !== null) {
       const [current] = await tx`SELECT id FROM stories WHERE id = ${storyId} AND merged_into IS NULL FOR UPDATE`;
       if (!current) throw new Error("Grouping target changed; retry against the current story");
-      if (addsFactToStory && !independent) {
+      // 一条事件线三天里最多三张卡，任何来源都算。给这条线送去新卡的才数：新事实，或给一个还没有卡的事实送去第一张
+      // （这样的卡是事后才出现的，以前不计数）；并进已有卡的不数。本篇若让上一阶段的卡过期，那张不再占位。
+      const stageFact = stage?.fact ?? null;
+      const held = factId === null ? null : (await tx`SELECT 1 FROM publications WHERE fact_id = ${factId} AND selected AND visibility = 'public' AND seat LIMIT 1`)[0];
+      if (!held) {
         const [seats] = await tx<{ n: number }[]>`
           SELECT count(DISTINCT fact_id)::int AS n FROM publications
-          WHERE story_id = ${storyId} AND selected AND visibility = 'public' AND seat`;
+          WHERE story_id = ${storyId} AND fact_id IS DISTINCT FROM ${stageFact}::bigint AND selected AND visibility = 'public' AND seat
+            AND timeline_at > now() - make_interval(hours => ${STORY_CARD_HOURS})`;
         if (seats!.n >= MAX_STORY_SELECTED_FACTS) {
-          selection = { addsValue: false, reason: `该事件已有多个角度入选精选（${seats!.n} 条），本篇无独立席位，进事实的报道列表` };
+          selection = { addsValue: false, reason: `该事件 72 小时内已有 ${seats!.n} 张卡，本篇不另开卡，进事实的报道列表` };
         }
       }
     }
@@ -861,11 +907,11 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
     await markGrouped(articleId, a, selection, tx);
     for (const id of receipts) await completeReceipt(tx, id);
     // The next grouping under this story's lock must see the seat this decision actually took.
-    const retired = addsFactToStory ? await publishGroupingTx(tx, articleId, replaces) : undefined;
+    const retired = addsFactToStory ? await publishGroupingTx(tx, articleId, replaces, stage) : undefined;
     return { manual: null, factId: fact, storyId: story, retired };
   });
   if (written.manual) return { verdict: "manual", factId: written.manual.factId };
-  const result: GroupResult & { replaces?: CardReplacement } = { verdict, factId: written.factId!, storyId: written.storyId!, replaces, ...(absorbed === undefined ? {} : { absorbed }) };
+  const result: GroupResult & { replaces?: CardReplacement; stage?: PassedStage } = { verdict, factId: written.factId!, storyId: written.storyId!, replaces, stage, ...(absorbed === undefined ? {} : { absorbed }) };
   if (written.retired) result.retired = written.retired;
 
   // Other stories this report is firmly tied to: one story may have grown two roots. Best effort:

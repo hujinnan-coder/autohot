@@ -14,8 +14,15 @@
 // that told the same news; a real development, or a pair only one model calls the same, folds and
 // hides news; a card out of range or a report that will not be selected costs paid calls; a failed
 // call lets the duplicate out; a report an editor took out still merges facts; the owner's post and
-// article show twice, or the post goes while the article is not shown; an independent source loses
-// its card; a revision brings back a report that stayed out.
+// article show twice, or the post goes while the article is not shown; a revision brings back a report
+// that stayed out.
+// One happening, one card, in stages (站长 2026-12-20): a report about to open a card faces the cards of
+// its own event line first, whatever their similarity; about one of them it joins that card whoever it
+// comes from, the party's post as much as the press's; the next stage opens a card and retires the card
+// before it, only when both models see the stage and the review is sure; a statement joins the same
+// party's earlier one unless it discloses news of its own; the fourth card of a story in three days is
+// kept from any source, and a fact that gains its first card later counts too; the sweep reads the cards
+// already on screen and retires them report by report.
 // A report the judge calls a retelling takes no card when it arrives, from its own fact's card or
 // another fact's, on a revision too, whatever its outlet; judged fuller and restating it is read as
 // retelling. Its findings stay on its membership row when it folds or its fact merges; a revision's
@@ -28,10 +35,11 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
-import { readerOf } from "@aihot/backend/events/cards";
+import { looksLikeStance, readerOf } from "@aihot/backend/events/cards";
+import { sweepCards } from "@aihot/backend/events/cardSweep";
 import { groupArticle } from "@aihot/backend/events/group";
 import { candidateViews } from "@aihot/backend/events/recall";
-import { BatchSchema, reportText } from "@aihot/backend/events/relate";
+import { BatchSchema, cardSlot, normalizeSlot, reportText } from "@aihot/backend/events/relate";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { loadStoryDetail } from "@aihot/backend/publication/stories";
@@ -43,6 +51,12 @@ const sourceId = `news-value-${tag()}`;
 const ownArticles = `${sourceId}-own-articles`, ownPosts = `${sourceId}-own-posts`;
 /** What each model answers about a pair, where it differs from `relation`. */
 let pairAnswers: { deepseek: string; mimo: string } | null = null;
+/** Where each model puts the report toward a card (cards.ts): ABOUT_CARD, NEXT_STAGE or SEPARATE. By default the same news is about the card, anything else another piece of news. */
+let slots: { deepseek: string; mimo: string } | null = null;
+/** The review model's confidence on a pair. */
+let reviewConfidence = 1;
+/** Whether each model lets a statement join the same party's earlier card. */
+let stanceFolds = { deepseek: false, mimo: false };
 let pairFails = false;
 let pairCalls = 0;
 let relation = "SAME_STORY";
@@ -53,16 +67,21 @@ const provider = await stub((_hit, req) => {
   const body = JSON.parse(req.body);
   const user = String(body.messages.at(-1).content);
   users.push(user);
+  const mimo = String(body.model).includes("mimo");
   const ids = [...user.matchAll(/【候选 (C\d+)】/g)].map(m => m[1]);
   const matching = new Set([...user.matchAll(/【候选 (C\d+)】（该事实已有 \d+ 篇报道；事实标题：(.*)）/g)]
     .filter(m => m[2] === sameOccurrenceTitle).map(m => m[1]));
+  if (user.includes("是否并进")) {
+    return { choices: [{ message: { content: JSON.stringify({ a: "a", b: "b", fold: mimo ? stanceFolds.mimo : stanceFolds.deepseek, disclosure: "", confidence: 1 }) } }] };
+  }
   if (user.includes("报道 A")) {
     pairCalls += 1;
     if (pairFails) return { choices: [{ message: { content: "不是 JSON" } }] };
   }
-  const pairRelation = !pairAnswers ? relation : String(body.model).includes("mimo") ? pairAnswers.mimo : pairAnswers.deepseek;
+  const pairRelation = !pairAnswers ? relation : mimo ? pairAnswers.mimo : pairAnswers.deepseek;
   const answer = user.includes("报道 A")
-    ? { a: "a", b: "b", relation: pairRelation, confidence: 1, difference: "" }
+    ? { a: "a", b: "b", relation: pairRelation, confidence: mimo ? reviewConfidence : 1, difference: "",
+        slot: slots ? (mimo ? slots.mimo : slots.deepseek) : pairRelation === "SAME_OCCURRENCE" ? "ABOUT_CARD" : "SEPARATE" }
     : { query: "当前动作", decisions: ids.map(id => ({ id,
       relation: sameOccurrenceTitle ? matching.has(id) ? "SAME_OCCURRENCE" : "UNRELATED" : relation, confidence: 1, note: "" })), selection };
   return { choices: [{ message: { content: JSON.stringify(answer) } }] };
@@ -759,6 +778,9 @@ async function card(text: string, scope = "single", from = sourceId) {
 function sameNewsAhead() {
   relation = "SAME_STORY";
   sameOccurrenceTitle = null;
+  slots = null;
+  reviewConfidence = 1;
+  stanceFolds = { deepseek: false, mimo: false };
   selection = { addsValue: true, reason: "多了几个细节" };
   pairAnswers = { deepseek: "SAME_OCCURRENCE", mimo: "SAME_OCCURRENCE" };
   pairFails = false;
@@ -917,7 +939,7 @@ test("a story with three selected facts keeps a fourth first-party angle as a re
   assert.deepEqual([fourth.verdict, fourth.storyId], ["new-fact-in-story", storyId]);
   const row = await state(fourth.id);
   assert.deepEqual([row.selection_adds_value, row.selected, row.eligible, row.fact_id], [false, false, true, fourth.factId]);
-  assert.match(row.selection_value_reason, /该事件已有多个角度入选精选（3 条）/);
+  assert.match(row.selection_value_reason, /该事件 72 小时内已有 3 张卡/);
   const [member] = await sql`SELECT role FROM fact_articles WHERE fact_id = ${fourth.factId!} AND article_id = ${fourth.id}`;
   assert.equal(member?.role, "primary");
   const detail = (await loadStoryDetail(storyId))!;
@@ -933,12 +955,27 @@ test("a story with three selected facts keeps a fourth first-party angle as a re
   assert.equal((await state(fourth.id)).selected, false, "the earlier rejected angle stays in the story without a seat");
 });
 
-test("an independent source can hold a card for the fourth fact in a story", async () => {
+test("the fourth card of a story in three days is kept from an independent source as well: its report joins the story without a seat", async () => {
   const { text, storyId } = await storyAtSelectedFactLimit();
   const fourth = await card(text + "独立信源的新进展", "single", ownArticles);
   assert.deepEqual([fourth.verdict, fourth.storyId], ["new-fact-in-story", storyId]);
   const row = await state(fourth.id);
-  assert.deepEqual([row.selection_adds_value, row.selected, row.seat, row.fact_id], [true, true, true, fourth.factId]);
+  assert.deepEqual([row.selection_adds_value, row.selected, row.eligible, row.fact_id], [false, false, true, fourth.factId]);
+});
+
+test("a selected report that gives a fact without a card its first one counts toward the limit, as a new fact does", async () => {
+  const { text, storyId } = await storyAtSelectedFactLimit();
+  const quiet = await report(text + "当时未入选", "single", false);
+  const split = await groupArticle(quiet);
+  assert.deepEqual([split.verdict, split.storyId, (await state(quiet)).selected], ["new-fact-in-story", storyId, false]);
+  relation = "SAME_OCCURRENCE";
+  sameOccurrenceTitle = text + "当时未入选";
+  const late = await report(text + "后来入选");
+  const result = await groupArticle(late);
+  assert.deepEqual([result.verdict, result.factId], ["same-fact", split.factId]);
+  const row = await state(late);
+  assert.deepEqual([row.selection_adds_value, row.selected], [false, false]);
+  assert.match(String(row.selection_value_reason), /72 小时内已有 3 张卡/);
 });
 
 test("a card over a week away, a card on another topic and a report that will not be selected cost no comparison", async () => {
@@ -1031,24 +1068,28 @@ test("a report an editor took out is compared with no card", async () => {
   assert.notEqual(result.verdict, "same-card");
 });
 
-test("an independent source keeps its card and is no target for ordinary reports", async () => {
+test("a card is the same news whoever tells it: an ordinary report folds into an independent source's card, and the party's post on an ordinary card's news takes that card", async () => {
+  const press = `${sourceId}-plain-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${press},'Press','rss','T2','editorial','2100-01-01')`;
   sameNewsAhead();
   const text = family();
-  const article = await card(text, "single", ownArticles);
-  pairCalls = 0;
-  const official = await report(text + "官方");
-  const result = await groupArticle(official);
-  assert.equal(pairCalls, 0, "ordinary reports do not fold into an independent card");
-  assert.notEqual(result.verdict, "same-card");
-  assert.deepEqual([(await state(official)).selected, (await state(article.id)).selected], [true, true]);
+  const own = await card(text, "single", ownArticles);
+  const retelling = await report(text + "媒体");
+  const result = await groupArticle(retelling);
+  assert.deepEqual([result.verdict, result.factId], ["same-card", own.factId], "it joins the independent source's fact instead of opening a card beside it");
+  assert.deepEqual([(await state(retelling)).seat, (await state(own.id)).seat], [false, true], "the party's article keeps the card's face");
+  assert.equal(await cards([own.id, retelling]), 1);
 
   const another = family();
-  const shown = await root(another);
-  pairCalls = 0;
-  const own = await report(another + "公众号", "single", true, ownArticles);
-  await groupArticle(own);
-  assert.equal(pairCalls, 0, "only the author's own posts are compared");
-  assert.deepEqual([(await state(own)).selected, (await state(shown.id)).selected], [true, true]);
+  const shown = await report(another, "single", true, press);
+  const opened = await groupArticle(shown);
+  await releasedMinuteAgo(shown);
+  const post = await report(another + "公众号", "single", true, ownArticles);
+  const joined = await groupArticle(post);
+  assert.deepEqual([joined.verdict, joined.factId], ["same-card", opened.factId], "the party's post does not open a second card for the news");
+  assert.deepEqual([(await state(post)).seat, (await state(shown)).seat, (await state(shown)).selected], [true, false, true],
+    "the party's post takes the card; the press report it is about folds under it");
+  assert.equal(await cards([shown, post]), 1);
 });
 
 test("the owner's post on the same news gives way to their article, whichever came first and whatever fact they share", async () => {
@@ -1256,4 +1297,139 @@ test("comparison reads the edited card and never grants a fuller claim for body-
   await publishArticle(post);
   const original = (await readerOf(post))!.view;
   assert.deepEqual([original.title, original.summary], [link, link]);
+});
+
+test("the next stage of a card opens a card of its own and retires the card before it, in the commit that shows the new one", async () => {
+  sameNewsAhead();
+  const text = family();
+  const teaser = await root(text);
+  slots = { deepseek: "NEXT_STAGE", mimo: "NEXT_STAGE" };
+  const launch = await report(text + "正式上市");
+  const result = await groupArticle(launch);
+  assert.equal(result.verdict, "new-fact-in-story");
+  assert.deepEqual(result.retired, [teaser.id]);
+  const before = await state(teaser.id);
+  assert.deepEqual([before.selected, before.selection_adds_value], [false, false]);
+  assert.match(String(before.selection_value_reason), /下一阶段「.*正式上市」/);
+  assert.equal((await state(launch)).seat, true);
+  assert.equal(await cards([teaser.id, launch]), 1);
+  const [entry] = await sql<{ action: string; after: { card: string; retired: string[] } }[]>`
+    SELECT action, after FROM audit_log WHERE subject = ${`fact:${teaser.result.factId}`} AND action = 'content.expire-card'`;
+  assert.deepEqual(entry && [entry.action, entry.after.card, entry.after.retired], ["content.expire-card", text + "正式上市", [teaser.id]]);
+  // 不会被展示的报道不跟任何卡比：前一张卡原样留着。
+  const other = family();
+  const kept = await root(other);
+  const unseen = await report(other + "安静的进展", "single", false);
+  assert.deepEqual([(await groupArticle(unseen)).retired, (await state(kept.id)).selected], [undefined, true]);
+});
+
+test("a stage the review is not sure of, or only one of the models sees, joins the card instead of retiring it", async () => {
+  sameNewsAhead();
+  const text = family();
+  const shown = await root(text);
+  slots = { deepseek: "NEXT_STAGE", mimo: "NEXT_STAGE" };
+  reviewConfidence = 0.75;
+  const unsure = await report(text + "把握不足");
+  assert.deepEqual([(await groupArticle(unsure)).verdict, (await state(shown.id)).selected], ["same-card", true]);
+  reviewConfidence = 1;
+  slots = { deepseek: "NEXT_STAGE", mimo: "ABOUT_CARD" };
+  const oneSided = await report(text + "一个看到");
+  assert.deepEqual([(await groupArticle(oneSided)).verdict, (await state(shown.id)).selected], ["same-card", true]);
+  slots = { deepseek: "NEXT_STAGE", mimo: "SEPARATE" };
+  const disputed = await report(text + "另一方不同意");
+  const result = await groupArticle(disputed);
+  assert.deepEqual([result.verdict, result.retired, (await state(shown.id)).selected], ["new-fact-in-story", undefined, true]);
+});
+
+test("a statement joins the card of the same party's earlier one when both models let it; a disclosure the review sees, or a report that does not read as a statement, opens a card", async () => {
+  sameNewsAhead();
+  relation = "UNRELATED";
+  otherNews("UNRELATED");
+  // 三次表态各是各的当事方、各的话，彼此不像，只跟自己那一张卡像。
+  const said = ["李斌回应宁德时代换电竞争：不担心蔚来的护城河被削弱", "何小鹏回应特斯拉FSD入华：不担心小鹏的智驾优势被削弱", "余承东回应小米SU7 Ultra：不担心问界的销量被抢走"];
+  const more = ["，并称换电成本还会下降", "，并称智驾投入还会加大", "，并透露华为已与英伟达签署收购协议"];
+  const first = await card(said[0]!);
+  const later = await report(said[0]! + more[0]);
+  assert.equal((await groupArticle(later)).verdict, "new-story", "fixture: the relation judge calls it another piece of news, and so does one of the two readings");
+  assert.equal(await cards([first.id, later]), 2);
+
+  stanceFolds = { deepseek: true, mimo: true };
+  const second = await card(said[1]!);
+  const joined = await groupArticle(await report(said[1]! + more[1]));
+  assert.deepEqual([joined.verdict, joined.factId], ["same-card", second.factId], "one interview, one card");
+
+  stanceFolds = { deepseek: true, mimo: false };
+  const third = await card(said[2]!);
+  const scoop = await report(said[2]! + more[2]);
+  assert.equal((await groupArticle(scoop)).verdict, "new-story", "a disclosure of its own is a card of its own");
+  assert.equal(await cards([third.id, scoop]), 2);
+
+  // 不像表态的报道不问：同一句话去掉说话的动词，与表态卡再像也不比。
+  const plain = "李斌回应宁德时代造车成本，不担心蔚来的毛利被摊薄";
+  await card(plain);
+  pairCalls = 0;
+  await groupArticle(await report("李斌" + plain.slice(4) + "，芯片价格涨了好几倍还得感谢供应商"));
+  assert.equal(pairCalls, 0);
+  await groupArticle(await report("李斌回应" + plain.slice(4) + "，芯片价格涨了好几倍还得感谢供应商"));
+  assert.ok(pairCalls > 0, "with the verb it is read against the earlier statement");
+});
+
+test("the sweep reads the cards of one line again: a card telling what another tells gives way report by report, and so does a card the event has moved past; a card the party holds stays", async () => {
+  sameNewsAhead();
+  relation = "UNRELATED";
+  const press = `${sourceId}-sweep-${tag()}`;
+  await sql`INSERT INTO sources(id,name,kind,tier,participation_mode,next_fetch_at) VALUES (${press},'Press','rss','T2','editorial','2100-01-01')`;
+  const opened = async (text: string, from = press) => {
+    const id = await report(text, "single", true, from);
+    const result = await groupArticle(id);
+    await releasedMinuteAgo(id);
+    return { id, ...result };
+  };
+  const put = async (key: string, stories: number[]) => sql`UPDATE stories SET product_key = ${key} WHERE id = ANY(${stories}::bigint[])`;
+  const selected = async (id: string) => (await state(id)).selected;
+  // 归入：三张卡归组时各成一条事件线、没有互相比过，事后归到同一车型下。
+  const [a, b, c] = [family(), family(), family()];
+  const first = await opened(a), second = await opened(b), third = await opened(c);
+  await put("fold", [first.storyId!, second.storyId!, third.storyId!]);
+  slots = { deepseek: "ABOUT_CARD", mimo: "ABOUT_CARD" };
+  const read = await sweepCards({ line: "product:fold" });
+  assert.deepEqual([read.pairs, read.folded, read.expired], [2, 2, 0]);
+  assert.deepEqual(read.results.map((r) => [r.action, r.away, r.retired]), [["fold", "newer", [third.id]], ["fold", "newer", [second.id]]]);
+  assert.deepEqual(await Promise.all([first.id, second.id, third.id].map(selected)), [true, true, true], "a run without apply writes nothing");
+  const done = await sweepCards({ line: "product:fold", apply: true });
+  assert.deepEqual([done.folded, await selected(first.id), await selected(second.id), await selected(third.id)], [2, true, false, false]);
+  assert.match(String((await state(third.id)).selection_value_reason), /读者已在精选看过同一条新闻：/);
+  assert.equal(await cards([first.id, second.id, third.id]), 1);
+
+  // 当事方的卡是正主：媒体先报的让给它。两张都是当事方自己的卡时都留着——并进别的卡它只让出卡面，不离开精选。
+  const [x, y] = [family(), family()];
+  const early = await opened(family()), own = await opened(x, ownArticles), anotherOwn = await opened(y, ownArticles);
+  await put("party", [early.storyId!, own.storyId!, anotherOwn.storyId!]);
+  const kept = await sweepCards({ line: "product:party", apply: true });
+  assert.match(kept.results.find((r) => r.newer === y && r.older === x)!.note!, /当事方自己的卡/);
+  assert.deepEqual(((r) => [r.away, r.retired])(kept.results.find((r) => r.action === "fold")!), ["older", [early.id]]);
+  assert.deepEqual(await Promise.all([early.id, own.id, anotherOwn.id].map(selected)), [false, true, true]);
+
+  // 过期：事件走到了下一阶段，旧的那张撤出。
+  const teaser = await opened(family()), launch = await opened(family() + "正式上市");
+  await put("stage", [teaser.storyId!, launch.storyId!]);
+  slots = { deepseek: "NEXT_STAGE", mimo: "NEXT_STAGE" };
+  const staged = await sweepCards({ line: "product:stage" });
+  assert.deepEqual([staged.expired, staged.results[0]!.away, staged.results[0]!.retired, await selected(teaser.id)], [1, "older", [teaser.id], true]);
+  await sweepCards({ line: "product:stage", apply: true });
+  assert.deepEqual([await selected(teaser.id), await cards([teaser.id, launch.id])], [false, 1]);
+  assert.match(String((await state(teaser.id)).selection_value_reason), /下一阶段/);
+});
+
+test("two readings of a card decide together, and the next stage needs both of them sure", () => {
+  const next = "NEXT_STAGE", about = "ABOUT_CARD", apart = "SEPARATE";
+  assert.deepEqual([
+    cardSlot(about, about), cardSlot(about, next), cardSlot(next, about), cardSlot(apart, next), cardSlot(next, apart, 0.9),
+    cardSlot(apart, apart), cardSlot(null, about), cardSlot(next, null), cardSlot(next, next), cardSlot(next, next, 0.75),
+  ], [about, about, about, apart, apart, apart, apart, apart, next, about]);
+  assert.deepEqual([normalizeSlot("about-card"), normalizeSlot("Next Stage"), normalizeSlot("SEPARATE"), normalizeSlot("")], [about, next, apart, null]);
+  assert.deepEqual([
+    looksLikeStance("李斌回应宁德时代换电竞争：不担心蔚来护城河被削弱"), looksLikeStance("蔚来李斌谈汽车供应链突破与透明供应链"),
+    looksLikeStance("地平线余凯：35% 用户遇到智驾宣传与实际不符"), looksLikeStance("蔚来全新ET5T正式发布，上市售价27.88万元起"),
+  ], [true, true, true, false]);
 });

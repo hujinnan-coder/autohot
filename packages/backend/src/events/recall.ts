@@ -363,6 +363,67 @@ export async function recallCards(queryId: string, queryText: string, at: Date, 
     .sort((x, y) => y.score - x.score).slice(0, top);
 }
 
+/** How many of its own line's cards a report is compared with (cards.ts), newest first. */
+export const LINE_CARD_TOP = 6;
+/** The same party's earlier statement is looked for this far back: one interview, one card. */
+export const STANCE_CARD_HOURS = 72;
+
+/** The line a report belongs to: its story, and the stories of its product (a launch split over two stories of one car). */
+export interface CardLine {
+  storyId: number | null;
+  productKey: string | null;
+}
+
+/**
+ * The cards of a report's own line in the reader's window, newest first, whatever their similarity:
+ * what someone following this event has already seen. A product's price, technology or configuration is
+ * the same card whoever talks about it, and its stages are told apart by the judge, not by wording.
+ */
+export async function lineCards(queryId: string, line: CardLine, ownFact: number | null, at: Date): Promise<CardRow[]> {
+  if (line.storyId === null && line.productKey === null) return [];
+  const rows = await sql<Omit<CardRow, "score">[]>`
+    SELECT ${CARD_COLUMNS}
+    WHERE ${seatedCondition(new Date())} AND p.article_id <> ${queryId}
+      AND p.timeline_at BETWEEN ${new Date(at.getTime() - CARD_DAYS * 86_400_000)} AND ${new Date(at.getTime() + CARD_DAYS * 86_400_000)}
+      AND (${line.storyId}::bigint IS NULL OR f.story_id = ${line.storyId}::bigint
+        OR (${line.productKey}::text IS NOT NULL AND f.story_id IN (SELECT st.id FROM stories st WHERE st.product_key = ${line.productKey}::text AND st.merged_into IS NULL)))
+      AND (${ownFact}::bigint IS NULL OR p.fact_id IS DISTINCT FROM ${ownFact}::bigint)
+    ORDER BY p.timeline_at DESC, p.article_id LIMIT ${LINE_CARD_TOP}`;
+  return rows.map((c) => cardOf(c, 1));
+}
+
+/**
+ * The cards a statement may join: those most like it among the cards of the days before it, wherever
+ * they hang. The topics of one person's statements differ; what they share is the speaker, so this bar is
+ * far below the same-news recall (cards.ts), most like first.
+ */
+export async function stanceCards(queryId: string, queryText: string, at: Date, ownFact: number | null, minScore: number, top: number): Promise<CardRow[]> {
+  const pool = await sql<Omit<CardRow, "score">[]>`
+    SELECT ${CARD_COLUMNS}
+    WHERE ${seatedCondition(new Date())} AND p.article_id <> ${queryId}
+      AND p.timeline_at BETWEEN ${new Date(at.getTime() - STANCE_CARD_HOURS * 3_600_000)} AND now()
+      AND (${ownFact}::bigint IS NULL OR p.fact_id IS DISTINCT FROM ${ownFact}::bigint)`;
+  const scores = await similarReports(queryId, queryText, pool, minScore);
+  return pool.filter((c) => scores.has(c.article_id)).map((c) => cardOf(c, scores.get(c.article_id)!))
+    .sort((x, y) => y.score - x.score).slice(0, top);
+}
+
+export type SweptCard = CardRow & { product_key: string | null; fact_began: Date };
+
+/**
+ * Every card with a fact in a live story whose report is from the last `days` days, with its story's
+ * product: what the card sweep (cardSweep.ts) reads. Ordered by when each fact began, its first report:
+ * the report facing a card changes as reports arrive (a 28-report conclusion faced by a later report
+ * read as younger than a one-report roundup of it, 12-21), the fact's place in time does not.
+ */
+export async function recentCards(days: number): Promise<SweptCard[]> {
+  const rows = await sql<(Omit<CardRow, "score"> & { product_key: string | null; fact_began: Date })[]>`
+    SELECT st.product_key, f.created_at AS fact_began, ${CARD_COLUMNS} JOIN stories st ON st.id = f.story_id
+    WHERE ${seatedCondition(new Date())} AND p.fact_id IS NOT NULL AND st.merged_into IS NULL AND p.timeline_at > now() - make_interval(days => ${days})
+    ORDER BY f.created_at DESC, p.article_id`;
+  return rows.map((c) => ({ ...cardOf(c, 1), product_key: c.product_key, fact_began: c.fact_began }));
+}
+
 /** The live fact another report of the same page, or the X post this one replies to or quotes, belongs to. */
 export async function relatedPosts(a: { id: string; url: string; x_post: { replyTo?: string | null; quoted?: { url?: string } | null } | null }): Promise<{ sameUrl: PoolRow | null; referenced: PoolRow[] }> {
   const [sameUrl] = await sql<PoolRow[]>`
