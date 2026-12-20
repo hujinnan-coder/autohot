@@ -34,6 +34,10 @@ services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    # A leaked open transaction (a connection whose code path lost its commit) once held row locks
+    # for 54 minutes and stalled every grouping confirmation; idle-in-transaction is the server-side
+    # backstop. Active transactions (a 30-minute story merge) are never affected.
+    command: ["postgres", "-c", "idle_in_transaction_session_timeout=30s"]
     environment:
       POSTGRES_USER: aihot
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aihot}
