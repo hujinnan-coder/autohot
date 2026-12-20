@@ -151,6 +151,40 @@ export async function partyScores(day: string): Promise<PartyScores> {
   return { ...totals, nearMiss: near_miss, nearMissList };
 }
 
+export interface LateReviews {
+  /** Selected reports of the day whose story's own selection went quiet for 3+ days before them. */
+  count: number;
+  /** The quiet-gap reviews, longest gap first, 15 at most. */
+  list: Array<{ source: string; title: string; gapDays: number }>;
+}
+
+/** 精选日的报道里，其事件（story）此前的精选已停更 3 天及以上的「迟到稿」——复盘与翻旧账
+ *  的候选，供人工复核（站长 2026-12-14 点名一财智驾险复盘：事件 12-08 首报、复盘 12-14 进精选）。
+ *  只列出，不自动撤：3 天线之下正当进展与复盘混在同一带，时间规则到边界了，区分靠人看卡面。 */
+export async function lateReviews(day: string, now: Date): Promise<LateReviews> {
+  const { start, end } = beijingDayRange(day);
+  const list = await sql<Array<{ source: string; title: string; gap_days: number }>>`
+    SELECT DISTINCT s.name AS source, left(coalesce(nullif(p.title, ''), a.title), 50) AS title,
+      round(EXTRACT(epoch FROM (p.timeline_at - prev.prev_sel)) / 86400.0, 1) AS gap_days
+    FROM publications p
+    JOIN articles a ON a.id = p.article_id
+    JOIN sources s ON s.id = p.source_id
+    JOIN fact_articles fa ON fa.article_id = p.article_id AND fa.role IN ('primary', 'report')
+    JOIN facts f ON f.id = fa.fact_id
+    JOIN LATERAL (
+      SELECT max(p2.timeline_at) AS prev_sel
+      FROM publications p2
+      JOIN fact_articles fa2 ON fa2.article_id = p2.article_id AND fa2.role IN ('primary', 'report')
+      JOIN facts f2 ON f2.id = fa2.fact_id
+      WHERE f2.story_id = f.story_id AND p2.article_id <> p.article_id
+        AND p2.timeline_at < p.timeline_at AND ${selectedCondition(now)}
+    ) prev ON true
+    WHERE ${selectedCondition(now)} AND p.discovered_at >= ${start} AND p.discovered_at < ${end}
+      AND prev.prev_sel IS NOT NULL AND p.timeline_at - prev.prev_sel >= interval '3 days'
+    ORDER BY gap_days DESC LIMIT 15`;
+  return { count: list.length, list: list.map(({ source, title, gap_days }) => ({ source, title, gapDays: gap_days })) };
+}
+
 export interface SelectionHealth {
   /** The instant every window is computed from. */
   now: Date;
@@ -166,23 +200,25 @@ export interface SelectionHealth {
   dailyCards: DayCards[];
   restatingHolders: RestatingHolders;
   partyScores: PartyScores;
+  lateReviews: LateReviews;
 }
 
 /** The daily check as of `now`. Reads only; no model is called. */
 export async function selectionHealth(now = new Date()): Promise<SelectionHealth> {
   const today = beijingDate(now);
   const yesterday = addDays(today, -1);
-  const [delay, withoutHolder, judgements, dailyCards, restating, party] = await Promise.all([
+  const [delay, withoutHolder, judgements, dailyCards, restating, party, late] = await Promise.all([
     groupingDelay(yesterday),
     factsWithoutHolder(now),
     sourceJudgements(now),
     loadDailyCards(now, [yesterday, today]),
     restatingHolders(now),
     partyScores(yesterday),
+    lateReviews(yesterday, now),
   ]);
   return {
     now, yesterday, today, cap: DEPLOYMENT.timelineDailyCap,
     groupingDelay: delay, factsWithoutHolder: withoutHolder, sourceJudgements: judgements, dailyCards,
-    restatingHolders: restating, partyScores: party,
+    restatingHolders: restating, partyScores: party, lateReviews: late,
   };
 }

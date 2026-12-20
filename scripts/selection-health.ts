@@ -40,6 +40,9 @@ if (process.argv.includes("--json")) {
   const p = health.partyScores;
   console.log(`\n== ⑥ 当事人帖昨日入站评分分布 == passed ${p.passed} ｜ near_miss ${p.nearMiss} ｜ below_30 ${p.below30} ｜ scored ${p.scored}（入站 ${p.discovered}）`);
   for (const m of p.nearMissList) console.log(`  ${m.score}  ${m.source}  ${m.title}`);
+  const late = health.lateReviews;
+  console.log(`\n== ⑦ 昨日进精选的「迟到稿」（其事件此前精选已停更 ≥3 天，复盘与翻旧账候选，人工复核卡面）== ${late.count} 条`);
+  for (const m of late.list) console.log(`  +${m.gapDays}天  ${m.source}  ${m.title}`);
 }
 
 await closeDb();

@@ -10,7 +10,7 @@ import { closeDb, sql } from "@aihot/backend/db";
 import { installModules } from "@aihot/backend/modules";
 import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { loadDailyCards, loadTimeline } from "@aihot/backend/publication/timeline";
-import { factsWithoutHolder, groupingDelay, partyScores, restatingHolders, selectionHealth, sourceJudgements } from "@aihot/backend/operations/selection-health";
+import { factsWithoutHolder, groupingDelay, lateReviews, partyScores, restatingHolders, selectionHealth, sourceJudgements } from "@aihot/backend/operations/selection-health";
 
 after(closeDb);
 
@@ -342,5 +342,24 @@ test("party post scores cover the Beijing day before, across both weibo channels
       { source: page, score: 35, title: `${page}-p35` },
       { source: party, score: 30, title: `${party}-p30` },
     ],
+  });
+});
+
+test("late reviews list the day's selections whose story's selection went quiet for 3+ days, not continuous ones", async () => {
+  const T = tag();
+  const media = await source(`health-l-${T}`);
+  const now = at("2026-12-02", "12:00");
+  const s1 = (await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, 'Quiet story') RETURNING id`)[0]!.id;
+  const f1 = await fact(`health-l1-${T}`, new Date(+now - 5 * 86_400_000), s1);
+  await report(media, "l1-first", new Date(+now - 5 * 86_400_000), { fact: f1 });
+  const late = await report(media, "l1-late", new Date(+now - 86_400_000), { fact: f1 });
+  const s2 = (await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, 'Fresh story') RETURNING id`)[0]!.id;
+  const f2 = await fact(`health-l2-${T}`, new Date(+now - 86_400_000), s2);
+  await report(media, "l2-first", new Date(+now - 86_400_000), { fact: f2 });
+  await report(media, "l2-next", new Date(+now - 3_600_000), { fact: f2 });
+  const found = await lateReviews("2026-12-01", now);
+  assert.deepEqual(found, {
+    count: 1,
+    list: [{ source: media, title: late, gapDays: 4 }],
   });
 });
