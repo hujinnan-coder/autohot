@@ -163,3 +163,110 @@ export async function linkRelatedStories(): Promise<{ added: number }> {
     SELECT count(*)::int AS added FROM added`;
   return { added: row?.added ?? 0 };
 }
+
+/** The fact a story culminates in now: its newest eligible fact by the members' latest publication. */
+const latestFactOf = (story: ReturnType<typeof sql> | number) => sql`(
+  SELECT y.id FROM facts y
+  JOIN fact_articles z ON z.fact_id = y.id AND z.role IN ('primary', 'report') AND ${groupingEvidenceCondition(sql`z.article_id`)}
+  JOIN publications q ON q.article_id = z.article_id
+  WHERE y.story_id = ${story}
+  GROUP BY y.id
+  ORDER BY max(coalesce(q.published_at, q.discovered_at)) DESC, y.id DESC
+  LIMIT 1)`;
+
+/** What the story is now, not what it started as: the latest major fact's representative report.
+ *  A launch burst splits stories whose roots differ (a teaser, guess-the-price posts) while both
+ *  lines end in the same happening — the sweep below compares these views, not the roots. */
+async function storyLatest(storyId: number): Promise<StoryRoot | null> {
+  const [row] = await sql<{
+    subject: string | null; action: string | null; object: string | null; occurred_at: Date | null;
+    title: string; summary: string | null; source: string; first_party: boolean; at: Date; publicationTime: string | null; started_at: Date; roundup: boolean;
+  }[]>`
+    SELECT f.subject, f.action, f.object, f.occurred_at, p.title, p.summary, s.name AS source, (s.tier = 'T1') AS first_party,
+           p.published_at AS at, a.publication_time AS "publicationTime",
+           (SELECT max(coalesce(q.published_at, q.discovered_at)) FROM fact_articles z JOIN publications q ON q.article_id = z.article_id
+            WHERE z.fact_id = f.id AND z.role IN ('primary', 'report') AND ${groupingEvidenceCondition(sql`z.article_id`)}) AS started_at,
+           EXISTS (SELECT 1 FROM grouping_decisions d WHERE d.article_id = fa.article_id AND d.verdict = 'roundup') AS roundup
+    FROM facts f
+    JOIN stories st ON st.id = f.story_id AND st.origin <> 'manual'
+    JOIN fact_articles fa ON fa.fact_id = f.id AND fa.role IN ('primary', 'report') AND ${groupingEvidenceCondition(sql`fa.article_id`)}
+    JOIN publications p ON p.article_id = fa.article_id
+    JOIN articles a ON a.id = p.article_id
+    JOIN sources s ON s.id = p.source_id
+    WHERE f.id = ${latestFactOf(storyId)}
+    ORDER BY p.timeline_at DESC
+    LIMIT 1`;
+  if (!row) return null;
+  return {
+    storyId, at: row.started_at, roundup: row.roundup,
+    report: {
+      title: row.title, source: row.source, firstParty: row.first_party, at: row.at, publicationTime: row.publicationTime, summary: row.summary,
+      frame: { subject: row.subject, action: row.action, object: row.object, occurredAt: row.occurred_at ? beijingDate(row.occurred_at) : null },
+    },
+  };
+}
+
+/** How many same-product split pairs one sweep looks at; receipts make a re-run of an unchanged pair free. */
+const KEY_PAIR_LIMIT = 10;
+const KEY_WINDOW_DAYS = 7;
+const KEY_MIN_SELECTED = 3;
+
+export interface KeyConsolidation {
+  productKey: string;
+  from: number;
+  into: number;
+  merge: boolean;
+  first: Relation;
+  second: Relation | null;
+}
+
+/**
+ * The product-key sweep (stories.key-consolidate, hourly): live stories of one product that both still
+ * gather selected reports are usually one event a burst split (12-20: one launch ran as two hot-list
+ * entries for a day). Roots would say "different" (teaser vs guess-the-price), so both models compare
+ * the stories' latest major facts, and the bar is stricter than consolidate(): only SAME_OCCURRENCE on
+ * both passes merges — a product key alone is weak evidence, and teaser→launch or launch→milestone are
+ * separate roots that grouping normally attaches as facts of one story, so SAME_STORY stays apart.
+ * Merges into the older line, the one readers already follow.
+ */
+export async function consolidateProductKeys(): Promise<{ pairs: number; merged: number; results: KeyConsolidation[] }> {
+  const rows = await sql<{ product_key: string; a: number; b: number; a_at: Date; b_at: Date }[]>`
+    SELECT product_key, a, b, a_at, b_at FROM (
+      SELECT a.product_key, a.id AS a, b.id AS b, a.first_report_at AS a_at, b.first_report_at AS b_at
+      FROM stories a JOIN stories b ON a.product_key = b.product_key AND a.id < b.id
+      WHERE a.merged_into IS NULL AND b.merged_into IS NULL AND a.product_key IS NOT NULL
+        AND a.origin <> 'manual' AND b.origin <> 'manual'
+        AND a.latest_at > now() - make_interval(days => ${KEY_WINDOW_DAYS})
+        AND b.latest_at > now() - make_interval(days => ${KEY_WINDOW_DAYS})
+        AND (SELECT count(*) FROM publications p WHERE p.story_id = a.id AND p.selected) >= ${KEY_MIN_SELECTED}
+        AND (SELECT count(*) FROM publications p WHERE p.story_id = b.id AND p.selected) >= ${KEY_MIN_SELECTED}
+        AND NOT ${startedByRoundup(sql`a.id`)} AND NOT ${startedByRoundup(sql`b.id`)}) pair
+    ORDER BY a_at, b_at LIMIT ${KEY_PAIR_LIMIT}`;
+  const results: KeyConsolidation[] = [];
+  let merged = 0;
+  for (const row of rows) {
+    const [older, newer] = row.a_at <= row.b_at ? [row.a, row.b] : [row.b, row.a];
+    const a = await storyLatest(older);
+    const b = await storyLatest(newer);
+    if (!a || !b) continue;
+    const first = await judgeStories("group", a, b);
+    await completeReceipt(sql, first.receiptId);
+    const same = (x: { relation: Relation; confidence: number }) => x.relation === "SAME_OCCURRENCE" && x.confidence >= STORY_REVIEW_MIN_CONFIDENCE;
+    if (!same(first)) {
+      results.push({ productKey: row.product_key, from: newer, into: older, merge: false, first: first.relation, second: null });
+      continue;
+    }
+    // The review model reads the pair the other way round.
+    const second = await judgeStories("groupReview", b, a);
+    await completeReceipt(sql, second.receiptId);
+    if (!same(second)) {
+      results.push({ productKey: row.product_key, from: newer, into: older, merge: false, first: first.relation, second: second.relation });
+      continue;
+    }
+    const done = !!await mergeStoryInto(newer, older,
+      `同一车型同一发生事件（同车型整合，两次判定 SAME_OCCURRENCE）：${b.report.title}｜${a.report.title}`, "grouping");
+    if (done) merged += 1;
+    results.push({ productKey: row.product_key, from: newer, into: older, merge: done, first: first.relation, second: second.relation });
+  }
+  return { pairs: rows.length, merged, results };
+}

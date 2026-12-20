@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { detachFromFact, moveToFact, requestRegroup } from "@aihot/backend/events/corrections";
 import { upsertMaterial } from "@aihot/backend/content/materials";
-import { consolidate, linkRelatedStories, liveStory } from "@aihot/backend/events/consolidate";
+import { consolidate, consolidateProductKeys, linkRelatedStories, liveStory } from "@aihot/backend/events/consolidate";
 import { groupArticle } from "@aihot/backend/events/group";
 import { mergeFactInto, mergeStoryInto } from "@aihot/backend/events/merge";
 import { candidateViews } from "@aihot/backend/events/recall";
@@ -730,6 +730,74 @@ test("two stories stay apart when their roots are different events, whatever the
     pairRelation = null;
     answerAll = false;
   }
+});
+
+// A burst split: two live stories of one product whose roots differ (a teaser, guess-the-price posts)
+// while both lines gather selected reports. The sweep only reads the selected flag it selects on.
+async function splitPair(key: string, suffix: string) {
+  const older = await storyWithRoot(randomText(), `key-old-${suffix}`, new Date(Date.now() - 86_400_000));
+  const newer = await storyWithRoot(randomText(), `key-new-${suffix}`);
+  for (const story of [older, newer]) {
+    await sql`UPDATE stories SET product_key = ${key} WHERE id = ${story.storyId}`;
+    // storyWithRoot publishes before its membership exists: republish so the publication carries the story.
+    await publishArticle(story.articleId);
+    for (const n of [1, 2]) {
+      const article = await report(`${suffix}-${story.factId}-sel${n}`, randomText(), randomText());
+      await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${story.factId}, ${article}, 'report')`;
+      await sql`UPDATE analyses SET selected = true WHERE article_id = ${article}`;
+      await publishArticle(article);
+    }
+    // The publish pipeline withholds selected on an ungrouped article; the sweep only reads the flag.
+    await sql`UPDATE publications SET selected = true WHERE story_id = ${story.storyId}`;
+  }
+  return { older, newer };
+}
+
+test("the product-key sweep merges a burst-split pair on SAME_OCCURRENCE from both models, into the older line", async () => {
+  const { older, newer } = await splitPair(randomText(), "merge");
+  relation = "SAME_OCCURRENCE";
+  pairRelation = "SAME_OCCURRENCE";
+  try {
+    const run = await consolidateProductKeys();
+    const done = run.results.find((r) => r.from === newer.storyId && r.into === older.storyId);
+    assert.ok(done, `the split pair is examined (pairs=${run.pairs}, results=${JSON.stringify(run.results)})`);
+    assert.equal(done!.merge, true);
+    assert.equal(done!.first, "SAME_OCCURRENCE");
+    const [row] = await sql<{ merged_into: number | null }[]>`SELECT merged_into FROM stories WHERE id = ${newer.storyId}`;
+    assert.equal(row!.merged_into, older.storyId);
+  } finally {
+    relation = "SAME_OCCURRENCE";
+    pairRelation = null;
+  }
+});
+
+test("the product-key sweep keeps teaser→launch lines apart: SAME_STORY does not merge", async () => {
+  const { older, newer } = await splitPair(randomText(), "dev");
+  relation = "SAME_STORY";
+  pairRelation = "SAME_STORY";
+  try {
+    const run = await consolidateProductKeys();
+    const done = run.results.find((r) => r.from === newer.storyId && r.into === older.storyId);
+    assert.ok(done, `the pair is examined (pairs=${run.pairs}, results=${JSON.stringify(run.results)})`);
+    assert.equal(done!.merge, false);
+    assert.equal(done!.first, "SAME_STORY");
+    assert.equal(done!.second, null, "no review is paid once the first pass declines");
+    const [row] = await sql<{ merged_into: number | null }[]>`SELECT merged_into FROM stories WHERE id = ${newer.storyId}`;
+    assert.equal(row!.merged_into, null);
+  } finally {
+    relation = "SAME_OCCURRENCE";
+    pairRelation = null;
+  }
+});
+
+test("the product-key sweep leaves stories of different products alone", async () => {
+  const a = await storyWithRoot(randomText(), "diff-a");
+  const b = await storyWithRoot(randomText(), "diff-b");
+  // Two different keys: no pair shares one, so nothing about these two is ever compared.
+  await sql`UPDATE stories SET product_key = ${randomText()} WHERE id = ${a.storyId}`;
+  await sql`UPDATE stories SET product_key = ${randomText()} WHERE id = ${b.storyId}`;
+  const run = await consolidateProductKeys();
+  assert.equal(run.results.filter((r) => [a.storyId, b.storyId].includes(r.from) || [a.storyId, b.storyId].includes(r.into)).length, 0);
 });
 
 test("a story whose reports all moved away keeps its address: it redirects to where the last one went", async () => {
