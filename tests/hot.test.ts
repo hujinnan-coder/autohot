@@ -1,13 +1,14 @@
 // Heat is counted from the evidence as it stands: a withdrawn report no longer counts and a source
 // counts in its current role; participants are independent actors (one company's channels are one,
-// every Hacker News author is one); the change compares with the earlier time's full 48-hour window,
-// and a source added since then is left out of the comparison.
+// every Hacker News author is one); only news that took off within the 24-hour window is heat, however
+// many restate it later; the change compares with the earlier time's own 24-hour window, and a source
+// added since then is left out of the comparison.
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
-import { computeHotRanking, heatRows, snapshotHeat, type HotEntry } from "@aihot/backend/events/hot";
+import { computeHotRanking, heatRows, heatSeries, snapshotHeat, type HotEntry } from "@aihot/backend/events/hot";
 import { dailyRetention } from "@aihot/backend/operations/retention";
 import { loadHotStrip, rankingExtras } from "@aihot/backend/publication/hot";
 import { dedupByProduct } from "@aihot/backend/publication/product";
@@ -32,10 +33,21 @@ async function source(key: string, opts: { mode?: string; owner?: string; create
 }
 
 let n = 0;
-async function signal(story: number, sourceId: string, hoursBefore: number, opts: { author?: string; kind?: string; withdrawn?: boolean; role?: string | null; composite?: boolean; standalone?: boolean } = {}) {
+/** The event's news: the fact its reports share unless a post is given another or one of its own. */
+const newsFacts = new Map<number, number>();
+async function newsFact(story: number) {
+  let id = newsFacts.get(story);
+  if (id === undefined) {
+    id = (await sql<{ id: number }[]>`INSERT INTO facts (public_id,story_id,title) VALUES (${`${T}-news-${story}`},${story},${`${T}-news-${story}`}) RETURNING id`)[0]!.id;
+    newsFacts.set(story, id);
+  }
+  return id;
+}
+
+async function signal(story: number, sourceId: string, hoursBefore: number, opts: { author?: string; kind?: string; withdrawn?: boolean; role?: string | null; composite?: boolean; standalone?: boolean; fact?: number | "own"; from?: Date } = {}) {
   n += 1;
   const id = `${T}-a${n}`;
-  const at = new Date(AT.getTime() - hoursBefore * H);
+  const at = new Date((opts.from ?? AT).getTime() - hoursBefore * H);
   await sql`INSERT INTO articles (id, source_id, identity_key, url, title, author, discovered_at, timeline_at)
             VALUES (${id}, ${sourceId}, ${id}, ${`https://example.org/${id}`}, ${id}, ${opts.author ?? null}, ${at}, ${at})`;
   const [analysis] = await sql`INSERT INTO analyses (article_id,input_revision,origin,output)
@@ -43,8 +55,10 @@ async function signal(story: number, sourceId: string, hoursBefore: number, opts
   await sql`INSERT INTO publications (article_id, analysis_id, revision, visibility, eligible, selected, title, source_id, channel, first_party, url, discovered_at, timeline_at, body_mode, sort_at)
     VALUES (${id}, ${analysis!.id}, 1, ${opts.withdrawn ? 'withdrawn' : 'public'}, true, false, ${id}, ${sourceId}, 'news', false, ${`https://example.org/${id}`}, ${at}, ${at}, 'summary', ${at})`;
   if (opts.role !== null) {
-    const [f] = await sql`INSERT INTO facts (public_id,story_id,title) VALUES (${id},${story},${id}) RETURNING id`;
-    await sql`INSERT INTO fact_articles (fact_id,article_id,role) VALUES (${f!.id},${id},${opts.role ?? 'report'})`;
+    // A post reports news: the event's own, or the fact given (a restatement of it or of another).
+    const factId = opts.fact === "own" ? (await sql`INSERT INTO facts (public_id,story_id,title) VALUES (${id},${story},${id}) RETURNING id`)[0]!.id
+      : opts.fact ?? await newsFact(story);
+    await sql`INSERT INTO fact_articles (fact_id,article_id,role) VALUES (${factId},${id},${opts.role ?? 'report'})`;
   }
   if (opts.standalone) await sql`INSERT INTO grouping_overrides (article_id,mode,reason) VALUES (${id},'standalone','Reviewed independent roundup')`;
   // The stored key and kind are what the grouping wrote at the time; heat reads the current ones.
@@ -73,9 +87,10 @@ test("product dedup keeps all major nodes or the first ordinary event in display
   assert.deepEqual(dedupByProduct(rows), [rows[1], rows[2], rows[3], rows[5], rows[6]]);
 });
 
-test("editorial heat follows factual membership; signal-only evidence survives without a fact", async () => {
+test("editorial heat follows factual membership; a discussion post with no fact follows the event's news", async () => {
   const s = await story();
   const report = await signal(s, await source('member'), 1);
+  await signal(s, await source('second-member'), 1);
   await signal(s, await source('mention'), 1, {role:'mention'});
   await signal(s, await source('orphan'), 1, {role:null});
   await signal(s, await source('composite'), 1, {composite:true});
@@ -83,12 +98,11 @@ test("editorial heat follows factual membership; signal-only evidence survives w
   await signal(s, await source('independent-signal', {mode:'hot_signal'}), 1, {role:null,kind:'signal',standalone:true});
   await signal(s, await source('independent-report'), 1, {standalone:true});
   const before = await rowOf(s);
-  assert.deepEqual([Number(before?.participants),Number(before?.editorial_participants),Number(before?.signal_participants)],[2,1,1]);
+  assert.deepEqual([Number(before?.participants),Number(before?.editorial_participants),Number(before?.signal_participants)],[3,2,1]);
   const moved = await story();
   await sql`UPDATE facts SET story_id=${moved} WHERE id IN (SELECT fact_id FROM fact_articles WHERE article_id=${report})`;
-  const after = await rowOf(s);
-  assert.deepEqual([Number(after?.participants),Number(after?.editorial_participants),Number(after?.signal_participants)],[1,0,1]);
-  assert.equal((await sql`SELECT 1 FROM story_signals WHERE story_id=${s}`).length,7,'stale evidence is retained for audit');
+  assert.equal(await rowOf(s), undefined, 'with the news moved to another event, the discussion post has no news to follow');
+  assert.equal((await sql`SELECT 1 FROM story_signals WHERE story_id=${s}`).length,8,'stale evidence is retained for audit');
 });
 
 test("withdrawn reports and changed roles are counted as they stand now", async () => {
@@ -101,6 +115,75 @@ test("withdrawn reports and changed roles are counted as they stand now", async 
   assert.equal(Number(r?.participants), 2, "a and c; the withdrawn report and the isolated source are out");
   assert.equal(Number(r?.editorial_participants), 1);
   assert.equal(Number(r?.signal_participants), 1);
+});
+
+test("news is heat for a day from when it took off: restatements after that add nothing, a new development counts again", async () => {
+  const s = await story();
+  // Two accounts reported the launch within an hour of each other 30 hours ago: it took off then. Inside
+  // the window three accounts restate it, and a discussion post attached to no fact follows it.
+  const opener = await signal(s, await source("opener"), 30, { fact: "own" });
+  const launch = (await sql<{ fact_id: number }[]>`SELECT fact_id FROM fact_articles WHERE article_id = ${opener}`)[0]!.fact_id;
+  await signal(s, await source("joiner"), 29, { fact: launch });
+  for (const key of ["late-1", "late-2", "late-3"]) await signal(s, await source(key), 1, { fact: launch });
+  await signal(s, await source("late-talk", { mode: "hot_signal" }), 1, { role: null, kind: "signal" });
+  assert.equal(await rowOf(s), undefined, "a day after the news took off, restatements and talk about it are no heat");
+  assert.equal((await loadStoryDetail(s, AT))!.whyHot.participants24h, 0, "the event page counts who the ranking counts");
+
+  // A development two accounts reported in the window is news again: their reports count, the
+  // restatements of the launch still do not, and the discussion post now follows the newer news.
+  const followUp = await signal(s, await source("follow-up"), 2, { fact: "own" });
+  const development = (await sql<{ fact_id: number }[]>`SELECT fact_id FROM fact_articles WHERE article_id = ${followUp}`)[0]!.fact_id;
+  await signal(s, await source("follow-up-2"), 2, { fact: development });
+  const r = await rowOf(s);
+  assert.deepEqual([Number(r?.participants), Number(r?.editorial_participants), Number(r?.signal_participants)], [3, 2, 1]);
+  assert.equal((await loadStoryDetail(s, AT))!.whyHot.participants24h, 3);
+
+  // One window later the development is old news too, whatever is posted about it by then.
+  const later = new Date(+AT + 23 * H);
+  await signal(s, await source("later-restatement"), 1, { fact: development, from: later });
+  assert.equal(await rowOf(s, later), undefined);
+});
+
+test("news one account reported alone is heat once a second account joins it within a day, not before and not after", async () => {
+  const s = await story();
+  const first = await signal(s, await source("first"), 72, { fact: "own" });
+  const news = (await sql<{ fact_id: number }[]>`SELECT fact_id FROM fact_articles WHERE article_id = ${first}`)[0]!.fact_id;
+  assert.equal(await rowOf(s), undefined, "one account alone is no heat");
+  await signal(s, await source("alone-again"), 42, { fact: news });
+  assert.equal(await rowOf(s), undefined, "another lone account more than a day later does not make it take off");
+  await signal(s, await source("joins-today"), 2, { fact: news });
+  assert.equal(await rowOf(s), undefined, "nor does one more alone");
+  await signal(s, await source("joins-too"), 1, { fact: news });
+  const r = await rowOf(s);
+  assert.deepEqual([Number(r?.participants), Number(r?.editorial_participants)], [2, 2], "it took off when two accounts joined within a day, inside the window");
+  assert.ok(Number(r?.heat) > 0);
+});
+
+test("an event's heat line counts at each hour what the ranking counted then", async () => {
+  const s = await story();
+  // Reported 50 hours ago, taken up two hours later, restated by a third account inside the window.
+  const opener = await signal(s, await source("line-opener"), 50, { fact: "own" });
+  const news = (await sql<{ fact_id: number }[]>`SELECT fact_id FROM fact_articles WHERE article_id = ${opener}`)[0]!.fact_id;
+  await signal(s, await source("line-joiner"), 48, { fact: news });
+  await signal(s, await source("line-late"), 2, { fact: news });
+  const hours = [48, 46, 24, 2].map((h) => new Date(+AT - h * H));
+  for (const hour of hours) await sql`INSERT INTO story_heat_hourly (story_id, hour, heat, participants, cohort, complete) VALUES (${s}, ${hour}, 0, 0, 0, true)`;
+  const line = await heatSeries(s, AT, 7);
+  // Heat from the moment the second account reported; a day after that nothing, nor for the
+  // restatement collected since.
+  assert.deepEqual(line.map((p) => [p.hour.getTime(), p.participants, p.heat > 0]), [
+    [+hours[0]!, 2, true], [+hours[1]!, 2, true], [+hours[2]!, 0, false], [+hours[3]!, 0, false],
+  ]);
+});
+
+test("an official page dated to the day only is news of when it was collected that day", async () => {
+  const s = await story();
+  // Two official pages stamped with the day's midnight (Beijing), collected at 15:00 and 16:00.
+  const first = await signal(s, await source("dated-first"), 5);
+  const second = await signal(s, await source("dated-second"), 4);
+  await sql`UPDATE publications SET published_at = ${new Date("2099-03-01T00:00:00+08:00")} WHERE article_id IN (${first}, ${second})`;
+  assert.equal(Number((await rowOf(s, new Date(+AT + 18 * H)))?.participants), 2, "still heat 22 hours after it was collected, not gone with the midnight it is stamped with");
+  assert.equal(await rowOf(s, new Date(+AT + 21 * H)), undefined);
 });
 
 test("one company's channels are one participant; every community author is one", async () => {
@@ -124,19 +207,21 @@ test("publisher attribution repairs participant identity without rewriting store
   const corrected = await signal(s, discovery, 1);
   assert.equal(Number((await rowOf(s))?.participants),2);
   await sql`UPDATE articles SET source_id=${publisher} WHERE id=${corrected}`;
-  assert.equal(Number((await rowOf(s))?.participants),1,'the same publisher is one participant after provenance repair');
+  assert.equal(await rowOf(s), undefined,'the same publisher is one participant after provenance repair, and one account alone is no heat');
   assert.equal((await sql`SELECT source_id FROM story_signals WHERE article_id=${corrected}`)[0]!.source_id,discovery,'the original evidence remains auditable');
 });
 
-test("the change compares with the earlier time's full 48-hour window, without sources added since", async () => {
+test("the change compares with the earlier time's full 24-hour window, without sources added since", async () => {
   const s = await story();
   await signal(s, await source("now-1"), 1);
   await signal(s, await source("now-2"), 1);
-  // Seen 50 hours ago only: outside the current window, inside the one six hours earlier.
-  await signal(s, await source("old"), 50);
+  // News two accounts reported 26 hours ago: past the current window, inside the one six hours earlier.
+  const older = await signal(s, await source("old"), 26, { fact: "own" });
+  const oldNews = (await sql<{ fact_id: number }[]>`SELECT fact_id FROM fact_articles WHERE article_id = ${older}`)[0]!.fact_id;
+  await signal(s, await source("old-too"), 26, { fact: oldNews });
   const r = await rowOf(s);
-  assert.equal(Number(r?.participants), 2);
-  assert.ok(Number(r?.heat_prev) > 0, "the earlier window keeps its first six hours");
+  assert.equal(Number(r?.participants), 2, "evidence past the window counts for nothing now");
+  assert.ok(Number(r?.heat_prev) > 0, "the earlier window keeps the news that took off 26 hours ago");
 
   const t = await story();
   const steady = await source("steady");
@@ -157,7 +242,9 @@ test("a story ranks only when one of its reports is selected", async () => {
   const some = await story();
   // 不能上榜的重大节点不能盖掉同车型有精选报道的普通事件。
   await sql`UPDATE stories SET product_key = ${T}, major_node = (id = ${none}) WHERE id IN (${none}, ${some})`;
-  // Each story: two independent editorial sources so it clears MIN_PARTICIPANTS.
+  // Each story: one piece of news that two independent editorial sources reported, so it took off and
+  // clears MIN_PARTICIPANTS.
+  const news = new Map<number, number>();
   for (const [sid, key, selected] of [
     [none, "quiet-a", false], [none, "quiet-b", false],
     [some, "loud-a", false], [some, "loud-b", true],
@@ -165,12 +252,13 @@ test("a story ranks only when one of its reports is selected", async () => {
     const srcId = `${T}-${key}`;
     await sql`INSERT INTO sources (id,name,kind,tier,participation_mode,created_at,next_fetch_at)
       VALUES (${srcId},${srcId},'rss','T2','editorial','2099-01-01','2100-01-01')`;
-    const [f] = await sql<{ id: number }[]>`INSERT INTO facts(public_id,story_id,title) VALUES (${key},${sid},${key}) RETURNING id`;
+    const f = news.get(sid) ?? (await sql<{ id: number }[]>`INSERT INTO facts(public_id,story_id,title) VALUES (${`${T}-news-${sid}`},${sid},${key}) RETURNING id`)[0]!.id;
+    news.set(sid, f);
     await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
       VALUES (${key},${srcId},${key},${`https://example.org/${key}`},${key},${at},${at})`;
-    await sql`INSERT INTO fact_articles(fact_id,article_id,role) VALUES (${f!.id},${key},'report')`;
+    await sql`INSERT INTO fact_articles(fact_id,article_id,role) VALUES (${f},${key},'report')`;
     await sql`INSERT INTO publications(article_id,source_id,title,url,timeline_at,discovered_at,sort_at,body_mode,eligible,selected,channel,story_id,fact_id,score,visible_after)
-      VALUES (${key},${srcId},${key},${`https://example.org/${key}`},${at},${at},${at},'summary',true,${selected},'news',${sid},${f!.id},${selected ? 60 : 30},${selected ? at : null})`;
+      VALUES (${key},${srcId},${key},${`https://example.org/${key}`},${at},${at},${at},'summary',true,${selected},'news',${sid},${f},${selected ? 60 : 30},${selected ? at : null})`;
     await sql`INSERT INTO story_signals(story_id,article_id,participant_key,source_id,kind,observed_at)
       VALUES (${sid},${key},${`source:${srcId}`},${srcId},'editorial',${at})`;
   }
@@ -190,18 +278,21 @@ test("a story ranks only when one of its reports is selected", async () => {
 // 外文源独占的事件：有报道讲国内就上榜，不讲国内的不上榜；有不带「外文」标签的源报道过也上榜。
 test("a story reported only by sources tagged 外文 ranks when a report is about China or an untagged source reported it", async () => {
   const at = new Date(Date.now() - 60_000);
+  // Each story's reports share its news, which two of them reported: it took off.
+  const news = new Map<number, number>();
   const add = async (key: string, storyId: number, opts: { foreign?: boolean; selected?: boolean; title?: string; entity?: string } = {}) => {
     const srcId = `${T}-${key}`;
     const id = `${T}-${key}`;
     await sql`INSERT INTO sources (id,name,kind,tier,tags,participation_mode,created_at,next_fetch_at)
       VALUES (${srcId},${srcId},'rss','T2',${opts.foreign ? ["外文"] : []},'editorial','2099-01-01','2100-01-01')`;
-    const [f] = await sql<{ id: number }[]>`INSERT INTO facts(public_id,story_id,title) VALUES (${id},${storyId},${key}) RETURNING id`;
+    const f = news.get(storyId) ?? (await sql<{ id: number }[]>`INSERT INTO facts(public_id,story_id,title) VALUES (${`${T}-news-${storyId}`},${storyId},${key}) RETURNING id`)[0]!.id;
+    news.set(storyId, f);
     const title = opts.title ?? key;
     await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
       VALUES (${id},${srcId},${id},${`https://example.org/${id}`},${title},${at},${at})`;
-    await sql`INSERT INTO fact_articles(fact_id,article_id,role) VALUES (${f!.id},${id},'report')`;
+    await sql`INSERT INTO fact_articles(fact_id,article_id,role) VALUES (${f},${id},'report')`;
     await sql`INSERT INTO publications(article_id,source_id,title,url,timeline_at,discovered_at,sort_at,body_mode,eligible,selected,channel,story_id,fact_id,score,visible_after,tags)
-      VALUES (${id},${srcId},${title},${`https://example.org/${id}`},${at},${at},${at},'summary',true,${opts.selected ?? false},'news',${storyId},${f!.id},${opts.selected ? 60 : 30},${opts.selected ? at : null},${opts.entity ? [`entity:${opts.entity}`] : []})`;
+      VALUES (${id},${srcId},${title},${`https://example.org/${id}`},${at},${at},${at},'summary',true,${opts.selected ?? false},'news',${storyId},${f},${opts.selected ? 60 : 30},${opts.selected ? at : null},${opts.entity ? [`entity:${opts.entity}`] : []})`;
     await sql`INSERT INTO story_signals(story_id,article_id,participant_key,source_id,kind,observed_at)
       VALUES (${storyId},${id},${`source:${srcId}`},${srcId},'editorial',${at})`;
   };
@@ -230,15 +321,17 @@ test("a story reported only by sources tagged 外文 ranks when a report is abou
 test("hourly snapshots are idempotent and repair an incomplete hour after collection catches up", async () => {
   const s = await story();
   const src = await source("snapshot");
+  const other = await source("snapshot-other");
   await signal(s, src, 2);
+  await signal(s, other, 2);
   await snapshotHeat(AT);
   assert.equal((await sql`SELECT complete FROM story_heat_hourly WHERE story_id = ${s} AND hour = ${AT}`)[0]!.complete, false);
-  await sql`UPDATE sources SET last_ok_at = ${new Date(+AT + H)} WHERE id = ${src}`;
+  await sql`UPDATE sources SET last_ok_at = ${new Date(+AT + H)} WHERE id IN (${src}, ${other})`;
   await snapshotHeat(new Date(+AT + H));
   await snapshotHeat(new Date(+AT + H));
   const rows = await sql`SELECT hour, complete, participants FROM story_heat_hourly WHERE story_id = ${s} ORDER BY hour`;
   assert.equal(rows.length, 2);
-  assert.ok(rows.every(r => r.complete && r.participants === 1));
+  assert.ok(rows.every(r => r.complete && r.participants === 2));
 });
 
 test("hourly snapshot repair leaves an incomplete hour on a merged story as it was", async () => {
@@ -296,16 +389,17 @@ test("daily retention deletes fetch history older than 30 days, keeping each sou
 test("an hour taken again updates the cohort after a source changes role", async () => {
   const s = await story();
   const src = await source("cohort");
-  const id = await signal(s, src, 2);
+  const other = await source("cohort-other");
   const hour = new Date(Math.floor(Date.now() / H) * H);
-  await sql`UPDATE story_signals SET observed_at = ${new Date(+hour - H)} WHERE article_id = ${id}`;
-  await sql`UPDATE sources SET created_at = '2020-01-01', last_ok_at = ${new Date()} WHERE id = ${src}`;
+  await signal(s, src, 1, { from: hour });
+  await signal(s, other, 1, { from: hour });
+  await sql`UPDATE sources SET created_at = '2020-01-01', last_ok_at = ${new Date()} WHERE id IN (${src}, ${other})`;
   await snapshotHeat(hour);
+  const taken = () => sql`SELECT participants, cohort FROM story_heat_hourly WHERE story_id = ${s}`;
+  assert.deepEqual((await taken()).map(r => [r.participants, r.cohort]), [[2, 2]]);
   await sql`UPDATE sources SET participation_mode = 'hot_signal' WHERE id = ${src}`;
   await snapshotHeat(hour);
-  const rows = await sql`SELECT participants, cohort FROM story_heat_hourly WHERE story_id = ${s}`;
-  assert.ok(rows.length > 0);
-  assert.ok(rows.every(r => r.participants === 1 && r.cohort === 0));
+  assert.deepEqual((await taken()).map(r => [r.participants, r.cohort]), [[2, 1]], "the hour's one row now counts the cohort as the sources stand");
 });
 
 test("hot cards send a Unicode-safe excerpt while the event keeps its complete public text", async () => {
@@ -481,10 +575,11 @@ test("the extended board shares the top ten's snapshot and keeps withdrawn evide
   const b = await source("board-b");
   const at = new Date(AT.getTime() + 96 * H);
   const stories = [];
+  // All inside the heat window, the newest first: 52 stories rank 10 + 40 and two stay off the board.
   for (let i = 0; i < 52; i++) {
     const sid = await story();
-    const selected = await signal(sid, a, -96 + i / 2);
-    await signal(sid, b, -96 + i / 2);
+    const selected = await signal(sid, a, -96 + i / 4);
+    await signal(sid, b, -96 + i / 4);
     await sql`UPDATE publications SET selected=true, visible_after='2020-01-01' WHERE article_id=${selected}`;
     await sql`UPDATE stories SET title=${"事件 " + (i + 1)} WHERE id=${sid}`;
     stories.push({ sid, selected });

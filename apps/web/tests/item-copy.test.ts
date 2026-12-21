@@ -230,7 +230,7 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
     if (pathname === "/api/site/stories/launch") return {
       ...story, status: "active", reportCount: 2, selectedReportCount: 1, sourceCount: 2, latestAt: FIXTURE_AT,
       excerpt: { text: "首批交付开始。", sourceName: "本地报纸" },
-      whyHot: { rank: 1, participants48h: 2 }, developments: [], officialReports: [], heat: [], timeline: [],
+      whyHot: { rank: 1, participants24h: 2 }, developments: [], officialReports: [], heat: [], timeline: [],
       timelinePage: { page: 1, pageCount: 1, total: 1 }, related: [], topics: [], mentions: [],
     };
     if (pathname.startsWith("/api/site/reports/daily/navigation/")) return { items: issues };
@@ -464,7 +464,7 @@ for (const engine of ["chromium", "webkit"] as const) test(`story paging and loc
     return {
       publicId: "reading", title: "汽车行业测试事件", status: "settled", reportCount: 32, selectedReportCount: 32,
       sourceCount: 1, firstReportAt: FIXTURE_AT, latestAt: latest, latest: "车企宣布合作", latestReport: { id: "report-1" },
-      whyHot: { rank: null, participants48h: 0 }, heat: [], related: [], topics: [], mentions: [], officialReports: [],
+      whyHot: { rank: null, participants24h: 0 }, heat: [], related: [], topics: [], mentions: [], officialReports: [],
       developments: [{ factId: "one", title: "合作进展", firstReportAt: FIXTURE_AT, firstSeenAt: FIXTURE_AT,
         latestSeenAt: latest, firstReportId: "report-1", track: "first", reportCount: 32, representative: report(1), chain: [] }],
       timeline: Array.from({ length: 16 }, (_, i) => report((page - 1) * 16 + i + 1)),

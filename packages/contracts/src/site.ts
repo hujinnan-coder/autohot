@@ -345,7 +345,8 @@ export interface StoryDetail {
   /** The current public report supplying latest; never inferred from an independently generated digest. */
   latestReport: { id: string } | null;
   whyHot: {
-    participants48h: number;
+    /** Independent accounts and organisations that reported or discussed it over the heat window (24 hours), counted as the ranking counts them: only while its news took off within the window. */
+    participants24h: number;
     newParticipants6h: number;
     recentReports24h: number;
     observationComplete: boolean;

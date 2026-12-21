@@ -2,7 +2,7 @@
 // window's best scored reports the issue left out (2026-11-09). Failure cases, specified before the implementation:
 // - a thin issue shows no highlights, or fills them with what this issue or the week's issues already carried,
 //   two reports of one event, a report scored below what any source needs to be selected, one from outside
-//   the window or from a source that is not editorial, or a selected one the next issue carries (released at
+//   the window or collected inside it but published well before it began, or from a source that is not editorial, or a selected one the next issue carries (released at
 //   or after the cutoff);
 // - a report filled in becomes the lead, counts among the issue's events or sources, or differs between the
 //   page, v1 and the Agent answer; a withdrawn one keeps its link; its own page does not name the daily that
@@ -128,6 +128,10 @@ test("a thin issue fills its highlights with the window's best reports it left o
   const followUp = await report("前一期事件的新进展", hoursBefore(day, 3), 80, false);
   await fact([followUp], covered);
   const outside = await report("窗口之前的", hoursBefore(day, 25), 90, false);
+  const stale = await report("窗口内才采到的旧稿", hoursBefore(day, 3), 90, false);
+  // Collected inside the window, published the night before it began.
+  await sql`UPDATE publications SET published_at = ${hoursBefore(day, 32)}, timeline_at = ${hoursBefore(day, 32)} WHERE article_id = ${stale}`;
+  await fact([stale]);
   const signal = await report("热度信源的", hoursBefore(day, 3), 90, false, SIGNAL);
   const nextIssues = await report("到截稿时刻才发布的精选", hoursBefore(day, 1), 95, true, OTHER, hoursBefore(day, 0));
   await fact([nextIssues]);
@@ -138,7 +142,7 @@ test("a thin issue fills its highlights with the window's best reports it left o
   assert.deepEqual(carried(c).filter((id) => id !== lead).filter((id) => !c.picks?.some((p) => p.itemId === id)), [], "the issue itself still carries one entry");
   assert.deepEqual(c.picks?.map((p) => p.itemId), [best, second, third], "best first, one per event, at least 60");
   assert.deepEqual(c.highlights, [best, second, third]);
-  for (const id of [runnerUp, sameAsLead, below, followUp, outside, signal, nextIssues]) assert.ok(!c.highlights.includes(id), id);
+  for (const id of [runnerUp, sameAsLead, below, followUp, outside, stale, signal, nextIssues]) assert.ok(!c.highlights.includes(id), id);
   assert.equal(c.metrics.totalEvents, 1, "a highlight filled in is not one of the issue's events");
   assert.equal(c.metrics.sourcesCount, 1);
   assert.deepEqual(await firstDaily(best), { key: day, lead: false }, "its page names the daily that lists it, never as its lead");

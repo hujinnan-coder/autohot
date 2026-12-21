@@ -1,5 +1,6 @@
 // What an issue carries. A period carries its selected reports: public, not backfill, attributed by
-// the later of arrival and release, and not released long after they happened. The daily is computed
+// the later of arrival and release, news of the window (first reported or taken off in it), and not
+// released long after they happened. The daily is computed
 // by rule, without a model judging anything: one entry per event, its most authoritative report with
 // the event's other developments listed under it; an event an earlier issue covered comes back only
 // with a new fact; an event with an official post and three or more independent participants is
@@ -12,7 +13,7 @@ import { addDays } from "@aihot/contracts/time";
 import { SELECTION } from "@aihot/industry/selection";
 import { CATEGORIES } from "@aihot/industry/taxonomy";
 import { sql } from "../db.ts";
-import { currentSignals } from "../events/hot.ts";
+import { currentSignals, newsCtes, newsTime } from "../events/hot.ts";
 import { holdSeatRepresentative, representativePriority, REPRESENTATIVE_COLUMNS, speaksWithAuthority, type RepresentativeIdentity } from "../publication/representative.ts";
 import { factSources } from "../publication/coverage.ts";
 import { dedupByProduct, productKeysOf, type ProductKeyed } from "../publication/product.ts";
@@ -36,6 +37,21 @@ const FOLLOW_UP_SOURCES = 4;
 const COMMENTARY = new Set<string>(CATEGORIES.filter((c) => "commentary" in c).map((c) => c.key));
 /** Earlier issues a daily remembers. */
 const MEMORY_DAYS = 7;
+/**
+ * An issue carries news of its window, by when the news happened rather than by when a report of it
+ * was collected. A fact is news of the window when its first report, or its taking off (newsCtes in
+ * events/hot.ts: a second independent account joined within a day), falls this close before the window
+ * began or later. News that took off earlier is the news of that earlier day: a report collected inside
+ * the window that only restates it reaches no issue. News nobody picked up when it first came out is
+ * news of the window in which it was picked up. The grace covers collection that runs behind around
+ * the cutoff. Times are read as newsTime reads them (a page dated to the day only, by when it was
+ * collected). A report without a fact of its own goes by its own publication time, as before.
+ */
+const NEWS_GRACE_HOURS = 6;
+const windowBegan = (start: Date) => sql`${start}::timestamptz - make_interval(hours => ${NEWS_GRACE_HOURS})`;
+/** Over a row of the `news` query of newsCtes, joined as `n`. */
+const newsOfWindow = (start: Date) => sql`(n.first_at >= ${windowBegan(start)} OR n.news_at >= ${windowBegan(start)})`;
+const publishedInWindow = (start: Date) => sql`${newsTime()} >= ${windowBegan(start)}`;
 
 export interface ReportEntry {
   itemId: string;
@@ -104,7 +120,8 @@ const REPORT_FIELDS = sql`p.article_id, p.article_id AS id, p.title, p.summary, 
  * The selected reports a period [start, end) carries. Each counts once, in the period readers first saw
  * it: by arrival, or by release when that came later (a release after the cutoff belongs to the next
  * issue, never to one already out). A report that arrived more than a day before the period began and
- * was released only within it is old news there.
+ * was released only within it is old news there, and so is one whose news took off before the period
+ * however soon it was collected (newsOfWindow).
  */
 export async function periodReports(start: Date, end: Date): Promise<ReportRow[]> {
   return sql.begin("isolation level read committed", async (tx) => {
@@ -112,18 +129,23 @@ export async function periodReports(start: Date, end: Date): Promise<ReportRow[]
     // gets a fresh READ COMMITTED snapshot; model calls and report writes happen after the lock ends.
     await tx`SELECT pg_advisory_xact_lock(hashtext('report_candidates'))`;
     return tx<ReportRow[]>`
+      WITH seated AS MATERIALIZED (
+        -- Attribute each item by the later of arrival and release, independently of its timeline date.
+        -- A period carries the card readers see: the fact's seat, not every selected report of it.
+        SELECT p.article_id, p.fact_id FROM publications p
+        WHERE p.visibility = 'public' AND p.selected AND p.seat AND NOT p.backfill
+          AND (
+            (p.visible_after <= p.discovered_at AND p.discovered_at >= ${start} AND p.discovered_at < ${end})
+            OR (p.visible_after > p.discovered_at AND p.visible_after >= ${start} AND p.visible_after < ${end})
+          )
+          AND p.discovered_at >= ${start}::timestamptz - interval '24 hours'
+      ), ${newsCtes(sql`SELECT DISTINCT fact_id FROM seated WHERE fact_id IS NOT NULL`, end)}
       SELECT ${REPORT_FIELDS}
-      FROM publications p JOIN sources s ON s.id = p.source_id
+      FROM seated JOIN publications p ON p.article_id = seated.article_id JOIN sources s ON s.id = p.source_id
       LEFT JOIN facts f ON f.id = p.fact_id AND ${ownFactEvidenceCondition()}
       LEFT JOIN stories st ON st.id = f.story_id
-      -- Attribute each item by the later of arrival and release, independently of its timeline date.
-      -- A period carries the card readers see: the fact's seat, not every selected report of it.
-      WHERE p.visibility = 'public' AND p.selected AND p.seat AND NOT p.backfill
-        AND (
-          (p.visible_after <= p.discovered_at AND p.discovered_at >= ${start} AND p.discovered_at < ${end})
-          OR (p.visible_after > p.discovered_at AND p.visible_after >= ${start} AND p.visible_after < ${end})
-        )
-        AND p.discovered_at >= ${start}::timestamptz - interval '24 hours'`;
+      LEFT JOIN news n ON n.fact_id = seated.fact_id
+      WHERE (seated.fact_id IS NULL AND ${publishedInWindow(start)}) OR ${newsOfWindow(start)}`;
   });
 }
 
@@ -233,12 +255,17 @@ export async function dailyPicks(date: string, start: Date, end: Date, issue: Ed
   const stories = new Set<number | string>([...memory.stories.keys(), ...issue.map((e) => e.storyId).filter((id): id is number => id !== null),
     ...cited.map((c) => c.storyPublicId).filter((id): id is string => !!id)]);
   const rows = await sql<ReportRow[]>`
+    WITH pool AS MATERIALIZED (
+      SELECT p.article_id, p.fact_id FROM publications p JOIN sources s ON s.id = p.source_id
+      WHERE ${listedCondition(end)} AND NOT p.selected AND s.participation_mode = 'editorial' AND NOT p.backfill
+        AND p.discovered_at >= ${start} AND p.discovered_at < ${end} AND p.score >= ${PICK_FLOOR}
+    ), ${newsCtes(sql`SELECT DISTINCT fact_id FROM pool WHERE fact_id IS NOT NULL`, end)}
     SELECT ${REPORT_FIELDS}
-    FROM publications p JOIN sources s ON s.id = p.source_id
+    FROM pool JOIN publications p ON p.article_id = pool.article_id JOIN sources s ON s.id = p.source_id
     LEFT JOIN facts f ON f.id = p.fact_id AND ${ownFactEvidenceCondition()}
     LEFT JOIN stories st ON st.id = f.story_id
-    WHERE ${listedCondition(end)} AND NOT p.selected AND s.participation_mode = 'editorial' AND NOT p.backfill
-      AND p.discovered_at >= ${start} AND p.discovered_at < ${end} AND p.score >= ${PICK_FLOOR}
+    LEFT JOIN news n ON n.fact_id = pool.fact_id
+    WHERE (pool.fact_id IS NULL AND ${publishedInWindow(start)}) OR ${newsOfWindow(start)}
     ORDER BY p.score DESC, p.timeline_at, p.article_id`;
   const picks: ReportEntry[] = [];
   const events = new Set<string>();
@@ -294,8 +321,8 @@ export async function dailyMemory(date: string, picks = false): Promise<{ keys: 
 /**
  * Facts the selection missed although the event is clearly news: no selected report, three or more
  * independent participants by the cutoff (as the heat counts them), an official post among its reports,
- * active in the window and begun at most a day before it. Each comes with its listed editorial reports,
- * from which the issue takes the most authoritative one.
+ * active in the window, begun at most a day before it, and itself news of the window (newsOfWindow).
+ * Each comes with its editorial reports, from which the issue takes the most authoritative one.
  */
 async function missedFacts(start: Date, end: Date): Promise<Array<{ key: string; rows: ReportRow[] }>> {
   const found = await sql<{ fact_id: number }[]>`
@@ -304,9 +331,10 @@ async function missedFacts(start: Date, end: Date): Promise<Array<{ key: string;
       JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
       WHERE ${evidenceCondition()} AND ${listedCondition(end)} AND s.participation_mode = 'editorial' AND NOT p.backfill
         AND p.discovered_at >= ${start} AND p.discovered_at < ${end}
-    )
+    ), ${newsCtes(sql`SELECT fact_id FROM active`, end)},
+    live AS MATERIALIZED (SELECT fact_id FROM news n WHERE ${newsOfWindow(start)})
     SELECT fa.fact_id
-    FROM active JOIN fact_articles fa ON fa.fact_id = active.fact_id
+    FROM live JOIN fact_articles fa ON fa.fact_id = live.fact_id
     JOIN publications p ON p.article_id = fa.article_id
     JOIN ${currentSignals()} cs ON cs.article_id = fa.article_id
     WHERE ${evidenceCondition()} AND cs.observed_at < ${end}
@@ -316,10 +344,11 @@ async function missedFacts(start: Date, end: Date): Promise<Array<{ key: string;
     HAVING count(DISTINCT cs.participant_key) >= 3 AND min(cs.observed_at) >= ${start}::timestamptz - interval '24 hours'`;
   if (found.length === 0) return [];
   const rows = await sql<ReportRow[]>`
+    WITH ${newsCtes(sql`SELECT unnest(${found.map((f) => f.fact_id)}::bigint[]) AS fact_id`, end)}
     SELECT ${REPORT_FIELDS}
-    FROM fact_articles fa JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
+    FROM news n JOIN fact_articles fa ON fa.fact_id = n.fact_id JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
     JOIN facts f ON f.id = fa.fact_id LEFT JOIN stories st ON st.id = f.story_id
-    WHERE fa.fact_id = ANY(${found.map((f) => f.fact_id)}::bigint[]) AND ${evidenceCondition()} AND ${listedCondition(end)}
+    WHERE ${newsOfWindow(start)} AND ${evidenceCondition()} AND ${listedCondition(end)}
       AND s.participation_mode = 'editorial' AND s.tier <> 'EXCLUDE_MP' AND NOT p.backfill AND p.discovered_at < ${end}`;
   return [...groupBy(rows, factKeyOf)]
     .filter(([, members]) => members.some((r) => speaksWithAuthority(r)))

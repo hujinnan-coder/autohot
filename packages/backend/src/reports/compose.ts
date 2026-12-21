@@ -124,7 +124,9 @@ async function dailyLead(date: string, main: EditionEntry[]): Promise<EditionEnt
 }
 
 /**
- * Daily report for Beijing date D covers the 24 hours up to the site's edition time on D (EDITION_TIMES).
+ * Daily report for Beijing date D covers the 24 hours up to the site's edition time on D (EDITION_TIMES):
+ * the news of those hours (what was published in them, or first taken up in them), with a grace for
+ * collection that runs behind (edition.ts).
  * Its most important entry leads, in its own words, and the next three are today's highlights; a thin issue
  * (a weekend's often carries a single entry) fills the rest with the window's best reports it left out
  * (`picks`, dailyPicks), which are neither entries nor counted in its metrics. A window the editors judged

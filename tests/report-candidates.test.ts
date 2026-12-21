@@ -8,7 +8,7 @@ import { upsertMaterial } from "@aihot/backend/content/materials";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { publishArticle, publishArticleTx } from "@aihot/backend/publication/publish";
 import { composeDaily } from "@aihot/backend/reports/compose";
-import { candidates, periodEntries } from "@aihot/backend/reports/edition";
+import { candidates, dailyEdition, periodEntries } from "@aihot/backend/reports/edition";
 
 const T = tag();
 const SOURCE = `test-report-boundary-${T}`;
@@ -48,7 +48,7 @@ async function selected(label: string, discoveredAt: Date, releasedAt: Date, pub
 
 test("reports assign delayed and boundary releases to the period readers first see them", async () => {
   const onTime = await selected("on-time", editionAt("daily", "2020-01-02", -120), editionAt("daily", "2020-01-02", -60));
-  const delayed = await selected("delayed", editionAt("daily", "2020-01-02", -60), editionAt("daily", "2020-01-02", 120), editionAt("daily", "2020-01-01", -60));
+  const delayed = await selected("delayed", editionAt("daily", "2020-01-02", -60), editionAt("daily", "2020-01-02", 120));
   const atBoundary = await selected("at-boundary", editionAt("daily", "2020-01-02", -60), editionAt("daily", "2020-01-02"));
   const groupedBefore = await analyzed("grouped-before", editionAt("daily", "2020-01-02", -120));
   await publishArticle(groupedBefore, { now: editionAt("daily", "2020-01-02", -120) });
@@ -90,6 +90,89 @@ test("reports assign delayed and boundary releases to the period readers first s
   assert.equal(items("2020-01-03").has(delayed), true);
   assert.equal(items("2020-01-03").has(atBoundary), true);
   assert.equal(items("2020-01-03").has(groupedLate), true);
+});
+
+/** An issue's entries and flashes, as its page lists them. */
+async function carried(date: string): Promise<Set<string>> {
+  const [r] = await sql<{ content: { sections: Array<{ items: Array<{ itemId: string }> }>; flashes: Array<{ itemId: string }>; picks?: Array<{ itemId: string }> } }[]>`
+    SELECT content FROM reports WHERE kind = 'daily' AND key = ${date}`;
+  const c = r!.content;
+  return new Set([...c.sections.flatMap((s) => s.items), ...c.flashes, ...(c.picks ?? [])].map((i) => i.itemId));
+}
+
+test("a report published before the window is the news of the day it came out: no issue carries it, however soon it was collected", async () => {
+  const date = "2020-04-02";
+  const at = (seconds: number) => editionAt("daily", date, seconds);
+  // The issue's window began the day before at the edition time. Both reports were collected and released
+  // inside it; the first came out six hours before it began (the grace), the second a minute earlier still.
+  const withinGrace = await selected("within-grace", at(-120), at(-120), at(-86_400 - 21_600));
+  const beforeWindow = await selected("before-window", at(-60), at(-60), at(-86_400 - 21_660));
+  const thisIssue = new Set((await candidates(at(-86_400), at(0))).map((c) => c.itemId));
+  const nextIssue = new Set((await candidates(at(0), editionAt("daily", "2020-04-03", 0))).map((c) => c.itemId));
+  assert.equal(thisIssue.has(withinGrace), true, "published within the grace before the window: carried");
+  assert.equal(thisIssue.has(beforeWindow), false);
+  assert.equal(nextIssue.has(beforeWindow), false, "and not the next issue's either");
+
+  await composeDaily(date);
+  assert.equal((await carried(date)).has(withinGrace), true);
+  assert.equal((await carried(date)).has(beforeWindow), false);
+});
+
+test("an event the selection missed is carried for news of the window: a party's post in it, or one picked up in it, never one the window only restates", async () => {
+  const date = "2020-05-02";
+  const at = (seconds: number) => editionAt("daily", date, seconds);
+  const start = at(-86_400), end = at(0);
+  const others = [1, 2].map((i) => `${SOURCE}-other-${i}`);
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, next_fetch_at)
+            VALUES (${others[0]}, 'Other report source', 'rss', 'T2', 'editorial', '2100-01-01'),
+                   (${others[1]}, 'Another report source', 'rss', 'T2', 'editorial', '2100-01-01')`;
+  /**
+   * An unscored-in-selection report of the party's source published at `party`, and of each other source
+   * at its time in `follows`, all collected at `at(-60)`, on one new event.
+   */
+  const event = async (party: Date, follows: [Date, Date] = [at(-3_600), at(-7_200)]) => {
+    const [story] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (gen_random_uuid(), 'Event') RETURNING id`;
+    const [fact] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (gen_random_uuid(), ${story!.id}, 'Fact') RETURNING id`;
+    for (const [sourceId, publishedAt] of [[SOURCE, party], [others[0], follows[0]], [others[1], follows[1]]] as const) {
+      const { articleId } = await upsertMaterial({ sourceId, url: `https://example.com/report-fill-${T}-${[party, ...follows].map((d) => d.getTime()).join("-")}-${sourceId}`,
+        title: "Report fill", bodyText: "Report fill body", bodyStatus: "ok", publishedAt, discoveredAt: at(-60), via: "fetch" });
+      await sql`INSERT INTO analyses (article_id, input_revision, origin, relevance, category, title_zh, summary_zh, score, selected)
+                VALUES (${articleId}, 1, 'rule', 'pass', 'new-car', '标题', '摘要', 55, false)`;
+      const published = await publishArticle(articleId, { now: at(-60), releasedAt: at(-60) });
+      assert.equal(published?.visibility, "public");
+      await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${fact!.id}, ${articleId}, 'report')`;
+      await sql`UPDATE publications SET fact_id = ${fact!.id}, story_id = ${story!.id} WHERE article_id = ${articleId}`;
+      await sql`INSERT INTO story_signals (story_id, article_id, participant_key, source_id, kind, observed_at)
+                VALUES (${story!.id}, ${articleId}, ${`source:${sourceId}`}, ${sourceId}, 'editorial', ${publishedAt})`;
+    }
+    return story!.id;
+  };
+  const carriedEvent = async (storyId: number) => (await dailyEdition(date, start, end)).entries.some((e) => e.storyId === storyId && e.entry.fillIn === true);
+
+  // The party's post is news of the window: the event is carried although nothing of it was selected.
+  assert.equal(await carriedEvent(await event(at(-5_400))), true);
+  // Posted 40 hours before the cutoff and alone for more than a day: the news took off when the others
+  // reported it, inside the window.
+  assert.equal(await carriedEvent(await event(at(-144_000))), true);
+  // Taken up within half an hour, the day before the window: a report collected inside the window only
+  // restates that earlier day's news.
+  assert.equal(await carriedEvent(await event(at(-144_000), [at(-142_200), at(-3_600)])), false);
+});
+
+test("an official page dated to the day only is the news of the day it was collected, not of a day later", async () => {
+  const date = "2020-06-02";
+  const at = (seconds: number) => editionAt("daily", date, seconds);
+  // The page gives its date alone, so it is stamped with that day's midnight (07:00 on the 1st is
+  // 25,200 seconds after it).
+  const stamped = editionAt("daily", "2020-06-01", -25_200);
+  // Collected at 16:00 on its day, nine hours into the issue's window.
+  const thatDay = await selected("dated-that-day", at(-86_400 + 32_400), at(-86_400 + 32_400), stamped);
+  // The same page collected the next morning, inside the following issue's window.
+  const aDayLate = await selected("dated-a-day-late", at(3_600), at(3_600), stamped);
+  const first = new Set((await candidates(at(-86_400), at(0))).map((c) => c.itemId));
+  const next = new Set((await candidates(at(0), editionAt("daily", "2020-06-03", 0))).map((c) => c.itemId));
+  assert.equal(first.has(thatDay), true, "collected on its day: carried by that day's issue");
+  assert.equal(next.has(aDayLate), false, "collected a day late and alone: read as midday of its own day, news of neither issue");
 });
 
 test("midnight stays inside one issue: the window boundary is the edition time", async () => {

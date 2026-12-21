@@ -1,12 +1,15 @@
-// Hot ranking: attention over the last 48 hours from independent participants.
+// Hot ranking: attention over the last 24 hours from independent participants.
 // Each participant counts once per window (repeat collection does not add heat), decays with a
 // 24-hour half-life, and the source time (not collection time) places evidence in the window.
+// Heat is for news of the window only: a post counts while the fact it reports took off within the
+// window, so a day-old launch restated by late reports is no longer hot.
+import { BEIJING_TIMEZONE } from "@aihot/contracts/time";
 import { COMMUNITY_FEEDS } from "@aihot/site";
 import { FOREIGN_SOURCE_TAG } from "@aihot/industry/home";
 import { sql, type Db } from "../db.ts";
 import { dedupByProduct } from "../publication/product.ts";
 import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "../publication/representative.ts";
-import { evidenceCondition, homeRelevantCondition, listedCondition } from "../publication/scope.ts";
+import { compositeCondition, evidenceCondition, homeRelevantCondition, listedCondition } from "../publication/scope.ts";
 
 /** One entry of a stored ranking; the public read layer (publication/hot.ts) re-checks it before showing it. */
 export interface HotEntry {
@@ -59,9 +62,16 @@ export async function storedHotRanking(db: Db = sql): Promise<HotRanking | null>
   return { id: row.id, computedAt: row.computed_at.toISOString(), ruleVersion: row.rule_version, entries: row.entries, coverage: row.evidence };
 }
 
-export const HOT_RULE_VERSION = "heat-v3-48h-halflife24h-selected-product-dedup";
-/** Evidence counts while its source time is this recent (grouping looks back as far for discussion posts). */
-export const HEAT_WINDOW_HOURS = 48;
+export const HOT_RULE_VERSION = "heat-v5-24h-tookoff-halflife24h-selected-product-dedup";
+/**
+ * How far back heat reaches, twice over (grouping looks back further for discussion posts: group.ts
+ * SIGNAL_LOOKBACK_HOURS): a post counts only while it was posted within this many hours, and only
+ * while the news it reports took off within them (newsCtes). A report or post restating news that
+ * took off earlier adds nothing, however many accounts repeat it late; news that took off at the time
+ * and was missed then is gone with the window, while news nobody picked up at first is news when it
+ * is picked up.
+ */
+export const HEAT_WINDOW_HOURS = 24;
 const HALF_LIFE_HOURS = 24;
 const MIN_PARTICIPANTS = 2;
 
@@ -110,37 +120,141 @@ export function behindSources(clocks: SourceClock[], at: number, grace: boolean)
   return clocks.filter((c) => c.lastOk === null || c.lastOk < at - (grace ? c.graceMs : 0)).map((c) => c.id);
 }
 
-/**
- * The heat evidence as it stands now, for every reader of story_signals: a report withdrawn since no
- * longer counts, a source counts in its current role (editorial or signal) and an isolated one not at
- * all, and a participant is the independent actor behind a post: a DEV or Hacker News author for the
- * community feeds the pack names (posts by many independent people), an operator's media matrix (signal
- * group), a company's own channels (owner), else the source itself. Admin changes to roles, groups and
- * owners therefore reach the heat at once, without rewriting stored signals.
- */
-export const currentSignals = () => sql`(
-  SELECT ss.story_id, ss.article_id, s.id AS source_id, ss.observed_at, s.created_at AS source_since,
-    CASE WHEN s.participation_mode = 'editorial' THEN 'editorial' ELSE 'signal' END AS kind,
-    CASE
+/** Who is behind a post, under the aliases `s` (its source) and `a` (its article) that signalJoins binds. */
+const participantKey = () => sql`CASE
       WHEN s.id = ANY(${COMMUNITY_FEEDS.dev}::text[]) THEN coalesce('dev:account:' || lower(substring(a.url from '^https://dev\.to/([A-Za-z0-9_-]{1,64})/[^/?#]+/?$')), 'unresolved:' || s.id)
       WHEN s.id = ANY(${COMMUNITY_FEEDS.hn}::text[]) THEN coalesce('hn:account:' || substring(a.author from '^[A-Za-z0-9_-]{1,64}$'), 'unresolved:' || s.id)
       WHEN s.signal_group_id IS NOT NULL THEN 'group:' || s.signal_group_id
       WHEN s.owner_entity_id IS NOT NULL THEN 'owner:' || s.owner_entity_id
       ELSE 'source:' || s.id
-    END AS participant_key
-  FROM story_signals ss JOIN articles a ON a.id = ss.article_id JOIN sources s ON s.id = a.source_id
-  LEFT JOIN publications p ON p.article_id = ss.article_id
-  WHERE s.participation_mode <> 'isolated' AND coalesce(p.visibility, 'public') <> 'withdrawn'
+    END`;
+
+/** story_signals (`ss`) joined to what signalConditions reads: its article, its source and its publication. */
+const signalJoins = () => sql`JOIN articles a ON a.id = ss.article_id JOIN sources s ON s.id = a.source_id
+    LEFT JOIN publications p ON p.article_id = ss.article_id`;
+
+/**
+ * Which rows of story_signals are heat evidence, under the aliases ss, a, s and p that signalJoins
+ * binds: a report withdrawn since no longer counts, a source counts in its current role (editorial or
+ * signal) and an isolated one not at all.
+ */
+const signalConditions = () => sql`s.participation_mode <> 'isolated' AND coalesce(p.visibility, 'public') <> 'withdrawn'
     AND NOT EXISTS (SELECT 1 FROM grouping_overrides go WHERE go.article_id = ss.article_id AND go.mode = 'standalone')
     AND (s.participation_mode <> 'editorial' OR EXISTS (SELECT 1 FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id
-      WHERE fa.article_id = ss.article_id AND f.story_id = ss.story_id AND ${evidenceCondition()}))
+      WHERE fa.article_id = ss.article_id AND f.story_id = ss.story_id AND ${evidenceCondition()}))`;
+
+/**
+ * The heat evidence as it stands now, for every reader of story_signals: a participant is the
+ * independent actor behind a post: a DEV or Hacker News author for the community feeds the pack names
+ * (posts by many independent people), an operator's media matrix (signal group), a company's own
+ * channels (owner), else the source itself. Admin changes to roles, groups and owners therefore reach
+ * the heat at once, without rewriting stored signals.
+ */
+export const currentSignals = () => sql`(
+  SELECT ss.story_id, ss.article_id, s.id AS source_id, ss.observed_at, s.created_at AS source_since,
+    CASE WHEN s.participation_mode = 'editorial' THEN 'editorial' ELSE 'signal' END AS kind,
+    ${participantKey()} AS participant_key
+  FROM story_signals ss ${signalJoins()} WHERE ${signalConditions()}
+)`;
+
+/**
+ * When report `p` was published, as the news rules read it. A page that gives only a date is stamped
+ * with that day's midnight (Beijing), which is nobody's publication hour: it is read as when it was
+ * collected that day, or as midday when it was collected later. Another report keeps its time, and one
+ * without a time goes by when it arrived.
+ */
+export const newsTime = () => sql`CASE WHEN p.published_at = date_trunc('day', p.published_at AT TIME ZONE ${BEIJING_TIMEZONE}) AT TIME ZONE ${BEIJING_TIMEZONE}
+      THEN CASE WHEN p.discovered_at < p.published_at + interval '1 day' THEN p.discovered_at ELSE p.published_at + interval '12 hours' END
+      ELSE coalesce(p.published_at, p.discovered_at) END`;
+
+/**
+ * Queries of a WITH list about each fact of `facts` (a query of fact_id): its reports public at `at`
+ * (`fact_reports`, dated by newsTime), when it was first reported (`first_reported`), every account
+ * heard on it with its first report (`news_voices`), and from those when it took off (`news`; join it
+ * as `n` for first_at and news_at). News takes off when a second independent account reports within
+ * the heat window of an earlier one's report, an editorial account among the two: news_at is that
+ * moment, the earlier of the reports that complete such a pair. A fact only one account ever
+ * reported, or one a lone account restated more than a window later, never took off (news_at is
+ * null). `joined` finds those moments in one pass: over each fact's voices in time order, a voice
+ * completes a pair when the window behind it counts more voices than its own account has there (the
+ * same over the editorial ones).
+ */
+export const newsCtes = (facts: ReturnType<typeof sql>, at: Date) => sql`fact_reports AS MATERIALIZED (
+    SELECT f.id AS fact_id, f.story_id, member.article_id, ${newsTime()} AS at
+    FROM (${facts}) want JOIN facts f ON f.id = want.fact_id
+    JOIN fact_articles member ON member.fact_id = f.id AND member.role <> 'mention'
+    JOIN publications p ON p.article_id = member.article_id
+    WHERE NOT ${compositeCondition()} AND ${listedCondition(at)}
+  ), first_reported AS MATERIALIZED (
+    SELECT fact_id, min(at) AS first_at FROM fact_reports GROUP BY fact_id
+  ), news_voices AS MATERIALIZED (
+    SELECT fact_id, participant_key, bool_or(editorial) AS editorial, min(at) AS at FROM (
+      SELECT r.fact_id, r.at, s.participation_mode = 'editorial' AS editorial, ${participantKey()} AS participant_key
+      FROM fact_reports r JOIN story_signals ss ON ss.story_id = r.story_id AND ss.article_id = r.article_id
+      ${signalJoins()}
+      WHERE ${signalConditions()}
+    ) heard GROUP BY fact_id, participant_key
+  ), joined AS MATERIALIZED (
+    SELECT fact_id, min(at) AS news_at FROM (
+      SELECT fact_id, at, editorial,
+             count(*) OVER fact_window > count(*) OVER own_window AS another_account,
+             count(*) FILTER (WHERE editorial) OVER fact_window > count(*) FILTER (WHERE editorial) OVER own_window AS another_editorial
+      FROM news_voices
+      WINDOW fact_window AS (PARTITION BY fact_id ORDER BY at RANGE BETWEEN make_interval(hours => ${HEAT_WINDOW_HOURS}) PRECEDING AND CURRENT ROW),
+             own_window AS (PARTITION BY fact_id, participant_key ORDER BY at RANGE BETWEEN make_interval(hours => ${HEAT_WINDOW_HOURS}) PRECEDING AND CURRENT ROW)
+    ) near WHERE (editorial AND another_account) OR another_editorial
+    GROUP BY fact_id
+  ), news AS MATERIALIZED (
+    SELECT r.fact_id, r.first_at, j.news_at FROM first_reported r LEFT JOIN joined j ON j.fact_id = r.fact_id
+  )`;
+
+/**
+ * The posts of (from, at] (those of `storyIds` when given), each with the news it reports:
+ * `post_news_at` is when the fact it reports took off (of its newest such fact when it reports
+ * several); a post attached to no fact follows the newest fact that took off among those reported for
+ * its event over the same span (`story_news_at`). Readers compare it with a time of their own: a post
+ * is heat at `t` only while the news took off within the heat window before `t`.
+ */
+export const newsDatedSignals = (from: Date, at: Date, storyIds?: number[]) => sql`(
+  WITH posts AS MATERIALIZED (
+    SELECT * FROM ${currentSignals()} cs
+    WHERE cs.observed_at > ${from} AND cs.observed_at <= ${at}
+      ${storyIds ? sql`AND cs.story_id = ANY(${storyIds}::bigint[])` : sql``}
+  ), reported AS MATERIALIZED (
+    SELECT ps.story_id, ps.article_id, fa.fact_id FROM posts ps
+    JOIN fact_articles fa ON fa.article_id = ps.article_id AND fa.role <> 'mention'
+    GROUP BY ps.story_id, ps.article_id, fa.fact_id
+  ), ${newsCtes(sql`SELECT DISTINCT fact_id FROM reported`, at)}, begun AS (
+    SELECT ps.story_id, ps.article_id, max(n.news_at) AS news_at
+    FROM posts ps JOIN reported r ON r.story_id = ps.story_id AND r.article_id = ps.article_id
+    JOIN news n ON n.fact_id = r.fact_id
+    GROUP BY ps.story_id, ps.article_id
+  ), newest AS (
+    SELECT story_id, max(news_at) AS news_at FROM begun GROUP BY story_id
+  )
+  SELECT ps.*, b.news_at AS post_news_at, n.news_at AS story_news_at
+  FROM posts ps LEFT JOIN begun b ON b.story_id = ps.story_id AND b.article_id = ps.article_id
+  LEFT JOIN newest n ON n.story_id = ps.story_id
+)`;
+
+/**
+ * Whether a post of newsDatedSignals is heat at `at`: the news it reports took off within the window
+ * ending there. News that never took off is not heat.
+ */
+const tookOffWithin = (at: Date) => sql`coalesce(post_news_at, story_news_at) > ${at}::timestamptz - make_interval(hours => ${HEAT_WINDOW_HOURS})
+      AND coalesce(post_news_at, story_news_at) <= ${at}::timestamptz`;
+
+/** The posts of (from, at] that are heat at `at`: posted within the window ending there, and news that took off in it. */
+export const freshSignals = (from: Date, at: Date, storyIds?: number[]) => sql`(
+  SELECT * FROM ${newsDatedSignals(from, at, storyIds)} nd WHERE ${tookOffWithin(at)}
 )`;
 
 /**
  * Heat of every story at `at` (defaults to now) from the current evidence; `behind` marks sources not
- * fully observed. The change compares with six hours before over that time's own 48-hour window, and
- * only over participants observed throughout both: none of their sources behind, and every source
- * already collecting when the earlier window began (a source added since widens what is seen; it
+ * fully observed. A post counts while it is heat (newsDatedSignals): posted within the window and
+ * reporting news that took off within it. The change compares with six hours before over that time's own
+ * window, and only over participants observed throughout both: none of their sources behind, and every
+ * source already collecting when the earlier window began (a source added since widens what is seen; it
  * adds to the heat, not to its growth).
  */
 export async function heatRows(at: Date, behind: string[] = [], storyIds?: number[]): Promise<HeatRow[]> {
@@ -153,15 +267,13 @@ export async function heatRows(at: Date, behind: string[] = [], storyIds?: numbe
   return sql<HeatRow[]>`
     WITH obs AS (
       SELECT story_id, participant_key,
-             max(observed_at) FILTER (WHERE observed_at > ${nowFrom}) AS last_at,
-             min(observed_at) FILTER (WHERE observed_at > ${nowFrom}) AS first_at,
-             coalesce(bool_or(kind = 'editorial') FILTER (WHERE observed_at > ${nowFrom}), false) AS editorial,
-             max(observed_at) FILTER (WHERE observed_at <= ${prev}) AS last_prev,
+             max(observed_at) FILTER (WHERE observed_at > ${nowFrom} AND ${tookOffWithin(at)}) AS last_at,
+             min(observed_at) FILTER (WHERE observed_at > ${nowFrom} AND ${tookOffWithin(at)}) AS first_at,
+             coalesce(bool_or(kind = 'editorial') FILTER (WHERE observed_at > ${nowFrom} AND ${tookOffWithin(at)}), false) AS editorial,
+             max(observed_at) FILTER (WHERE observed_at <= ${prev} AND ${tookOffWithin(prev)}) AS last_prev,
              bool_or(source_id = ANY(${behind}::text[])) AS behind,
              bool_or(source_since > ${prevFrom}) AS late
-      FROM ${currentSignals()} cs
-      WHERE observed_at > ${prevFrom} AND observed_at <= ${at}
-        ${storyIds ? sql`AND story_id = ANY(${storyIds}::bigint[])` : sql``}
+      FROM ${newsDatedSignals(new Date(prev.getTime() - HEAT_WINDOW_HOURS * 3600_000), at, storyIds)} nd
       GROUP BY story_id, participant_key
     ), agg AS (
       SELECT story_id,
@@ -278,10 +390,11 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
     const selected = members.filter((report) => report.selected);
     const seated = selected.filter(report => report.seat);
     const rep = holdSeatRepresentative(seated.length ? seated : selected.length ? selected : members) ?? members[0]!;
+    // Who counts for the heat above (freshSignals), latest first.
     const participants = await sql<{ name: string; kind: "editorial" | "signal"; tier: string; at: Date }[]>`
       SELECT DISTINCT ON (cs.participant_key) s.name, cs.kind, s.tier, cs.observed_at AS at
-      FROM ${currentSignals()} cs JOIN sources s ON s.id = cs.source_id
-      WHERE cs.story_id = ${r.story_id} AND cs.observed_at > ${at}::timestamptz - make_interval(hours => ${HEAT_WINDOW_HOURS}) AND cs.observed_at <= ${at}
+      FROM ${freshSignals(new Date(at.getTime() - HEAT_WINDOW_HOURS * 3600_000), at, [Number(r.story_id)])} cs
+      JOIN sources s ON s.id = cs.source_id
       ORDER BY cs.participant_key, (cs.kind = 'editorial') DESC, cs.observed_at DESC`;
     // The reporting sources of the window, latest first (signal participants are counted separately).
     const reporting = participants.filter((p) => p.kind === "editorial").sort((x, y) => y.at.getTime() - x.at.getTime());
@@ -358,7 +471,8 @@ export async function snapshotHeat(at = new Date()): Promise<{ stories: number; 
  * A story's heat hour by hour for its page chart: the hours observed in full over the
  * last `days`, each computed from the current evidence of one group of participants, those whose
  * sources were all collecting before the first plotted hour's window began, so the line compares like
- * with like across the whole plot. No such participant: no line.
+ * with like across the whole plot, and counting at each hour what was heat then (newsDatedSignals).
+ * No such participant: no line.
  */
 export async function heatSeries(storyId: number, now = new Date(), days = 7): Promise<Array<{ hour: Date; heat: number; participants: number }>> {
   const hours = (await sql<{ hour: Date }[]>`
@@ -366,18 +480,22 @@ export async function heatSeries(storyId: number, now = new Date(), days = 7): P
     ORDER BY hour`).map((h) => h.hour.getTime());
   if (!hours.length) return [];
   const since = hours[0]! - HEAT_WINDOW_HOURS * 3600_000;
-  const rows = await sql<{ participant_key: string; observed_at: Date; source_since: Date }[]>`
-    SELECT participant_key, observed_at, source_since FROM ${currentSignals()} cs
-    WHERE story_id = ${storyId} AND observed_at > ${new Date(since)} AND observed_at <= ${now}`;
+  const rows = await sql<{ participant_key: string; observed_at: Date; source_since: Date; news_at: Date | null }[]>`
+    SELECT participant_key, observed_at, source_since, coalesce(post_news_at, story_news_at) AS news_at
+    FROM ${newsDatedSignals(new Date(since), now, [storyId])} nd`;
   const late = new Set(rows.filter((r) => r.source_since.getTime() > since).map((r) => r.participant_key));
-  const times = new Map<string, number[]>();
-  for (const r of rows) if (!late.has(r.participant_key)) times.set(r.participant_key, [...(times.get(r.participant_key) ?? []), r.observed_at.getTime()]);
+  const times = new Map<string, Array<{ posted: number; news: number }>>();
+  for (const r of rows) {
+    // News that never took off is never heat (tookOffWithin).
+    if (late.has(r.participant_key) || !r.news_at) continue;
+    times.set(r.participant_key, [...(times.get(r.participant_key) ?? []), { posted: r.observed_at.getTime(), news: r.news_at.getTime() }]);
+  }
   const series = hours.map((hour) => {
     let heat = 0;
     let participants = 0;
     for (const list of times.values()) {
       let last = -Infinity;
-      for (const t of list) if (t <= hour && t > hour - HEAT_WINDOW_HOURS * 3600_000 && t > last) last = t;
+      for (const p of list) if (p.posted <= hour && p.news <= hour && p.posted > hour - HEAT_WINDOW_HOURS * 3600_000 && p.news > hour - HEAT_WINDOW_HOURS * 3600_000 && p.posted > last) last = p.posted;
       if (last === -Infinity) continue;
       heat += 0.5 ** ((hour - last) / 3600_000 / HALF_LIFE_HOURS);
       participants += 1;

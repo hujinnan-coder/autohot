@@ -150,7 +150,7 @@ const api = fakeApi(async (url, res, req) => {
       publicId: "fixture", title: "测试事件", status: "settled", reportCount: storyReports.length, selectedReportCount: selectedStoryReports.length,
       sourceCount: 1, firstReportAt: storyReports.at(-1)!.publishedAt, latestAt: FIXTURE_AT, digest: null, digestUpdatedAt: null,
       summary: null, excerpt: null, latest: null, latestReport: null,
-      whyHot: { participants48h: 0, newParticipants6h: 0, recentReports24h: 0, observationComplete: true, rank: null },
+      whyHot: { participants24h: 0, newParticipants6h: 0, recentReports24h: 0, observationComplete: true, rank: null },
       developments: [], officialReports: [],
       timeline: ordered.slice((page - 1) * 100, page * 100), timelinePage: { order, filter, page, pageCount, total: ordered.length },
       heat: [], related: [], topics: [], mentions: [],

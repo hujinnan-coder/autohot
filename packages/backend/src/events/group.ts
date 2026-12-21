@@ -35,7 +35,6 @@ import { CANDIDATE_COLUMNS, cardHolder, type SeatRow } from "../publication/seat
 import { groupingEvidenceCondition, latestCompositeCondition } from "../publication/scope.ts";
 import { alreadyOnCard, cardReports, echoesOnCard, factCard, foldsUnder, meetsCard, ownArticleOnCard, readerOf, stagePassed, stanceCard, retireCardTx } from "./cards.ts";
 import { consolidate, liveStory, type Consolidation } from "./consolidate.ts";
-import { HEAT_WINDOW_HOURS } from "./hot.ts";
 import { mergeFactInto, mergeStoryInto } from "./merge.ts";
 import { bestPerFact, candidateViews, cosine32, judgedCandidates, leadingCandidates, RECALL_DAYS, recallFacts, recallFactsByPosts, recallSelectedBackground, relatedPosts, vectorsFor, type CardLine, type Recalled, type CardRow } from "./recall.ts";
 import {
@@ -55,6 +54,13 @@ const MAX_STORY_SELECTED_FACTS = 3;
 const STORY_CARD_HOURS = 72;
 /** A merge with a candidate less similar than this is confirmed by the review model before it is written. */
 const CONFIRM_BELOW_COSINE = 0.85;
+/**
+ * How far back grouping looks for discussion posts: a post is matched against the posts attached over
+ * the last two days, and the unattached ones of the last two days are asked again when a fact gains
+ * evidence. Not the heat window (hot.ts HEAT_WINDOW_HOURS): a post past that window no longer counts
+ * for heat but is still evidence on its event's page.
+ */
+const SIGNAL_LOOKBACK_HOURS = 48;
 /** Discussion posts are judged only against clear candidates, and attach without a call when nearly identical to a report. */
 const SIGNAL_MIN_COSINE = 0.72;
 const SIGNAL_AUTO_COSINE = 0.92;
@@ -983,8 +989,8 @@ async function reclaimWaiting(tweetId: string): Promise<number> {
 /**
  * Discussion posts often come before what ties them to a fact: the first report (Techmeme, reactions),
  * or a report or post that puts the news in their words. Whenever a fact gains evidence (a report
- * founds or joins it, a post attaches to it), the unattached posts close to that evidence that still
- * count for heat are grouped again, each judged the usual way against all candidates. A post the judge
+ * founds or joins it, a post attaches to it), the unattached posts of the last two days are grouped
+ * again, each judged the usual way against all candidates. A post the judge
  * already answered for this fact is left as it is.
  */
 async function rematchSignals(articleId: string, queryText: string, factId: number, minScore: number): Promise<number> {
@@ -993,8 +999,8 @@ async function rematchSignals(articleId: string, queryText: string, factId: numb
   if (!mine) return 0;
   const posts = await sql<{ id: string; title: string; body_text: string | null }[]>`
     SELECT a.id, a.title, left(a.body_text, 300) AS body_text FROM articles a JOIN sources s ON s.id = a.source_id
-    WHERE a.discovered_at > now() - make_interval(hours => ${HEAT_WINDOW_HOURS})
-      AND coalesce(a.published_at, a.discovered_at) > now() - make_interval(hours => ${HEAT_WINDOW_HOURS}) AND ${unattachedSignal}
+    WHERE a.discovered_at > now() - make_interval(hours => ${SIGNAL_LOOKBACK_HOURS})
+      AND coalesce(a.published_at, a.discovered_at) > now() - make_interval(hours => ${SIGNAL_LOOKBACK_HOURS}) AND ${unattachedSignal}
       AND NOT ${factId}::bigint = ANY(${answeredFacts(sql`a.id`)})`;
   const vectors = await vectorsFor(posts.map((p) => ({ id: p.id, text: signalText(p) })));
   let close = 0;
@@ -1066,7 +1072,7 @@ async function groupSignal(a: ArticleRow, source: { id: string; signal_group_id:
   if (byReports[0] && byReports[0].score >= SIGNAL_AUTO_COSINE) {
     return write(byReports[0], "signal", asCandidates(byReports.slice(0, SIGNAL_TOP_FACTS)));
   }
-  const byPosts = open(await recallFactsByPosts(a.id, text, SIGNAL_PEER_MIN_COSINE, HEAT_WINDOW_HOURS));
+  const byPosts = open(await recallFactsByPosts(a.id, text, SIGNAL_PEER_MIN_COSINE, SIGNAL_LOOKBACK_HOURS));
   const recalled = bestPerFact([...byReports, ...byPosts], SIGNAL_TOP_FACTS);
   if (recalled.length === 0) {
     // Recorded, so a post that found nothing is told apart from one never decided.

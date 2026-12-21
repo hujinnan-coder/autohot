@@ -6,7 +6,7 @@ import { POLICY, SITE } from "@aihot/site";
 import { sql } from "../db.ts";
 import { shared } from "../lib/cache.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
-import { behindSources, currentSignals, heatSeries, sourceClocks, type HotRanking } from "../events/hot.ts";
+import { behindSources, currentSignals, freshSignals, heatSeries, HEAT_WINDOW_HOURS, sourceClocks, type HotRanking } from "../events/hot.ts";
 import { relatedEvidence, RELATED_MIN_REPORTS } from "../events/related.ts";
 import { DEFAULT_TIMELINE, reportView, storyContent } from "./story-content.ts";
 import { evidenceCondition, listedCondition, storyReportCondition } from "./scope.ts";
@@ -162,19 +162,23 @@ export function loadStoryDetail(storyId: number, now?: Date, view: StoryTimeline
 }
 
 async function queryStoryDetail(storyId: number, now: Date, view: StoryTimelineView): Promise<StoryDetail | null> {
-  const whyRead = sql<{ p48: number; p6: number; r24: number }[]>`
-    WITH cs AS (SELECT * FROM ${currentSignals()} c WHERE story_id = ${storyId} AND observed_at <= ${now})
-    SELECT count(DISTINCT participant_key) FILTER (WHERE observed_at > ${now}::timestamptz - interval '48 hours') AS p48,
-           count(DISTINCT participant_key) FILTER (WHERE observed_at > ${now}::timestamptz - interval '6 hours'
-             AND participant_key NOT IN (SELECT participant_key FROM cs x WHERE x.observed_at <= ${now}::timestamptz - interval '6 hours')) AS p6,
-           count(*) FILTER (WHERE kind = 'editorial' AND observed_at > ${now}::timestamptz - interval '24 hours') AS r24
-    FROM cs`;
-  // Complete when none of the sources behind the last 48 hours' participants is behind on collection.
+  const windowFrom = new Date(now.getTime() - HEAT_WINDOW_HOURS * 3600_000);
+  // Who counts for the heat of the window is who the ranking counts (freshSignals); the reports of
+  // the window are every report posted in it, restatements included.
+  const whyRead = sql<{ p24: number; p6: number; r24: number }[]>`
+    WITH fresh AS MATERIALIZED (SELECT * FROM ${freshSignals(windowFrom, now, [storyId])} f)
+    SELECT (SELECT count(DISTINCT participant_key) FROM fresh) AS p24,
+           (SELECT count(DISTINCT participant_key) FROM fresh f
+             WHERE f.observed_at > ${now}::timestamptz - interval '6 hours'
+               AND NOT EXISTS (SELECT 1 FROM ${currentSignals()} x WHERE x.story_id = ${storyId} AND x.participant_key = f.participant_key
+                               AND x.observed_at <= ${now}::timestamptz - interval '6 hours')) AS p6,
+           (SELECT count(*) FROM ${currentSignals()} c WHERE c.story_id = ${storyId} AND c.observed_at > ${windowFrom} AND c.observed_at <= ${now}
+             AND c.kind = 'editorial') AS r24`;
+  // Complete when none of the sources behind the heat window's participants is behind on collection.
   const partialRead = sourceClocks().then((clocks) => {
     const behind = behindSources(clocks, now.getTime(), true);
     return behind.length
-      ? sql<{ n: number }[]>`SELECT count(*)::int AS n FROM ${currentSignals()} cs WHERE story_id = ${storyId} AND source_id = ANY(${behind}::text[])
-                                  AND observed_at > ${now}::timestamptz - interval '48 hours' AND observed_at <= ${now}`
+      ? sql<{ n: number }[]>`SELECT count(*)::int AS n FROM ${freshSignals(windowFrom, now, [storyId])} f WHERE f.source_id = ANY(${behind}::text[])`
       : [{ n: 0 }];
   });
   const [document, [why], ranking, heat, [partial], topics] = await Promise.all([
@@ -186,7 +190,7 @@ async function queryStoryDetail(storyId: number, now: Date, view: StoryTimelineV
   return {
     ...document,
     whyHot: {
-      participants48h: Number(why?.p48 ?? 0),
+      participants24h: Number(why?.p24 ?? 0),
       newParticipants6h: Number(why?.p6 ?? 0),
       recentReports24h: Number(why?.r24 ?? 0),
       observationComplete: !partial?.n,
@@ -248,7 +252,7 @@ async function queryHotCovers({ entries }: HotRanking) {
 
 export async function loadHot(view: "top" | "board" = "top"): Promise<HotResponse> {
   const ranking = await latestHotRanking();
-  if (!ranking) return { computedAt: null, windowHours: 48, entries: [] };
+  if (!ranking) return { computedAt: null, windowHours: HEAT_WINDOW_HOURS, entries: [] };
   const at = new Date(ranking.computedAt);
   const [sparks, covers, extras, more] = await Promise.all([
     sparklines(
@@ -261,7 +265,7 @@ export async function loadHot(view: "top" | "board" = "top"): Promise<HotRespons
   ]);
   return {
     computedAt: ranking.computedAt,
-    windowHours: 48,
+    windowHours: HEAT_WINDOW_HOURS,
     ...(more ? { more } : {}),
     entries: ranking.entries.map((e) => {
       const picture = covers.get(e.storyId);

@@ -212,7 +212,7 @@ function StoryView({ story }: { story: StoryDetail }) {
   const updates = story.developments.filter(changed).length;
   const status = STATUS[story.status];
   // A settled story nobody watched (history pages) has no heat to explain or chart.
-  const observed = story.status !== "settled" || story.heat.length > 0 || story.whyHot.participants48h > 0 || story.whyHot.rank !== null;
+  const observed = story.status !== "settled" || story.heat.length > 0 || story.whyHot.participants24h > 0 || story.whyHot.rank !== null;
   const sections = observed ? [SECTIONS.overview, SECTIONS.reports, SECTIONS.heat] : [SECTIONS.overview, SECTIONS.reports];
   const [reading, goSection] = useCurrentSection(sections);
   const days = useMemo(() => byBeijingDay(story.timeline, (r) => r.publishedAt), [story.timeline]);
@@ -471,10 +471,17 @@ function StoryView({ story }: { story: StoryDetail }) {
         <aside aria-label="事件热度" className="order-2 flex min-w-0 flex-col gap-4 lg:gap-5 side:order-none">
           {observed && (
             <RailCard title="为什么热">
-              <p className="text-[12.5px] leading-[1.75] text-ink-3">
-                过去 48 小时，有 <b className="num font-semibold text-ink">{story.whyHot.participants48h}</b> 个账号或机构报道、讨论了这件事，最近 6 小时新增{" "}
-                <b className="num font-semibold text-ink">{story.whyHot.newParticipants6h}</b> 个。
-              </p>
+              {/* The count is who the ranking counts: once the news is a day old, later reports only restate it. */}
+              {story.whyHot.participants24h > 0 ? (
+                <p className="text-[12.5px] leading-[1.75] text-ink-3">
+                  过去 24 小时，有 <b className="num font-semibold text-ink">{story.whyHot.participants24h}</b> 个账号或机构报道、讨论了这件事，最近 6 小时新增{" "}
+                  <b className="num font-semibold text-ink">{story.whyHot.newParticipants6h}</b> 个。
+                </p>
+              ) : (
+                <p className="text-[12.5px] leading-[1.75] text-ink-3">
+                  {story.whyHot.recentReports24h > 0 ? "过去 24 小时的报道多是对此前消息的转述，暂无多家关注的新进展。" : "过去 24 小时没有新的报道。"}
+                </p>
+              )}
               {!story.whyHot.observationComplete && <p className="mt-2 text-[12px] leading-relaxed text-ink-4">这段时间有些来源没能完整读到，实际参与的可能更多。</p>}
               <p className="mt-2 text-[12px] text-ink-4">
                 <span className="num">{story.whyHot.recentReports24h}</span> 篇近期报道

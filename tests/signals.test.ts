@@ -17,6 +17,7 @@ import { publishArticle } from "@aihot/backend/publication/publish";
 
 const T = tag();
 const EDITORIAL = `test-sig-ed-${T}`;
+const EDITORIAL2 = `test-sig-ed2-${T}`;
 const SIGNAL = `test-sig-hs-${T}`;
 const TOPIC = `WL${T}`;
 /** Text of its own: close to nothing stored. */
@@ -64,9 +65,9 @@ async function job(articleId: string) {
   return j ?? null;
 }
 
-async function report(suffix: string, opts: { title: string; backfill?: string; publishedAt?: Date }) {
+async function report(suffix: string, opts: { title: string; backfill?: string; publishedAt?: Date; source?: string }) {
   const { articleId } = await upsertMaterial({
-    sourceId: EDITORIAL, url: `https://example.com/sig-${T}-${suffix}`, title: opts.title, bodyText: "Body.", bodyStatus: "ok", via: "fetch",
+    sourceId: opts.source ?? EDITORIAL, url: `https://example.com/sig-${T}-${suffix}`, title: opts.title, bodyText: "Body.", bodyStatus: "ok", via: "fetch",
     publishedAt: opts.publishedAt ?? new Date(), backfill: opts.backfill ?? null,
   });
   await sql`INSERT INTO analyses (article_id, input_revision, origin, relevance, category, title_zh, summary_zh, score, selected, output)
@@ -88,6 +89,7 @@ before(async () => {
   await sql`UPDATE budgets SET per_minute = 1000, per_hour = 10000, per_day = 100000 WHERE service IN ('dashscope', 'deepseek')`;
   await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, next_fetch_at) VALUES
             (${EDITORIAL}, 'Test editorial', 'rss', 'T1', 'editorial', '2100-01-01'),
+            (${EDITORIAL2}, 'Another editorial', 'rss', 'T1', 'editorial', '2100-01-01'),
             (${SIGNAL}, 'Test signal', 'rss', 'T2', 'hot_signal', '2100-01-01')`;
 });
 after(async () => {
@@ -125,6 +127,9 @@ test("a revised discussion post replaces its old story's heat and removes it whe
   const at = new Date(Date.now() - 60_000);
   const first = await groupArticle(await report("revision-first", { title: `Launch ${markers[0]}`, publishedAt: at }));
   const second = await groupArticle(await report("revision-second", { title: `Security issue ${markers[1]}`, publishedAt: at }));
+  // Another outlet reported each piece of news just after its first report: both took off, and are heat.
+  assert.equal((await groupArticle(await report("revision-first-too", { title: `Launch ${markers[0]}`, publishedAt: at, source: EDITORIAL2 }))).storyId, first.storyId);
+  assert.equal((await groupArticle(await report("revision-second-too", { title: `Security issue ${markers[1]}`, publishedAt: at, source: EDITORIAL2 }))).storyId, second.storyId);
   const material = (marker: string) => ({ sourceId: SIGNAL, url: `https://example.com/sig-${T}-revision`, title: `Discussion ${marker}`, bodyText: `Discussion ${marker}`, bodyStatus: "ok" as const, via: "fetch" as const, publishedAt: at });
   const { articleId } = await upsertMaterial(material(markers[0]!));
   await settleNonEditorial(articleId);
@@ -133,17 +138,17 @@ test("a revised discussion post replaces its old story's heat and removes it whe
     const rows = await heatRows(new Date(), [], [first.storyId!, second.storyId!]);
     return [first, second].map((s) => Number(rows.find((r) => Number(r.story_id) === s.storyId)?.participants ?? 0));
   };
-  assert.deepEqual(await participants(), [2, 1]);
+  assert.deepEqual(await participants(), [3, 2]);
   assert.equal((await upsertMaterial(material(markers[1]!))).revised, true);
   await settleNonEditorial(articleId);
   assert.equal((await groupArticle(articleId, { signalOnly: true })).storyId, second.storyId);
   assert.deepEqual((await sql`SELECT story_id FROM story_signals WHERE article_id = ${articleId}`).map((r) => Number(r.story_id)), [second.storyId]);
-  assert.deepEqual(await participants(), [1, 2]);
+  assert.deepEqual(await participants(), [2, 3]);
   assert.equal((await upsertMaterial(material(markers[2]!))).revised, true);
   await settleNonEditorial(articleId);
   assert.equal((await groupArticle(articleId, { signalOnly: true })).verdict, "signal-unmatched");
   assert.equal((await sql`SELECT 1 FROM story_signals WHERE article_id = ${articleId}`).length, 0);
-  assert.deepEqual(await participants(), [1, 1]);
+  assert.deepEqual(await participants(), [2, 2]);
 });
 
 test("a post revised away from its story is matched again when a report of its new subject arrives", async () => {
