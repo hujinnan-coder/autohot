@@ -48741,6 +48741,24 @@
         },
         "publishedAfter": "2026-12-20T16:00:00Z"
       }
+    },
+    {
+      "id": "x-bradtem",
+      "name": "Brad Templeton（自驾政策与经济分析者）",
+      "kind": "x_search",
+      "config": {
+        "query": "from:bradtem -filter:replies",
+        "searchType": "Latest"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "自媒体",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
