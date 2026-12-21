@@ -21,6 +21,7 @@ export interface JobData {
   "content.extract-body": { articleId: string; resumeRevision?: number };
   "events.group": { articleId: string; signalOnly?: boolean; regroup?: boolean; resumeRevision?: number };
   "events.digest": { storyId: number; automatic?: boolean };
+  "events.cards": { lines: string[] };
   "sources.fetch": { sourceId: string; force?: boolean };
   "sources.fetch-x": { key: string; sourceIds: string[] };
   "sources.mp": { sourceId: string; reason?: "schedule" | "manual" };
@@ -35,6 +36,7 @@ export const QUEUES = {
   extractBody: "content.extract-body",
   group: "events.group",
   digest: "events.digest",
+  cards: "events.cards",
   fetchSource: "sources.fetch",
   fetchXShard: "sources.fetch-x",
   mpCheck: "sources.mp",
@@ -51,6 +53,7 @@ const QUEUE_OPTIONS: Record<QueueName, QueueOptions> = {
   [QUEUES.extractBody]: { policy: "short", retryLimit: 2, retryDelay: 120, expireInSeconds: 300 },
   [QUEUES.group]: { policy: "short", retryLimit: 4, retryDelay: 20, retryBackoff: true, expireInSeconds: 600 },
   [QUEUES.digest]: { policy: "short", retryLimit: 3, retryDelay: 60, retryBackoff: true, expireInSeconds: 900 },
+  [QUEUES.cards]: { policy: "short", retryLimit: 1, retryDelay: 120, expireInSeconds: 900 },
   [QUEUES.fetchSource]: { policy: "short", retryLimit: 0, expireInSeconds: 600 },
   [QUEUES.fetchXShard]: { policy: "short", retryLimit: 0, expireInSeconds: 900 },
   [QUEUES.mpCheck]: { policy: "short", retryLimit: 3, retryDelay: 60, retryBackoff: true, expireInSeconds: 600 },

@@ -2,6 +2,7 @@
 import type { PgBoss } from "pg-boss";
 import { groupArticle } from "../events/group.ts";
 import { composeStoryDigest } from "../events/digest.ts";
+import { sweepCards } from "../events/cardSweep.ts";
 import { groupingPriority, settleNonEditorial } from "./content.ts";
 import { enqueue, ensureQueue, QUEUES, work, type JobData } from "./queue.ts";
 import { sql } from "../db.ts";
@@ -14,6 +15,16 @@ export async function registerEventJobs(boss: PgBoss) {
   // Serial on purpose: two reports of the same new fact must not both create it.
   await work(boss, QUEUES.group, { localConcurrency: 1, pollingIntervalSeconds: 0.5 }, runGroupingJob);
   await work(boss, QUEUES.digest, { localConcurrency: 3, pollingIntervalSeconds: 5 }, runDigestJob);
+  await work(boss, QUEUES.cards, { localConcurrency: 1, pollingIntervalSeconds: 5 }, runCardsSettleJob);
+}
+
+/** A stage opened in grouping (预热卡在上市时过期那一步): the line's remaining cards read against the new
+ * stage card now, so the teasers leave with the launch instead of at the next quarter past. The job is
+ * best effort — the hourly sweep reads every line regardless — and deduped per line (a burst's later
+ * stage openings need no second run; the sweep reads the line as it stands when it starts).
+ */
+export async function runCardsSettleJob({ lines }: JobData["events.cards"]) {
+  return sweepCards({ lines, apply: true });
 }
 
 export async function runGroupingJob(data: JobData["events.group"]) {
@@ -29,6 +40,10 @@ export async function runGroupingJob(data: JobData["events.group"]) {
   try {
     const result = await groupArticle(articleId, { signalOnly, queuedRegroup: regroup, resumeRevision });
     if (result.storyId && !result.verdict.startsWith("signal")) await enqueueDigest(result.storyId, result.regrouped || regroup);
+    if (result.settleLines?.length) {
+      // A minute's wait lets the burst's other reports group first, so one settle reads them all.
+      await enqueue(QUEUES.cards, { lines: result.settleLines }, { singletonKey: result.settleLines.join("|"), startAfter: 60 });
+    }
     return result;
   } catch (error) {
     if (!(error instanceof BudgetExceededError)) throw error;

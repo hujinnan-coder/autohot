@@ -17,8 +17,9 @@ import { alreadyOnCard, cardReports, facing, readerOfCard, retireCardTx, stagePa
 import { CARD_DAYS, recentCards, type SweptCard } from "./recall.ts";
 import type { Slot } from "./relate.ts";
 
-/** How many pairs a sweep reads of one line, and of one run; the rest is read at the next hour. */
-const LINE_PAIRS = 8;
+/** How many pairs a sweep reads of one line, and of one run; the rest is read at the next hour. Sixteen
+ * lets one run settle a launch burst whole — the stage card against every card it moved past. */
+const LINE_PAIRS = 16;
 const RUN_PAIRS = 60;
 
 export interface CardSweepResult {
@@ -39,10 +40,13 @@ export interface CardSweepResult {
   note?: string;
 }
 
-/** What stands behind a card: whether the party involved holds it, and how many reports its fact has gathered. */
+/** What stands behind a card: whether the party involved holds it, and how many selected reports its fact
+ * carries now. The card's own depth, not what the fact gathered over its life — a cardless stretch keeps
+ * pulling reports into the fact (12-21: one LS9 fact took in a 119-report licence story after its card had
+ * been retired), and that pile must not outweigh another card's two. */
 async function standing(card: SweptCard): Promise<{ party: boolean; reports: number }> {
   const [row] = await sql<(Omit<SeatRow, "holds" | "seat"> & { reports: number })[]>`
-    SELECT ${CANDIDATE_COLUMNS}, (SELECT count(*)::int AS reports FROM fact_articles m WHERE m.fact_id = p.fact_id AND m.role <> 'mention') AS reports
+    SELECT ${CANDIDATE_COLUMNS}, (SELECT count(*)::int AS reports FROM publications q WHERE q.fact_id = p.fact_id AND q.selected AND q.visibility = 'public') AS reports
     FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
     WHERE p.article_id = ${card.article_id}`;
   return { party: !!row && representativePriority(row) === 0, reports: Number(row?.reports ?? 0) };
@@ -85,11 +89,12 @@ async function giveWay(card: SweptCard, kept: SweptCard, action: "fold" | "expir
  * The sweep. Without `apply` nothing is written: the decisions are returned for a look first (scripts/sweep-cards.ts).
  * `line` reads one event line only (`story:<id>` or `product:<key>`).
  */
-export async function sweepCards(opts: { apply?: boolean; line?: string } = {}): Promise<{ lines: number; pairs: number; folded: number; expired: number; results: CardSweepResult[] }> {
+export async function sweepCards(opts: { apply?: boolean; line?: string; lines?: string[] } = {}): Promise<{ lines: number; pairs: number; folded: number; expired: number; results: CardSweepResult[] }> {
+  const wanted = opts.lines ?? (opts.line ? [opts.line] : null);
   const lines = new Map<string, SweptCard[]>();
   for (const card of await recentCards(CARD_DAYS)) {
     for (const line of [`story:${card.story_id}`, ...(card.product_key ? [`product:${card.product_key}`] : [])]) {
-      if (opts.line && line !== opts.line) continue;
+      if (wanted && !wanted.includes(line)) continue;
       lines.set(line, [...(lines.get(line) ?? []), card]);
     }
   }

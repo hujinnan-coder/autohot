@@ -425,6 +425,9 @@ export interface GroupResult {
   rematched?: number;
   /** Earlier discussion posts replying to or quoting this post, grouped again (reclaimWaiting). */
   reclaimed?: number;
+  /** A stage opened (cards.ts): the lines the card sweep settles at once, so the teasers of the stage
+   * this ends leave now instead of at the next quarter past. */
+  settleLines?: string[];
   reclaimError?: string;
   rematchError?: string;
 }
@@ -911,7 +914,10 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
     return { manual: null, factId: fact, storyId: story, retired };
   });
   if (written.manual) return { verdict: "manual", factId: written.manual.factId };
-  const result: GroupResult & { replaces?: CardReplacement; stage?: PassedStage } = { verdict, factId: written.factId!, storyId: written.storyId!, replaces, stage, ...(absorbed === undefined ? {} : { absorbed }) };
+  // 一条发展线在开新阶段时当场结清：这张阶段卡之外、这条线上没比过的卡（上一阶段的预热卡）由 events.cards
+  // 立刻读一遍并撤出，而不是等到下个 :27。
+  const settleLines = stage && line ? [`story:${line.storyId}`, ...(line.productKey ? [`product:${line.productKey}`] : [])] : undefined;
+  const result: GroupResult & { replaces?: CardReplacement; stage?: PassedStage; settleLines?: string[] } = { verdict, factId: written.factId!, storyId: written.storyId!, replaces, stage, ...(settleLines ? { settleLines } : {}), ...(absorbed === undefined ? {} : { absorbed }) };
   if (written.retired) result.retired = written.retired;
 
   // Other stories this report is firmly tied to: one story may have grown two roots. Best effort:

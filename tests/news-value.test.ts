@@ -37,6 +37,7 @@ import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { looksLikeStance, readerOf } from "@aihot/backend/events/cards";
 import { sweepCards } from "@aihot/backend/events/cardSweep";
+import { runCardsSettleJob } from "@aihot/backend/jobs/events";
 import { ENGINE_SCHEDULES } from "../apps/worker/src/schedules.ts";
 import { groupArticle } from "@aihot/backend/events/group";
 import { candidateViews } from "@aihot/backend/events/recall";
@@ -1309,6 +1310,8 @@ test("the next stage of a card opens a card of its own and retires the card befo
   const result = await groupArticle(launch);
   assert.equal(result.verdict, "new-fact-in-story");
   assert.deepEqual(result.retired, [teaser.id]);
+  // 开新阶段的那一刻，这条线交由 events.cards 定向结清：等不了下个 :27（预热卡到上市就结清，站长 12-20）。
+  assert.deepEqual(result.settleLines, [`story:${result.storyId}`]);
   const before = await state(teaser.id);
   assert.deepEqual([before.selected, before.selection_adds_value], [false, false]);
   assert.match(String(before.selection_value_reason), /下一阶段「.*正式上市」/);
@@ -1411,6 +1414,28 @@ test("the sweep reads the cards of one line again: a card telling what another t
   assert.deepEqual(((r) => [r.away, r.retired])(kept.results.find((r) => r.action === "fold")!), ["older", [early.id]]);
   assert.deepEqual(await Promise.all([early.id, own.id, anotherOwn.id].map(selected)), [false, true, true]);
 
+  // 折卡比的是卡现在的分量（入选报道数），不是事实一辈子聚到的总数：卡撤掉后新报道仍会聚进那条事实
+  // （12-21 智己LS9：一条事实白天又聚了 119 篇，差点反过来顶掉只有 2 篇的交付卡）。
+  const buried = await opened(family()), stageCard = await opened(family() + "开启全国交付");
+  await put("depth", [buried.storyId!, stageCard.storyId!]);
+  // 阶段卡的事实带两篇入选（判「并进」的报道带着入选折进来）；另一条只有持卡稿入选，外加一堆未入选的成员。
+  const mate = await report(family(), "single", true, press);
+  await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${stageCard.factId!}, ${mate}, 'report') ON CONFLICT DO NOTHING`;
+  await publishArticle(mate);
+  await sql`UPDATE publications SET selected = true WHERE article_id = ${mate}`;
+  for (let i = 0; i < 4; i++) {
+    const extra = await report(family(), "single", false, press);
+    await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${buried.factId!}, ${extra}, 'report') ON CONFLICT DO NOTHING`;
+    await publishArticle(extra);
+    await sql`UPDATE publications SET selected = false WHERE article_id = ${extra}`;
+  }
+  const [buriedDepth] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM publications WHERE fact_id = ${buried.factId!} AND selected AND visibility = 'public'`;
+  const [stageDepth] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM publications WHERE fact_id = ${stageCard.factId!} AND selected AND visibility = 'public'`;
+  assert.deepEqual([buriedDepth.n, stageDepth.n], [1, 2], "fixture: 一条只有持卡稿入选，另一条卡带着两篇入选");
+  const depth = await sweepCards({ line: "product:depth" });
+  assert.deepEqual([depth.folded, depth.results[0]!.away, depth.results[0]!.retired], [1, "older", [buried.id]],
+    "事实里堆着的未入选报道（旧算法数 5 比 2 会折掉阶段卡）不顶另一张卡的入选两篇");
+
   // 过期：事件走到了下一阶段，旧的那张撤出。
   const teaser = await opened(family()), launch = await opened(family() + "正式上市");
   await put("stage", [teaser.storyId!, launch.storyId!]);
@@ -1419,6 +1444,9 @@ test("the sweep reads the cards of one line again: a card telling what another t
   assert.deepEqual([staged.expired, staged.results[0]!.away, staged.results[0]!.retired, await selected(teaser.id)], [1, "older", [teaser.id], true]);
   // 每小时的定时任务照登记的那样跑一遍：它登记的是执行，不是干跑（上线第一小时它只算不撤，12-21）。
   await ENGINE_SCHEDULES.find((s) => s.name === "cards.sweep")!.run();
+  // 开新阶段后的定向结清走同一入口（events.cards 队列的处理器），线已结清时不再有可撤的。
+  const settled = await runCardsSettleJob({ lines: ["product:stage", `story:${teaser.storyId}`] });
+  assert.deepEqual([settled.folded, settled.expired], [0, 0]);
   assert.deepEqual([await selected(teaser.id), await cards([teaser.id, launch.id])], [false, 1]);
   assert.match(String((await state(teaser.id)).selection_value_reason), /下一阶段/);
 });
