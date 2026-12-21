@@ -15,8 +15,8 @@ const KEYS: Record<SourceRow["kind"], string[]> = {
     "itemFilterSelector", "listSummarySelector", "listSummaryDropSelector", "maxListingIntervalMinutes",
   ],
   json_list: [
-    ...COLLECTED, "url", "sectionIds", "jsonpCallback", "mode", "method", "headers", "bodyJson", "jsonKey", "windowVar", "itemsPath", "itemsObjectValues",
-    "titlePaths", "summaryPaths", "summaryIsBody", "authorPaths", "authorFollowersPath", "publishedAtPath", "publishedAtUnit", "publishedAtUtcOffset", "externalIdPath",
+    ...COLLECTED, "url", "sectionIds", "jsonpCallback", "mode", "method", "headers", "bodyJson", "bodyForm", "jsonKey", "windowVar", "itemsPath", "itemsObjectValues",
+    "titlePaths", "titleTemplate", "summaryPaths", "summaryIsBody", "authorPaths", "authorFollowersPath", "publishedAtPath", "publishedAtUnit", "publishedAtUtcOffset", "externalIdPath",
     "urlTemplate", "urlTemplateFallback", "publishedAtForFallbackUrl", "requireBoolean", "minNumeric",
   ],
   // X accounts are mostly read in shards, which apply only these.
@@ -25,7 +25,7 @@ const KEYS: Record<SourceRow["kind"], string[]> = {
   external: [...PUBLISHER],
 };
 
-// Objects with fixed keys (headers and bodyJson are request data, free-form).
+// Objects with fixed keys (headers, bodyJson and bodyForm are request data, free-form).
 const NESTED: Record<string, string[]> = {
   _aihot: ["initialBackfillLimit", "initialBackfillMonths"],
   ingestNoiseFilter: ["dropMarkers", "dropMarkersTitleOnly", "dropColumnLabels", "keepIfMatches"],
@@ -79,9 +79,12 @@ export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string
     else if (key === "publishedAfter" && !utcInstant(value)) out.push(key);
     else if (key === "titleIncludes" && (!Array.isArray(value) || !value.length || !value.every(v => typeof v === "string" && v.trim()))) out.push(key);
     else if (key === "jsonpCallback" && (typeof value !== "string" || !/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(value) || config.mode)) out.push(key);
+    else if (key === "bodyForm" && (!value || typeof value !== "object" || Array.isArray(value)
+      || !Object.values(value).every(v => typeof v === "string" || typeof v === "number" || typeof v === "boolean") || config.bodyJson)) out.push(key);
+    else if (key === "titleTemplate" && (typeof value !== "string" || !/\{[^}]+\}/.test(value))) out.push(key);
     else if (key === "sectionIds" && (!Array.isArray(value) || !value.length || value.length > 20
       || !value.every(n => Number.isSafeInteger(n) && n > 0) || new Set(value).size !== value.length
-      || !String(config.url).includes("{section}") || config.mode || config.bodyJson || config.method && config.method !== "GET")) out.push(key);
+      || !String(config.url).includes("{section}") || config.mode || config.bodyJson || config.bodyForm || config.method && config.method !== "GET")) out.push(key);
     else if (key === "maxListingIntervalMinutes" && (typeof value !== "number" || !Number.isInteger(value)
       || value < 60 || value > 1440 || !String(config.url).startsWith("https://r.jina.ai/"))) out.push(key);
     else if (key === "htmlPath" && (typeof value !== "string" || !value.trim())) out.push(key);

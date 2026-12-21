@@ -131,6 +131,8 @@
 
 - 接口本身返回数组时，省略 `itemsPath`。`titlePaths`、`summaryPaths`、`authorPaths` 是候选路径数组，按顺序取第一个非空值，例如 `["title", "name"]`。
 - 已有完整网址时用 `{raw:url}`，只有 slug 时可用 `https://example.com/posts/{slug}`。`{字段路径}` 会编码字段值，`{raw:字段路径}` 原样插入。JSON 列表不会自动把相对网址补成绝对网址，模板应产出完整的 HTTP(S) 地址。
+- 接口要用 POST 时设 `"method": "POST"`，请求体写 `bodyJson`（发 JSON）或 `bodyForm`（按表单发送，字段值为字符串、数字或布尔，如 `{"pageNum": 1, "stock": "600104,gssh0600104"}`），接口要求的请求头（如 `referer`）写在 `headers` 里。两种请求体不能同时设，也都不与 `sectionIds` 同用。
+- 条目的标题不带公司名等上下文时，用 `titleTemplate` 从其他字段拼出来，写法同 `urlTemplate`，如 `"{raw:secName}：{raw:announcementTitle}"`；引用的字段为空的那条退回 `titlePaths`。
 - 同一信源的多个 GET 栏目使用相同的 JSON 结构时，可在 `url` 和 `urlTemplate` 中使用 `{section}`，并在 `sectionIds` 列出最多 20 个不同的正整数。各栏目顺序读取，任一请求失败会报告本轮失败，保留原游标。成功后默认跨栏目按发布时间从新到旧稳定排序，再去重、限制首次回填数量。时间缺失的排在末尾，设 `sortByPublishedAt: false` 可以保留栏目顺序。栏目内的 `externalIdPath` 按栏目区分，详情地址本身也应能区分不同文章。
 - 配置了 `itemUrlPrefixRewrite` 的信源可以开启 `detail.useListingUrl`，用列表原地址读取详情并保留原有入库地址。网页正文缺少标准发布时间元数据时，正文提取也会尝试读取 `detail.publishedAtSelector` 指定的日期。
 - `summaryIsBody`：确认接口里的摘要就是全文时设为 `true`，把 `summaryPaths` 取到的文字当正文，不再去抓原文页。

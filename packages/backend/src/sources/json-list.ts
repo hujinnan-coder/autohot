@@ -202,16 +202,21 @@ async function fetchPage(source: SourceRow, section?: number): Promise<Candidate
     if (token) headers.authorization = `Bearer ${token}`;
   }
   const embedded = c.mode === "html_json_key" || c.mode === "html_window_var";
+  // Two request bodies: JSON, or the form a search page's own request posts (field by field).
+  const body = c.bodyJson ? { headers: { ...headers, "content-type": "application/json" }, text: JSON.stringify(c.bodyJson) }
+    : c.bodyForm ? { headers: { ...headers, "content-type": "application/x-www-form-urlencoded; charset=UTF-8" },
+      text: new URLSearchParams(Object.entries(c.bodyForm).map(([field, v]) => [field, String(v)])).toString() }
+    : { headers, text: undefined };
   // A page that blocks our addresses can be read through Jina's rendered HTML, which keeps its scripts.
   const text = embedded && url.startsWith(JINA_PREFIX)
     ? (await jinaRead(url.slice(JINA_PREFIX.length), { purpose: "source_listing", subject: `source:${source.id}`, format: "html", perRead: true })).markdown
     : requireOk(await fetchListing(url, {
-      redirectPolicy: "same-origin",
-      method: c.method ?? "GET",
-      headers: c.bodyJson ? { ...headers, "content-type": "application/json" } : headers,
-      body: c.bodyJson ? JSON.stringify(c.bodyJson) : undefined,
-      timeoutMs: 25_000,
-    })).text();
+        redirectPolicy: "same-origin",
+        method: c.method ?? "GET",
+        headers: body.headers,
+        body: body.text,
+        timeoutMs: 25_000,
+      })).text();
   let data: unknown;
   if (embedded) data = embeddedJson(text, source);
   else {
@@ -238,7 +243,8 @@ async function fetchPage(source: SourceRow, section?: number): Promise<Candidate
   for (const item of items) {
     if (c.requireBoolean && getPath(item, c.requireBoolean.path) !== c.requireBoolean.equals) continue;
     if (c.minNumeric && !(Number(getPath(item, c.minNumeric.path)) >= Number(c.minNumeric.min))) continue;
-    const title = firstString(item, c.titlePaths);
+    // A row that names no company takes it from another field; a row missing that field keeps its own title.
+    const title = (c.titleTemplate && renderTemplate(c.titleTemplate, item)) || firstString(item, c.titlePaths);
     const linkedUrl = c.urlTemplate && renderTemplate(c.urlTemplate, item);
     const url = linkedUrl || (c.urlTemplateFallback && renderTemplate(c.urlTemplateFallback, item));
     if (!title || !url) continue;

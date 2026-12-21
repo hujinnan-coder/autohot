@@ -4,7 +4,8 @@
 // promotions a feed rotates inside its posts. A Next.js flight payload whose posts carry arrays of their
 // own (LMSYS "categories":["sglang"]) was cut at the first "]" and read as no posts. A site that negotiates
 // its language (Cursor) sent our default Chinese preference to its translation: a source's own language
-// must reach every read of it.
+// must reach every read of it. An announcement search (cninfo) is posted as a form, and its rows name
+// no company: the title takes it from another field.
 import "./setup.ts";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -103,6 +104,22 @@ const server = http.createServer((req, res) => {
       res.writeHead(accepted ? 200 : 400, { "content-type": "application/json" });
       res.end(JSON.stringify({ data: { list: ["https://zxd.catarc.org.cn/zxd/portal/detail/zqyj/1", "https://example.org/other"]
         .map(url => ({ title: "汽车标准征求意见", url, zqyj_start_time: Date.parse("2026-12-14T00:00:00Z") })) } }));
+    });
+    return;
+  }
+  if (path === "/form.json") {
+    // 巨潮资讯's announcement search: what its page posts as a form. The rows name no company.
+    let body = "";
+    req.on("data", chunk => { body += chunk; });
+    req.on("end", () => {
+      const form = new URLSearchParams(body);
+      const accepted = req.method === "POST" && req.headers["content-type"] === "application/x-www-form-urlencoded; charset=UTF-8"
+        && form.get("pageNum") === "1" && form.get("stock") === "01211,gshk0001211";
+      res.writeHead(accepted ? 200 : 400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ announcements: [
+        { secName: "比亚迪股份", announcementTitle: "自愿公告2026年11月产销快报", announcementTime: Date.parse("2026-12-01T10:02:00Z"), adjunctUrl: "finalpage/2026-12-01/1225701018.PDF" },
+        { secName: "", announcementTitle: "月报表", announcementTime: Date.parse("2026-12-01T10:00:00Z"), adjunctUrl: "finalpage/2026-12-01/1225701019.PDF" },
+      ] }));
     });
     return;
   }
@@ -474,6 +491,23 @@ test("a time without a zone is read in the source's offset, in JSON lists and in
   assert.deepEqual(await list({ publishedAtUtcOffset: "+00:00" }), ["2026-09-30T17:43:58.000Z", "2026-09-30T17:43:58.000Z", "2026-09-30T22:43:58.000Z"]);
   const detail = async (offset?: string) => (await fetchDetail(`${site}/zoneless-post`, { id: "test-feed", config: { detail: { maxFetches: 20, publishedAtUtcOffset: offset } } } as never, { date: true, title: false, summary: false, body: false })).publishedAt?.toISOString();
   assert.deepEqual([await detail(), await detail("+00:00")], ["2026-09-30T09:43:58.000Z", "2026-09-30T17:43:58.000Z"]);
+});
+
+test("a list API that takes a form is posted as one, and a title template names the company its rows leave out", async () => {
+  const config = { url: `${site}/form.json`, method: "POST", bodyForm: { pageNum: 1, stock: "01211,gshk0001211" }, itemsPath: "announcements",
+    titleTemplate: "{raw:secName}：{raw:announcementTitle}", titlePaths: ["announcementTitle"], publishedAtPath: "announcementTime", publishedAtUnit: "epoch_ms",
+    urlTemplate: "https://static.cninfo.com.cn/{raw:adjunctUrl}", summaryPaths: ["announcementTitle"], summaryIsBody: true };
+  assert.deepEqual(unsupportedConfig("json_list", config), []);
+  const announcements = await fetchJsonList(source(config));
+  assert.deepEqual(announcements.map(c => [c.title, c.url, c.bodyText]), [
+    ["比亚迪股份：自愿公告2026年11月产销快报", "https://static.cninfo.com.cn/finalpage/2026-12-01/1225701018.PDF", "自愿公告2026年11月产销快报"],
+    ["月报表", "https://static.cninfo.com.cn/finalpage/2026-12-01/1225701019.PDF", "月报表"],
+  ], "a row without the company falls back to its own title");
+  assert.deepEqual(unsupportedConfig("json_list", { ...config, bodyForm: "pageNum=1" }), ["bodyForm"]);
+  assert.deepEqual(unsupportedConfig("json_list", { ...config, bodyForm: { pageNum: 1, stock: ["01211"] } }), ["bodyForm"]);
+  assert.deepEqual(unsupportedConfig("json_list", { ...config, bodyJson: { pageNum: 1 } }), ["bodyForm"], "one request body");
+  assert.deepEqual(unsupportedConfig("json_list", { ...config, titleTemplate: "公告" }), ["titleTemplate"], "a template that names no field gives every row the same title");
+  assert.deepEqual(unsupportedConfig("json_list", { ...config, sectionIds: [1], url: `${site}/form.json?section={section}` }), ["sectionIds"], "sections are GET");
 });
 
 test("posts embedded in a flight payload keep their own arrays and brackets inside strings", async () => {

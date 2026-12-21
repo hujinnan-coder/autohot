@@ -45047,12 +45047,22 @@
       "id": "json-cctv-news",
       "name": "央视新闻",
       "kind": "json_list",
+      "tier": "T2",
+      "interval_minutes": 30,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
       "config": {
-        "url": "https://news.cctv.com/2019/07/gaiban/cmsdatainterface/page/news_1.jsonp",
+        "url": "https://news.cctv.com/2019/07/gaiban/cmsdatainterface/page/society_1.jsonp",
         "allowUrlPrefixes": [
-          "https://news.cctv.com/"
+          "https://news.cctv.com/",
+          "https://jingji.cctv.com/"
         ],
-        "jsonpCallback": "news",
+        "jsonpCallback": "society",
         "itemsPath": "data.list",
         "urlTemplate": "{raw:url}",
         "titlePaths": [
@@ -45115,7 +45125,7 @@
         ],
         "detail": {
           "maxFetches": 6,
-          "requiredSelector": ".source:contains(央视新闻)",
+          "requiredSelector": "#title_area .info:contains(央视), #title_area .info:contains(广电总台)",
           "summarySelector": "meta[name=\"description\"]"
         },
         "publishedAfter": "2026-12-14T14:00:00Z",
@@ -45128,16 +45138,7 @@
             "库车市"
           ]
         }
-      },
-      "tier": "T2",
-      "participation_mode": "editorial",
-      "interval_minutes": 30,
-      "tags": [
-        "媒体",
-        "中国车市"
-      ],
-      "site_fulltext": false,
-      "syndicate_fulltext": false
+      }
     },
     {
       "id": "json-bsky-reuters",
@@ -48091,6 +48092,520 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "web-sasac-appointments",
+      "name": "国务院国资委·央企领导人员任免",
+      "kind": "web_list",
+      "tier": "T1",
+      "interval_minutes": 720,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "官方",
+        "人事"
+      ],
+      "config": {
+        "url": "http://www.sasac.gov.cn/n2588035/n2588325/n2588345/index.html",
+        "itemSelector": ".zsy_conlist li",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "publishedAtSelector": "span",
+        "allowUrlPrefixes": [
+          "http://www.sasac.gov.cn/n2588035/n2588325/n2588345/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "publishedAfter": "2026-12-20T16:00:00Z"
+      }
+    },
+    {
+      "id": "web-sae-china-news",
+      "name": "中国汽车工程学会·学会动态",
+      "kind": "web_list",
+      "tier": "T1",
+      "interval_minutes": 720,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "行业组织"
+      ],
+      "config": {
+        "url": "https://www.sae-china.org/news/society/",
+        "itemSelector": "ul.data > li",
+        "linkSelector": "a",
+        "titleSelector": "h3",
+        "publishedAtSelector": "time",
+        "allowUrlPrefixes": [
+          "https://www.sae-china.org/news/society/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "publishedAfter": "2026-12-20T16:00:00Z"
+      }
+    },
+    {
+      "id": "web-ciasi-news",
+      "name": "中保研·C-IASI 新闻",
+      "kind": "web_list",
+      "tier": "T1",
+      "interval_minutes": 720,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "行业组织",
+        "检测认证"
+      ],
+      "config": {
+        "url": "https://www.ciasi.org.cn/news/list-504.html",
+        "itemSelector": "a.newItem",
+        "titleSelector": ".newText",
+        "publishedAtSelector": ".newTime",
+        "allowUrlPrefixes": [
+          "https://www.ciasi.org.cn/news/show-"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "publishedAfter": "2026-12-20T16:00:00Z"
+      }
+    },
+    {
+      "id": "web-caeri-news",
+      "name": "中国汽研·公司资讯",
+      "kind": "web_list",
+      "tier": "T2",
+      "interval_minutes": 720,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "检测认证"
+      ],
+      "config": {
+        "url": "https://www.caeri.com.cn/zgqy/xwzx/gszx/",
+        "itemSelector": ".xwzx-item",
+        "linkSelector": ".xwzx-item-info-title a",
+        "titleSelector": ".xwzx-item-info-title a",
+        "publishedAtSelector": ".xwzx-item-info-time",
+        "listSummarySelector": ".xwzx-item-info-text",
+        "allowUrlPrefixes": [
+          "https://www.caeri.com.cn/c/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "publishedAfter": "2026-12-20T16:00:00Z"
+      }
+    },
+    {
+      "id": "json-thepaper-auto",
+      "name": "澎湃新闻·汽车圈",
+      "kind": "json_list",
+      "tier": "T2",
+      "interval_minutes": 60,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "config": {
+        "url": "https://www.thepaper.cn/list_26490",
+        "mode": "html_json_key",
+        "jsonKey": "itemListElement",
+        "titlePaths": [
+          "name"
+        ],
+        "urlTemplate": "{raw:url}",
+        "publishedAtPath": "datePublished",
+        "allowUrlPrefixes": [
+          "https://www.thepaper.cn/newsDetail_forward_"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "publishedAfter": "2026-12-20T16:00:00Z"
+      }
+    },
+    {
+      "id": "json-cninfo-hk-automakers",
+      "name": "巨潮资讯·港股汽车公司公告",
+      "kind": "json_list",
+      "tier": "T2",
+      "interval_minutes": 120,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "官方",
+        "港股"
+      ],
+      "config": {
+        "url": "http://www.cninfo.com.cn/new/hisAnnouncement/query",
+        "method": "POST",
+        "headers": {
+          "referer": "http://www.cninfo.com.cn/new/commonUrl/pageOfSearch?url=disclosure/list/search",
+          "x-requested-with": "XMLHttpRequest"
+        },
+        "bodyForm": {
+          "pageNum": 1,
+          "pageSize": 30,
+          "column": "hke",
+          "tabName": "fulltext",
+          "plate": "",
+          "stock": "01211,gshk0001211;00175,gshk0000175;02333,gshk0002333;02238,9900006006;09927,9900024265;09973,9900015447;00305,gshk0000305;01122,gshk0001122;01810,9900037222;02015,9900053063;09866,9900054871;09868,9900052637;09863,9900056792;03750,GD165627;03808,gshk0003808;03931,9900056833;00666,9900060213;03677,9900062660;09660,9900061440;02533,9900061214;02431,9900061860;02498,9900060322;02525,9900063340;02050,gssz0002050;02475,9900014448;00699,gssh0600699;03606,gssh0600660;00425,gshk0000425;01316,9900027229;06031,gssh0600031;09690,9900059653",
+          "searchkey": "",
+          "secid": "",
+          "category": "",
+          "trade": "",
+          "seDate": "",
+          "sortName": "",
+          "sortType": "",
+          "isHLtitle": "true"
+        },
+        "itemsPath": "announcements",
+        "titleTemplate": "{raw:secName}：{raw:announcementTitle}",
+        "titlePaths": [
+          "announcementTitle"
+        ],
+        "summaryPaths": [
+          "announcementTitle"
+        ],
+        "summaryIsBody": true,
+        "publishedAtPath": "announcementTime",
+        "publishedAtUnit": "epoch_ms",
+        "externalIdPath": "announcementId",
+        "urlTemplate": "https://static.cninfo.com.cn/{raw:adjunctUrl}",
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "翌日披露",
+            "月报表",
+            "授出",
+            "购股权",
+            "海外监管公告",
+            "股东会",
+            "股东大会",
+            "股东特别大会",
+            "董事会会议通知",
+            "公司秘书",
+            "暂停办理",
+            "过户登记",
+            "章程",
+            "董事名单",
+            "企业管治",
+            "持续关连交易",
+            "财务资助",
+            "通知信函",
+            "通知函件",
+            "委员会",
+            "非执行董事"
+          ],
+          "keepIfMatches": [
+            "内幕消息",
+            "须予披露",
+            "主要交易",
+            "主要及关连交易"
+          ]
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "publishedAfter": "2026-12-20T16:00:00Z"
+      }
+    },
+    {
+      "id": "json-cninfo-a-automakers",
+      "name": "巨潮资讯·A 股汽车公司公告",
+      "kind": "json_list",
+      "tier": "T2",
+      "interval_minutes": 120,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "官方",
+        "A股"
+      ],
+      "config": {
+        "url": "http://www.cninfo.com.cn/new/hisAnnouncement/query",
+        "method": "POST",
+        "headers": {
+          "referer": "http://www.cninfo.com.cn/new/commonUrl/pageOfSearch?url=disclosure/list/search",
+          "x-requested-with": "XMLHttpRequest"
+        },
+        "bodyForm": {
+          "pageNum": 1,
+          "pageSize": 30,
+          "column": "sse",
+          "tabName": "fulltext",
+          "plate": "",
+          "stock": "601633,gshk0002333;600104,gssh0600104;000625,gssz0000625;601238,9900006006;600733,gssh0600733;000800,gssz0000800;600418,gssh0600418;601127,9900024265;600066,gssh0600066;000951,gssz0000951;002594,gshk0001211;300750,GD165627;000868,gssz0000868;600686,gssh0600686;301039,9900039661;600166,gssh0600166;000550,gssz0000550;600006,gssh0600006;000957,gssz0000957;002074,9900001001;300014,9900008311;300207,9900018948;601689,9900023677;002050,gssz0002050;002475,9900014448;600699,gssh0600699;600660,gssh0600660;002920,9900032987;002906,9900030637;688326,9900048779;603596,gfbj0835470;603197,9900023976;300496,9900026763;002405,9900012447;920599,9900021933;920978,gfbj0832978;920195,gfbj0831195",
+          "searchkey": "",
+          "secid": "",
+          "category": "",
+          "trade": "",
+          "seDate": "",
+          "sortName": "",
+          "sortType": "",
+          "isHLtitle": "true"
+        },
+        "itemsPath": "announcements",
+        "titleTemplate": "{raw:secName}：{raw:announcementTitle}",
+        "titlePaths": [
+          "announcementTitle"
+        ],
+        "summaryPaths": [
+          "announcementTitle"
+        ],
+        "summaryIsBody": true,
+        "publishedAtPath": "announcementTime",
+        "publishedAtUnit": "epoch_ms",
+        "externalIdPath": "announcementId",
+        "urlTemplate": "https://static.cninfo.com.cn/{raw:adjunctUrl}",
+        "titleIncludes": [
+          "产销",
+          "产、销",
+          "销量",
+          "辞职",
+          "聘任",
+          "选举",
+          "任命",
+          "离任",
+          "董事长",
+          "总经理",
+          "高级管理人员",
+          "董事会秘书",
+          "变更董事",
+          "收购",
+          "购买",
+          "出售",
+          "转让",
+          "增资",
+          "扩股",
+          "重组",
+          "合并",
+          "投资",
+          "合资",
+          "设立",
+          "出资",
+          "控股股东",
+          "实际控制人",
+          "控制权",
+          "业绩",
+          "预盈",
+          "预亏",
+          "预增",
+          "预减",
+          "减亏",
+          "扭亏",
+          "立案",
+          "处罚",
+          "监管函",
+          "问询函",
+          "警示函",
+          "诉讼",
+          "仲裁",
+          "退市",
+          "破产",
+          "澄清",
+          "说明公告",
+          "事故",
+          "停产",
+          "召回",
+          "战略合作",
+          "合作协议",
+          "框架协议",
+          "中标",
+          "订单",
+          "重大合同",
+          "签署",
+          "补贴",
+          "补助",
+          "发行股份",
+          "发行H股",
+          "停牌",
+          "权益变动",
+          "终止",
+          "公司名称",
+          "定点",
+          "工厂",
+          "技改",
+          "新车型",
+          "起火",
+          "海外",
+          "回购"
+        ],
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "说明会",
+            "评估报告",
+            "募集资金",
+            "募投项目",
+            "最近五年",
+            "更正公告",
+            "理财",
+            "现金管理",
+            "闲置",
+            "制度",
+            "细则",
+            "规则",
+            "决议",
+            "法律意见",
+            "核查意见",
+            "审计报告",
+            "鉴证报告",
+            "股东会",
+            "股东大会",
+            "监事",
+            "独立董事",
+            "关联交易预计",
+            "日常关联交易",
+            "日常关联",
+            "估值报告",
+            "盈利预测",
+            "章程",
+            "H股公告",
+            "翌日披露",
+            "月报表",
+            "债券",
+            "员工持股",
+            "股票期权",
+            "限制性股票",
+            "薪酬",
+            "考核",
+            "增持计划进展",
+            "增持股份实施进展",
+            "回购进展",
+            "回购公司股份进展",
+            "回购公司股份的进展",
+            "回购股份的进展",
+            "A股股份的进展",
+            "回购及增持进展",
+            "回购报告书",
+            "回购专项贷款",
+            "首次回购",
+            "注销",
+            "前十大股东",
+            "担保",
+            "质押",
+            "付息",
+            "会议通知",
+            "会议材料",
+            "召开",
+            "会计政策",
+            "投资者活动"
+          ]
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "publishedAfter": "2026-12-20T16:00:00Z"
+      }
+    },
+    {
+      "id": "json-cctv-finance",
+      "name": "央视财经",
+      "kind": "json_list",
+      "tier": "T2",
+      "interval_minutes": 60,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "媒体",
+        "央媒",
+        "中国车市"
+      ],
+      "config": {
+        "url": "https://news.cctv.com/2019/07/gaiban/cmsdatainterface/page/economy_zixun_1.jsonp",
+        "jsonpCallback": "economy_zixun",
+        "itemsPath": "data.list",
+        "titlePaths": [
+          "title"
+        ],
+        "urlTemplate": "{raw:url}",
+        "summaryPaths": [
+          "brief"
+        ],
+        "publishedAtPath": "focus_date",
+        "publishedAtUtcOffset": "+08:00",
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "乘用车",
+          "商用车",
+          "整车",
+          "新车",
+          "车市",
+          "车展",
+          "车厂",
+          "电动车",
+          "油车",
+          "智驾",
+          "自动驾驶",
+          "辅助驾驶",
+          "智能座舱",
+          "动力电池",
+          "充电桩",
+          "换电站",
+          "新能源车",
+          "比亚迪",
+          "特斯拉",
+          "小鹏",
+          "蔚来",
+          "理想汽车",
+          "小米SU",
+          "小米YU",
+          "赛力斯",
+          "鸿蒙智行",
+          "问界",
+          "吉利",
+          "长安汽车",
+          "长城汽车",
+          "广汽",
+          "一汽",
+          "上汽",
+          "奇瑞",
+          "宝马",
+          "奔驰",
+          "奥迪",
+          "丰田",
+          "福特",
+          "宁德时代",
+          "Robotaxi",
+          "Cybercab",
+          "无人驾驶",
+          "车载系统",
+          "智能驾驶",
+          "新能源商用车"
+        ],
+        "allowUrlPrefixes": [
+          "https://news.cctv.com/",
+          "https://jingji.cctv.com/"
+        ],
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "库车市"
+          ]
+        },
+        "detail": {
+          "maxFetches": 6,
+          "requiredSelector": "#title_area .info:contains(央视), #title_area .info:contains(广电总台)",
+          "summarySelector": "meta[name=\"description\"]"
+        },
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "publishedAfter": "2026-12-20T16:00:00Z"
+      }
     }
   ]
 }
