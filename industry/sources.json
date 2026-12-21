@@ -3578,7 +3578,9 @@
         "微信公众号"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "站长 2026-12-21 拍板换官网：北京商报（北京日报报业集团）官网汽车频道可解析（li > h4 a + p.others 日期，实测 1.9 条/天，公众号 2.6），近 90 天唯一一篇精选（尊界 V800 制动踏板断裂调查）官网频道也有，由 web-bbtnews-auto 替代，本号停用。"
     },
     {
       "id": "mp-c5071fb91bfb",
@@ -48706,6 +48708,34 @@
           "maxFetches": 5,
           "summarySelector": "meta[name=\"description\"]"
         },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "publishedAfter": "2026-12-20T16:00:00Z"
+      }
+    },
+    {
+      "id": "web-bbtnews-auto",
+      "name": "北京商报网·汽车频道",
+      "kind": "web_list",
+      "tier": "T2",
+      "interval_minutes": 60,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "媒体",
+        "中国车市"
+      ],
+      "config": {
+        "url": "https://www.bbtnews.com.cn/chuizhipd/chanjingzx/qichepd/",
+        "itemSelector": "li",
+        "linkSelector": "h4 a",
+        "titleSelector": "h4 a",
+        "publishedAtSelector": "p.others span:last-child",
+        "allowUrlPrefixes": [
+          "https://www.bbtnews.com.cn/2026/"
+        ],
         "_aihot": {
           "initialBackfillLimit": 5
         },
