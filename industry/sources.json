@@ -48672,7 +48672,9 @@
         "公众号"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "站长 2026-12-21 定「部委、机构、官方媒体取网站，不走公众号，省点钱」：中汽测评是测评机构，按规矩只从官网取；C-NCAP 官网的列表只在页面数据（RSC）里、现有采集方式读不到，等官网可读或给引擎加对应解析再接。当天接入当天停用（只轮询过一次，¥0.14）。"
     }
   ]
 }
