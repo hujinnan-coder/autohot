@@ -48759,6 +48759,252 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-guardian-auto-industry",
+      "name": "卫报·汽车产业",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.theguardian.com/business/automotive-industry/rss",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "欧洲",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-nyt-automobiles",
+      "name": "纽约时报·汽车",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://rss.nytimes.com/services/xml/rss/nyt/Automobiles.xml",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "allowUrlPrefixes": [
+          "https://www.nytimes.com/"
+        ]
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "美国",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-smmt",
+      "name": "英国汽车制造商协会 SMMT",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.smmt.co.uk/feed/",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "行业组织",
+        "政策",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-te",
+      "name": "运输与环境 T&E（布鲁塞尔交通智库）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.transportenvironment.org/articles/rss",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "研究机构",
+        "政策",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-etsc",
+      "name": "欧洲交通安全委员会 ETSC",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://etsc.eu/feed/",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "行业组织",
+        "政策",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-icct",
+      "name": "国际清洁交通委员会 ICCT",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://theicct.org/rss/",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 360,
+      "tags": [
+        "研究机构",
+        "政策",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-iihs",
+      "name": "美国公路安全保险协会 IIHS",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.iihs.org/rss",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 360,
+      "tags": [
+        "行业组织",
+        "检测认证",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-fr-nhtsa",
+      "name": "美国联邦公报·NHTSA 文件",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=national-highway-traffic-safety-administration&per_page=40&order=newest",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "官方",
+        "政策",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-transport-topics",
+      "name": "Transport Topics（美国货运与商用车）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.ttnews.com/rss.xml",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "商用车",
+        "美国",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-sustainable-bus",
+      "name": "Sustainable Bus（欧洲客车）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.sustainable-bus.com/feed/",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "ingestNoiseFilter": {
+          "dropColumnLabels": [
+            "Opinion"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "商用车",
+        "欧洲",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
