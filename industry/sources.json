@@ -3421,7 +3421,8 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
-      "enabled": true
+      "enabled": false,
+      "disabled_reason": "2026-12-21 复查：清单里的识别号 CNauto2014 渠道方（Dajiala）报「原始id 不存在」，回执显示 11-27 起每次轮询都是这个错（与预算耗尽无关），当天改回启用后首轮即失败、随即停用。官网 cnautonews.com 的列表由脚本按天加载（先取索引、再取当天文件），现有采集方式与 Jina 渲染都读不到。要接需先拿到公众号原始 ID（gh_…），或给引擎加两步列表。"
     },
     {
       "id": "mp-xinhua-auto",
