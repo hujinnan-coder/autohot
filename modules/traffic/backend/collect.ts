@@ -410,13 +410,13 @@ async function countDayLocked(day: string, seal: boolean): Promise<number> {
     const [sealed] = await tx`SELECT 1 FROM analytics_daily WHERE day = ${day} AND dim = 'sealed'`;
     if (sealed) return 0;
     // Asked under the lock: before it came, the day may have been counted in full and its reports removed.
-    const [kept] = await tx<{ reports: boolean; protect: boolean | null }[]>`
+    const [kept] = await tx<{ reports: boolean; totals: boolean | null }[]>`
       SELECT EXISTS(SELECT 1 FROM analytics_events WHERE day = ${day}) AS reports,
-             ${day}::date > ${searchMigrationDay()} AS protect`;
+             ${day}::date > ${searchMigrationDay()} AS totals`;
     if (!kept!.reports) return 0;
-    if (kept!.protect === null) throw new Error(`traffic rollup requires migration ${SEARCH_MIGRATION}`);
+    if (kept!.totals === null) throw new Error(`traffic rollup requires migration ${SEARCH_MIGRATION}`);
     await tx`DELETE FROM analytics_daily WHERE day = ${day} AND dim <> 'sealed'`;
-    await tx.unsafe(dayCounts(kept!.protect), [day]);
+    await tx.unsafe(dayCounts(kept!.totals), [day]);
     if (seal) {
       // Counted and removed under the one lock: a recount that waited for it cannot see the day half gone.
       const gone = await tx`DELETE FROM analytics_events WHERE day = ${day} RETURNING 1`;
@@ -431,26 +431,24 @@ async function countDayLocked(day: string, seal: boolean): Promise<number> {
  *  on. A row of a visit is a count of visits: it has no bounced visits, length, reading time or links of its own. */
 const VISIT_COUNTS = "count(*)::int, count(DISTINCT p.visitor)::int, count(DISTINCT p.session)::int, 0::int, 0::bigint, 0::bigint, 0::int, 0::int";
 
-/** The one statement that counts a day from its reports into analytics_daily. */
-function dayCounts(protectSearch: boolean): string {
+/** The one statement that counts a day from its reports into analytics_daily. `withTotals` is the search count since
+ *  migration 0224: every word by name, and the day's total beside it, which the words can expire from alone. */
+function dayCounts(withTotals: boolean): string {
   const byPage = PAGE_DIMENSIONS.map(([dim, column]) =>
     `, d_${dim} AS (INSERT INTO analytics_daily SELECT $1, '${dim}', ${column}, count(*)::int, count(DISTINCT visitor)::int, ${ZERO} FROM pv GROUP BY ${column} RETURNING 1)`).join("");
   const byVisit = VISIT_DIMENSIONS.map(([dim, column]) =>
     `, v_${dim} AS (INSERT INTO analytics_daily
         SELECT $1, '${dim}', v.${column}, ${VISIT_COUNTS} FROM visit v JOIN pv p ON p.session = v.session
         WHERE v.${column} IS NOT NULL GROUP BY v.${column} RETURNING 1)`).join("");
-  // Restored blanks must share the folded bucket, never form a second row with the same key.
-  // Recount readers from events after folding, since one person may have
-  // searched for several rare terms. GROUPING distinguishes the day's total from the folded bucket.
-  const search = protectSearch ? `queries AS MATERIALIZED (
-      SELECT target, visitor FROM analytics_events WHERE day = $1 AND kind = ${KIND.search} AND target IS NOT NULL
-    ), named AS (
-      SELECT target FROM queries WHERE target ~ '[^[:space:]]' GROUP BY target HAVING count(DISTINCT visitor) >= 3
+  // Every word is kept, however few readers searched it (站长 2026-12-21: 一次也是词). A blank target is no word:
+  // ingestion refuses one, only a restored row can hold it. GROUPING sets the day's total apart, in which a reader
+  // of several words counts once.
+  const search = withTotals ? `queries AS MATERIALIZED (
+      SELECT target, visitor FROM analytics_events WHERE day = $1 AND kind = ${KIND.search} AND target ~ '[^[:space:]]'
     ), s AS (INSERT INTO analytics_daily
-      SELECT $1, CASE WHEN grouping(n.target) = 1 THEN 'search_total' ELSE 'search' END, coalesce(n.target, ''),
-             count(*)::int, count(DISTINCT q.visitor)::int, ${ZERO}
-      FROM queries q LEFT JOIN named n ON n.target = q.target
-      GROUP BY GROUPING SETS ((n.target), ()) HAVING count(*) > 0 RETURNING 1
+      SELECT $1, CASE WHEN grouping(target) = 1 THEN 'search_total' ELSE 'search' END, coalesce(target, ''),
+             count(*)::int, count(DISTINCT visitor)::int, ${ZERO}
+      FROM queries GROUP BY GROUPING SETS ((target), ()) HAVING count(*) > 0 RETURNING 1
     )` : `s AS (INSERT INTO analytics_daily
       SELECT $1, 'search', target, count(*)::int, count(DISTINCT visitor)::int, ${ZERO}
       FROM analytics_events WHERE day = $1 AND kind = ${KIND.search} AND target IS NOT NULL GROUP BY target RETURNING 1

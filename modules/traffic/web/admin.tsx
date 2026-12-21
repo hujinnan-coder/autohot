@@ -226,7 +226,7 @@ export default function Traffic({ loaderData }: { loaderData: Data }) {
           <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
             <RankList title={`近 ${range} 天读得最多的页面`} rows={live.top} note="读者数按天相加，同一个人跨天算两位。" href={(row) => row.key} />
             <RankList title={`近 ${range} 天的访问从哪里来`} rows={live.sources} metric="sessions" total={live.sources.reduce((n, g) => n + g.sessions, 0)} note="每次访问算在它第一页的来源上。" />
-            <RankList title={`近 ${range} 天的站内搜索`} rows={live.search} note="按搜索次数排名，每天不足 3 位读者的词并入「其他」。" />
+            <RankList title={`近 ${range} 天的站内搜索`} rows={live.search} note="按搜索次数排名，搜一次也算一个词。" />
           </div>
           <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
             <div className="lg:col-span-2">

@@ -92,9 +92,6 @@ async function named(rows: TrafficRow[]): Promise<TrafficRow[]> {
 
 const labeled = (rows: TrafficRow[], labels: Readonly<Record<string, string>>) => rows.map((r) => ({ ...r, label: r.key ? (labels[r.key] ?? r.key) : "未知" }));
 
-// The empty key is a group. A reader can also have typed the literal word 其他.
-const searchRow = (r: TrafficRow) => ({ ...r, label: !r.key ? "其他" : r.key === "其他" ? "“其他”" : r.key });
-
 const COUNTRY_LABELS: Readonly<Record<string, string>> = {
   CN: "中国", US: "美国", JP: "日本", KR: "韩国", SG: "新加坡", DE: "德国", GB: "英国", FR: "法国", AU: "澳大利亚", CA: "加拿大", IN: "印度", RU: "俄罗斯",
   NL: "荷兰", IE: "爱尔兰", SE: "瑞典", FI: "芬兰", CH: "瑞士", PL: "波兰", UA: "乌克兰", IT: "意大利", ES: "西班牙", TR: "土耳其", VN: "越南", TH: "泰国",
@@ -132,7 +129,7 @@ export async function overview(days: number, now = new Date()): Promise<TrafficO
     // The range's own most read pages, where its visits came from and what was searched.
     top: await named(read.map(row)),
     sources: labeled(came.map(row), REF_LABELS),
-    search: searched.map(r => searchRow(row(r))),
+    search: searched.map(row),
     places: {
       regions: labeled(regions.map(row), {}), cities: labeled(cities.map(row), {}), networks: labeled(networks.map(row), {}),
       totals: { regions: regions[0]?.total ?? 0, cities: cities[0]?.total ?? 0, networks: networks[0]?.total ?? 0 },
@@ -191,7 +188,7 @@ export async function sources(date: string, now = new Date()): Promise<TrafficSo
     views: [...views].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([key, pv]) => ({ ...empty(key), label: REF_LABELS[key as RefGroup] ?? key, pv })),
     hosts: (count.get("host") ?? []).map((r) => ({ ...r, label: refHostLabel(r.key) })),
     entries: await named((count.get("entry") ?? []).slice(0, TOP)),
-    search: totalsOnly ? [{ ...total, label: "全部搜索" }] : search.slice(0, TOP).map(searchRow),
+    search: totalsOnly ? [{ ...total, label: "全部搜索" }] : search.slice(0, TOP),
   };
 }
 

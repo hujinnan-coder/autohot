@@ -403,6 +403,9 @@ test("the page's own report is answered at once with nothing to read, is believe
   await app.inject({ url: "/api/health" });
   await flushTraffic();
   assert.deepEqual(Array.from(await sql`SELECT exit, path, status, client, browser, hits FROM analytics_api_hourly WHERE path = '/api/health'`), [{ exit: "health", path: "/api/health", status: "2xx", client: "program", browser: "", hits: 1 }]);
+  // The route takes the clock's time, so what it kept is of the real today. It goes once read: a later case that
+  // counts every day would otherwise seal a day that is not its own.
+  await sql`DELETE FROM analytics_events WHERE nav = ${navId(uuid(21), beijingDate(new Date()))}`;
 });
 
 test("the back office's routes answer a signed-in admin and nobody else", async () => {
@@ -695,54 +698,58 @@ for (const fails of [true, false]) test(`API counts drain automatically after a 
   }
 });
 
-test("new search rollups protect small groups, count distinct readers, then keep only totals after 365 Beijing days", async () => {
+test("new search rollups keep every word, count distinct readers, then keep only totals after 365 Beijing days", async () => {
   // Use the migration time of this file's disposable database. Never change that timestamp to test the cutoff.
   const [migration] = await sql<{ applied_at: Date }[]>`
     SELECT applied_at FROM schema_migrations WHERE name = '0224_analytics_daily_search_expiry_idx.sql'`;
   const previous = beijingDate(migration!.applied_at);
-  const day = addDays(previous, 1);
+  // A day of this case's own, past the migration. Not the day after it: on the day after the template was migrated
+  // that is the real today, which other cases report to.
+  const day = "2031-03-01";
   const onDay = (offset: number) => beijingMidnight(addDays(day, offset));
   const search = (ip: string, words: string[], when = onDay(0)) =>
     say(ip, CHROME, words.map((q, i) => ({ k: "q", q, id: uuid(4000 + i) })), undefined, when);
+  // By code unit, so the lists expected below do not depend on the database's collation.
   const daily = async (date: string) => (await sql`
-    SELECT key, pv, uv FROM analytics_daily WHERE day = ${date} AND dim = 'search' ORDER BY key`).map(r => [r.key, r.pv, r.uv]);
+    SELECT key, pv, uv FROM analytics_daily WHERE day = ${date} AND dim = 'search'`).map(r => [r.key, r.pv, r.uv])
+    .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1));
 
   // A legacy word must not be changed even when maintenance runs much later.
   await sql`INSERT INTO analytics_daily (day, dim, key, pv, uv) VALUES (${previous}, 'search', '原有记录', 1, 1)`;
   search(A_IP, ["车型", "车型", "车型", "厂商", "其他"]);
-  search(B_IP, ["车型", "厂商", "其他"]);
+  search(B_IP, ["车型", "厂商"]);
   await rollupDay(day);
-  assert.deepEqual(await daily(day), [["", 8, 2]], "repetitions are not new readers, even across different rare terms");
-  search(MOBILE_IP, ["其他"]);
-  // A third reader promotes the literal query 其他, not the low-volume bucket, on the next full count.
+  // One search is a word too: a term few readers typed is listed like any other, and a repetition is not a new reader.
+  assert.deepEqual(await daily(day), [["其他", 1, 1], ["厂商", 2, 2], ["车型", 4, 2]]);
+  search(MOBILE_IP, ["其他", "其他"]);
   await rollupDay(day);
-  const terms = [["", 6, 2], ["其他", 3, 3]];
+  const terms = [["其他", 3, 2], ["厂商", 2, 2], ["车型", 4, 2]];
   assert.deepEqual(await daily(day), terms);
   const rows = (await sources(day, onDay(0))).search;
-  assert.deepEqual(rows.map(r => [r.label, r.pv, r.uv]), [["其他", 6, 2], ["“其他”", 3, 3]]);
+  assert.deepEqual(rows.map(r => [r.label, r.pv, r.uv]), [["车型", 4, 2], ["其他", 3, 2], ["厂商", 2, 2]]);
   search(MOBILE_IP, ["车型", "其他"], onDay(1));
   await rollupDay(addDays(day, 1));
   const range = await overview(2, onDay(1));
-  assert.deepEqual(range.search.map(r => [r.label, r.pv, r.uv]), [["其他", 8, 3], ["“其他”", 3, 3]], "threshold is daily, not across the reporting period");
+  assert.deepEqual(range.search.map(r => [r.label, r.pv, r.uv]), [["车型", 5, 3], ["其他", 4, 3], ["厂商", 2, 2]], "a range adds its days, so a reader of a word on both days is two");
   const reports = async () => (await sql`SELECT 1 FROM analytics_events WHERE day = ${day} AND kind = 4`).length;
   await trafficRetention(onDay(29));
   assert.equal(await reports(), 9);
   await trafficRetention(onDay(30));
   assert.equal(await reports(), 0);
-  assert.deepEqual(await daily(day), terms, "the sealed count has the same privacy rule");
+  assert.deepEqual(await daily(day), terms, "the sealed count keeps its words");
   await trafficRetention(onDay(364));
   assert.deepEqual(await daily(day), terms);
   const totals = async () => (await sources(day, onDay(365))).search.map(r => [r.label, r.pv, r.uv]);
   assert.deepEqual(await totals(), [["全部搜索", 9, 3]], "even before cleanup a read cannot return expired terms");
-  assert.equal((await trafficRetention(onDay(365))).analyticsSearchRows, 2);
+  assert.equal((await trafficRetention(onDay(365))).analyticsSearchRows, 3);
   assert.deepEqual(await daily(day), []);
-  assert.deepEqual(await totals(), [["全部搜索", 9, 3]], "the total counts a reader of several terms only once");
-  assert.deepEqual(await daily(addDays(day, 1)), [["", 2, 1]], "the day just inside the window remains");
+  assert.deepEqual(await totals(), [["全部搜索", 9, 3]], "the total counts a reader of several words only once");
+  assert.deepEqual(await daily(addDays(day, 1)), [["其他", 1, 1], ["车型", 1, 1]], "the day just inside the window remains");
   assert.equal((await trafficRetention(onDay(365))).analyticsSearchRows, 0);
   assert.ok((await daily(previous)).some(([word, pv, uv]) => word === "原有记录" && pv === 1 && uv === 1));
 });
 
-test("restored blank searches fold into other without blocking 30-day deletion", async () => {
+test("restored blank searches are no words and do not block 30-day deletion", async () => {
   const day = "2031-04-02";
   await sql`INSERT INTO analytics_events(id,day,at,hour,kind,visitor,path,target)
     SELECT gen_random_uuid(),${day},${beijingMidnight(day)},0,4,i::text::bytea,'/all',
@@ -750,7 +757,7 @@ test("restored blank searches fold into other without blocking 30-day deletion",
   await trafficRetention(beijingMidnight(addDays(day, 30)));
   assert.equal((await sql`SELECT id FROM analytics_events WHERE day=${day}`).length, 0);
   const rows = await sql`SELECT dim,key,pv,uv FROM analytics_daily WHERE day=${day} AND dim LIKE 'search%' ORDER BY dim`;
-  assert.deepEqual(rows.map(r => [r.dim,r.key,r.pv,r.uv]), [["search","",7,7],["search_total","",7,7]]);
+  assert.deepEqual(rows.map(r => [r.dim,r.key,r.pv,r.uv]), [["search","稀有",1,1],["search_total","",1,1]]);
 });
 
 test("sparse page views cannot block a day rollup or expiry of raw records", async () => {

@@ -153,13 +153,13 @@ MCP 默认接受 `SITE_URL` 的主机以及 `localhost`、`127.0.0.1`、`[::1]`�
 
 见[站长决定](autohot-requirements.md#decisions-20261216)。在下列初次整改迁移基础上，本轮新增两份迁移，按完整文件名记账。升级前备份并核对已部署版本及迁移记录，停止旧 Worker 后先执行迁移，再发布配套 API、网页及 Worker。保留并行版本已有的回执归档迁移。不要手工重置迁移日期。
 
-- `0224_analytics_daily_search_expiry_idx.sql` 是流量模块的并发部分索引。从迁移后的第一个完整北京日起，合并单日低频词，365 天后保留每日搜索总量并清理具体词。原始上报仍按原 30 天处理。迁移当日及以前已汇总的词不纳入新清理。详见[流量说明](traffic.md)。
+- `0224_analytics_daily_search_expiry_idx.sql` 是流量模块的并发部分索引。从迁移后的第一个完整北京日起，每天的搜索另记一行总量，365 天后保留每日搜索总量并清理具体词。原始上报仍按原 30 天处理。迁移当日及以前已汇总的词不纳入新清理。详见[流量说明](traffic.md)。**2026-12-21 修订**（站长：搜一次也是词，不并入「其他」）：迁移时带的「合并单日低频词」已撤回，词按词名列出。发布这一版后，把还留着并入行（`dim='search' AND key=''`）而原始上报还在的日子重数一遍，词会回来。
 - `0224_feedback_closed_at.sql` 为反馈增加可空结案时间，历史记录不回填。只对迁移后新提交且已结案的反馈计时。每日维护会永久清理满 30 天的联系邮箱、本地截图及远端图片引用，满 180 天的正文、来源地址和转发错误，保留状态、分类、内部备注与处理记录。未结案、重开及迁移前的反馈不纳入新清理。已有成功上传、上传失败等转发流程不变。文件删除失败会保留可重试的引用，任务报告相应反馈编号。请核对维护结果 `expiredFeedbackContacts`、`expiredFeedbackBodies`、`analyticsSearchRows`。
 - **上线前另行确认**隐私说明、使用规则和正式生效日期。明确飞书群、机器人、图片及备份的责任人。结案时核查转发记录，按同一期限清理副本；正文内可能包含联系方式，避免写入处理备注。无法单独删除字段的外部副本按其中最早到期的字段处理，并保留不含原文的办理记录。站内清除不会自动清理第三方副本。备份按获批轮换策略执行，恢复后先复核到期项再开放访问。历史记录只统计，任何存量清理另行确认。
 - 核对移动端 `/tools` 对游客开放、`/more` 和 `/agent` 仍受限。失效会话重进时需登录。确认 CDN 尊重 `Vary: Cookie` 及带管理员会话的 `private, no-store`，发布时一并刷新已有 HTML 和导航缓存。按[费用说明](budget-operations.md)先做已授权的只读预算回放，勿改实际限额。对新提示词用站长标注样本验证，不重评历史稿。
-- 回滚时先暂停新维护任务，整套回退应用，保留新增列、索引及迁移记账。旧版会再次产生低频明文汇总，回滚期间需核对统计写入和隐私口径。回滚代码无法找回已经清除的资料，不从备份自动回填这些资料。
+- 回滚时先暂停新维护任务，整套回退应用，保留新增列、索引及迁移记账。回滚代码无法找回已经清除的资料，不从备份自动回填这些资料。
 
-对有权限的迁移后只读副本可执行下列检查。仅返回汇总数，不输出邮件、截图地址或具体词。
+对有权限的迁移后只读副本可执行下列检查。仅返回汇总数，不输出邮件或截图地址。
 
 ```sql
 BEGIN READ ONLY;
@@ -171,10 +171,6 @@ SELECT count(*) FILTER (WHERE closed_at IS NOT NULL AND status NOT IN ('resolved
        count(*) FILTER (WHERE closed_at <= now() - interval '180 days'
                         AND content NOT IN ('（已到期清除）','（已按要求删除）')) AS text_due
 FROM feedback;
-SELECT count(*) AS unexpected_small_groups FROM analytics_daily
-WHERE dim='search' AND key<>'' AND uv<3
-  AND day > (SELECT (applied_at AT TIME ZONE 'Asia/Shanghai')::date FROM schema_migrations
-             WHERE name='0224_analytics_daily_search_expiry_idx.sql');
 COMMIT;
 ```
 
