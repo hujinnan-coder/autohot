@@ -28,7 +28,8 @@ import { checkSourceDrift } from "@aihot/backend/operations/source-drift";
 
 const collecting = process.env.COLLECT_ENABLED === "true";
 
-const ENGINE_SCHEDULES: Scheduled[] = [
+// Exported for the test that runs a registered timer as the worker would (tests/news-value.test.ts).
+export const ENGINE_SCHEDULES: Scheduled[] = [
   { name: "content.sweep", cron: "*/5 * * * *", run: sweepUnprocessed },
   // Full-text translations of newly selected items (model calls; off with MODEL_CALLS_ENABLED=false).
   { name: "content.translate", cron: "*/5 * * * *", run: () => translatePending() },
@@ -42,7 +43,8 @@ const ENGINE_SCHEDULES: Scheduled[] = [
   // Cards grouping never compared (a fact that gained a selected report after it was joined, a line that
   // grew before reports faced its cards) are read against each other and give way report by report, never
   // by a merge (events/cardSweep.ts). Unchanged pairs are free, so hourly costs only where a line moved.
-  { name: "cards.sweep", cron: "27 * * * *", run: () => sweepCards() },
+  // It applies: sweepCards without `apply` only reports (scripts/sweep-cards.ts reads a list first).
+  { name: "cards.sweep", cron: "27 * * * *", run: () => sweepCards({ apply: true }) },
   // Every issue that is due and not written yet, each from its edition time (site/site.ts EDITION_TIMES)
   // at the next half hour; a missed or failed one at the next run.
   { name: "reports.compose", cron: "0,30 * * * *", missed: "once", run: () => composeDueReports() },

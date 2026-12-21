@@ -37,6 +37,7 @@ import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { looksLikeStance, readerOf } from "@aihot/backend/events/cards";
 import { sweepCards } from "@aihot/backend/events/cardSweep";
+import { ENGINE_SCHEDULES } from "../apps/worker/src/schedules.ts";
 import { groupArticle } from "@aihot/backend/events/group";
 import { candidateViews } from "@aihot/backend/events/recall";
 import { BatchSchema, cardSlot, normalizeSlot, reportText } from "@aihot/backend/events/relate";
@@ -1416,7 +1417,8 @@ test("the sweep reads the cards of one line again: a card telling what another t
   slots = { deepseek: "NEXT_STAGE", mimo: "NEXT_STAGE" };
   const staged = await sweepCards({ line: "product:stage" });
   assert.deepEqual([staged.expired, staged.results[0]!.away, staged.results[0]!.retired, await selected(teaser.id)], [1, "older", [teaser.id], true]);
-  await sweepCards({ line: "product:stage", apply: true });
+  // 每小时的定时任务照登记的那样跑一遍：它登记的是执行，不是干跑（上线第一小时它只算不撤，12-21）。
+  await ENGINE_SCHEDULES.find((s) => s.name === "cards.sweep")!.run();
   assert.deepEqual([await selected(teaser.id), await cards([teaser.id, launch.id])], [false, 1]);
   assert.match(String((await state(teaser.id)).selection_value_reason), /下一阶段/);
 });
