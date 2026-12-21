@@ -369,7 +369,7 @@ test("local-only backups are a digest finding only after a backup exists", async
     assert.deepEqual(rest, []);
     assert.equal(finding?.key, "backup.local-only");
     assert.equal(finding.level, "later");
-    assert.match(finding.detail ?? "", /最近一次.*本机只保留最近 3 份/);
+    assert.match(finding.detail ?? "", /最近一次.*本机只保留最近 2 份/);
   } finally {
     Object.assign(process.env, env);
     await sql`DELETE FROM settings WHERE key = 'backup.last'`;
