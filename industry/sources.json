@@ -3421,7 +3421,7 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
-      "enabled": false
+      "enabled": true
     },
     {
       "id": "mp-xinhua-auto",
@@ -48606,6 +48606,72 @@
         },
         "publishedAfter": "2026-12-20T16:00:00Z"
       }
+    },
+    {
+      "id": "web-sasac-central-auto",
+      "name": "国务院国资委·央企联播（汽车）",
+      "kind": "web_list",
+      "tier": "T1",
+      "interval_minutes": 720,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "官方"
+      ],
+      "config": {
+        "url": "http://www.sasac.gov.cn/n2588025/n2588124/index.html",
+        "itemSelector": ".zsy_conlist li",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "publishedAtSelector": "span",
+        "allowUrlPrefixes": [
+          "http://www.sasac.gov.cn/n2588025/n2588124/"
+        ],
+        "titleIncludes": [
+          "一汽",
+          "东风",
+          "长安",
+          "中汽",
+          "汽车",
+          "车企",
+          "整车",
+          "新能源车",
+          "商用车",
+          "国机汽车",
+          "北方车辆"
+        ],
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "着陆场",
+            "长安街",
+            "导弹"
+          ]
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "publishedAfter": "2026-12-20T16:00:00Z"
+      }
+    },
+    {
+      "id": "mp-cncap",
+      "name": "中汽测评（C-NCAP）",
+      "kind": "mp_account",
+      "config": {
+        "ghid": "gh_a7b4f15abe19",
+        "nickname": "中汽测评"
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 1440,
+      "tags": [
+        "行业组织",
+        "检测认证",
+        "公众号"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
