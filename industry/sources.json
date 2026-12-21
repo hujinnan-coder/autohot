@@ -3826,7 +3826,9 @@
         "微信公众号"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "站长 2026-12-21 定「部委、机构、官方媒体取网站，不走公众号」：中国网（国新办主管）官网「汽车圈」列表可解析且不比公众号少（实测 61 条/53 天 ≈1.1 条/天，精确到分钟；公众号 23 条/30 天），由 web-zgchina-auto 替代，本号停用。"
     },
     {
       "id": "mp-92adc4e72b56",
@@ -48675,6 +48677,40 @@
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "站长 2026-12-21 定「部委、机构、官方媒体取网站，不走公众号，省点钱」：中汽测评是测评机构，按规矩只从官网取；C-NCAP 官网的列表只在页面数据（RSC）里、现有采集方式读不到，等官网可读或给引擎加对应解析再接。当天接入当天停用（只轮询过一次，¥0.14）。"
+    },
+    {
+      "id": "web-zgchina-auto",
+      "name": "中国网·汽车圈",
+      "kind": "web_list",
+      "tier": "T2",
+      "interval_minutes": 60,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "tags": [
+        "媒体",
+        "央媒",
+        "中国车市"
+      ],
+      "config": {
+        "url": "https://auto.china.com.cn/view/qcq/index.shtml",
+        "itemSelector": "li",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "publishedAtSelector": "span",
+        "allowUrlPrefixes": [
+          "https://auto.china.com.cn/view/qcq/",
+          "https://auto.china.com.cn/news/"
+        ],
+        "detail": {
+          "maxFetches": 5,
+          "summarySelector": "meta[name=\"description\"]"
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "publishedAfter": "2026-12-20T16:00:00Z"
+      }
     }
   ]
 }
