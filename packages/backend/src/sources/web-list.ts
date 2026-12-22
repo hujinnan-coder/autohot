@@ -86,6 +86,9 @@ async function fetchListingText(source: SourceRow): Promise<{ text: string; viaJ
     return { text: page.markdown, viaJina: true, base: source.config.baseUrl ?? target };
   }
   const headers: Record<string, string> = { accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8", ...languageHeaders(source.config.acceptLanguage) };
+  // A site may content-negotiate badly: 12365auto answers its own JSON API (an escaped copy of the page) to any
+  // Accept that offers application/json, and the HTML parser then finds nothing. Such a source names its accept.
+  if (source.config.accept) headers.accept = source.config.accept;
   if (source.config.browserUa) headers["user-agent"] = BROWSER_UA;
   // A CDN may keep a listing's compressed copy for days while the plain one stays current (`uncompressedListing`).
   if (source.config.uncompressedListing === true) headers["accept-encoding"] = "identity";

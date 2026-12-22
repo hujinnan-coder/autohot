@@ -9,6 +9,8 @@ import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { stopBoss, QUEUES } from "@aihot/backend/jobs/queue";
 import { collectSource } from "@aihot/backend/sources/collect";
+import { fetchWebList } from "@aihot/backend/sources/web-list";
+import { assertSupportedConfig } from "@aihot/backend/sources/config-keys";
 import { upsertMaterial, identityKeyFor } from "@aihot/backend/content/materials";
 import { collectFindings } from "@aihot/backend/operations/alerts";
 
@@ -817,4 +819,33 @@ test("sixteen sections fail together, then backfill the newest across all sectio
     assert.deepEqual((await sql`SELECT status FROM fetch_runs WHERE source_id=${id} ORDER BY id`).map(r => r.status),
       ["failed", "ok", "ok", "ok"]);
   } finally { await server.close(); }
+});
+test("a web_list listing may name its accept header (12365auto answers its own JSON API to any Accept offering application/json)", async () => {
+  const accepts: Array<string | undefined> = [];
+  const server = http.createServer((req, res) => {
+    accepts.push(req.headers.accept ?? undefined);
+    res.setHeader("content-type", "text/html");
+    res.end(`<html><body><div class="tslb_b"><table><tr><th>问题简述</th><th>投诉时间</th></tr>`
+      + `<tr><td class="tsjs"><a href="/zlts/20261222/1855148.shtml">海狮06智驾系统故障新款迭代</a></td><td>2026-12-22</td></tr></table></div></body></html>`);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const id = `test-cz-accept-${T}`;
+    await sql`INSERT INTO sources(id, name, kind, config, tier, participation_mode, next_fetch_at)
+      VALUES (${id}, '车质网投诉', 'web_list', ${sql.json({
+        url: `${base}/zlts/`, itemSelector: ".tslb_b tr", linkSelector: "td.tsjs a", titleSelector: "td.tsjs a",
+        publishedAtSelector: "td:nth-child(7)", accept: "text/html", allowUrlPrefixes: [`${base}/zlts/`],
+      })}, 'T2', 'editorial', '2100-01-01')`;
+    const [source] = await sql<import("@aihot/backend/sources/types").SourceRow[]>`SELECT * FROM sources WHERE id = ${id}`;
+    const out = await fetchWebList(source);
+    assert.deepEqual([out.length, accepts[0]], [1, "text/html"]);
+    assert.deepEqual([out[0].title, out[0].url.split("/").pop()], ["海狮06智驾系统故障新款迭代", "1855148.shtml"]);
+    // 校验：accept 必须含 text/html（配置成纯 JSON 的 accept 正是这次事故的形状）
+    assert.throws(() => assertSupportedConfig("web_list", { url: "https://x/", accept: "application/json" }), /不支持的配置项：accept/);
+    assert.doesNotThrow(() => assertSupportedConfig("web_list", { url: "https://x/", accept: "text/html" }));
+    await sql`DELETE FROM sources WHERE id = ${id}`;
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });
