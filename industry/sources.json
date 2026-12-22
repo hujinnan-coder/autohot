@@ -1429,7 +1429,9 @@
         "外文"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "站点 12-21 傍晚起 TLS 证书异常（自签名证书，抓取 403/失败连续 5 次以上）；证书修复后重新启用（12-22 修复日报跟进项时停用）"
     },
     {
       "id": "rss-thelec",
@@ -2005,7 +2007,9 @@
         "外文"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "站点 12-21 起上 Cloudflare 人机验证且列表页经 Reader 回读是 404（改版中），连续抓取失败 13 次；改版完成探明新结构后重新启用（12-22 修复日报跟进项时停用）"
     },
     {
       "id": "rss-automobile-magazine",
@@ -15772,7 +15776,9 @@
         "新能源"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "生产抓取通道对站点连续超时 48 小时以上（11 次失败 0 成功；本地直连正常，疑为站点对生产出口限流），恢复后重新启用（12-22 修复日报跟进项时停用）"
     },
     {
       "id": "web-modiauto",
