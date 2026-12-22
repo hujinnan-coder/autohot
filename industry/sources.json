@@ -49294,7 +49294,8 @@
           "requiredSelector": ".tsnr",
           "summarySelector": ".tsnr p",
           "publishedAtSelector": ".jbqk li:nth-child(2)",
-          "upgradeDatePrecision": true
+          "upgradeDatePrecision": true,
+          "maxFetches": 20
         },
         "_aihot": {
           "initialBackfillLimit": 10
