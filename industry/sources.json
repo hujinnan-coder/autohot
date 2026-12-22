@@ -49298,7 +49298,8 @@
         },
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "accept": "text/html,application/xhtml+xml,*/*;q=0.8"
       },
       "tier": "T2",
       "participation_mode": "editorial",
