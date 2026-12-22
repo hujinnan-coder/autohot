@@ -49282,7 +49282,6 @@
         "url": "https://www.12365auto.com/zlts/",
         "parseMode": "html",
         "itemSelector": ".tslb_b tr",
-        "itemFilterSelector": "td.tsjs",
         "linkSelector": "td.tsjs a",
         "titleSelector": "td.tsjs a",
         "publishedAtSelector": "td:nth-child(7)",
