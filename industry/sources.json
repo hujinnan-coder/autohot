@@ -49005,6 +49005,268 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-overseas-timeslive-co-za",
+      "name": "TimesLIVE（南非）出海",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Atimeslive.co.za%20%28BYD%20OR%20Chery%20OR%20MG%20OR%20Geely%20OR%20GWM%20OR%20Leapmotor%20OR%20Omoda%20OR%20Jaecoo%20OR%20Chinese%29&hl=en-US&gl=ZA&ceid=ZA:en-US",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "ZA"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-overseas-moto-pl",
+      "name": "Moto.pl（波兰）出海",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Amoto.pl%20%28BYD%20OR%20Chery%20OR%20MG%20OR%20Geely%20OR%20GWM%20OR%20Leapmotor%20OR%20Omoda%20OR%20Jaecoo%20OR%20chi%C5%84skie%29&hl=pl&gl=PL&ceid=PL:pl",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "PL"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-overseas-driving-ca",
+      "name": "Driving.ca（加拿大）出海",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Adriving.ca%20%28BYD%20OR%20Chery%20OR%20MG%20OR%20Geely%20OR%20GWM%20OR%20Leapmotor%20OR%20Omoda%20OR%20Jaecoo%20OR%20Chinese%29&hl=en-CA&gl=CA&ceid=CA:en-CA",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "CA"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-overseas-koreaherald-com",
+      "name": "Korea Herald（韩国）出海",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Akoreaherald.com%20%28BYD%20OR%20Chery%20OR%20Geely%20OR%20GWM%20OR%20Leapmotor%20OR%20Chinese%20automakers%29&hl=en-US&gl=KR&ceid=KR:en-US",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "KR"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-overseas-lanacion-com-ar",
+      "name": "La Nación（阿根廷）出海",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Alanacion.com.ar%20%28BYD%20OR%20Chery%20OR%20MG%20OR%20Geely%20OR%20GWM%20OR%20Leapmotor%20OR%20Omoda%20OR%20Jaecoo%20OR%20chinos%20OR%20chinas%29&hl=es-419&gl=AR&ceid=AR:es-419",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "AR"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-overseas-thestar-com-my",
+      "name": "The Star（马来西亚）出海",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Athestar.com.my%20%28BYD%20OR%20Chery%20OR%20MG%20OR%20Geely%20OR%20GWM%20OR%20Leapmotor%20OR%20Omoda%20OR%20Jaecoo%20OR%20Proton%20OR%20Chinese%29&hl=en-US&gl=MY&ceid=MY:en-US",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 1
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "MY"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-anfac",
+      "name": "ANFAC 西班牙汽车制造商协会",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://anfac.com/feed/",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "acceptLanguage": "es-ES,es;q=0.9"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "行业组织",
+        "政策",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-fcai",
+      "name": "FCAI 澳大利亚汽车工业商会",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.fcai.com.au/feed/",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 360,
+      "tags": [
+        "行业组织",
+        "政策",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-pfa",
+      "name": "PFA 法国汽车平台",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://pfa-auto.fr/feed/",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "acceptLanguage": "fr-FR,fr;q=0.9"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 360,
+      "tags": [
+        "行业组织",
+        "政策",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-govuk-search-auto",
+      "name": "GOV.UK·政府汽车动态",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.gov.uk/search/news-and-communications.atom?keywords=automotive",
+        "publishedAfter": "2026-12-21T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "titleIncludes": [
+          "vehicle",
+          "electric",
+          "motoring",
+          "driverless",
+          "autonomous",
+          "charging",
+          "chargepoint",
+          "charge point",
+          "car ",
+          " cars",
+          "EV ",
+          " EV",
+          "zero emission",
+          "automotive",
+          "dft",
+          "dvsa",
+          "ozev",
+          "vca"
+        ]
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "官方",
+        "政策",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
