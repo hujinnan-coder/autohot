@@ -209,7 +209,10 @@ async function storyLatest(storyId: number): Promise<StoryRoot | null> {
 /** How many same-product split pairs one sweep looks at; receipts make a re-run of an unchanged pair free. */
 const KEY_PAIR_LIMIT = 10;
 const KEY_WINDOW_DAYS = 7;
+// 12-22 赛豆案：爆发的报道摊在被劈开的多条线上（三线精选 3/1/0），双线各 ≥3 的门槛凑不齐——改成
+// 合计 ≥3；碎线由报道数门槛挡住（至少一线 ≥10 篇报道才值得买判定）。
 const KEY_MIN_SELECTED = 3;
+const KEY_MIN_REPORTS = 10;
 
 export interface KeyConsolidation {
   productKey: string;
@@ -233,13 +236,21 @@ export async function consolidateProductKeys(): Promise<{ pairs: number; merged:
   const rows = await sql<{ product_key: string; a: number; b: number; a_at: Date; b_at: Date }[]>`
     SELECT product_key, a, b, a_at, b_at FROM (
       SELECT a.product_key, a.id AS a, b.id AS b, a.first_report_at AS a_at, b.first_report_at AS b_at
-      FROM stories a JOIN stories b ON a.product_key = b.product_key AND a.id < b.id
-      WHERE a.merged_into IS NULL AND b.merged_into IS NULL AND a.product_key IS NOT NULL
+      FROM stories a JOIN stories b ON a.id < b.id
+        AND (a.product_key = b.product_key
+          -- 同一款车的 key 会随报道写法漂移（12-22 赛豆：12-05 的线提了「赛豆AIVA ME7」，爆发期的新线提
+          -- 「AIVA ME7」），互为包含也算一对；模型判读兜住真不同车型的对（蔚来ET5 vs 蔚来ET5T）。两边都要
+          -- 够长才放宽：短 key（问界M7 的「M7」）包含在别的写法里太泛，只认精确相等。
+          OR (char_length(a.product_key) >= 4 AND char_length(b.product_key) >= 4
+            AND (position(b.product_key in a.product_key) > 0 OR position(a.product_key in b.product_key) > 0)))
+      WHERE a.merged_into IS NULL AND b.merged_into IS NULL AND a.product_key IS NOT NULL AND b.product_key IS NOT NULL
         AND a.origin <> 'manual' AND b.origin <> 'manual'
         AND a.latest_at > now() - make_interval(days => ${KEY_WINDOW_DAYS})
         AND b.latest_at > now() - make_interval(days => ${KEY_WINDOW_DAYS})
-        AND (SELECT count(*) FROM publications p WHERE p.story_id = a.id AND p.selected) >= ${KEY_MIN_SELECTED}
-        AND (SELECT count(*) FROM publications p WHERE p.story_id = b.id AND p.selected) >= ${KEY_MIN_SELECTED}
+        AND (SELECT count(*) FROM publications p WHERE p.story_id = a.id AND p.selected)
+          + (SELECT count(*) FROM publications p WHERE p.story_id = b.id AND p.selected) >= ${KEY_MIN_SELECTED}
+        AND ((SELECT count(*) FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = a.id) >= ${KEY_MIN_REPORTS}
+          OR (SELECT count(*) FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = b.id) >= ${KEY_MIN_REPORTS})
         AND NOT ${startedByRoundup(sql`a.id`)} AND NOT ${startedByRoundup(sql`b.id`)}) pair
     ORDER BY a_at, b_at LIMIT ${KEY_PAIR_LIMIT}`;
   const results: KeyConsolidation[] = [];

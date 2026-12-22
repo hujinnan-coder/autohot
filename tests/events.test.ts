@@ -734,7 +734,7 @@ test("two stories stay apart when their roots are different events, whatever the
 
 // A burst split: two live stories of one product whose roots differ (a teaser, guess-the-price posts)
 // while both lines gather selected reports. The sweep only reads the selected flag it selects on.
-async function splitPair(key: string, suffix: string) {
+async function splitPair(key: string, suffix: string, filler = 8) {
   const older = await storyWithRoot(randomText(), `key-old-${suffix}`, new Date(Date.now() - 86_400_000));
   const newer = await storyWithRoot(randomText(), `key-new-${suffix}`);
   for (const story of [older, newer]) {
@@ -749,6 +749,13 @@ async function splitPair(key: string, suffix: string) {
     }
     // The publish pipeline withholds selected on an ungrouped article; the sweep only reads the flag.
     await sql`UPDATE publications SET selected = true WHERE story_id = ${story.storyId}`;
+    for (const n of Array.from({ length: filler }, (_, i) => i)) {
+      // Filler reports only bulk the line up (the sweep asks ten reports of a line): unselected, but
+      // public and evidence, as most burst reports are. Published after the selected update above.
+      const fillerId = await report(`${suffix}-${story.factId}-bulk${n}`, randomText(), randomText());
+      await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${story.factId}, ${fillerId}, 'report')`;
+      await publishArticle(fillerId);
+    }
   }
   return { older, newer };
 }
@@ -800,6 +807,60 @@ test("the product-key sweep leaves stories of different products alone", async (
   assert.equal(run.results.filter((r) => [a.storyId, b.storyId].includes(r.from) || [a.storyId, b.storyId].includes(r.into)).length, 0);
 });
 
+test("the product-key sweep pairs two lines on their combined fresh selections, one line's being stale", async () => {
+  // 赛豆案（12-22）：爆发的报道摊在两条线上，被复核清卡的一条线新鲜精选为 0——合计口径才接得住。
+  relation = "SAME_STORY";
+  try {
+    const { older, newer } = await splitPair(randomText(), "combined");
+    await sql`UPDATE publications SET selected = false WHERE story_id = ${older.storyId}`;
+    const run = await consolidateProductKeys();
+    const done = run.results.find(r => r.from === newer.storyId && r.into === older.storyId);
+    assert.ok(done, `combined selections still carry the pair (pairs=${run.pairs}, results=${JSON.stringify(run.results)})`);
+    assert.equal(done!.merge, false, "the stub answers SAME_STORY: examined, not merged");
+  } finally {
+    relation = "SAME_OCCURRENCE";
+  }
+});
+
+test("the product-key sweep does not look at pairs whose combined selections are under the bar", async () => {
+  const { older, newer } = await splitPair(randomText(), "below");
+  await sql`UPDATE publications SET selected = false WHERE story_id IN (${older.storyId}, ${newer.storyId})`;
+  const run = await consolidateProductKeys();
+  assert.ok(!run.results.some(r => (r.from === newer.storyId && r.into === older.storyId)
+    || (r.from === older.storyId && r.into === newer.storyId)));
+});
+
+test("the product-key sweep pairs a drifted key when one name contains the other (12-22 赛豆：赛豆AIVA ME7 / AIVA ME7)", async () => {
+  const base = randomText();
+  const { older, newer } = await splitPair(`测试车型${base}`, "drift");
+  // 老线的 key 带了品牌词：互为包含算一对。判定桩答 SAME_STORY——被检视、不并，正是「阶段推进」的预期。
+  await sql`UPDATE stories SET product_key = ${`赛豆测试车型${base}`} WHERE id = ${older.storyId}`;
+  relation = "SAME_STORY";
+  try {
+    const run = await consolidateProductKeys();
+    const done = run.results.find(r => [older.storyId, newer.storyId].includes(r.from) && [older.storyId, newer.storyId].includes(r.into));
+    assert.ok(done, `the drifted pair is examined (pairs=${run.pairs}, results=${JSON.stringify(run.results)})`);
+    assert.equal(done!.merge, false, "the stub answers SAME_STORY: examined, not merged");
+  } finally {
+    relation = "SAME_OCCURRENCE";
+  }
+});
+
+test("the product-key sweep does not widen a key shorter than four characters into other products", async () => {
+  // 「问界M7」「江铃M7」「长城M7」的 key 只有车系号时不能靠包含关系泛配。
+  relation = "SAME_STORY";
+  try {
+    const { older } = await splitPair("M7", "short");
+    const other = await storyWithRoot(randomText(), "short-other");
+    await sql`UPDATE stories SET product_key = '东风M7' WHERE id = ${other.storyId}`;
+    const run = await consolidateProductKeys();
+    const touched = run.results.some(r => (r.from === other.storyId && r.into === older.storyId)
+      || (r.from === older.storyId && r.into === other.storyId));
+    assert.equal(touched, false, `the short key is not widened into the other product (results=${JSON.stringify(run.results)})`);
+  } finally {
+    relation = "SAME_OCCURRENCE";
+  }
+});
 test("a story whose reports all moved away keeps its address: it redirects to where the last one went", async () => {
   hold = gate();
   hold.open();
