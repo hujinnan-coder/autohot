@@ -49273,6 +49273,40 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "web-12365auto-tousu",
+      "name": "车质网投诉",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.12365auto.com/zlts/",
+        "parseMode": "html",
+        "itemSelector": ".tslb_b tr",
+        "itemFilterSelector": "td.tsjs",
+        "linkSelector": "td.tsjs a",
+        "titleSelector": "td.tsjs a",
+        "publishedAtSelector": "td:nth-child(7)",
+        "publishedAtRegex": "20\\d{2}-\\d{2}-\\d{2}",
+        "allowUrlPrefixes": [
+          "https://www.12365auto.com/zlts/"
+        ],
+        "detail": {
+          "requiredSelector": ".tsnr",
+          "summarySelector": ".tsnr p",
+          "publishedAtSelector": ".jbqk li:nth-child(2)",
+          "upgradeDatePrecision": true
+        },
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "投诉",
+        "质量"
+      ]
     }
   ]
 }
