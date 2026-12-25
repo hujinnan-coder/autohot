@@ -18,6 +18,8 @@ import { GroupButton, GroupSources } from "./ReadingGroup";
 import { QuotedLine } from "../item/QuotedPost";
 import { rememberPreview } from "../item/preview";
 
+export const FEED_COVER_SIZES = "(min-width: 700px) 168px, (min-width: 640px) 608px, calc(100vw - 32px)";
+
 export interface FeedItemProps {
   item: FeedItemSummary;
   group?: GroupInfo | null;
@@ -76,7 +78,7 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
           {item.channel === "news" && item.cover && (
             <Picture
               src={item.cover.url} srcSet={item.cover.srcSet} alt=""
-              sizes="(min-width: 700px) 168px, (min-width: 640px) 608px, calc(100vw - 32px)"
+              sizes={FEED_COVER_SIZES}
               loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} decoding="async"
               className="feed-cover"
             />

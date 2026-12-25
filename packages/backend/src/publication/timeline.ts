@@ -69,12 +69,12 @@ async function coveredFactsWithin(now: Date, since: Date, until: Date | null) {
     CROSS JOIN LATERAL (
       SELECT 1 FROM publications p JOIN sources s ON s.id = p.source_id
       WHERE p.fact_id = b.fact_id AND p.selected AND (s.tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[])
-      OFFSET 0
+      LIMIT 1
     ) tagged
     CROSS JOIN LATERAL (
       SELECT 1 FROM publications p JOIN sources s ON s.id = p.source_id
       WHERE p.fact_id = b.fact_id AND NOT (s.tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[]) AND ${storyReportCondition(now)}
-      OFFSET 0
+      LIMIT 1
     ) report`).map((row) => row.fact_id);
 }
 
@@ -274,7 +274,8 @@ export function countTimelineDays(grouped: readonly { anchor: number }[], days: 
  * from the fact's memberships, by key too. The lateral subqueries are fences: left to itself the planner
  * joins the same keys against every selected report, which it expects to be a handful where there are
  * thousands (it estimates the release-time index from all reports, most of which are not selected).
- * A report can come both ways; the caller keeps one of each.
+ * In the second arm the membership must be outside the lateral lookup: joining it inside once read
+ * all 3,617 selected reports for each of 66 facts. Skip reports already read in the band.
  */
 async function windowMembers(q: TimelineQuery, now: Date, coveredFactIds: readonly number[], since: Date, until: Date | null) {
   const byKey = sql`FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id`;
@@ -295,13 +296,13 @@ async function windowMembers(q: TimelineQuery, now: Date, coveredFactIds: readon
     )
     SELECT * FROM in_band
     UNION ALL
-    SELECT m.*, t.fact_id AS via FROM touched t CROSS JOIN LATERAL (
-      SELECT ${memberColumns()}
-      FROM fact_articles fa JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
-        LEFT JOIN facts f ON f.id = p.fact_id
-      WHERE fa.fact_id = t.fact_id AND ${evidenceCondition()} AND ${memberCondition(q, now, coveredFactIds)}
+    SELECT m.*, t.fact_id AS via FROM touched t JOIN fact_articles fa ON fa.fact_id = t.fact_id
+    CROSS JOIN LATERAL (
+      SELECT ${memberColumns()} ${byKey}
+      WHERE p.article_id = fa.article_id AND ${evidenceCondition()} AND ${memberCondition(q, now, coveredFactIds)}
       OFFSET 0
-    ) m`;
+    ) m
+    WHERE NOT EXISTS (SELECT 1 FROM band WHERE band.article_id = fa.article_id)`;
   const unique = new Map<string, GroupMember>();
   for (const { via, ...row } of rows) {
     // A report of another fact that an article of this fact carries as well: that fact's reports were not

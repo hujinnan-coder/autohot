@@ -12,6 +12,7 @@
 // - a deep return loses its anchor, or folded dates confuse the anchor search.
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
+import { load } from "cheerio";
 import { chromium, webkit, expect, type Browser } from "@playwright/test";
 import type { ReportDetail } from "@aihot/contracts/site";
 import { FIXTURE_AT as at, fakeApi, feedItem, itemDetail, startWebServer, visit, type WebServer } from "./web-server.ts";
@@ -46,6 +47,15 @@ const api=fakeApi((url,res,req)=>{
     res.setHeader('X-Accel-Expires','@'+(Math.floor(Date.now()/1000)+ttl));
     const category=url.searchParams.get('category');
     const shown={...item,title:category?'分类 '+category:'性能检查文章'};
+    if (url.searchParams.get("tag") === "covers") {
+      const cards = [0, 1, 2].map((i) => {
+        const id = `report-${i}`;
+        const url = `/api/img-proxy?u=${id}&mode=thumb&sig=fixture`;
+        const cover = i ? { url, srcSet: `${url} 360w, ${url.replace("thumb", "hero")} 720w` } : null;
+        return { key: id, anchorAt: at, item: { ...item, id, cover }, group: null };
+      });
+      return { filters: { channel: "all", category, tag: "covers" }, cards, nextCursor: null, hot: null, dayCounts: { "2026-10-04": cards.length } };
+    }
     if (url.searchParams.get("tag") === "gallery") {
       const media = ["车头", "视频", "车尾", "内饰", "轮毂"].map((alt, i) => ({
         alt, kind: i === 1 ? "video" : "image", url: `/reader-image/thumb-${i}.svg`, fullUrl: `/reader-image/full-${i}.svg`, poster: null,
@@ -321,6 +331,18 @@ test('reader enhancements wait for visible code and update only the picture that
     await expect(page.getByText('Original reader text',{exact:true})).toBeVisible();
     assert.equal(await page.locator('.code-block-copy').count(),0);
   }finally{await context.close();}
+});
+
+test("a text-only first card still lets the browser preload just the first responsive cover", async () => {
+  const $ = load(await (await fetch(origin + "/?tag=covers")).text());
+  const hint = $('head link[rel="preload"][as="image"]');
+  const source = $('article picture source[type="image/avif"]').first();
+  assert.equal(hint.length, 1);
+  assert.match(hint.attr("imagesrcset") ?? "", /report-1/);
+  assert.equal(hint.attr("type"), source.attr("type"));
+  assert.equal(hint.attr("imagesrcset"), source.attr("srcset"));
+  assert.equal(hint.attr("imagesizes"), source.attr("sizes"));
+  assert.equal($('article picture img[loading="lazy"]').length, 1);
 });
 
 test("a feed gallery opens the chosen image, skips videos and returns focus to its thumbnail", async () => {
