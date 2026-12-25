@@ -12,6 +12,6 @@
     "@aihot/backend": "*",
     "@aihot/contracts": "*",
     "ip2region": "4.0.1",
-    "isbot": "5.2.5"
+    "isbot": "5.2.6"
   }
 }
