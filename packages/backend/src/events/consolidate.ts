@@ -226,6 +226,16 @@ const KEY_MIN_REPORTS = 10;
  * see a set of pairs it never compared must not make five of them in a row.
  */
 const KEY_MERGE_LIMIT = 1;
+/**
+ * What one merge may cost. It republishes every report of both lines in one transaction, and each
+ * republish settles seats among the line's selected reports: the time it holds the ledger — and the
+ * article rows collection waits on — went with reports × selected at about 0.02 s apiece (12-26: 90 × 9
+ * took 15 s, and 0.05 s in a cold one-off container 12-22; 1,188 × 66 ran 24 minutes until it was
+ * cancelled, with source scheduling and the Weibo scans waiting on it all the while). A pair above this
+ * is judged and left for an operator, who merges it in a quiet hour: the ceiling is about a minute of
+ * held ledger at the measured rate, less than the drain a worker restart already asks for.
+ */
+const KEY_MERGE_WEIGHT = 3000;
 
 export interface KeyConsolidation {
   productKey: string;
@@ -235,6 +245,8 @@ export interface KeyConsolidation {
   merge: boolean;
   /** Both passes saw one occurrence and the merge waits for a later run: this one had merged its fill. */
   deferred: boolean;
+  /** Both passes saw one occurrence and the sweep never merges it: republishing both lines would hold the ledger for minutes. */
+  oversize: boolean;
   first: Relation;
   second: Relation | null;
   firstConfidence: number;
@@ -251,9 +263,13 @@ export interface KeyConsolidation {
  * Merges into the line opened first, the one readers already follow.
  */
 export async function consolidateProductKeys(): Promise<{ pairs: number; merged: number; skipped: number; results: KeyConsolidation[] }> {
-  const rows = await sql<{ product_key: string; a: number; b: number }[]>`
-    SELECT product_key, a, b FROM (
-      SELECT a.product_key, a.id AS a, b.id AS b
+  const rows = await sql<{ product_key: string; a: number; b: number; selected: number; reports: number }[]>`
+    SELECT product_key, a, b, a_selected + b_selected AS selected, a_reports + b_reports AS reports FROM (
+      SELECT a.product_key, a.id AS a, b.id AS b,
+        (SELECT count(*) FROM publications p WHERE p.story_id = a.id AND p.selected) AS a_selected,
+        (SELECT count(*) FROM publications p WHERE p.story_id = b.id AND p.selected) AS b_selected,
+        (SELECT count(*) FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = a.id) AS a_reports,
+        (SELECT count(*) FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = b.id) AS b_reports
       FROM stories a JOIN stories b ON a.id < b.id
         AND (a.product_key = b.product_key
           -- 同一款车的 key 会随报道写法漂移（12-22 赛豆：12-05 的线提了「赛豆AIVA ME7」，爆发期的新线提
@@ -292,22 +308,23 @@ export async function consolidateProductKeys(): Promise<{ pairs: number; merged:
     await completeReceipt(sql, first.receiptId);
     const same = (x: { relation: Relation; confidence: number }) => x.relation === "SAME_OCCURRENCE" && x.confidence >= STORY_REVIEW_MIN_CONFIDENCE;
     if (!same(first)) {
-      results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: false, deferred: false, first: first.relation, second: null, firstConfidence: first.confidence, secondConfidence: null });
+      results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: false, deferred: false, oversize: false, first: first.relation, second: null, firstConfidence: first.confidence, secondConfidence: null });
       continue;
     }
     // The review model reads the pair the other way round.
     const second = await judgeStories("groupReview", b, a);
     await completeReceipt(sql, second.receiptId);
     if (!same(second)) {
-      results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: false, deferred: false, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
+      results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: false, deferred: false, oversize: false, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
       continue;
     }
     // Still judged: both passes are then cached, and the run that merges it buys nothing.
-    const deferred = merged >= KEY_MERGE_LIMIT;
-    const done = !deferred && !!await mergeStoryInto(row.b, row.a,
+    const oversize = row.selected * row.reports > KEY_MERGE_WEIGHT;
+    const deferred = !oversize && merged >= KEY_MERGE_LIMIT;
+    const done = !oversize && !deferred && !!await mergeStoryInto(row.b, row.a,
       `同一车型同一发生事件（同车型整合，两次判定 SAME_OCCURRENCE）：${b.report.title}｜${a.report.title}`, "grouping");
     if (done) merged += 1;
-    results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: done, deferred, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
+    results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: done, deferred, oversize, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
   }
   return { pairs: rows.length, merged, skipped, results };
 }

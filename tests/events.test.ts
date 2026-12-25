@@ -736,7 +736,7 @@ test("two stories stay apart when their roots are different events, whatever the
 
 // A burst split: two live stories of one product whose roots differ (a teaser, guess-the-price posts)
 // while both lines gather selected reports. The sweep only reads the selected flag it selects on.
-async function splitPair(key: string, suffix: string, filler = 8) {
+async function splitPair(key: string, suffix: string, filler = 8, selected = 2) {
   // The line's reports are published, never grouped, so the embeddings stub never compares them: fixed
   // texts, not randomText(). A pair used to draw forty of the pool's 412 texts, and the test that drew
   // past the end hung the whole file instead of failing (12-22).
@@ -747,7 +747,7 @@ async function splitPair(key: string, suffix: string, filler = 8) {
     await sql`UPDATE stories SET product_key = ${key} WHERE id = ${story.storyId}`;
     // storyWithRoot publishes before its membership exists: republish so the publication carries the story.
     await publishArticle(story.articleId);
-    for (const n of [1, 2]) {
+    for (const n of Array.from({ length: selected }, (_, i) => i + 1)) {
       const article = await report(`${suffix}-${story.factId}-sel${n}`, text(`精选 ${story.factId}-${n}`), text(`精选摘要 ${story.factId}-${n}`));
       await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${story.factId}, ${article}, 'report')`;
       await sql`UPDATE analyses SET selected = true WHERE article_id = ${article}`;
@@ -889,6 +889,28 @@ test("the product-key sweep compares the line opened last first, whatever the ag
     assert.ok(examined.indexOf(late.newer.storyId) < examined.indexOf(early.newer.storyId), `the line opened last is compared first (results=${JSON.stringify(run.results)})`);
   } finally {
     relation = "SAME_OCCURRENCE";
+  }
+});
+
+test("the product-key sweep never merges a pair it would have to republish by the thousand, however alike", async () => {
+  // 12-26 01:42：一条 3 篇的小线并进一条 1185 篇、67 条精选的线，合并事务跑了 24 分钟没完，握着的行锁把
+  // 信源调度和微博扫描挡了 19 分钟。合并的耗时随「报道数 × 精选数」涨，超过阈值的配对只判不并。
+  relation = "SAME_OCCURRENCE";
+  pairRelation = "SAME_OCCURRENCE";
+  try {
+    const light = await splitPair(`key-weight-${T}-light`, "weight-light");
+    // 26 selected among 50 reports on each line, the root included: (50 + 50) × (27 + 27) = 5,400.
+    const heavy = await splitPair(`key-weight-${T}-heavy`, "weight-heavy", 23, 26);
+    const run = await consolidateProductKeys();
+    const big = run.results.find((r) => r.from === heavy.newer.storyId && r.into === heavy.older.storyId);
+    assert.ok(big, `the heavy pair is examined (pairs=${run.pairs}, results=${JSON.stringify(run.results)})`);
+    assert.deepEqual([big.first, big.second, big.oversize, big.merge, big.deferred], ["SAME_OCCURRENCE", "SAME_OCCURRENCE", true, false, false]);
+    const rows = await sql`SELECT merged_into FROM stories WHERE id IN (${heavy.newer.storyId}, ${heavy.older.storyId})`;
+    assert.deepEqual(rows.map((r) => r.merged_into), [null, null]);
+    assert.deepEqual([run.results.find((r) => r.from === light.newer.storyId)].map((r) => [r?.oversize, r?.merge]), [[false, true]], "a light pair is merged as before");
+  } finally {
+    relation = "SAME_OCCURRENCE";
+    pairRelation = null;
   }
 });
 
