@@ -208,6 +208,20 @@ test('the home timeline answers with its previous answer while its read is slow 
   } finally {
     await started.close();
   }
+  // A replacement process can serve its first request even before its own read finishes.
+  const replacement = await buildApp({ warmHome: true });
+  try {
+    await sql.begin(async tx => {
+      await tx`LOCK TABLE publications IN ACCESS EXCLUSIVE MODE`;
+      await replacement.ready();
+      const response = await replacement.inject('/api/site/timeline?cover=inline');
+      assert.equal(response.statusCode, 200);
+      assert.equal(response.headers['cache-control'], 'no-store');
+      assert.ok(response.body.includes(listed));
+    });
+  } finally {
+    await replacement.close();
+  }
   const fresh = await home();
   assert.equal(fresh.status, 200);
   assert.equal(fresh.cache, 'public, max-age=60, s-maxage=60');

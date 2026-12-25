@@ -2,7 +2,7 @@
 // the time in the source line, the bookmark at hand, the reason in one line and duplicate reports
 // behind one button that opens a sheet. One markup, two presentations. The card is a link as a whole, so
 // addresses in its text read short as plain words.
-import { memo } from "react";
+import { memo, useEffect, useRef, useState, type ReactElement } from "react";
 import { shortAddresses } from "@aihot/contracts/addresses";
 import { Link } from "react-router";
 import { IntentLink } from "../../components/ui/IntentLink";
@@ -33,9 +33,34 @@ export interface FeedItemProps {
   /** The list day `at` belongs to; a time from another day shows its date (cardTimeLabel). */
   atDay?: string;
   priority?: boolean;
+  deferCover?: boolean;
 }
 
-export const FeedItem = memo(function FeedItem({ item, group, filters, read = false, onOpen, showTags = false, at, atDay, priority = false }: FeedItemProps) {
+// Native lazy loading still downloads several screens of covers on mobile.
+// Keep the same space and start fetching before the card scrolls into view.
+function NearbyCover({ children }: { children: ReactElement }) {
+  const slot = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!window.IntersectionObserver) return setNear(true);
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        observer.disconnect();
+        setNear(true);
+      }
+    }, { rootMargin: "400px 0px" });
+    observer.observe(slot.current!);
+    return () => observer.disconnect();
+  }, []);
+  return near ? children : <><span ref={slot} className="feed-cover [@media(scripting:none)]:hidden" aria-hidden="true" /><noscript>{children}</noscript></>;
+}
+
+export const FeedItem = memo(function FeedItem({ item, group, filters, read = false, onOpen, showTags = false, at, atDay, deferCover, priority = false }: FeedItemProps) {
+  const cover = item.channel === "news" && item.cover && (
+    <Picture src={item.cover.url} srcSet={item.cover.srcSet} alt="" sizes={FEED_COVER_SIZES}
+      loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined}
+      decoding="async" className="feed-cover" />
+  );
   const isX = item.channel === "x" && !!item.x;
   const media = isX ? item.x!.media : item.weibo?.media;
   const open = () => {
@@ -75,14 +100,7 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
         </p> : <IntentLink viewTransition to={`/items/${item.id}`} onClick={open} aria-label={`查看 ${item.x!.authorName} 的帖子`} className="absolute inset-0" />
       ) : (
         <div className="lg:flex lg:items-start lg:gap-4">
-          {item.channel === "news" && item.cover && (
-            <Picture
-              src={item.cover.url} srcSet={item.cover.srcSet} alt=""
-              sizes={FEED_COVER_SIZES}
-              loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} decoding="async"
-              className="feed-cover"
-            />
-          )}
+          {deferCover && cover ? <NearbyCover>{cover}</NearbyCover> : cover}
           <div className="min-w-0 flex-1">
             {/* A card is a section of the list under the page's own heading: level 2, never a skipped level. */}
             <h2 className={`feed-title ${readTone(read, "text-ink")}`}>

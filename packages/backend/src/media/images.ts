@@ -191,8 +191,14 @@ export async function cachedCover(src: string): Promise<string | null> {
   const check = verifyProxyRequest({ u, mode, exp, sig });
   if (!check.ok || check.mode !== "thumb") return null;
   const file = cacheFile(check.url, check.mode + AVIF_MODE_SUFFIX);
-  const bytes = await readFile(file).catch(() => null);
-  return bytes && bytes.length <= 24 * 1024 ? "data:image/avif;base64," + bytes.toString("base64") : null;
+  const avif = await readFile(file).catch(() => null);
+  // Match produceAvif when a compact JPEG was already the better rendition.
+  // Only accept known raster bytes here, never an arbitrary cached MIME type.
+  const bytes = avif ?? await readFile(cacheFile(check.url, check.mode)).catch(() => null);
+  if (!bytes || bytes.length > 24 * 1024) return null;
+  if (avif) return "data:image/avif;base64," + bytes.toString("base64");
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "data:image/jpeg;base64," + bytes.toString("base64");
+  return null;
 }
 
 async function saveImage(file: string, image: { body: Buffer; type: string }): Promise<void> {

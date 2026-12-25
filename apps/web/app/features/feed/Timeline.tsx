@@ -292,9 +292,10 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
   const toggleDay = (day: string) =>
     setState((s) => ({ ...s, collapsed: s.collapsed.includes(day) ? s.collapsed.filter((d) => d !== day) : [...s.collapsed, day] }));
 
-  // A text-only first card can leave the next cover above the fold. React skips automatic
+  // Two text-only cards can leave the third cover above the fold. React skips automatic
   // preloads inside <picture>, so hint the same responsive AVIF source before the app scripts.
-  const lead = initial.cards.slice(0, 2).find(({ item }) => item.channel === "news" && item.cover);
+  const firstScreen = initial.cards.slice(0, 3);
+  const lead = firstScreen.find(({ item }) => item.channel === "news" && item.cover);
   const cover = lead?.item.cover;
   const inline = useContext(CoverContext);
   if (import.meta.env.SSR && !inline && cover?.srcSet) {
@@ -346,7 +347,7 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
                     const shownAt = c.item.publishedAt ?? c.anchorAt;
                     return (
                       <TimelineSlot key={c.key} dataKey={c.key} at={shownAt} day={day} fresh={fresh} delay={delay}>
-                        <FeedItem item={c.item} priority={c === lead} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} onOpen={markRead} at={shownAt} atDay={day} />
+                        <FeedItem item={c.item} priority={c === lead} deferCover={!firstScreen.includes(c)} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} onOpen={markRead} at={shownAt} atDay={day} />
                       </TimelineSlot>
                     );
                   })}

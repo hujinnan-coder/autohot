@@ -682,7 +682,7 @@ test("an AVIF variant is signed as its rendition and serves that rendition until
   const rendition = await app.inject({ url: `/api/img-proxy?${new URLSearchParams({ u: url, mode: "thumb", exp, sig })}` });
   assert.equal(rendition.headers["content-type"], "image/jpeg");
   const cover = variant.replace("mode=thumb-avif", "mode=thumb");
-  assert.equal(await cachedCover(cover), null);
+  assert.equal(await cachedCover(cover), "data:image/jpeg;base64," + rendition.rawPayload.toString("base64"));
   const waiting = await app.inject({ url: variant });
   assert.equal(waiting.statusCode, 200);
   assert.equal(waiting.headers["content-type"], "image/jpeg");

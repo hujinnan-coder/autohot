@@ -48,10 +48,10 @@ const api=fakeApi((url,res,req)=>{
     const category=url.searchParams.get('category');
     const shown={...item,title:category?'分类 '+category:'性能检查文章'};
     if (url.searchParams.get("tag") === "covers") {
-      const cards = [0, 1, 2].map((i) => {
+      const cards = [0, 1, 2, 3].map((i) => {
         const id = `report-${i}`;
         const url = `/api/img-proxy?u=${id}&mode=thumb&sig=fixture`;
-        const cover = i ? { url, srcSet: `${url} 360w, ${url.replace("thumb", "hero")} 720w` } : null;
+        const cover = i >= 2 ? { url, srcSet: `${url} 360w, ${url.replace("thumb", "hero")} 720w` } : null;
         return { key: id, anchorAt: at, item: { ...item, id, cover }, group: null };
       });
       return { filters: { channel: "all", category, tag: "covers" }, cards, nextCursor: null, hot: null, dayCounts: { "2026-10-04": cards.length } };
@@ -333,16 +333,16 @@ test('reader enhancements wait for visible code and update only the picture that
   }finally{await context.close();}
 });
 
-test("a text-only first card still lets the browser preload just the first responsive cover", async () => {
+test("two text-only cards still let the browser preload just the first responsive cover", async () => {
   const $ = load(await (await fetch(origin + "/?tag=covers")).text());
   const hint = $('head link[rel="preload"][as="image"]');
   const source = $('article picture source[type="image/avif"]').first();
   assert.equal(hint.length, 1);
-  assert.match(hint.attr("imagesrcset") ?? "", /report-1/);
+  assert.match(hint.attr("imagesrcset") ?? "", /report-2/);
   assert.equal(hint.attr("type"), source.attr("type"));
   assert.equal(hint.attr("imagesrcset"), source.attr("srcset"));
   assert.equal(hint.attr("imagesizes"), source.attr("sizes"));
-  assert.equal($('article picture img[loading="lazy"]').length, 1);
+  assert.equal($('article img[fetchpriority="high"]').length, 1);
 });
 
 test("a prepared cover travels once in the document and retains the larger and non-AVIF candidates", async () => {

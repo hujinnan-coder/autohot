@@ -1,5 +1,9 @@
 // First-party site API (/api/site/*). Not public, not versioned, never called /api/v2.
 // Reads through the same public read layer as v1; no cookies are read or set.
+import { randomUUID } from "node:crypto";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { config } from "@aihot/backend/config";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isCategoryKey, isChannelKey, type CategoryKey, type ChannelKey } from "@aihot/contracts/taxonomy";
 import { isValidDate } from "@aihot/contracts/time";
@@ -129,11 +133,31 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
     { maxKeys: 40, waitMs: 350, giveUpMs: 10_000, maxAgeMs: 5 * 60_000, onFailure: (error) => app.log.warn({ err: error }, "home timeline read failed") },
   );
 
-  // Begin warming without holding up health checks. A concurrent first visit joins
-  // the same read through standby. Failed reads are logged there and can be retried.
-  if (warmHome) app.addHook("onReady", async () => {
-    void homeTimeline(20).catch(() => {});
-  });
+  // Hand the last public page to a restarting API. It is only a standby during
+  // the first read, subject to the same age and access checks as a slow read.
+  let previous: Awaited<ReturnType<typeof readHome>> | undefined;
+  if (warmHome) {
+    const file = path.join(config.dataDir, "home-standby-v1.json");
+    app.addHook("onReady", async () => {
+      try {
+        const page = JSON.parse(await readFile(file, "utf8"));
+        if (Array.isArray(page?.payload?.cards) && Number.isFinite(page.at)) previous = page;
+      } catch {
+        // A first start or an unavailable volume simply needs a live read.
+      }
+      void homeTimeline(20).catch(() => {}).finally(() => { previous = undefined; });
+    });
+    app.addHook("onClose", async () => {
+      if (!documentPage) return;
+      const temp = file + "." + randomUUID();
+      try {
+        await writeFile(temp, JSON.stringify(documentPage), { mode: 0o600 });
+        await rename(temp, file);
+      } catch (err) {
+        app.log.warn({ err }, "could not save home standby");
+      }
+    });
+  }
 
   // Browsers post a page's Content-Security-Policy violations here (apps/web/app/lib/csp.ts). Each is one
   // log line, short and without the page's query, and the same fields kept in a file on the data volume for a
@@ -193,29 +217,32 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
     const limit = Number.isInteger(size) && size > 0 ? Math.min(size, 40) : 20;
     const unfiltered = filters.channel === "all" && !filters.category && !filters.tag && !q.cursor;
     if (unfiltered) {
+      const saved = previous;
+      const age = saved ? Date.now() - saved.at : Infinity;
+      const restored = limit === 20 && saved && age >= 0 && age <= 5 * 60_000
+        && saved.version === await timelineAccessVersion();
       const page = documentPage;
       const reuse = q.cover === "inline" && limit === 20 && page && Date.now() - page.at < 15_000
         && page.version === await timelineAccessVersion();
-      const served = reuse ? { value: page, stale: false } : await homeTimeline(limit);
+      const served = restored ? { value: saved, stale: true } : reuse ? { value: page, stale: false } : await homeTimeline(limit);
       // The kept answer may be up to five minutes old: no cache holds it, and it says so.
       if (served.stale) {
-        if (served.value.version !== await timelineAccessVersion()) {
+        if (!restored && served.value.version !== await timelineAccessVersion()) {
           reply.header("Cache-Control", "no-store");
           return sendProblem(req, reply, { status: 503, code: "temporarily_unavailable", detail: "temporarily unavailable", retryAfter: 10 });
         }
         req.log = req.log.child({ reason: "home_timeline_stale" });
         reply.header("Warning", '110 - "Response is stale"');
-        return sendJsonWithEtag(req, reply, served.value.payload, { etagPrefix: "tl", cacheControl: "no-store" });
       }
       const payload = served.value.payload;
-      const lead = q.cover === "inline" && payload.cards.slice(0, 2).find(({ item }) => item.channel === "news" && item.cover);
+      const lead = q.cover === "inline" && payload.cards.slice(0, 3).find(({ item }) => item.channel === "news" && item.cover);
       const inline = lead && lead.item.cover && await cachedCover(lead.item.cover.url);
       // Any cache in front and the home page built from this answer share one absolute deadline.
       const now = Math.floor(Date.now() / 1000);
       const deadline = (reuse ? Math.floor(served.value.at / 1000) : now) + 60;
       const ttl = Math.max(0, deadline - now);
-      reply.header("X-Accel-Expires", `@${deadline}`);
-      return sendJsonWithEtag(req, reply, inline ? { ...payload, inline } : payload, { etagPrefix: "tl", cacheControl: `public, max-age=${ttl}, s-maxage=${ttl}` });
+      if (!served.stale) reply.header("X-Accel-Expires", `@${deadline}`);
+      return sendJsonWithEtag(req, reply, inline ? { ...payload, inline } : payload, { etagPrefix: "tl", cacheControl: served.stale ? "no-store" : `public, max-age=${ttl}, s-maxage=${ttl}` });
     }
     const data = await loadTimeline({ ...filters, cursor: q.cursor || null, limit });
     // Any cache in front and the home page built from this answer share one absolute deadline.
