@@ -215,8 +215,8 @@ export function publicOriginalTitle(row: Pick<ItemRow, "channel" | "original_tit
   return POLICY.xPostIsFullText && row.channel === "x" ? null : row.original_title;
 }
 
-export function toItemSummary(row: ItemRow): ItemSummary {
-  const iconUrl = proxiedImage(row.source_icon_url, "avatar");
+export function toItemSummary(row: ItemRow, avatar: "avatar" | "avatar-48" = "avatar"): ItemSummary {
+  const iconUrl = proxiedImage(row.source_icon_url, avatar);
   return {
     id: row.id,
     title: row.title,
@@ -254,7 +254,8 @@ function feedCover(row: ItemRow, weiboImage: MediaView | undefined): FeedItemSum
 
 /** Project the shared public article into the exact fields a site card renders. */
 export function toFeedItemSummary(row: ItemRow): FeedItemSummary {
-  const item = toItemSummary(row);
+  // Feed bylines show a 16px icon, including on 3× screens.
+  const item = toItemSummary(row, "avatar-48");
   const x = showsPost(row) ? xView(row, true) : null;
   const weiboMedia: MediaView[] = [];
   if (item.channel === "weibo" && !row.suppress_original) {

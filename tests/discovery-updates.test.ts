@@ -14,6 +14,7 @@ import { sql, closeDb } from '@aihot/backend/db';
 import { config } from '@aihot/backend/config';
 import { installModules, type SitemapEntry } from '@aihot/backend/modules';
 import { loadDiscoveryEntries } from '@aihot/backend/publication/sitemap';
+import { digestInputsHash, digestReports } from '@aihot/backend/publication/story-evidence';
 import { submitIndexNow } from '@aihot/backend/operations/indexnow';
 
 const originalFetch = globalThis.fetch;
@@ -90,6 +91,30 @@ test('stories of several reports are listed and notified; a story of one report 
     'dated by what the page shows: neither a hot signal on latest_at nor a digest that lost its evidence');
   assert.ok(!listed.some(e => e.loc === `/story/${single}`));
   assert.ok(listed.some(e => e.loc === `/story/${several}`));
+});
+
+test('the sitemap checks each story’s digest against its own saved reports when events share a report', async () => {
+  const at = new Date('2026-10-09');
+  const written = new Date('2026-10-07');
+  for (const id of ['shared-evidence', 'proof-a', 'proof-b']) await material(id);
+  const story = async (own: string) => {
+    const publicId = randomUUID();
+    const [s] = await sql<{ id: number }[]>`INSERT INTO stories (public_id,title,digest,digest_updated_at)
+      VALUES (${publicId},'事件','事件综述',${written}) RETURNING id`;
+    const [f] = await sql<{ id: number }[]>`INSERT INTO facts (public_id,story_id,title) VALUES (${randomUUID()},${s!.id},'事实') RETURNING id`;
+    for (const id of ['shared-evidence', own]) await sql`INSERT INTO fact_articles (fact_id,article_id) VALUES (${f!.id},${id})`;
+    const reports = await digestReports(sql, [s!.id], at);
+    await sql`INSERT INTO story_digests (story_id,version,digest,article_ids,inputs_hash)
+      VALUES (${s!.id},1,'事件综述',${reports.map(r => r.id)},${digestInputsHash(reports)})`;
+    return `/story/${publicId}`;
+  };
+  const a = await story('proof-a');
+  const b = await story('proof-b');
+  await sql`UPDATE publications SET summary = '更正的摘要' WHERE article_id = 'proof-a'`;
+  const entries = await loadDiscoveryEntries(at, { urls: 100 });
+  const [report] = await sql<{ discovered_at: Date }[]>`SELECT discovered_at FROM publications WHERE article_id = 'proof-a'`;
+  assert.deepEqual(entries.find(e => e.loc === a)?.lastmod, report!.discovered_at);
+  assert.deepEqual(entries.find(e => e.loc === b)?.lastmod, written);
 });
 
 test('dry runs leave changes pending, corrections and disappeared URLs are submitted again', async () => {

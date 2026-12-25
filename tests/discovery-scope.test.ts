@@ -21,7 +21,9 @@ test("llms and sitemap build from current topic scope rather than a cached direc
     await sql`INSERT INTO publications (article_id,source_id,title,summary,url,timeline_at,discovered_at,sort_at,selected,eligible,visible_after,tags,channel,category)
       VALUES (${id},${source},'ZEEKR 发布模型','Summary',${`https://example.org/${id}`},now(),now(),now(),true,true,now() - interval '1 minute',ARRAY['entity:zeekr'],'news','new-car')`;
   }
-  assert.equal((await topicPageCounts()).find((topic) => topic.slug === "zeekr")!.indexable, true);
+  const visible = await topicPageCounts();
+  assert.equal(visible.find((topic) => topic.slug === "zeekr")!.indexable, true);
+  assert.deepEqual(await topicPageCounts(new Date()), visible, "fresh counts must agree with the full topic directory");
   await sql`UPDATE publications SET visibility = 'withdrawn' WHERE source_id = ${source}`;
   assert.ok(!(await loadLlmsAvailability()).topics.some((topic) => topic.slug === "zeekr"));
   const sitemap = await app.inject("/sitemaps/topics.xml");

@@ -20,10 +20,12 @@ test("sitemap responses and rebuild failures preserve the original freshness dea
     VALUES (${id},${id},${id},${`https://example.org/${id}`},'Discovery',${new Date(now)},${new Date(now)},'ok',${body},${`<p>${body}</p>`})`;
   await sql`INSERT INTO publications (article_id,source_id,title,summary,url,timeline_at,discovered_at,sort_at,indexable,eligible,channel,body_mode)
     VALUES (${id},${id},'Discovery','Summary',${`https://example.org/${id}`},${new Date(now)},${new Date(now)},${new Date(now)},true,true,'news','full')`;
-  const first = await app.inject("/sitemap.xml");
+  // An index request and a section request can arrive together at the first rebuild.
+  const [first, section] = await Promise.all([app.inject("/sitemap.xml"), app.inject("/sitemaps/items.xml")]);
   assert.equal(first.statusCode, 200);
   assert.ok(first.body.includes("/sitemaps/items.xml</loc>"));
-  assert.ok((await app.inject("/sitemaps/items.xml")).body.includes(`/items/${id}</loc>`));
+  assert.equal(section.statusCode, 200);
+  assert.ok(section.body.includes(`/items/${id}</loc>`));
   await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${id}`;
   t.mock.timers.tick(240_000);
   const cached = await app.inject({ url: "/sitemap.xml", headers: { "if-none-match": String(first.headers.etag) } });

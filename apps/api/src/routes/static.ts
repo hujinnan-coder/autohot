@@ -2,6 +2,7 @@
 // manifest, the OpenAPI document), icons, the IndexNow key and the about page's contact codes.
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { EDITION_TIMES, SITE } from "@aihot/site";
@@ -106,10 +107,23 @@ export async function sendFile(req: FastifyRequest, reply: FastifyReply, file: s
   return sendEntry(req, reply, entry, { type: opts.type ?? TYPES[path.extname(file)] ?? "application/octet-stream", cacheControl: opts.cacheControl, publicApi: opts.publicApi });
 }
 
+// Rechecking thousands of digests and serializing the XML must never block reader requests.
+// loadSitemap coalesces all sections into one rebuild and keeps the original cache deadline.
+function buildInWorker(at: Date): Promise<Record<string, string>> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("../sitemap-worker.ts", import.meta.url), {
+      workerData: at, env: { ...process.env, DATABASE_POOL_MAX: "1" },
+    });
+    worker.once("message", resolve);
+    worker.once("error", reject);
+    worker.once("exit", (code) => reject(new Error(`Sitemap worker exited before returning files (${code})`)));
+  });
+}
+
 export function registerStatic(app: FastifyInstance) {
   const sendSitemap = async (req: FastifyRequest, reply: FastifyReply, file: string) => {
     try {
-      const { files, expiresAt } = await loadSitemap();
+      const { files, expiresAt } = await loadSitemap(buildInWorker);
       const xml = files[file];
       if (xml === undefined) return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
       const seconds = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
