@@ -1,7 +1,7 @@
 import { defineWebModule } from "@aihot/web/modules";
 import { IconHeart } from "@aihot/web/components/icons";
 
-import { linkMentions } from "@aihot/contracts/mentions";
+import { indexMentions, linkMentions } from "@aihot/contracts/mentions";
 import type { ReportDetail } from "@aihot/contracts/site";
 import { useFollowing } from "./web/store.ts";
 
@@ -10,8 +10,9 @@ function DailyLinks({ report }: { report: ReportDetail }) {
   const followed = useFollowing();
   if (!followed.length || !report.mentions?.length) return null;
   const paths = new Set(followed.map(slug => `/topics/${slug}`));
+  const index = indexMentions(report.mentions);
   const matches = report.sections.flatMap(section => section.items).filter(item =>
-    item.available && item.itemId && linkMentions([item.title, item.summary], report.mentions, Infinity)
+    item.available && item.itemId && linkMentions([item.title, item.summary], index, Infinity)
       .some(runs => runs.some(run => typeof run !== "string" && paths.has(run.href))));
   if (!matches.length) return null;
   return (

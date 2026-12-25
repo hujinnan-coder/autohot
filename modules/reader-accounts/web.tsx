@@ -3,7 +3,7 @@ import { Link, useRouteLoaderData } from "react-router";
 import { IconChevronRight, IconUser } from "@aihot/web/components/icons";
 import { defineWebModule, type AccountPlace } from "@aihot/web/modules";
 import type { loader as rootLoader } from "@aihot/web/root";
-import { noteReaderSession, SharedPreview } from "./web/components.tsx";
+import { noteReaderSession, SharedPreview } from "./web/shell.tsx";
 
 function AccountLink({ place }: { place: AccountPlace }) {
   const root = useRouteLoaderData<typeof rootLoader>("root");

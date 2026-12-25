@@ -3,7 +3,7 @@
 // wins over a name inside it, and a Latin name must stand as a whole word.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { linkMentions, mentionedTargets, withoutSharedNames, type MentionRun, type MentionTarget } from "@aihot/contracts/mentions";
+import { indexMentions, linkMentions, mentionedTargets, withoutSharedNames, type MentionRun, type MentionTarget } from "@aihot/contracts/mentions";
 
 const targets: MentionTarget[] = [
   { href: "/models/opus", names: ["Claude Opus 5.5"] },
@@ -74,6 +74,20 @@ test("an address in the text is one link, short as X shows it, and no name insid
 
 test("missing texts keep their place", () => {
   assert.deepEqual(show(linkMentions([null, "OpenAI", undefined], targets)), ["", "[OpenAI→/topics/openai]", ""]);
+});
+
+test("overlapping names keep the first match and each article gets its own first link", () => {
+  const index = indexMentions([
+    { href: "/a", names: ["北汽", "北汽新能源"] },
+    { href: "/b", names: ["新能源车", "新能源"] },
+  ]);
+  const title = "北汽新能源车发布，新能源再受关注";
+  assert.deepEqual(mentionedTargets([title], index), [
+    { href: "/a", names: ["北汽新能源"] },
+    { href: "/b", names: ["新能源"] },
+  ]);
+  assert.deepEqual(show(linkMentions([title, "北汽"], index)), ["[北汽新能源→/a]车发布，[新能源→/b]再受关注", "北汽"]);
+  assert.deepEqual(show(linkMentions(["北汽"], index)), ["[北汽→/a]"]);
 });
 
 test("a name two pages claim links to neither, but a shorter name inside it does not link there either", () => {

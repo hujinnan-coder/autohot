@@ -17,6 +17,7 @@ import { installModules } from "@aihot/backend/modules";
 import { ITEM_COPY } from "@aihot/site";
 import { encodeCursor, decodeCursor, queryBinding } from "@aihot/backend/lib/cursor";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
+import type { PoolResponse } from "@aihot/contracts/site";
 import { buildApp } from "../apps/api/src/app.ts";
 import { resolveAuthor, resolveNewPosts, resumeWeiboLinks } from "../modules/weibo-monitor/backend/resolve-links.ts";
 import { readerOf } from "@aihot/backend/events/cards";
@@ -458,6 +459,14 @@ test("the press owns the story: a retelling after the press folds, a scoop befor
   timeline = await loadTimeline({ channel: "all", category: null, tag: pressTag, now: new Date() });
   assert.deepEqual(timeline.cards.map((c) => c.item.id), [mediaDepth, weiboScoop]);
 
+  // One list can contain both a post with its own fact holder and a post relying on earlier press.
+  const [other] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${`press-other-${T}`}, ${story!.id}, 'Other') RETURNING id`;
+  const otherRetell = await report(WEIBO_PAGE, other!.id, { tag: pressTag });
+  const pressPool = async (): Promise<PoolResponse["items"]> => (await get(`/api/site/pool?tag=${pressTag}`)).json.items;
+  const pool = await pressPool();
+  assert.equal(pool.find((r) => r.id === weiboRetell)?.sameEvent?.id, weiboScoop);
+  assert.equal(pool.find((r) => r.id === otherRetell)?.sameEvent?.id, mediaDepth);
+
   // Same-fact press folds the account's posts at any time: the official confirmation takes the fact.
   const official = await report(OFFICIAL, followUp!.id, { score: 70, tag: pressTag });
   seats = await sql<{ article_id: string; seat: boolean }[]>`SELECT article_id, seat FROM publications WHERE fact_id = ${followUp!.id}`;
@@ -466,6 +475,14 @@ test("the press owns the story: a retelling after the press folds, a scoop befor
   assert.equal(seats.find((r) => r.article_id === weiboScoop)?.seat, false, "on the same fact the press wins whenever it reported");
   timeline = await loadTimeline({ channel: "all", category: null, tag: pressTag, now: new Date() });
   assert.deepEqual(timeline.cards.map((c) => c.item.id), [official, mediaDepth]);
+
+  // A scheduled same-fact holder cannot be linked yet. It still takes precedence over earlier press.
+  await sql`UPDATE publications SET visible_after = now() + interval '1 day' WHERE article_id = ${official}`;
+  const pending = await pressPool();
+  const retelling = pending.find((r) => r.id === weiboRetell);
+  assert.ok(retelling);
+  assert.equal(retelling.sameEvent ?? null, null);
+  assert.equal(pending.find((r) => r.id === otherRetell)?.sameEvent?.id, mediaDepth);
 
   // Even a non-selected public press report on the story folds a later Weibo retelling (e.g. promo rehash).
   const rehashTag = `press-rehash-${T}`;

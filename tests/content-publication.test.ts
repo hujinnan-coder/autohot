@@ -211,6 +211,9 @@ test("source tier and event ownership are separate; mentions of an entity do not
   const echo = { ...bigv, restates_others: true };
   assert.equal(holdSeatRepresentative([echo, nobody]), nobody, "a large account repeating a smaller one does not take its card");
   assert.equal(holdSeatRepresentative([nobody, echo]), nobody);
+  const earlierEcho = { ...nobody, restates_others: true };
+  assert.equal(holdSeatRepresentative([echo, earlierEcho]), earlierEcho, "when all reports restate, the earliest wins regardless of following");
+  assert.equal(holdSeatRepresentative([earlierEcho, echo]), earlierEcho);
   const smallv = { ...bigv, author_followers: 800_000 };
   assert.equal(holdSeatRepresentative([bigv, smallv]), bigv, "more followers wins within the leftover track");
   const tie = { ...bigv, timeline_at: scoop.timeline_at };

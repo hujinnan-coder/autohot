@@ -77,11 +77,55 @@ function Toggle({ open, onToggle, children }: { open: boolean; onToggle: () => v
   );
 }
 
-function Panel({ open, children }: { open: boolean; children: ReactNode }) {
+type ReportRowProps = { report: GroupReport; read: boolean };
+
+function DesktopRow({ report: r, read }: ReportRowProps) {
   return (
-    <Collapse open={open} className="relative z-10">
-      <div className="mt-2 rounded-control bg-well px-3 py-2">{children}</div>
-    </Collapse>
+    <li className="flex items-baseline gap-2 py-1.5 text-[13px]">
+      <span className="w-[108px] shrink-0 truncate text-ink-4">{r.source.name}</span>
+      <Link viewTransition to={`/items/${r.id}`} className={`min-w-0 flex-1 truncate hover:text-accent ${readTone(read, "text-ink-2")}`}>
+        {r.title}
+      </Link>
+      <a href={r.originalUrl} target="_blank" rel="noopener noreferrer" aria-label="打开原文" className="shrink-0 text-ink-4 hover:text-accent">
+        <IconArrowUpRight size={13} />
+      </a>
+    </li>
+  );
+}
+
+function PhoneRow({ report: r, read }: ReportRowProps) {
+  return (
+    <li className="flex items-start gap-2 py-3">
+      <Link viewTransition to={`/items/${r.id}`} className="min-w-0 flex-1 active:opacity-60">
+        <span className="block text-[12.5px] text-ink-4">
+          {r.source.name} · <span className="num">{monthDayTime(r.timelineAt)}</span>
+        </span>
+        <span className={`mt-0.5 line-clamp-2 text-[15px] leading-[1.5] ${readTone(read, "text-ink-2")}`}>{r.title}</span>
+      </Link>
+      <a href={r.originalUrl} target="_blank" rel="noopener noreferrer" aria-label="打开原文" className="-mr-2 grid size-11 shrink-0 place-items-center rounded-full text-ink-4 active:bg-bg-sunk">
+        <IconArrowUpRight size={16} />
+      </a>
+    </li>
+  );
+}
+
+// Mount inside the collapse or sheet. A closed group neither renders rows nor subscribes to read marks.
+function ReportList({ state, parentId, phone = false }: {
+  state: ReturnType<typeof useReports>;
+  parentId: string;
+  phone?: boolean;
+}) {
+  const read = useReadSet();
+  const Row = phone ? PhoneRow : DesktopRow;
+  const others = state.reports?.filter((r) => r.id !== parentId) ?? [];
+  const status = <LoadState loading={state.loading} error={state.error} empty={!others.length} onRetry={() => state.load()} />;
+  return (
+    <div className={phone ? "px-5" : "mt-2 rounded-control bg-well px-3 py-2"}>
+      <ul className="divide-y divide-line-soft">
+        {others.map((r) => <Row key={r.id} report={r} read={read.has(r.id)} />)}
+      </ul>
+      {phone ? <div className="py-2">{status}</div> : status}
+    </div>
   );
 }
 
@@ -113,8 +157,6 @@ export function GroupSources({ group, filters, parentId }: { group: GroupInfo; f
   useEffect(() => {
     remember(entry, key, open ? reports.reports : undefined);
   }, [entry, key, open, reports.reports]);
-  const others = (reports.reports ?? []).filter((r) => r.id !== parentId);
-  const read = useReadSet();
   return (
     <div>
       <Toggle
@@ -126,22 +168,9 @@ export function GroupSources({ group, filters, parentId }: { group: GroupInfo; f
       >
         {labelOf(group)}
       </Toggle>
-      <Panel open={open}>
-        <ul className="divide-y divide-line-soft">
-          {others.map((r) => (
-            <li key={r.id} className="flex items-baseline gap-2 py-1.5 text-[13px]">
-              <span className="w-[108px] shrink-0 truncate text-ink-4">{r.source.name}</span>
-              <Link viewTransition to={`/items/${r.id}`} className={`min-w-0 flex-1 truncate hover:text-accent ${readTone(read.has(r.id), "text-ink-2")}`}>
-                {r.title}
-              </Link>
-              <a href={r.originalUrl} target="_blank" rel="noopener noreferrer" aria-label="打开原文" className="shrink-0 text-ink-4 hover:text-accent">
-                <IconArrowUpRight size={13} />
-              </a>
-            </li>
-          ))}
-        </ul>
-        <LoadState loading={reports.loading} error={reports.error} empty={others.length === 0} onRetry={() => reports.load()} />
-      </Panel>
+      <Collapse open={open} className="relative z-10">
+        <ReportList state={reports} parentId={parentId} />
+      </Collapse>
     </div>
   );
 }
@@ -183,30 +212,9 @@ function GroupSheet({ open, onClose, group, filters, parentId }: {
   useEffect(() => {
     if (open && !reports.reports && !reports.loading && !reports.error) void reports.load();
   }, [open]);
-  const others = (reports.reports ?? []).filter((r) => r.id !== parentId);
-  const read = useReadSet();
   return (
     <Sheet open={open} onClose={onClose} title="这件事的其他报道">
-      <div className="px-5">
-        <ul className="divide-y divide-line-soft">
-          {others.map((r) => (
-            <li key={r.id} className="flex items-start gap-2 py-3">
-              <Link viewTransition to={`/items/${r.id}`} className="min-w-0 flex-1 active:opacity-60">
-                <span className="block text-[12.5px] text-ink-4">
-                  {r.source.name} · <span className="num">{monthDayTime(r.timelineAt)}</span>
-                </span>
-                <span className={`mt-0.5 line-clamp-2 text-[15px] leading-[1.5] ${readTone(read.has(r.id), "text-ink-2")}`}>{r.title}</span>
-              </Link>
-              <a href={r.originalUrl} target="_blank" rel="noopener noreferrer" aria-label="打开原文" className="-mr-2 grid size-11 shrink-0 place-items-center rounded-full text-ink-4 active:bg-bg-sunk">
-                <IconArrowUpRight size={16} />
-              </a>
-            </li>
-          ))}
-        </ul>
-        <div className="py-2">
-          <LoadState loading={reports.loading} error={reports.error} empty={others.length === 0} onRetry={() => reports.load()} />
-        </div>
-      </div>
+      <ReportList state={reports} parentId={parentId} phone />
     </Sheet>
   );
 }
