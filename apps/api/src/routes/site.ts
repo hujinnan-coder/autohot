@@ -99,21 +99,40 @@ function sendMarkdown(reply: FastifyReply, md: { filename: string; url: string; 
 }
 
 export function registerSite(app: FastifyInstance, warmHome = false) {
-  // Keep a fallback only for an unchanged publication and source access version.
+  // The default document can reuse a short part of its existing CDN lifetime. Always
+  // recheck access, and keep the original deadline so a hit never extends that lifetime.
+  let documentPage: Awaited<ReturnType<typeof readHome>> | undefined;
+  async function readHome(limit: number) {
+    const start = performance.now();
+    const version = await timelineAccessVersion();
+    const checked = performance.now();
+    let hotMs = 0, timelineMs = 0;
+    const [data, hot] = await Promise.all([
+      loadTimeline({ channel: "all", category: null, tag: null, cursor: null, limit }).then((timeline) => {
+        timelineMs = Math.round(performance.now() - checked);
+        return timeline;
+      }),
+      loadHotStrip().then((strip) => {
+        hotMs = Math.round(performance.now() - checked);
+        return strip;
+      }),
+    ]);
+    const ms = Math.round(performance.now() - start);
+    if (ms >= 350) app.log.warn({ limit, ms, accessMs: Math.round(checked - start), timelineMs, hotMs }, "slow home timeline read");
+    const page = { version, payload: { ...data, hot }, at: Date.now() };
+    if (limit === 20) documentPage = page;
+    return page;
+  }
   const homeTimeline = standby(
     (limit: number) => String(limit),
-    async (limit: number) => {
-      const version = await timelineAccessVersion();
-      const [data, hot] = await Promise.all([loadTimeline({ channel: "all", category: null, tag: null, cursor: null, limit }), loadHotStrip()]);
-      return { version, payload: { ...data, hot } };
-    },
+    readHome,
     { maxKeys: 40, waitMs: 350, giveUpMs: 10_000, maxAgeMs: 5 * 60_000, onFailure: (error) => app.log.warn({ err: error }, "home timeline read failed") },
   );
 
-  // Prime the normal window and its access-checked standby before accepting traffic.
-  // A failed read is logged by standby and must not prevent other routes from starting.
+  // Begin warming without holding up health checks. A concurrent first visit joins
+  // the same read through standby. Failed reads are logged there and can be retried.
   if (warmHome) app.addHook("onReady", async () => {
-    await homeTimeline(20).catch(() => {});
+    void homeTimeline(20).catch(() => {});
   });
 
   // Browsers post a page's Content-Security-Policy violations here (apps/web/app/lib/csp.ts). Each is one
@@ -174,7 +193,10 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
     const limit = Number.isInteger(size) && size > 0 ? Math.min(size, 40) : 20;
     const unfiltered = filters.channel === "all" && !filters.category && !filters.tag && !q.cursor;
     if (unfiltered) {
-      const served = await homeTimeline(limit);
+      const page = documentPage;
+      const reuse = q.cover === "inline" && limit === 20 && page && Date.now() - page.at < 15_000
+        && page.version === await timelineAccessVersion();
+      const served = reuse ? { value: page, stale: false } : await homeTimeline(limit);
       // The kept answer may be up to five minutes old: no cache holds it, and it says so.
       if (served.stale) {
         if (served.value.version !== await timelineAccessVersion()) {
@@ -189,8 +211,11 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
       const lead = q.cover === "inline" && payload.cards.slice(0, 2).find(({ item }) => item.channel === "news" && item.cover);
       const inline = lead && lead.item.cover && await cachedCover(lead.item.cover.url);
       // Any cache in front and the home page built from this answer share one absolute deadline.
-      reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
-      return sendJsonWithEtag(req, reply, inline ? { ...payload, inline } : payload, { etagPrefix: "tl", cacheControl: "public, max-age=60, s-maxage=60" });
+      const now = Math.floor(Date.now() / 1000);
+      const deadline = (reuse ? Math.floor(served.value.at / 1000) : now) + 60;
+      const ttl = Math.max(0, deadline - now);
+      reply.header("X-Accel-Expires", `@${deadline}`);
+      return sendJsonWithEtag(req, reply, inline ? { ...payload, inline } : payload, { etagPrefix: "tl", cacheControl: `public, max-age=${ttl}, s-maxage=${ttl}` });
     }
     const data = await loadTimeline({ ...filters, cursor: q.cursor || null, limit });
     // Any cache in front and the home page built from this answer share one absolute deadline.

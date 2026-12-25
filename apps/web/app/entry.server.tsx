@@ -17,6 +17,17 @@ const CSP_HEADER = contentSecurityHeader(process.env.CONTENT_SECURITY_POLICY);
 
 export default function handleRequest(request: Request, responseStatusCode: number, responseHeaders: Headers, routerContext: EntryContext, context: RouterContextProvider): Response | Promise<Response> {
   if (request.method.toUpperCase() === "HEAD") return new Response(null, { status: responseStatusCode, headers: responseHeaders });
+  // On the home page, preload the route modules but let their imports follow the
+  // document's first picture. The client still gets the complete asset manifest.
+  if (import.meta.env.PROD && new URL(request.url).pathname === "/") {
+    const { manifest, staticHandlerContext } = routerContext;
+    const routes = { ...manifest.routes };
+    for (const { route } of staticHandlerContext.matches) {
+      const asset = routes[route.id];
+      if (asset) routes[route.id] = { ...asset, imports: [] };
+    }
+    routerContext = { ...routerContext, manifest: { ...manifest, entry: { ...manifest.entry, imports: [] }, routes } };
+  }
   return new Promise((resolve, reject) => {
     let shellRendered = false;
     const userAgent = request.headers.get("user-agent");
