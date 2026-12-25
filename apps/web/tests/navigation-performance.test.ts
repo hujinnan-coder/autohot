@@ -345,6 +345,28 @@ test("a text-only first card still lets the browser preload just the first respo
   assert.equal($('article picture img[loading="lazy"]').length, 1);
 });
 
+test("a prepared cover travels once in the document and retains the larger and non-AVIF candidates", async () => {
+  const inline = "data:image/avif;base64,QUJDRA==";
+  const url = "/api/img-proxy?u=fixture&mode=thumb&sig=test";
+  const cover = { url, srcSet: `${url} 720w, ${url.replace("thumb", "full")} 1600w` };
+  const server = await startWebServer(fakeApi((u) => {
+    if (u.pathname === "/api/site/timeline") return {
+      filters: { channel: "all", category: null, tag: null }, hot: null, nextCursor: null, dayCounts: {},
+      cards: [{ key: item.id, anchorAt: at, item: { ...item, cover }, group: null }],
+      inline: u.searchParams.has("cover") ? inline : undefined,
+    };
+  }));
+  try {
+    const html = await (await fetch(server.origin + "/", { headers: { accept: "text/html" } })).text();
+    const $ = load(html);
+    assert.equal(html.split(inline).length, 2);
+    assert.ok($("article picture source").attr("srcset")?.startsWith(inline + " 720w, "));
+    assert.match($("article picture source").attr("srcset") ?? "", /full-avif/);
+    assert.equal($("article picture img").attr("srcset"), cover.srcSet);
+    assert.equal($('head link[as="image"]').length, 0);
+  } finally { await server.stop(); }
+});
+
 test("a feed gallery opens the chosen image, skips videos and returns focus to its thumbnail", async () => {
   const page = await chrome.newPage();
   const full: string[] = [];

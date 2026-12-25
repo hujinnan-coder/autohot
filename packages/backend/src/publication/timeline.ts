@@ -336,13 +336,13 @@ interface TimelineWindow {
 
 const DAY = 86_400_000;
 /** How far back a first page looks before it has reason to look further. */
-const FIRST_WINDOW_DAYS = 3;
+const FIRST_WINDOW_DAYS = 2;
 
 /**
  * The cards of one page. Only the days the page can lie in are read, not the whole selected set, so the read
  * costs what those days hold and not what the site has ever selected. The window is whole Beijing days
  * (the daily cap keeps a day's cards by every card of that day, and a day's count is every card it kept):
- * the last three for a first page, which has no end (a report dated ahead of today shows, as it always did);
+ * the last two for a first page, which has no end (a report dated ahead of today shows, as it always did);
  * for a later page the day of its cursor to that day's end, whether the cursor left it or not. A page that
  * is not full makes the window reach back twice as far, until the page is full or the window covers the
  * oldest report there is.
@@ -433,6 +433,8 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const factInfo = new Map(factRows.map((f) => [f.id, f]));
   const members: Member[] = representatives.map(({ press_first_at, ...m }) => ({ ...m, storyPress: storyPress(m, press_first_at) }));
 
+  const byFact = Map.groupBy(members, (m) => m.fact_id);
+  const reportsByFact = Map.groupBy(pool, (r) => r.fact_id);
   const planned: Array<{ key: string; anchorAt: string; id: string; group: GroupInfo | null }> = [];
   for (const g of page) {
     if (g.gk.startsWith("a")) {
@@ -444,11 +446,11 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
     // article_id in its party, authority and following tracks (holdSeatRepresentative), as the settling does: the rows
     // come with article_id besides id for that. Its fullest-report track orders by time alone and keeps the first of the
     // tied rows, so they are put by id first.
-    const candidates = members.filter((m) => m.fact_id === factId).sort((a, b) => a.id.localeCompare(b.id));
+    const candidates = (byFact.get(factId) ?? []).sort((a, b) => a.id.localeCompare(b.id));
     if (!candidates.length) continue;
     const rep = cardHolder(candidates);
     if (!rep) continue;
-    const reports = pool.filter((r) => r.fact_id === factId);
+    const reports = reportsByFact.get(factId) ?? [];
     const repSource = reports.find((r) => r.article_id === rep.id)?.source_id;
     const group: GroupInfo = {
       factId: factInfo.get(factId)?.public_id ?? String(factId),

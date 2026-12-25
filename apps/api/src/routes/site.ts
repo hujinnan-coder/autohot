@@ -5,6 +5,7 @@ import { isCategoryKey, isChannelKey, type CategoryKey, type ChannelKey } from "
 import { isValidDate } from "@aihot/contracts/time";
 import type { ReportIndexResponse, ReportLatestPage, ReportNavigationResponse, SearchSuggestions, SiteContact } from "@aihot/contracts/site";
 import { InvalidCursorError } from "@aihot/backend/lib/cursor";
+import { cachedCover } from "@aihot/backend/media/images";
 import { standby } from "@aihot/backend/lib/cache";
 import { keepCspReport } from "@aihot/backend/operations/csp";
 import { exportMarkdown, loadItemDetail } from "@aihot/backend/publication/detail";
@@ -97,7 +98,7 @@ function sendMarkdown(reply: FastifyReply, md: { filename: string; url: string; 
     .send(md.body);
 }
 
-export function registerSite(app: FastifyInstance) {
+export function registerSite(app: FastifyInstance, warmHome = false) {
   // Keep a fallback only for an unchanged publication and source access version.
   const homeTimeline = standby(
     (limit: number) => String(limit),
@@ -106,8 +107,14 @@ export function registerSite(app: FastifyInstance) {
       const [data, hot] = await Promise.all([loadTimeline({ channel: "all", category: null, tag: null, cursor: null, limit }), loadHotStrip()]);
       return { version, payload: { ...data, hot } };
     },
-    { maxKeys: 40, waitMs: 1_000, giveUpMs: 10_000, maxAgeMs: 5 * 60_000, onFailure: (error) => app.log.warn({ err: error }, "home timeline read failed") },
+    { maxKeys: 40, waitMs: 350, giveUpMs: 10_000, maxAgeMs: 5 * 60_000, onFailure: (error) => app.log.warn({ err: error }, "home timeline read failed") },
   );
+
+  // Prime the normal window and its access-checked standby before accepting traffic.
+  // A failed read is logged by standby and must not prevent other routes from starting.
+  if (warmHome) app.addHook("onReady", async () => {
+    await homeTimeline(20).catch(() => {});
+  });
 
   // Browsers post a page's Content-Security-Policy violations here (apps/web/app/lib/csp.ts). Each is one
   // log line, short and without the page's query, and the same fields kept in a file on the data volume for a
@@ -178,9 +185,12 @@ export function registerSite(app: FastifyInstance) {
         reply.header("Warning", '110 - "Response is stale"');
         return sendJsonWithEtag(req, reply, served.value.payload, { etagPrefix: "tl", cacheControl: "no-store" });
       }
+      const payload = served.value.payload;
+      const lead = q.cover === "inline" && payload.cards.slice(0, 2).find(({ item }) => item.channel === "news" && item.cover);
+      const inline = lead && lead.item.cover && await cachedCover(lead.item.cover.url);
       // Any cache in front and the home page built from this answer share one absolute deadline.
       reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
-      return sendJsonWithEtag(req, reply, served.value.payload, { etagPrefix: "tl", cacheControl: "public, max-age=60, s-maxage=60" });
+      return sendJsonWithEtag(req, reply, inline ? { ...payload, inline } : payload, { etagPrefix: "tl", cacheControl: "public, max-age=60, s-maxage=60" });
     }
     const data = await loadTimeline({ ...filters, cursor: q.cursor || null, limit });
     // Any cache in front and the home page built from this answer share one absolute deadline.

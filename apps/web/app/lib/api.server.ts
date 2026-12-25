@@ -1,9 +1,12 @@
 // Server-side HTTP client for route loaders, and the cache lifetimes routes give their pages. The web
 // process never touches the database; SSR reads the api over loopback with keep-alive, one or two
 // requests per page.
-import { data, redirect, type HeadersArgs } from "react-router";
+import { createContext, data, redirect, type HeadersArgs } from "react-router";
 import { READER_PRIVATE_HEADERS } from "@aihot/contracts/reader";
 import { logError } from "./errors.server.ts";
+
+// Document-only data stays out of navigation responses and serialized router state.
+export const documentCover = createContext<string | null>(null);
 
 /** Where the api listens (API_BASE_URL, set by the deployment); development uses the default. */
 export const API_BASE_URL = process.env.API_BASE_URL || "http://127.0.0.1:3001";

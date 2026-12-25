@@ -184,6 +184,21 @@ test('the home timeline answers with its previous answer while its read is slow 
   await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,category,title_zh,summary_zh,score,selected)
     VALUES(${listed},1,'rule','pass','new-car','Home timeline example','Home timeline example summary',90,true)`;
   await publishArticle(listed,{releasedAt:minuteAgo});
+  // A new API instance should already have a verified standby before the first HTTP request.
+  const started = await buildApp({ warmHome: true });
+  await started.ready();
+  try {
+    await sql.begin(async tx => {
+      await tx`LOCK TABLE publications IN ACCESS EXCLUSIVE MODE`;
+      const first = await started.inject('/api/site/timeline');
+      assert.equal(first.statusCode, 200);
+      assert.equal(first.headers['cache-control'], 'no-store');
+      assert.ok(first.body.includes(listed));
+    });
+    await started.inject('/api/site/timeline');
+  } finally {
+    await started.close();
+  }
   const fresh = await home();
   assert.equal(fresh.status, 200);
   assert.equal(fresh.cache, 'public, max-age=60, s-maxage=60');

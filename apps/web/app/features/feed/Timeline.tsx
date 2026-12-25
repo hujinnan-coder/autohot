@@ -2,7 +2,8 @@
 // Keeps its place across back navigation and loads further pages. There is no "new items" prompt:
 // readers refresh for the latest head — on phones also by tapping the tab again. The paged lists
 // (DayList) share its day header and slot.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CoverContext } from "../../components/ui/Picture";
 import { preload } from "react-dom";
 import { useLocation, useNavigation } from "react-router";
 import { Collapse } from "../../components/ui/Presence";
@@ -295,7 +296,8 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
   // preloads inside <picture>, so hint the same responsive AVIF source before the app scripts.
   const lead = initial.cards.slice(0, 2).find(({ item }) => item.channel === "news" && item.cover);
   const cover = lead?.item.cover;
-  if (import.meta.env.SSR && cover?.srcSet) {
+  const inline = useContext(CoverContext);
+  if (import.meta.env.SSR && !inline && cover?.srcSet) {
     preload(cover.url, {
       as: "image", type: "image/avif", fetchPriority: "high",
       imageSrcSet: avifCandidates(cover.srcSet), imageSizes: FEED_COVER_SIZES,
