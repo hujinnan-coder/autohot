@@ -59,6 +59,8 @@ let factId: number;
  */
 const drawn = new Set<number>();
 function randomText() {
+  // 412 texts is all the pool holds, for the whole file: a fixture that draws more must be given fixed texts.
+  if (drawn.size >= 0x19c0) throw new Error("randomText: the pool of 6,592 characters is used up; give the fixture a fixed text");
   const chars: number[] = [];
   while (chars.length < 16) {
     const c = 0x3400 + Math.floor(Math.random() * 0x19c0);
@@ -735,6 +737,10 @@ test("two stories stay apart when their roots are different events, whatever the
 // A burst split: two live stories of one product whose roots differ (a teaser, guess-the-price posts)
 // while both lines gather selected reports. The sweep only reads the selected flag it selects on.
 async function splitPair(key: string, suffix: string, filler = 8) {
+  // The line's reports are published, never grouped, so the embeddings stub never compares them: fixed
+  // texts, not randomText(). A pair used to draw forty of the pool's 412 texts, and the test that drew
+  // past the end hung the whole file instead of failing (12-22).
+  const text = (label: string) => `车型清扫夹具 ${T} ${suffix} ${label}`;
   const older = await storyWithRoot(randomText(), `key-old-${suffix}`, new Date(Date.now() - 86_400_000));
   const newer = await storyWithRoot(randomText(), `key-new-${suffix}`);
   for (const story of [older, newer]) {
@@ -742,7 +748,7 @@ async function splitPair(key: string, suffix: string, filler = 8) {
     // storyWithRoot publishes before its membership exists: republish so the publication carries the story.
     await publishArticle(story.articleId);
     for (const n of [1, 2]) {
-      const article = await report(`${suffix}-${story.factId}-sel${n}`, randomText(), randomText());
+      const article = await report(`${suffix}-${story.factId}-sel${n}`, text(`精选 ${story.factId}-${n}`), text(`精选摘要 ${story.factId}-${n}`));
       await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${story.factId}, ${article}, 'report')`;
       await sql`UPDATE analyses SET selected = true WHERE article_id = ${article}`;
       await publishArticle(article);
@@ -752,7 +758,7 @@ async function splitPair(key: string, suffix: string, filler = 8) {
     for (const n of Array.from({ length: filler }, (_, i) => i)) {
       // Filler reports only bulk the line up (the sweep asks ten reports of a line): unselected, but
       // public and evidence, as most burst reports are. Published after the selected update above.
-      const fillerId = await report(`${suffix}-${story.factId}-bulk${n}`, randomText(), randomText());
+      const fillerId = await report(`${suffix}-${story.factId}-bulk${n}`, text(`填充 ${story.factId}-${n}`), text(`填充摘要 ${story.factId}-${n}`));
       await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${story.factId}, ${fillerId}, 'report')`;
       await publishArticle(fillerId);
     }
@@ -760,8 +766,11 @@ async function splitPair(key: string, suffix: string, filler = 8) {
   return { older, newer };
 }
 
-test("the product-key sweep merges a burst-split pair on SAME_OCCURRENCE from both models, into the older line", async () => {
-  const { older, newer } = await splitPair(randomText(), "merge");
+test("the product-key sweep merges a burst-split pair on SAME_OCCURRENCE from both models, into the line opened first", async () => {
+  const { older, newer } = await splitPair(`key-merge-${T}`, "merge");
+  // The new line took in an older report, so by first_report_at it looks the elder one: the way round
+  // still follows the lines' order of opening.
+  await sql`UPDATE stories SET first_report_at = now() - interval '3 days' WHERE id = ${newer.storyId}`;
   relation = "SAME_OCCURRENCE";
   pairRelation = "SAME_OCCURRENCE";
   try {
@@ -772,6 +781,8 @@ test("the product-key sweep merges a burst-split pair on SAME_OCCURRENCE from bo
     assert.equal(done!.first, "SAME_OCCURRENCE");
     const [row] = await sql<{ merged_into: number | null }[]>`SELECT merged_into FROM stories WHERE id = ${newer.storyId}`;
     assert.equal(row!.merged_into, older.storyId);
+    const [kept] = await sql<{ merged_into: number | null }[]>`SELECT merged_into FROM stories WHERE id = ${older.storyId}`;
+    assert.equal(kept!.merged_into, null);
   } finally {
     relation = "SAME_OCCURRENCE";
     pairRelation = null;
@@ -859,6 +870,53 @@ test("the product-key sweep does not widen a key shorter than four characters in
     assert.equal(touched, false, `the short key is not widened into the other product (results=${JSON.stringify(run.results)})`);
   } finally {
     relation = "SAME_OCCURRENCE";
+  }
+});
+
+test("the product-key sweep compares the line opened last first, whatever the age of its reports", async () => {
+  // 12-22→25：每轮只看 10 对、按老线最早报道的时间排前，够条件的 97 对里 87 对一次没被看过——新劈开的线排不进来。
+  relation = "SAME_STORY";
+  try {
+    const early = await splitPair(`key-order-${T}-early`, "order-early");
+    const late = await splitPair(`key-order-${T}-late`, "order-late");
+    // The pair opened last carries the older reports: first_report_at moves back whenever an older
+    // report joins a line (group.ts), so by report age this pair would be compared last.
+    await sql`UPDATE stories SET first_report_at = now() - interval '3 days' WHERE id = ${late.older.storyId}`;
+    await sql`UPDATE stories SET first_report_at = now() - interval '2 days' WHERE id = ${late.newer.storyId}`;
+    const run = await consolidateProductKeys();
+    const examined = run.results.map((r) => r.from);
+    assert.ok(examined.includes(early.newer.storyId) && examined.includes(late.newer.storyId), `both pairs are examined (pairs=${run.pairs}, results=${JSON.stringify(run.results)})`);
+    assert.ok(examined.indexOf(late.newer.storyId) < examined.indexOf(early.newer.storyId), `the line opened last is compared first (results=${JSON.stringify(run.results)})`);
+  } finally {
+    relation = "SAME_OCCURRENCE";
+  }
+});
+
+test("the product-key sweep merges one pair a run, and the next run merges the next one without buying the passes again", async () => {
+  // 合并要在一笔事务里重发幸存线的全部报道、期间挡住全站精选发布：头一轮看到一堆从没判过的配对时不能连着并。
+  relation = "SAME_OCCURRENCE";
+  pairRelation = "SAME_OCCURRENCE";
+  try {
+    const one = await splitPair(`key-cap-${T}-one`, "cap-one");
+    const two = await splitPair(`key-cap-${T}-two`, "cap-two");
+    const first = await consolidateProductKeys();
+    const mine = first.results.filter((r) => [one.newer.storyId, two.newer.storyId].includes(r.from));
+    assert.equal(first.merged, 1);
+    assert.deepEqual(mine.map((r) => [r.from, r.merge, r.deferred]), [[two.newer.storyId, true, false], [one.newer.storyId, false, true]]);
+    let rows = await sql`SELECT id, merged_into FROM stories WHERE id IN (${one.newer.storyId}, ${two.newer.storyId}) ORDER BY id`;
+    assert.deepEqual([one.newer.storyId, two.newer.storyId].map((id) => rows.find((row) => Number(row.id) === id)!.merged_into !== null), [false, true]);
+
+    const bought = provider.hits();
+    const second = await consolidateProductKeys();
+    assert.equal(second.merged, 1);
+    const next = second.results.find((r) => r.from === one.newer.storyId);
+    assert.ok(next?.merge && !next.deferred, `the pair left for later is merged next (results=${JSON.stringify(second.results)})`);
+    assert.equal(provider.hits(), bought, "both passes were judged the run before");
+    rows = await sql`SELECT id, merged_into FROM stories WHERE id IN (${one.newer.storyId}, ${two.newer.storyId}) ORDER BY id`;
+    assert.ok(rows.every((row) => row.merged_into !== null));
+  } finally {
+    relation = "SAME_OCCURRENCE";
+    pairRelation = null;
   }
 });
 test("a story whose reports all moved away keeps its address: it redirects to where the last one went", async () => {

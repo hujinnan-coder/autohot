@@ -206,21 +206,39 @@ async function storyLatest(storyId: number): Promise<StoryRoot | null> {
   };
 }
 
-/** How many same-product split pairs one sweep looks at; receipts make a re-run of an unchanged pair free. */
-const KEY_PAIR_LIMIT = 10;
+/**
+ * How many same-product pairs one sweep looks at. Receipts make looking at an unchanged pair free again,
+ * so this bounds one run's reads and is not meant to select. It was 10 with the oldest line first
+ * 12-22→25: 87 of 97 qualifying pairs (beside a 521-report line, six lines one burst opened) were
+ * never once compared while the same ten were re-read every hour, and nothing merged in 84 runs.
+ * A set larger than this keeps the lines opened last and drops the oldest.
+ */
+const KEY_PAIR_LIMIT = 200;
 const KEY_WINDOW_DAYS = 7;
 // 12-22 赛豆案：爆发的报道摊在被劈开的多条线上（三线精选 3/1/0），双线各 ≥3 的门槛凑不齐——改成
 // 合计 ≥3；碎线由报道数门槛挡住（至少一线 ≥10 篇报道才值得买判定）。
 const KEY_MIN_SELECTED = 3;
 const KEY_MIN_REPORTS = 10;
+/**
+ * Merges one sweep makes. A merge republishes every report of the surviving line in one transaction and
+ * holds the ledger selected publishing waits on meanwhile (12-20: 84 reports ran ten minutes under load;
+ * 12-22: about a minute for 270), and the lines here run past a thousand reports. The first sweep to
+ * see a set of pairs it never compared must not make five of them in a row.
+ */
+const KEY_MERGE_LIMIT = 1;
 
 export interface KeyConsolidation {
   productKey: string;
   from: number;
   into: number;
+  /** Merged on this run. False when a pass declined, when grouping may not change the pair, or when deferred. */
   merge: boolean;
+  /** Both passes saw one occurrence and the merge waits for a later run: this one had merged its fill. */
+  deferred: boolean;
   first: Relation;
   second: Relation | null;
+  firstConfidence: number;
+  secondConfidence: number | null;
 }
 
 /**
@@ -230,12 +248,12 @@ export interface KeyConsolidation {
  * the stories' latest major facts, and the bar is stricter than consolidate(): only SAME_OCCURRENCE on
  * both passes merges — a product key alone is weak evidence, and teaser→launch or launch→milestone are
  * separate roots that grouping normally attaches as facts of one story, so SAME_STORY stays apart.
- * Merges into the older line, the one readers already follow.
+ * Merges into the line opened first, the one readers already follow.
  */
-export async function consolidateProductKeys(): Promise<{ pairs: number; merged: number; results: KeyConsolidation[] }> {
-  const rows = await sql<{ product_key: string; a: number; b: number; a_at: Date; b_at: Date }[]>`
-    SELECT product_key, a, b, a_at, b_at FROM (
-      SELECT a.product_key, a.id AS a, b.id AS b, a.first_report_at AS a_at, b.first_report_at AS b_at
+export async function consolidateProductKeys(): Promise<{ pairs: number; merged: number; skipped: number; results: KeyConsolidation[] }> {
+  const rows = await sql<{ product_key: string; a: number; b: number }[]>`
+    SELECT product_key, a, b FROM (
+      SELECT a.product_key, a.id AS a, b.id AS b
       FROM stories a JOIN stories b ON a.id < b.id
         AND (a.product_key = b.product_key
           -- 同一款车的 key 会随报道写法漂移（12-22 赛豆：12-05 的线提了「赛豆AIVA ME7」，爆发期的新线提
@@ -252,32 +270,44 @@ export async function consolidateProductKeys(): Promise<{ pairs: number; merged:
         AND ((SELECT count(*) FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = a.id) >= ${KEY_MIN_REPORTS}
           OR (SELECT count(*) FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = b.id) >= ${KEY_MIN_REPORTS})
         AND NOT ${startedByRoundup(sql`a.id`)} AND NOT ${startedByRoundup(sql`b.id`)}) pair
-    ORDER BY a_at, b_at LIMIT ${KEY_PAIR_LIMIT}`;
+    -- The line opened last goes first. A burst opens a line within the hour, and that is when both
+    -- lines' latest facts still tell the same happening; days on, the split itself has made them read
+    -- as two stages (12-22 赛豆: the old line's latest fact stayed at the unveiling while the pre-sale
+    -- reports all landed on the new ones). By line id, not by first_report_at: an older report joining
+    -- a line moves that back (group.ts), so a line opened yesterday can carry last week's date.
+    ORDER BY b DESC, a DESC LIMIT ${KEY_PAIR_LIMIT}`;
   const results: KeyConsolidation[] = [];
   let merged = 0;
+  let skipped = 0;
   for (const row of rows) {
-    const [older, newer] = row.a_at <= row.b_at ? [row.a, row.b] : [row.b, row.a];
-    const a = await storyLatest(older);
-    const b = await storyLatest(newer);
-    if (!a || !b) continue;
+    // a.id < b.id: a is the line opened first, and b merges into it. By line id here as well — a line's
+    // first_report_at moves back when an older report joins it, which would turn the way round.
+    const a = await storyLatest(row.a);
+    const b = await storyLatest(row.b);
+    if (!a || !b) {
+      skipped += 1;
+      continue;
+    }
     const first = await judgeStories("group", a, b);
     await completeReceipt(sql, first.receiptId);
     const same = (x: { relation: Relation; confidence: number }) => x.relation === "SAME_OCCURRENCE" && x.confidence >= STORY_REVIEW_MIN_CONFIDENCE;
     if (!same(first)) {
-      results.push({ productKey: row.product_key, from: newer, into: older, merge: false, first: first.relation, second: null });
+      results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: false, deferred: false, first: first.relation, second: null, firstConfidence: first.confidence, secondConfidence: null });
       continue;
     }
     // The review model reads the pair the other way round.
     const second = await judgeStories("groupReview", b, a);
     await completeReceipt(sql, second.receiptId);
     if (!same(second)) {
-      results.push({ productKey: row.product_key, from: newer, into: older, merge: false, first: first.relation, second: second.relation });
+      results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: false, deferred: false, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
       continue;
     }
-    const done = !!await mergeStoryInto(newer, older,
+    // Still judged: both passes are then cached, and the run that merges it buys nothing.
+    const deferred = merged >= KEY_MERGE_LIMIT;
+    const done = !deferred && !!await mergeStoryInto(row.b, row.a,
       `同一车型同一发生事件（同车型整合，两次判定 SAME_OCCURRENCE）：${b.report.title}｜${a.report.title}`, "grouping");
     if (done) merged += 1;
-    results.push({ productKey: row.product_key, from: newer, into: older, merge: done, first: first.relation, second: second.relation });
+    results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: done, deferred, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
   }
-  return { pairs: rows.length, merged, results };
+  return { pairs: rows.length, merged, skipped, results };
 }
