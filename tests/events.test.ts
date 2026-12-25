@@ -11,7 +11,7 @@ import { detachFromFact, moveToFact, requestRegroup } from "@aihot/backend/event
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { consolidate, consolidateProductKeys, linkRelatedStories, liveStory } from "@aihot/backend/events/consolidate";
 import { groupArticle } from "@aihot/backend/events/group";
-import { mergeFactInto, mergeStoryInto } from "@aihot/backend/events/merge";
+import { mergeFactInto, mergeStoryInto, MergeBudgetExceeded } from "@aihot/backend/events/merge";
 import { candidateViews } from "@aihot/backend/events/recall";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { publishArticle } from "@aihot/backend/publication/publish";
@@ -892,19 +892,19 @@ test("the product-key sweep compares the line opened last first, whatever the ag
   }
 });
 
-test("the product-key sweep never merges a pair it would have to republish by the thousand, however alike", async () => {
-  // 12-26 01:42：一条 3 篇的小线并进一条 1185 篇、67 条精选的线，合并事务跑了 24 分钟没完，握着的行锁把
-  // 信源调度和微博扫描挡了 19 分钟。合并的耗时随「报道数 × 精选数」涨，超过阈值的配对只判不并。
+test("the product-key sweep never merges a pair with more reports than it can republish in a couple of minutes, however alike", async () => {
+  // 12-26 01:42：一条 3 篇的小线并进一条 1185 篇的线，合并事务跑了 24 分钟没完，握着的行锁把信源调度和
+  // 微博扫描挡了 19 分钟。每篇重发都要把它所在事实的全部报道重新结算一遍，合并的耗时随报道数的平方涨。
   relation = "SAME_OCCURRENCE";
   pairRelation = "SAME_OCCURRENCE";
   try {
     const light = await splitPair(`key-weight-${T}-light`, "weight-light");
-    // 26 selected among 50 reports on each line, the root included: (50 + 50) × (27 + 27) = 5,400.
-    const heavy = await splitPair(`key-weight-${T}-heavy`, "weight-heavy", 23, 26);
+    // 126 reports on each line, 252 together: past the 250 the sweep will republish.
+    const heavy = await splitPair(`key-weight-${T}-heavy`, "weight-heavy", 123);
     const run = await consolidateProductKeys();
     const big = run.results.find((r) => r.from === heavy.newer.storyId && r.into === heavy.older.storyId);
     assert.ok(big, `the heavy pair is examined (pairs=${run.pairs}, results=${JSON.stringify(run.results)})`);
-    assert.deepEqual([big.first, big.second, big.oversize, big.merge, big.deferred], ["SAME_OCCURRENCE", "SAME_OCCURRENCE", true, false, false]);
+    assert.deepEqual([big.first, big.second, big.oversize, big.overran, big.merge, big.deferred], ["SAME_OCCURRENCE", "SAME_OCCURRENCE", true, false, false, false]);
     const rows = await sql`SELECT merged_into FROM stories WHERE id IN (${heavy.newer.storyId}, ${heavy.older.storyId})`;
     assert.deepEqual(rows.map((r) => r.merged_into), [null, null]);
     assert.deepEqual([run.results.find((r) => r.from === light.newer.storyId)].map((r) => [r?.oversize, r?.merge]), [[false, true]], "a light pair is merged as before");
@@ -912,6 +912,40 @@ test("the product-key sweep never merges a pair it would have to republish by th
     relation = "SAME_OCCURRENCE";
     pairRelation = null;
   }
+});
+
+test("a story merge on a budget rolls back whole when it overruns, gives up on a lock it would wait for, and goes through with room", async () => {
+  // 12-26：合并不设上限时一笔跑了 24 分钟，别的任务排队等它的行锁。
+  const one = await storyWithRoot(randomText(), "budget-one");
+  const two = await storyWithRoot(randomText(), "budget-two");
+  const extra = await report("budget-extra", randomText(), randomText());
+  await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${two.factId}, ${extra}, 'report')`;
+  await assert.rejects(mergeStoryInto(two.storyId, one.storyId, "overruns", "test-editor", { budgetMs: 1 }), MergeBudgetExceeded);
+  let rows = await sql`SELECT merged_into FROM stories WHERE id IN (${one.storyId}, ${two.storyId})`;
+  assert.deepEqual(rows.map((r) => r.merged_into), [null, null], "nothing of it remains");
+
+  // A lock another transaction holds: the merge waits a quarter of its budget for it, and no longer.
+  const held = gate();
+  const release = gate();
+  const holder = sql.begin(async (tx) => {
+    await tx`SELECT 1 FROM stories WHERE id = ${two.storyId} FOR UPDATE`;
+    held.open();
+    await release.promise;
+  });
+  await held.promise;
+  try {
+    await assert.rejects(mergeStoryInto(two.storyId, one.storyId, "waits", "test-editor", { budgetMs: 4000 }), /statement timeout/);
+  } finally {
+    release.open();
+    await holder;
+  }
+  rows = await sql`SELECT merged_into FROM stories WHERE id IN (${one.storyId}, ${two.storyId})`;
+  assert.deepEqual(rows.map((r) => r.merged_into), [null, null]);
+
+  // With room to finish, the same merge goes through.
+  assert.ok(await mergeStoryInto(two.storyId, one.storyId, "fits", "test-editor", { budgetMs: 60_000 }));
+  const [merged] = await sql`SELECT merged_into FROM stories WHERE id = ${two.storyId}`;
+  assert.equal(Number(merged!.merged_into), one.storyId);
 });
 
 test("the product-key sweep merges one pair a run, and the next run merges the next one without buying the passes again", async () => {

@@ -8,7 +8,7 @@ import { sql } from "../db.ts";
 import { chatJson } from "../providers/llm.ts";
 import { completeReceipt } from "../providers/receipts.ts";
 import { groupingEvidenceCondition } from "../publication/scope.ts";
-import { mergeStoryInto } from "./merge.ts";
+import { mergeStoryInto, MergeBudgetExceeded } from "./merge.ts";
 import { RECALL_DAYS, rootFactOf } from "./recall.ts";
 import { firmTie, latestJudgements, RELATED_MIN_REPORTS } from "./related.ts";
 import {
@@ -227,15 +227,19 @@ const KEY_MIN_REPORTS = 10;
  */
 const KEY_MERGE_LIMIT = 1;
 /**
- * What one merge may cost. It republishes every report of both lines in one transaction, and each
- * republish settles seats among the line's selected reports: the time it holds the ledger — and the
- * article rows collection waits on — went with reports × selected at about 0.02 s apiece (12-26: 90 × 9
- * took 15 s, and 0.05 s in a cold one-off container 12-22; 1,188 × 66 ran 24 minutes until it was
- * cancelled, with source scheduling and the Weibo scans waiting on it all the while). A pair above this
- * is judged and left for an operator, who merges it in a quiet hour: the ceiling is about a minute of
- * held ledger at the measured rate, less than the drain a worker restart already asks for.
+ * Reports a merge may have to republish, both lines together. Each republished report settles seats over
+ * every report of its fact and reads its story, so a merge's work grows with the square of this: 90
+ * took 15 s on 12-26 and about a minute for 270 on 12-22, while 1,188 ran 24 minutes until it was
+ * cancelled, with source scheduling and the Weibo scans waiting on its row locks all the while. At 250
+ * the slowest merge measured is under two minutes; a bigger pair is judged and left for an operator,
+ * who merges it in a quiet hour.
  */
-const KEY_MERGE_WEIGHT = 3000;
+const KEY_MERGE_REPORTS = 250;
+/**
+ * What a merge may run past that before it rolls back whole (merge.ts, `budgetMs`): the ceiling when
+ * the system is slower than it was when KEY_MERGE_REPORTS was measured.
+ */
+const KEY_MERGE_BUDGET_MS = 240_000;
 
 export interface KeyConsolidation {
   productKey: string;
@@ -245,8 +249,10 @@ export interface KeyConsolidation {
   merge: boolean;
   /** Both passes saw one occurrence and the merge waits for a later run: this one had merged its fill. */
   deferred: boolean;
-  /** Both passes saw one occurrence and the sweep never merges it: republishing both lines would hold the ledger for minutes. */
+  /** Both passes saw one occurrence and the sweep does not merge it: republishing both lines would hold the ledger for minutes. An operator merges such a pair. */
   oversize: boolean;
+  /** It was tried and rolled back whole: the merge ran past its budget. */
+  overran: boolean;
   first: Relation;
   second: Relation | null;
   firstConfidence: number;
@@ -263,11 +269,9 @@ export interface KeyConsolidation {
  * Merges into the line opened first, the one readers already follow.
  */
 export async function consolidateProductKeys(): Promise<{ pairs: number; merged: number; skipped: number; results: KeyConsolidation[] }> {
-  const rows = await sql<{ product_key: string; a: number; b: number; selected: number; reports: number }[]>`
-    SELECT product_key, a, b, a_selected + b_selected AS selected, a_reports + b_reports AS reports FROM (
+  const rows = await sql<{ product_key: string; a: number; b: number; reports: number }[]>`
+    SELECT product_key, a, b, a_reports + b_reports AS reports FROM (
       SELECT a.product_key, a.id AS a, b.id AS b,
-        (SELECT count(*) FROM publications p WHERE p.story_id = a.id AND p.selected) AS a_selected,
-        (SELECT count(*) FROM publications p WHERE p.story_id = b.id AND p.selected) AS b_selected,
         (SELECT count(*) FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = a.id) AS a_reports,
         (SELECT count(*) FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = b.id) AS b_reports
       FROM stories a JOIN stories b ON a.id < b.id
@@ -295,6 +299,9 @@ export async function consolidateProductKeys(): Promise<{ pairs: number; merged:
   const results: KeyConsolidation[] = [];
   let merged = 0;
   let skipped = 0;
+  // Set when a merge ran past its budget: the system is slower than the ceiling assumed, so the pairs
+  // after it wait for a later run rather than each taking the same minutes.
+  let halted = false;
   for (const row of rows) {
     // a.id < b.id: a is the line opened first, and b merges into it. By line id here as well — a line's
     // first_report_at moves back when an older report joins it, which would turn the way round.
@@ -308,23 +315,33 @@ export async function consolidateProductKeys(): Promise<{ pairs: number; merged:
     await completeReceipt(sql, first.receiptId);
     const same = (x: { relation: Relation; confidence: number }) => x.relation === "SAME_OCCURRENCE" && x.confidence >= STORY_REVIEW_MIN_CONFIDENCE;
     if (!same(first)) {
-      results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: false, deferred: false, oversize: false, first: first.relation, second: null, firstConfidence: first.confidence, secondConfidence: null });
+      results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: false, deferred: false, oversize: false, overran: false, first: first.relation, second: null, firstConfidence: first.confidence, secondConfidence: null });
       continue;
     }
     // The review model reads the pair the other way round.
     const second = await judgeStories("groupReview", b, a);
     await completeReceipt(sql, second.receiptId);
     if (!same(second)) {
-      results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: false, deferred: false, oversize: false, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
+      results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: false, deferred: false, oversize: false, overran: false, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
       continue;
     }
     // Still judged: both passes are then cached, and the run that merges it buys nothing.
-    const oversize = row.selected * row.reports > KEY_MERGE_WEIGHT;
-    const deferred = !oversize && merged >= KEY_MERGE_LIMIT;
-    const done = !oversize && !deferred && !!await mergeStoryInto(row.b, row.a,
-      `同一车型同一发生事件（同车型整合，两次判定 SAME_OCCURRENCE）：${b.report.title}｜${a.report.title}`, "grouping");
+    const oversize = row.reports > KEY_MERGE_REPORTS;
+    const deferred = !oversize && (merged >= KEY_MERGE_LIMIT || halted);
+    let done = false;
+    let overran = false;
+    if (!oversize && !deferred) {
+      try {
+        done = !!await mergeStoryInto(row.b, row.a,
+          `同一车型同一发生事件（同车型整合，两次判定 SAME_OCCURRENCE）：${b.report.title}｜${a.report.title}`, "grouping", { budgetMs: KEY_MERGE_BUDGET_MS });
+      } catch (error) {
+        if (!(error instanceof MergeBudgetExceeded)) throw error;
+        overran = true;
+        halted = true;
+      }
+    }
     if (done) merged += 1;
-    results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: done, deferred, oversize, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
+    results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: done, deferred, oversize: oversize || overran, overran, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
   }
   return { pairs: rows.length, merged, skipped, results };
 }

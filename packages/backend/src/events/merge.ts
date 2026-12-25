@@ -42,10 +42,27 @@ async function mergeStoryTx(tx: Tx, fromId: number, intoId: number, actor: strin
   return true;
 }
 
-/** Null when missing/already merged, or when grouping would change an editor-confirmed identity. */
-export async function mergeStoryInto(fromId: number, intoId: number, reason: string, actor: string): Promise<{ moved: number } | null> {
+/** A merge that ran past the budget its caller gave it. Nothing of it remains: it rolled back whole. */
+export class MergeBudgetExceeded extends Error {
+  code = "merge-budget";
+  constructor(fromId: number, intoId: number, budgetMs: number) {
+    super(`story merge ${fromId} into ${intoId} ran past its ${budgetMs} ms budget and was rolled back`);
+  }
+}
+
+/**
+ * Null when missing/already merged, or when grouping would change an editor-confirmed identity.
+ * With `budgetMs`, for a caller that must not hold the ledger long: no statement of the merge waits
+ * longer than a quarter of the budget (15 s at most) for a lock another transaction holds, and once the
+ * republishing has run the budget the merge stops and rolls back whole. Each republished report settles
+ * seats over every report of its fact and reads its story, so the work grows with the square of the
+ * reports: a 1,188-report line ran 24 minutes on 12-26 while source scheduling waited on its row locks.
+ */
+export async function mergeStoryInto(fromId: number, intoId: number, reason: string, actor: string, opts: { budgetMs?: number } = {}): Promise<{ moved: number } | null> {
   if (fromId === intoId) throw new Error("cannot merge a story into itself");
   return sql.begin(async (tx) => {
+    const waitMs = opts.budgetMs ? Math.min(15_000, Math.floor(opts.budgetMs / 4)) : 0;
+    if (waitMs > 0) await tx`SELECT set_config('statement_timeout', ${`${waitMs}ms`}, true)`;
     // Locks in mergeFactInto's order, facts, then their reports, then the stories: corrections and
     // grouping take an article's row lock before its story's, a single publication before its fact's
     // seat, and each republication below holds its seat until commit. NO KEY UPDATE leaves the key
@@ -55,7 +72,11 @@ export async function mergeStoryInto(fromId: number, intoId: number, reason: str
     await tx`SELECT 1 FROM articles WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
     if (!(await mergeStoryTx(tx, fromId, intoId, actor))) return null;
     const articles = await tx<{ article_id: string }[]>`SELECT DISTINCT fa.article_id FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = ${intoId}`;
-    for (const a of articles) await republishTx(tx, a.article_id);
+    const deadline = opts.budgetMs ? Date.now() + opts.budgetMs : Infinity;
+    for (const a of articles) {
+      if (Date.now() > deadline) throw new MergeBudgetExceeded(fromId, intoId, opts.budgetMs!);
+      await republishTx(tx, a.article_id);
+    }
     await enqueue(QUEUES.digest, { storyId: intoId }, { singletonKey: `story:${intoId}` }, tx);
     await audit(actor, "story.merge", `story:${fromId}`, reason, null, { into: intoId }, { db: tx });
     return { moved: articles.length };
