@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "tech.autohot/news",
+  "title": "AUTOHOT 汽车资讯与热点",
+  "description": "China automotive news, hot topics, daily briefs and event timelines. Free, no key.",
+  "websiteUrl": "https://www.autohot.tech/",
+  "repository": {
+    "url": "https://github.com/hujinnan-coder/autohot",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://www.autohot.tech/icon-192.png",
+      "mimeType": "image/png",
+      "sizes": ["192x192"]
+    }
+  ],
+  "version": "1.0.1",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://www.autohot.tech/api/mcp"
+    }
+  ]
+}
