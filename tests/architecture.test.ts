@@ -89,11 +89,6 @@ const OWNERS: Record<string, string> = {
   story_digests: "events/", grouping_decisions: "events/", grouping_overrides: "events/",
   audit_log: "audit.ts",
   feedback_submission_state: "operations/feedback.ts",
-  reader_previewers: "../../../modules/accounts/backend/",
-  reader_sync_usage: "../../../modules/accounts/backend/",
-  reader_accounts: "../../../modules/accounts/backend/", reader_logins: "../../../modules/accounts/backend/",
-  reader_codes: "../../../modules/accounts/backend/",
-  reader_code_sends: "../../../modules/accounts/backend/", reader_data: "../../../modules/accounts/backend/",
   ...Object.fromEntries([
     "reader_users", "reader_auth_identities", "reader_invites", "reader_applications", "reader_otps", "reader_sessions",
     "reader_events", "reader_event_daily", "reader_consents", "reader_login_log", "reader_activity_daily",
@@ -218,9 +213,6 @@ const CONVERTS_BEIJING_TIME: Record<string, string> = {
   "packages/backend/src/editorial/analyze.ts": "the score input keeps the form its prompt was tuned on (whole seconds without .000)",
   "packages/backend/src/operations/alerts.ts": "cost-spike alerts group receipt attempts by Beijing day in SQL",
   "packages/backend/src/operations/balances.ts": "daily attempt costs and runway days are Beijing days grouped in SQL",
-  "site/changelog/FeatureRelease.tsx": "a changelog entry's Beijing date and time with its zone, to the minute, in dateTime",
-  "clients/watchdog/watchdog.mjs": "installed as one file away from the repository, so it cannot import time.ts",
-  "clients/mp-watch/articles.ts": "installed away from the repository with only its module's contracts, so it cannot import time.ts",
 };
 
 test("Beijing time is converted only in contracts/time.ts", () => {

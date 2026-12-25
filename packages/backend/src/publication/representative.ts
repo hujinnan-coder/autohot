@@ -1,6 +1,4 @@
-// A source's T1 label and its authority to speak for an event are separate inputs. The seat goes to
-// the party involved first, then to a trusted outlet, then — among what remains — to the account with
-// the most followers, earliest first among equals (站长 2026-11-29、2026-12-13).
+// Representative selection is shared by grouping, publication and the public readers.
 import { sql } from "../db.ts";
 import { entityIdentity, subjectMismatch } from "../editorial/vocabulary.ts";
 import { SELECTION } from "@aihot/industry/selection";
@@ -96,7 +94,6 @@ export type RepresentativeRow = Partial<RepresentativeIdentity> & {
   id?: string;
   article_id?: string;
   source_id?: string | null;
-  body_mode: "full" | "summary";
   score: number | null;
   timeline_at: Date;
 };

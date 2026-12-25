@@ -52,7 +52,7 @@ export default function Home() {
       <h1 className="sr-only text-[24px] font-semibold leading-[1.3] text-ink lg:not-sr-only">{title}</h1>
       <div className="hidden lg:block">
         <div className="mb-5 mt-4 flex items-center justify-between gap-4">
-          <CategoryTabs base="/" category={filters.category} channel={filters.channel} layoutId="home-cat-desk" className="min-w-0" />
+          <CategoryTabs base="/" category={filters.category} layoutId="home-cat-desk" className="min-w-0" />
           <SearchField keep={{ category: filters.category, channel: filterParams(filters).channel }} />
         </div>
       </div>

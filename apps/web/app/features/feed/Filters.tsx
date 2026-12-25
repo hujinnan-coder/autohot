@@ -35,7 +35,7 @@ function filterOptions(base: string, params: URLSearchParams, noneLabel: string)
 }
 
 /** Desktop: the filter as a row of tabs beside the search field. */
-export function CategoryTabs({ base, category, layoutId, className = "" }: { base: string; category: CategoryKey | null; channel?: ChannelKey; layoutId: string; className?: string }) {
+export function CategoryTabs({ base, category, layoutId, className = "" }: { base: string; category: CategoryKey | null; layoutId: string; className?: string }) {
   const [params] = useSearchParams();
   return <PillTabs items={filterOptions(base, params, "全部").map(o => ({ ...o, prefetchOnPress: true }))} active={category ?? "all"} layoutId={layoutId} label="筛选" className={className} />;
 }
