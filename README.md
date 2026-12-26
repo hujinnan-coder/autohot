@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/badge/Docker-Compose-176b75?style=flat-square&logo=docker&logoColor=white" alt="Docker Compose">
   <a href="https://aihot.news"><img src="https://img.shields.io/badge/%E7%BA%BF%E4%B8%8A%E5%8E%9F%E7%AB%99-aihot.news-202a30?style=flat-square" alt="线上原站 aihot.news"></a>
   <a href="https://www.autohot.tech"><img src="https://img.shields.io/badge/%E6%9C%AC%E6%94%AF%E7%AB%99%E5%AE%9E%E4%BE%8B-autohot.tech-176b75?style=flat-square" alt="本分支站点实例 AUTOHOT 汽车热点"></a>
+  <a href="https://glama.ai/mcp/connectors/tech.autohot/news"><img src="https://glama.ai/mcp/connectors/tech.autohot/news/badges/score.svg" alt="Glama MCP connector score"></a>
 </p>
 
 <p align="center">
@@ -23,6 +24,7 @@
   <a href="https://www.autohot.tech">AUTOHOT 汽车热点（本分支线上实例）</a> ·
   <a href="https://www.autohot.tech/llms.txt">llms.txt</a> ·
   <a href="https://www.autohot.tech/api/mcp">MCP</a> ·
+  <a href="https://glama.ai/mcp/connectors/tech.autohot/news">Glama 评分 A</a> ·
   <a href="https://www.autohot.tech/openapi-v1.json">OpenAPI</a>
 </p>
 
