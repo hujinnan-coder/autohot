@@ -49617,50 +49617,26 @@
     },
     {
       "id": "rss-motor-es",
-      "name": "Motor.es 西班牙（中国品牌与行业）",
+      "name": "Motor.es",
       "kind": "rss",
       "config": {
         "feedUrl": "https://www.motor.es/feed/",
-        "publishedAfter": "2026-12-26T16:00:00Z",
         "sortByPublishedAt": true,
         "_aihot": {
-          "initialBackfillLimit": 5
-        },
-        "acceptLanguage": "es-ES,es;q=0.9",
-        "titleIncludes": [
-          "byd",
-          "chery",
-          "omoda",
-          "jaecoo",
-          "mg ",
-          "geely",
-          "leapmotor",
-          "nio",
-          "xpeng",
-          "gwm",
-          "haval",
-          "jac ",
-          "chinos",
-          "china",
-          "ventas",
-          "fábrica",
-          "fabrica",
-          "producción",
-          "empleo",
-          "precios"
-        ]
+          "initialBackfillLimit": 3
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 240,
+      "interval_minutes": 60,
       "tags": [
         "媒体",
-        "中国汽车出海",
         "外文",
-        "ES"
+        "海外"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": true
     },
     {
       "id": "rss-quatorrodas",
