@@ -104,20 +104,28 @@ async function firstDay(): Promise<string | null> {
   return first?.first ?? null;
 }
 
+/** A range's read page views: those that reported time on the page, each day's own count summed. */
+async function readViews(from: string, to: string): Promise<number> {
+  const [r] = await sql<{ pv: number }[]>`SELECT coalesce(sum(pv), 0)::int AS pv FROM analytics_daily WHERE dim = 'engaged' AND day >= ${from} AND day <= ${to}`;
+  return r!.pv;
+}
+
 export async function overview(days: number, now = new Date()): Promise<TrafficOverview> {
   const to = beijingDate(now);
   const from = addDays(to, -(days - 1));
   const updated = await fresh(to, now);
-  const [current, previous, opens, first, hourRows, minutes, five, fifteen, read, came, searched, regions, cities, networks] = await Promise.all([
+  const [current, previous, opens, first, hourRows, minutes, five, fifteen, read, came, searched, regions, cities, networks, readNow, readBefore] = await Promise.all([
     daySeries(from, to), daySeries(addDays(from, -days), addDays(from, -1)),
     sql<{ key: string; pv: number }[]>`SELECT key, sum(pv)::int AS pv FROM analytics_daily WHERE dim = 'nav' AND day >= ${from} AND day <= ${to} GROUP BY key`,
     firstDay(), dayRows(to, "hour"), recentMinutes(60, now), activeReaders(5, now), activeReaders(15, now),
     rangeRows(from, to, "page", "pv"), rangeRows(from, to, "ref", "sessions"), rangeRows(from, to, "search", "pv"),
     rangeRows(from, to, "region", "uv"), rangeRows(from, to, "city", "uv"), rangeRows(from, to, "isp", "uv"),
+    readViews(from, to), readViews(addDays(from, -days), addDays(from, -1)),
   ]);
   const open = (kind: number) => opens.find((r) => r.key === String(kind))?.pv ?? 0;
   return {
     from, to, days, totals: totals(summed(current)), previous: totals(summed(previous)),
+    read: { current: readNow, previous: readBefore },
     opens: { load: open(NAV_KIND.load), spa: open(NAV_KIND.spa), reload: open(NAV_KIND.reload) },
     series: Array.from({ length: days }, (_, i) => addDays(from, i)).map((day) => {
       const found = current.find((r) => r.key === day);

@@ -138,6 +138,15 @@ export function clientClass(agent: Agent, userAgent: string): ClientClass {
   return /bot|spider|crawl|slurp|scan|archiv|index|fetch|reader|preview/i.test(userAgent ?? "") && !PROGRAMS.test(userAgent ?? "") ? "crawler" : "program";
 }
 
+/** A page view by the distributed fetcher that made up most of what December 2026 counted as readers (站长
+ *  2026-12-26: 这不是读者): desktop Chrome on Linux in US English, opened with no referrer, one page from each
+ *  of thousands of addresses around the world, day and night, and time on a page in four of a hundred. A reader
+ *  who arrives from a link or moves on inside the site is counted as before: only such a browser's first, direct
+ *  page is turned away, and a reader that rare costs less than the fetcher. */
+export function fetcherPage(agent: Agent, page: { lang: string | null; refGroup: string | null }): boolean {
+  return agent.os === "linux" && agent.browser === "chrome" && agent.device === "desktop" && page.lang === "en-us" && page.refGroup === "direct";
+}
+
 export const CLIENT_LABELS: Readonly<Record<string, string>> = {
   browser: "浏览器", feed: "订阅阅读器", crawler: "搜索引擎爬虫", ai: "AI 产品", program: "脚本与监控",
 };

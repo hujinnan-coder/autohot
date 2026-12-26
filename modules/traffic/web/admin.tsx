@@ -98,9 +98,10 @@ function Figures({ live }: { live: TrafficOverview }) {
     { label: "跳出率", value: t.sessions ? pct(bounce) : "—", hint: <Points current={bounce} previous={p.sessions ? p.bounced / p.sessions : 0} />, says: "只看了一页就走的访问占比。" },
     { label: "平均访问时长", value: t.sessions ? clock(t.durationMs / t.sessions) : "—", hint: "从访问的第一页到最后一页", says: "一次访问平均读了多久；超过四小时的按四小时算。" },
     { label: "人均浏览", value: t.uv ? `${(t.pv / t.uv).toFixed(1)} 页` : "—", hint: "浏览量 ÷ 读者", says: "每位读者平均打开了几页。" },
+    { label: "有效阅读", value: num(live.read.current), hint: <Delta current={live.read.current} previous={live.read.previous} />, says: "页面上报了停留时间的浏览。只加载页面的程序没有停留，不计在里面；它比浏览量小多少，就是没人读的打开有多少。" },
   ];
   return (
-    <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
       {figures.map((f) => (
         <div key={f.label} title={f.says}>
           <Stat label={f.label} value={f.value} hint={f.hint} />

@@ -166,6 +166,8 @@ test("a day is counted from its reports: page views, readers, visits, the time t
 
   assert.deepEqual(one("total", ""), { dim: "total", key: "", pv: 7, uv: 4, sessions: 3, bounced: 2, duration_ms: 1_620_000, dwell_ms: 0, dwell_n: 0, outbound: 0 },
     "seven page views by four readers in three visits, two of which saw one page; the long visit took the half hour between its first and last page");
+  assert.deepEqual(one("engaged", ""), { dim: "engaged", key: "", pv: 2, uv: 1, sessions: 1, bounced: 0, duration_ms: 0, dwell_ms: 42_000, dwell_n: 2, outbound: 2 },
+    "the two page views that reported time on them, one reader's in one visit, are the day's read pages");
   assert.deepEqual(one("page", "/"), { dim: "page", key: "/", pv: 2, uv: 2, sessions: 2, bounced: 0, duration_ms: 0, dwell_ms: 12_000, dwell_n: 1, outbound: 0 });
   assert.deepEqual(one("page", `/items/${ITEM}`), { dim: "page", key: `/items/${ITEM}`, pv: 2, uv: 1, sessions: 1, bounced: 0, duration_ms: 0, dwell_ms: 30_000, dwell_n: 1, outbound: 3 });
   assert.deepEqual(by("page"), { "/": 2, "/about": 1, "/all": 1, [`/items/${ITEM}`]: 2, "/hot": 1 });
@@ -208,6 +210,7 @@ test("the back office reads the day: the range, each page by its own title, wher
   assert.deepEqual(range.totals, { pv: 7, uv: 4, sessions: 3, bounced: 2, durationMs: 1_620_000 });
   assert.deepEqual(range.previous, { pv: 0, uv: 0, sessions: 0, bounced: 0, durationMs: 0 });
   assert.deepEqual(range.opens, { load: 4, spa: 3, reload: 0 });
+  assert.deepEqual(range.read, { current: 2, previous: 0 }, "the range's page views that reported time on them");
   assert.equal(range.series.length, 7);
   assert.deepEqual(range.series.at(-1), { day: DAY, pv: 7, uv: 4, sessions: 3, bounced: 2, durationMs: 1_620_000 });
   assert.deepEqual(range.series[0], { day: "2024-01-03", pv: 0, uv: 0, sessions: 0, bounced: 0, durationMs: 0 });
@@ -270,6 +273,7 @@ test("the back office reads the day: the range, each page by its own title, wher
   const empty = await overview(7, new Date("2023-11-01T02:30:00Z"));
   assert.deepEqual([empty.totals, empty.series.length, empty.hours, empty.minutes, empty.active, empty.firstDay, empty.opens],
     [{ pv: 0, uv: 0, sessions: 0, bounced: 0, durationMs: 0 }, 7, [], [], { five: 0, fifteen: 0 }, DAY, { load: 0, spa: 0, reload: 0 }]);
+  assert.deepEqual(empty.read, { current: 0, previous: 0 });
 });
 
 test("browser monitoring separates app opens and versions from daily readers, even after retention", async () => {
@@ -772,4 +776,25 @@ test("sparse page views cannot block a day rollup or expiry of raw records", asy
   await trafficRetention(beijingMidnight(addDays(day, 30)));
   assert.equal((await sql`SELECT id FROM analytics_events WHERE day=${day}`).length, 0);
   assert.deepEqual({ ...await count() }, { pv: 2, uv: 2 });
+});
+
+test("a program loading pages in a browser's name is not a reader: the fetcher's first, direct page is turned away, a reader's page in the same browser is kept", async () => {
+  const before = trafficHealth();
+  /** Desktop Chrome on Linux in US English, as the distributed fetcher of December 2026 named itself. */
+  const FETCHER = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
+  const story = `/story/${uuid(900)}`;
+  // One page from each of two addresses, no referrer: as the fetcher reads.
+  assert.equal(say("45.83.10.1", FETCHER, [pv(uuid(901), story, 1, { w: 1366, l: "en-US" })]), 0);
+  assert.equal(say("45.83.10.2", FETCHER, [pv(uuid(902), "/topics/sales", 1, { w: 1366, l: "en-US" })]), 0);
+  // A reader in such a browser: arrived from a link, reading in Chinese, or moving on inside the site.
+  assert.equal(say("45.83.10.3", FETCHER, [pv(uuid(903), story, 1, { r: "https://t.co/x", w: 1366, l: "en-US" })]), 1);
+  assert.equal(say("45.83.10.4", FETCHER, [pv(uuid(904), "/", 1, { w: 1366, l: "zh-CN" })]), 1);
+  assert.equal(say("45.83.10.4", FETCHER, [pv(uuid(905), "/hot", 2)], VISIT_A), 1);
+  const health = trafficHealth();
+  assert.deepEqual([health.accepted - before.accepted, health.refused.bot - before.refused.bot], [3, 2]);
+  assert.equal(health.strangers[0]?.userAgent, FETCHER, "and shown, as a browser that should count but does not");
+  await flushTraffic();
+  const kept = await sql<{ nav: string; ref_group: string | null }[]>`
+    SELECT nav, ref_group FROM analytics_events WHERE nav = ANY(${[navOf(901), navOf(902), navOf(903), navOf(904), navOf(905)]}::uuid[])`;
+  assert.deepEqual(kept.map((r) => r.ref_group).sort(), ["direct", "internal", "social"]);
 });

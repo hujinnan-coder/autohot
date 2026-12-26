@@ -32,6 +32,9 @@ export interface TrafficOverview {
   days: number;
   totals: TrafficTotals;
   previous: TrafficTotals;
+  /** The range's and the range before it: page views that reported time on the page. A reader's page almost
+   *  always does and a program's next to never, so a fetcher loading pages cannot inflate it. */
+  read: { current: number; previous: number };
   /** How the range's page views were opened: documents, moves inside the site, reloads. */
   opens: { load: number; spa: number; reload: number };
   series: TrafficSeriesPoint[];

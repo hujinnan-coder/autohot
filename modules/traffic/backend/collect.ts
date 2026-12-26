@@ -11,7 +11,7 @@ import { clientIp } from "@aihot/api/http/respond";
 import { limited } from "@aihot/api/routes/ingest";
 import { addDays, BEIJING_TIMEZONE, beijingDate, beijingTime } from "@aihot/contracts/time";
 import { sql } from "@aihot/backend/db";
-import { agentOf, aiProduct, classifyApi, classifyPath, classifyReferrer, clientClass, statusClass, type Agent } from "./classify.ts";
+import { agentOf, aiProduct, classifyApi, classifyPath, classifyReferrer, clientClass, fetcherPage, statusClass, type Agent } from "./classify.ts";
 import { isVisitor, networkAddress, placeOf } from "./geo.ts";
 import { addressKey, navId, sessionId, visitorId } from "./visitor.ts";
 
@@ -177,6 +177,12 @@ export function takeBeacon(input: { ip: string; userAgent: string; host: string 
       const ref = event.n === NAV_KIND.spa ? { group: "internal" as const, host: null } : classifyReferrer(event.r, input.host);
       row.refGroup = ref.group;
       row.refHost = ref.host;
+      // A program loading a page in a browser's name is not a reader either (classify.ts, fetcherPage).
+      if (fetcherPage(agent, row)) {
+        refused.bot += 1;
+        stranger(input.userAgent);
+        continue;
+      }
     } else if (event.k === "en") {
       row.kind = KIND.engage;
       row.ms = event.ms;
@@ -432,7 +438,9 @@ async function countDayLocked(day: string, seal: boolean): Promise<number> {
 const VISIT_COUNTS = "count(*)::int, count(DISTINCT p.visitor)::int, count(DISTINCT p.session)::int, 0::int, 0::bigint, 0::bigint, 0::int, 0::int";
 
 /** The one statement that counts a day from its reports into analytics_daily. `withTotals` is the search count since
- *  migration 0224: every word by name, and the day's total beside it, which the words can expire from alone. */
+ *  migration 0224: every word by name, and the day's total beside it, which the words can expire from alone.
+ *  The day's read page views are a row of their own (`engaged`): those that reported time on the page, which a
+ *  reader's page almost always does and a program's next to never, so it is the one count no fetcher inflates. */
 function dayCounts(withTotals: boolean): string {
   const byPage = PAGE_DIMENSIONS.map(([dim, column]) =>
     `, d_${dim} AS (INSERT INTO analytics_daily SELECT $1, '${dim}', ${column}, count(*)::int, count(DISTINCT visitor)::int, ${ZERO} FROM pv GROUP BY ${column} RETURNING 1)`).join("");
@@ -480,6 +488,10 @@ function dayCounts(withTotals: boolean): string {
     ), pr AS (INSERT INTO analytics_daily
       SELECT $1, 'page_ref', path || chr(9) || coalesce(ref_group, ''), count(*)::int, count(DISTINCT visitor)::int, ${ZERO}
       FROM pv GROUP BY path, coalesce(ref_group, '') RETURNING 1
+    ), e AS (INSERT INTO analytics_daily
+      SELECT $1, 'engaged', '', count(*)::int, count(DISTINCT visitor)::int, count(DISTINCT session)::int, 0::int,
+             0::bigint, coalesce(sum(dwell), 0)::bigint, count(*)::int, coalesce(sum(outbound), 0)::int
+      FROM pv WHERE dwell IS NOT NULL HAVING count(*) > 0 RETURNING 1
     )${byPage}${byVisit}, ${search}, o AS (INSERT INTO analytics_daily
       SELECT $1, 'outbound', target, count(*)::int, count(DISTINCT visitor)::int, ${ZERO}
       FROM analytics_events WHERE day = $1 AND kind = ${KIND.outbound} AND target IS NOT NULL GROUP BY target RETURNING 1
