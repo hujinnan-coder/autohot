@@ -1,6 +1,6 @@
 {
   "name": "autohot-news",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Query real-time China auto & EV news, hot topics, and daily/weekly/monthly briefs from AUTOHOT (free public API and MCP).",
   "author": {
     "name": "hujinnan-coder",
