@@ -12,7 +12,7 @@ import { registerNotifyJobs } from "@aihot/backend/jobs/notify";
 import { registerPublicationJobs } from "@aihot/backend/jobs/publication";
 import { registerSchedules } from "./schedules.ts";
 import { ensureContentTargets } from "@aihot/backend/notify/deliver";
-import { markStop, noteUncleanExit, startHeartbeat } from "@aihot/backend/operations/heartbeat";
+import { markStop, noteStopRequested, noteUncleanExit, startHeartbeat } from "@aihot/backend/operations/heartbeat";
 import { startApiWatchdog } from "@aihot/backend/operations/watch";
 import { acquireWorkerInstance, LOCK_LOST_EXIT } from "@aihot/backend/operations/instance";
 import { closeInterruptedRuns } from "@aihot/backend/jobs/runs";
@@ -67,8 +67,9 @@ async function drainQueues(drainMs: number, cause: string, lockLost: boolean): P
 /**
  * Drains the queues, then releases the lock and exits with `exitCode`. Idempotent: a later signal or the lock
  * check while it runs joins it, so the queues are drained once and the first cause decides the exit code.
+ * `asked` is set when a signal asked for the stop.
  */
-function shutdown(exitCode: number, cause: string, drainMs: number): Promise<void> {
+function shutdown(exitCode: number, cause: string, drainMs: number, asked = false): Promise<void> {
   if (stopping) return stopping;
   const wasReady = ready;
   const lockLost = exitCode === LOCK_LOST_EXIT;
@@ -94,6 +95,9 @@ function shutdown(exitCode: number, cause: string, drainMs: number): Promise<voi
     };
     rearmExit(drainMs);
     clearInterval(heartbeat);
+    // Recorded before the drain: cut off at the deadline, this stop interrupted jobs (ops.interrupted covers
+    // them) and the next start must not count it as a crash.
+    if (asked) await noteStopRequested("worker").catch(() => {});
     let drained = false;
     try {
       // Until startup has finished there is nothing to drain; a queue that is still starting goes with the process.
@@ -125,8 +129,8 @@ function shutdown(exitCode: number, cause: string, drainMs: number): Promise<voi
   return stopping;
 }
 
-process.on("SIGTERM", () => { void shutdown(0, "SIGTERM", STOP_TIMEOUT_MS); });
-process.on("SIGINT", () => { void shutdown(0, "SIGINT", STOP_TIMEOUT_MS); });
+process.on("SIGTERM", () => { void shutdown(0, "SIGTERM", STOP_TIMEOUT_MS, true); });
+process.on("SIGINT", () => { void shutdown(0, "SIGINT", STOP_TIMEOUT_MS, true); });
 
 // A fetch may still return jobs after shutdown has begun, including during an existing signal drain.
 void instance.lost.then((loss) => {

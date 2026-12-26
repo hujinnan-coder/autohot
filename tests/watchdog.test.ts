@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { beijingAt } from "@aihot/contracts/time";
 import { closeDb, sql } from "@aihot/backend/db";
-import { markStop, noteUncleanExit, startHeartbeat } from "@aihot/backend/operations/heartbeat";
+import { markStop, noteStopRequested, noteUncleanExit, startHeartbeat } from "@aihot/backend/operations/heartbeat";
 import { checkApiHeartbeat, checkWorkerHeartbeat } from "@aihot/backend/operations/watch";
 import { sendAlert } from "@aihot/backend/notify/feishu";
 
@@ -49,7 +49,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   return realFetch(`${provider.url}${url.pathname}${url.search}`, init);
 }) as typeof fetch;
 
-async function heartbeat(stale: boolean, role = "worker", now = DAYTIME, value: { v?: number; clean?: boolean } = {}) {
+async function heartbeat(stale: boolean, role = "worker", now = DAYTIME, value: { v?: number; clean?: boolean; stopRequestedAt?: string } = {}) {
   const at = new Date(now - (stale ? 61 * 60_000 : 0));
   await sql`INSERT INTO settings(key,value,updated_by,updated_at) VALUES(${`heartbeat.${role}`},${sql.json(value)},'test',${at})
     ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at`;
@@ -204,7 +204,24 @@ test("a restart counts only unclean version two heartbeats and resets the count 
   await heartbeat(false, role, DAYTIME, { v: 2, clean: false });
   await noteUncleanExit(role);
   assert.equal((await record())?.n, 2);
+  // A stop that was asked for (a deploy's signal) and cut off before the drain finished is a restart that
+  // interrupted jobs, which ops.interrupted reports: it is not counted, whether it marked the stop or was
+  // killed before it could.
+  await heartbeat(false, role, DAYTIME, { v: 2, clean: false, stopRequestedAt: new Date(DAYTIME).toISOString() });
+  await noteUncleanExit(role);
+  assert.equal((await record())?.n, 2);
+  await heartbeat(false, role, DAYTIME, { v: 2, stopRequestedAt: new Date(DAYTIME).toISOString() });
+  await noteUncleanExit(role);
+  assert.equal((await record())?.n, 2);
+  // The mark is the stopped process's own: the next process's first beat writes the row afresh, so a crash of
+  // its own is still counted.
+  const timer = startHeartbeat(role);
+  clearInterval(timer);
+  await markStop(role, false);
+  await noteUncleanExit(role);
+  assert.equal((await record())?.n, 3);
 
+  await heartbeat(false, role, DAYTIME, { v: 2, clean: false });
   await sql`UPDATE settings SET value = value || ${sql.json({ at: new Date(Date.now() - 61 * 60_000).toISOString() })} WHERE key = ${key}`;
   await noteUncleanExit(role);
   assert.equal((await record())?.n, 1);
@@ -231,18 +248,22 @@ test("a disabled channel cannot consume a transition, and a delayed round cannot
   assert.equal((await watchdog("worker"))?.state, "down");
 });
 
-test("markStop only marks the heartbeat row of the process that wrote it", async () => {
+test("markStop and noteStopRequested only mark the heartbeat row of the process that wrote it", async () => {
   const timer = startHeartbeat("probe");
   clearInterval(timer);
   try {
     await markStop("probe", true);
-    const [own] = await sql<{ value: { clean?: boolean } }[]>`SELECT value FROM settings WHERE key = 'heartbeat.probe'`;
+    await noteStopRequested("probe");
+    const [own] = await sql<{ value: { clean?: boolean; stopRequestedAt?: string } }[]>`SELECT value FROM settings WHERE key = 'heartbeat.probe'`;
     assert.equal(own?.value.clean, true, "its own row is marked");
+    assert.ok(own?.value.stopRequestedAt, "the stop asked for is recorded");
     // A replacement process has beaten over it: the row no longer carries this process's startedAt.
-    await sql`UPDATE settings SET value = jsonb_set(value || '{"clean":null}'::jsonb, '{startedAt}', '"2000-01-01T00:00:00.000Z"') WHERE key = 'heartbeat.probe'`;
+    await sql`UPDATE settings SET value = jsonb_set(value || '{"clean":null,"stopRequestedAt":null}'::jsonb, '{startedAt}', '"2000-01-01T00:00:00.000Z"') WHERE key = 'heartbeat.probe'`;
     await markStop("probe", false);
-    const [replaced] = await sql<{ value: { clean?: boolean | null } }[]>`SELECT value FROM settings WHERE key = 'heartbeat.probe'`;
+    await noteStopRequested("probe");
+    const [replaced] = await sql<{ value: { clean?: boolean | null; stopRequestedAt?: string | null } }[]>`SELECT value FROM settings WHERE key = 'heartbeat.probe'`;
     assert.equal(replaced?.value.clean, null, "another process's row is not marked");
+    assert.equal(replaced?.value.stopRequestedAt, null, "nor recorded as asked to stop");
   } finally {
     await sql`DELETE FROM settings WHERE key = 'heartbeat.probe'`;
   }

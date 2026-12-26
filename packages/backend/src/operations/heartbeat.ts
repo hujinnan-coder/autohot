@@ -16,6 +16,7 @@ export type Heartbeat = {
   clean?: boolean;
   stoppedAt?: string;
   port?: number;
+  stopRequestedAt?: string;
 };
 
 async function beat(role: string, extra?: Record<string, unknown>) {
@@ -45,10 +46,23 @@ export async function markStop(role: string, clean: boolean): Promise<void> {
     WHERE key = ${`heartbeat.${role}`} AND value->>'startedAt' = ${startedAt}`;
 }
 
+/** A stop was asked for (a deploy's signal). Written before the queues drain, so it stands even if the drain is cut off. */
+export async function noteStopRequested(role: string): Promise<void> {
+  // The same two guards as markStop: a beat in flight lands first, and the row is only ours while it carries
+  // this process's startedAt.
+  await pendingBeats.get(role);
+  await sql`UPDATE settings SET value = value || ${sql.json({ stopRequestedAt: new Date().toISOString() })}
+    WHERE key = ${`heartbeat.${role}`} AND value->>'startedAt' = ${startedAt}`;
+}
+
 export async function noteUncleanExit(role: string): Promise<void> {
   const [previous] = await sql<{ value: Heartbeat }[]>`SELECT value FROM settings WHERE key = ${`heartbeat.${role}`}`;
   // Heartbeats from older releases cannot say whether their process shut down cleanly.
   if (previous?.value.v !== 2 || previous.value.clean === true) return;
+  // A stop that was asked for and cut off before the queues emptied is a deploy restart against jobs that run
+  // for minutes, not a crash: ops.interrupted reports the jobs it cut. Only a process that ended unasked counts
+  // (2026-12-26: nine deploys in a day read as a crash loop while the worker was fine).
+  if (previous.value.stopRequestedAt) return;
   const now = new Date();
   const hourAgo = new Date(now.getTime() - 3600_000);
   await sql`INSERT INTO settings (key, value, updated_by)
