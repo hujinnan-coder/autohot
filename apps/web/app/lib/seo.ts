@@ -28,7 +28,9 @@ export interface PageMetaInput {
   markdown?: string;
   image?: string | null;
   noindex?: boolean;
-  /** Only Google is asked not to index the page; other engines index it unless `noindex`. */
+  /** The page's own text is a summary's worth, or its event page stands for it in search. Asked of every engine
+   *  as `noindex, follow`, as `noindex` is: what Google would not index, Baidu and 头条搜索 judge the same way
+   *  (站长 2026-12-26; until then Google alone was asked, and the others were left to index such pages). */
   googleNoindex?: boolean;
   nofollow?: boolean;
   type?: "website" | "article";
@@ -99,12 +101,9 @@ export function pageMeta(input: PageMetaInput): MetaDescriptor[] {
     { name: "twitter:image", content: image },
   ];
   if (input.markdown) tags.push({ tagName: "link", rel: "alternate", type: "text/markdown", href: `${base}${input.markdown}` });
-  if (input.noindex) tags.push({ name: "robots", content: input.nofollow ? "noindex, nofollow" : "noindex, follow" });
-  else {
-    // Search results and Discover may show an indexable page's picture large, as they do for news sites.
-    tags.push({ name: "robots", content: "max-image-preview:large" });
-    if (input.googleNoindex) tags.push({ name: "googlebot", content: "noindex" });
-  }
+  if (input.noindex || input.googleNoindex) tags.push({ name: "robots", content: input.nofollow ? "noindex, nofollow" : "noindex, follow" });
+  // Search results and Discover may show an indexable page's picture large, as they do for news sites.
+  else tags.push({ name: "robots", content: "max-image-preview:large" });
   if (input.jsonLd) tags.push({ "script:ld+json": input.jsonLd });
   return tags;
 }

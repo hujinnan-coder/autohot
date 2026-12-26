@@ -191,7 +191,8 @@ export interface SiteItemDetail extends ItemSummary {
   /** The first daily that carries it, while that issue lists it: the issue's key, and whether the issue leads with it. */
   daily: { key: string; lead: boolean } | null;
   indexable: boolean;
-  /** Indexable, but its own text says no more than its summary: only Google is asked not to index it. */
+  /** Indexable, but its own text says no more than its summary, or its event page stands for it: the page asks
+   *  every engine not to index it (named for the one that alone was asked until 2026-12-26). */
   googleNoindex: boolean;
   markdownAvailable: boolean;
   group: GroupInfo | null;

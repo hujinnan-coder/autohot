@@ -2,7 +2,8 @@
 // - topic archive pages (/topics/<slug>/page/N) fill the sitemap, though they are reached from the topic page;
 // - nothing tells an engine what is new, so today's events, selections and reports queue behind old URLs;
 // - pages whose own text is only a summary's worth are advertised to Google, which spends its fetches on them;
-// - keeping those pages from Google also keeps them from the engines that index them, or from notifications;
+// - a page kept from Google alone was still pushed to the other engines (站长 2026-12-26: it asks every engine
+//   not to index it, so no engine is told about it; what no engine indexes is neither sitemap nor notification);
 // - the news section's dates leak into the notification inventory, so every URL looks changed;
 // - an article whose event already gathers several reports competes at Google with that event's page (2026-11-09).
 import { tag } from "./setup.ts";
@@ -119,7 +120,7 @@ test("the sitemap leaves a topic's archive pages to the topic page; notification
   assert.ok(inventory.includes("/topics/zeekr/page/2") && inventory.includes("/topics/zeekr/page/3"), "engines are still told when they change");
 });
 
-test("a page whose own text is a summary's worth is kept from Google only, and from the sitemap", async () => {
+test("a page whose own text is a summary's worth asks every engine not to index it: neither the sitemap nor notifications have it", async () => {
   const listed = urls(await file("items"));
   const inventory = new Set((await loadDiscoveryEntries(new Date())).map((e) => e.loc));
   const expected: Record<string, { indexable: boolean; googleNoindex: boolean }> = {
@@ -139,11 +140,11 @@ test("a page whose own text is a summary's worth is kept from Google only, and f
     const detail = res.json() as { indexable: boolean; googleNoindex: boolean };
     assert.deepEqual({ indexable: detail.indexable, googleNoindex: detail.googleNoindex }, want, name);
     assert.equal(listed.includes(`/items/${ids[name]}`), want.indexable && !want.googleNoindex, `${name}: the sitemap agrees with the page`);
-    if (want.indexable) assert.ok(inventory.has(`/items/${ids[name]}`), `${name}: engines that index it are still notified`);
+    assert.equal(inventory.has(`/items/${ids[name]}`), want.indexable && !want.googleNoindex, `${name}: only a page some engine indexes is notified`);
   }
 });
 
-test("an article whose event gathers several reports is left to the event page at Google, and only there", async () => {
+test("an article whose event gathers several reports is left to the event page at every engine", async () => {
   const listed = urls(await file("items"));
   const inventory = new Set((await loadDiscoveryEntries(new Date())).map((e) => e.loc));
   // A full article otherwise indexed everywhere; an editor's mark keeps it; an event of one report has no page in search.
@@ -155,7 +156,7 @@ test("an article whose event gathers several reports is left to the event page a
     assert.ok(detail.story, `${name}: the page names its event`);
     assert.deepEqual({ indexable: detail.indexable, googleNoindex: detail.googleNoindex }, { indexable: true, googleNoindex }, name);
     assert.equal(listed.includes(`/items/${ids[name]}`), !googleNoindex, `${name}: the sitemap agrees with the page`);
-    assert.ok(inventory.has(`/items/${ids[name]}`), `${name}: engines that index it are still notified`);
+    assert.equal(inventory.has(`/items/${ids[name]}`), !googleNoindex, `${name}: the event's page is notified for it, or its own`);
   }
   const events = urls(await file("stories"));
   assert.ok(events.includes(`/story/${stories.pair}`), "the event page stands for its reports");

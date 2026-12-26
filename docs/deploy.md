@@ -144,6 +144,44 @@ MCP 默认接受 `SITE_URL` 的主机以及 `localhost`、`127.0.0.1`、`[::1]`�
 
 - worker 收到停机信号时先在心跳行里记一笔「是被要求停的」，再排空队列。重启自检只把**没人要求就结束的进程**记为异常退出；按信号停机但排空没跑完（部署重启撞上要跑十几分钟的任务）不再累计，被中断的任务仍由「后台进程意外退出」告警报告。此前一天内部署重启 9 次，每次都撞上长任务，这条告警读起来像 worker 在反复崩溃。失锁自退（退出码 75）和没留下任何停机标记的结束照旧记异常退出。
 
+#### 2026 年 12 月 26 日的搜索口径、爬虫与流量统计（站长确认）
+
+没有迁移，没有新的环境变量，回滚只需回退镜像（流量那边重数过的日子不会自动改回去）。
+
+- **只有摘要的条目页、已有事件页代表的条目页，对所有引擎都是 `noindex, follow`**（此前只对谷歌）。站点地图本来就不列它们，这次推送清单也不列了：没有哪个引擎会收录的页面，不再让引擎来抓、不再占百度每天几条的推送额度。部署后第一轮 IndexNow 会把离开清单的地址各提交一次（让它重新抓取后看到 `noindex`），是一次性的；百度推送只提交新地址，不受影响。事件页、主题页、日报和有全文的独立报道照常索引、照常推送。
+- **`robots.txt` 对只收集训练数据的爬虫整站不允许抓取**（GPTBot、ClaudeBot、Google-Extended、CCBot、meta-externalagent、Amazonbot）；替人搜索的（OAI-SearchBot、ChatGPT-User、PerplexityBot、Claude-User、Bytespider、Baiduspider 和各搜索引擎自己的）照旧可以抓。线上 `robots.txt` 由 api 容器里的 `site/public/robots.txt` 出件；本站现网那份是带 12 组显式规则的另一版（别的会话叠上去的，与仓库里的不同），所以上线时要以在跑镜像为底，把这六组并进现网那一版，不能拿仓库里的文件整份覆盖。
+- **流量统计不再把冒用浏览器名义的分布式抓取程序算作读者**（电脑上的 Linux 版 Chrome、浏览器语言 en-US、没有来源页的那一页；见[流量说明](traffic.md)），总览多一格「有效阅读」。这个程序 12-12 起就在原始上报里（当天 41 次浏览、11 个访客），12-16 起放量，12-18 到 12-24 每天约 200 个访客。**部署后要把还留着原始上报的日子重数一遍**（`analytics_events` 只留 30 天，现在是从 12-12 到部署前一天），否则新旧口径在报表里混着；更早的日子没有原始行，报表里仍带着它。做法见下面的命令。隐私说明第 3 节的口径没变（上报的内容、读者的算法、保留期都没动），不用改版本。
+
+重数的做法：在一次性容器里（新的 api 镜像，自己的内存组，不碰在跑的服务）先删掉这一种页面浏览和同一次浏览的停留、外链、搜索上报，再逐日调用模块自己的 `rollupDay`（与后台页、定时任务用的是同一段计数）。先看要删多少，确认了再真删。
+
+```bash
+cat > /root/zz-traffic-recount.mjs <<'JS'
+// 一次性：把冒用浏览器名义的抓取程序的页面浏览从原始上报里去掉，再把受影响的日子重数一遍。带 --apply 才动库。
+import { sql, closeDb } from "/app/packages/backend/src/db.ts";
+import { rollupDay } from "/app/modules/traffic/backend/collect.ts";
+const SIGN = "kind = 1 AND os = 'linux' AND browser = 'chrome' AND device = 'desktop' AND lang = 'en-us' AND ref_group = 'direct'";
+const days = (await sql`SELECT to_char(day, 'YYYY-MM-DD') AS day FROM analytics_events WHERE ${sql.unsafe(SIGN)} GROUP BY day ORDER BY day`).map((r) => r.day);
+for (const day of days) {
+  const [n] = await sql`SELECT count(*)::int AS n FROM analytics_events e WHERE e.day = ${day}::date AND ${sql.unsafe(SIGN)}`;
+  const [d] = await sql`SELECT count(*)::int AS n FROM analytics_events e WHERE e.day = ${day}::date AND e.kind IN (2, 3, 4)
+    AND e.nav IN (SELECT nav FROM analytics_events WHERE day = ${day}::date AND ${sql.unsafe(SIGN)})`;
+  console.log(day, "page views", n.n, "with them", d.n);
+}
+if (process.argv.includes("--apply")) {
+  for (const day of days) {
+    const gone = await sql`WITH pv AS (SELECT nav FROM analytics_events WHERE day = ${day}::date AND ${sql.unsafe(SIGN)})
+      DELETE FROM analytics_events e USING pv WHERE e.day = ${day}::date AND e.nav = pv.nav RETURNING 1`;
+    await rollupDay(day);
+    console.log(day, "removed", gone.length, "recounted");
+  }
+}
+await closeDb();
+process.exit(0);
+JS
+cd /root/myhot && docker compose run --rm --no-deps -T -v /root/zz-traffic-recount.mjs:/app/zz-traffic-recount.mjs:ro api node /app/zz-traffic-recount.mjs < /dev/null
+# 数字对得上再带 --apply 跑一遍，用完删掉脚本
+```
+
 #### 2026 年 12 月 26 日退役六个一次性脚本
 
 本次无需数据库迁移或存量重算。若站外任务或操作手册仍调用以下脚本，请移除对应步骤。

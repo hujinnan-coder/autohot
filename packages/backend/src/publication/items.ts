@@ -179,11 +179,10 @@ export const THIN_PAGE_CHARS = 300;
 /**
  * A thin article page, over ITEM_FROM: its own text, as the page shows it (the post with its long article
  * where pages show posts, else the full text), runs under THIN_PAGE_CHARS, so the page says no more than its
- * summary (about 150 characters) already does. Google is asked not to index such a page (googlebot noindex)
- * and the sitemap leaves it out, so Google's fetches go to events, reports and full articles. Every other
- * engine indexes it as `indexable` says, and change notifications keep it. A page an editor marked for
- * indexing is never thin. Counted on the article itself, never its translation, so a translation arriving
- * later does not flip the decision.
+ * summary (about 150 characters) already does. The page asks every engine not to index it (until 2026-12-26
+ * Google alone was) and the sitemap and change notifications leave it out, so crawlers' fetches go to events,
+ * reports and full articles. A page an editor marked for indexing is never thin. Counted on the article
+ * itself, never its translation, so a translation arriving later does not flip the decision.
  */
 export function thinPageCondition() {
   const post = POLICY.xPostIsFullText
@@ -198,10 +197,10 @@ export function thinPageCondition() {
 
 /**
  * The article's own event (`st`, over ITEM_FROM) gathers STORY_INDEX_MIN_REPORTS public reports or more, so the
- * event page stands for them in search. As with a thin page, Google is asked not to index the article
- * (googlebot noindex) and the sitemap leaves it out; every other engine indexes it as `indexable` says, and
- * change notifications keep it. A page an editor marked for indexing stays. The reports are counted as the
- * event page counts them; inside the count, `p` and `s` are the event's reports, not the article.
+ * event page stands for them in search. As with a thin page, the page asks every engine not to index the
+ * article and the sitemap and change notifications leave it out. A page an editor marked for indexing stays.
+ * The reports are counted as the event page counts them; inside the count, `p` and `s` are the event's
+ * reports, not the article.
  */
 export function eventPageCondition(now: Date) {
   return sql`(p.seo_indexed_at IS NULL AND st.id IS NOT NULL AND ${storyReportThresholdCondition(now, STORY_INDEX_MIN_REPORTS)})`;

@@ -41,14 +41,16 @@ function capture(status = 200) {
   return batches;
 }
 
+// Open full text of its own: a page that is only a summary asks no engine to index it and is in no inventory.
+const BODY = '这是一篇报道自己的完整正文。'.repeat(40);
 async function material(id: string, options: { source?: string; future?: boolean } = {}) {
   const source = options.source ?? 'discovery-editorial';
-  await sql`INSERT INTO sources (id,name,kind,tier,participation_mode) VALUES (${source},${source},'rss','T1',${source === 'discovery-signal' ? 'hot_signal' : 'editorial'}) ON CONFLICT DO NOTHING`;
-  await sql`INSERT INTO articles (id,source_id,identity_key,url,title,published_at,timeline_at,discovered_at,updated_at)
-    VALUES (${id},${source},${id},${`https://example.org/${id}`},'公开报道','2026-10-01','2026-10-01','2026-10-01','2026-10-01')`;
-  await sql`INSERT INTO publications (article_id,source_id,title,summary,url,timeline_at,discovered_at,sort_at,selected,eligible,indexable,visible_after,updated_at,channel,category)
+  await sql`INSERT INTO sources (id,name,kind,tier,participation_mode,site_fulltext) VALUES (${source},${source},'rss','T1',${source === 'discovery-signal' ? 'hot_signal' : 'editorial'},true) ON CONFLICT DO NOTHING`;
+  await sql`INSERT INTO articles (id,source_id,identity_key,url,title,published_at,timeline_at,discovered_at,updated_at,body_status,body_text,body_html)
+    VALUES (${id},${source},${id},${`https://example.org/${id}`},'公开报道','2026-10-01','2026-10-01','2026-10-01','2026-10-01','ok',${BODY},${`<p>${BODY}</p>`})`;
+  await sql`INSERT INTO publications (article_id,source_id,title,summary,url,timeline_at,discovered_at,sort_at,selected,eligible,indexable,visible_after,updated_at,channel,category,body_mode)
     VALUES (${id},${source},'公开报道','公开摘要',${`https://example.org/${id}`},'2026-10-01','2026-10-01','2026-10-01',true,true,true,
-      ${options.future ? '2100-01-01' : '2026-10-01'},'2026-10-01','news','new-car')`;
+      ${options.future ? '2100-01-01' : '2026-10-01'},'2026-10-01','news','new-car','full')`;
 }
 
 test('discovery dates follow page content and publication scope', async () => {
@@ -119,11 +121,13 @@ test('the sitemap checks each story’s digest against its own saved reports whe
 
 test('dry runs leave changes pending, corrections and disappeared URLs are submitted again', async () => {
   await material('changed-story-item');
-  await material('changed-story-other');
+  await material('changed-story-a');
+  await material('changed-story-b');
   const publicId = randomUUID();
   const [story] = await sql<{ id: number }[]>`INSERT INTO stories (public_id,title,created_at,updated_at) VALUES (${publicId},'事件','2026-10-01','2026-10-01') RETURNING id`;
   const [fact] = await sql<{ id: number }[]>`INSERT INTO facts (public_id,story_id,title) VALUES (${randomUUID()},${story!.id},'事实') RETURNING id`;
-  for (const id of ['changed-story-item', 'changed-story-other']) await sql`INSERT INTO fact_articles (fact_id,article_id,role) VALUES (${fact!.id},${id},'primary')`;
+  // The changed article stands alone: one whose event has a page of its own is not notified.
+  for (const id of ['changed-story-a', 'changed-story-b']) await sql`INSERT INTO fact_articles (fact_id,article_id,role) VALUES (${fact!.id},${id},'primary')`;
   config.indexNowSubmitEnabled = false;
   globalThis.fetch = async () => { throw new Error('dry run made a network request'); };
   assert.equal((await submitIndexNow()).status, 'disabled');

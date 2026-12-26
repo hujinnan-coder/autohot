@@ -160,12 +160,15 @@ test('a revoked token or an unverified site fails the run', async () => {
   await assert.rejects(submitBaiduPush(DAY1_LATER), /400.*site error/);
 });
 
+/** A report with open full text of its own, so its page is indexed somewhere; whether an event's page stands for it
+ *  is up to the story it is put in. */
+const BODY = '这是一篇报道自己的完整正文。'.repeat(40);
 async function material(id: string, at: string) {
-  await sql`INSERT INTO sources (id,name,kind,tier,participation_mode) VALUES ('baidu-editorial','baidu-editorial','rss','T1','editorial') ON CONFLICT DO NOTHING`;
-  await sql`INSERT INTO articles (id,source_id,identity_key,url,title,published_at,timeline_at,discovered_at,updated_at)
-    VALUES (${id},'baidu-editorial',${id},${`https://example.org/${id}`},'公开报道',${at},${at},${at},${at})`;
-  await sql`INSERT INTO publications (article_id,source_id,title,summary,url,timeline_at,discovered_at,sort_at,selected,eligible,indexable,visible_after,updated_at,channel,category)
-    VALUES (${id},'baidu-editorial','公开报道','公开摘要',${`https://example.org/${id}`},${at},${at},${at},true,true,true,${at},${at},'news','new-car')`;
+  await sql`INSERT INTO sources (id,name,kind,tier,participation_mode,site_fulltext) VALUES ('baidu-editorial','baidu-editorial','rss','T1','editorial',true) ON CONFLICT DO NOTHING`;
+  await sql`INSERT INTO articles (id,source_id,identity_key,url,title,published_at,timeline_at,discovered_at,updated_at,body_status,body_text,body_html)
+    VALUES (${id},'baidu-editorial',${id},${`https://example.org/${id}`},'公开报道',${at},${at},${at},${at},'ok',${BODY},${`<p>${BODY}</p>`})`;
+  await sql`INSERT INTO publications (article_id,source_id,title,summary,url,timeline_at,discovered_at,sort_at,selected,eligible,indexable,visible_after,updated_at,channel,category,body_mode)
+    VALUES (${id},'baidu-editorial','公开报道','公开摘要',${`https://example.org/${id}`},${at},${at},${at},true,true,true,${at},${at},'news','new-car','full')`;
 }
 
 test('the report goes first, then pages that answer lasting searches, then stories and single articles, newer before older', async () => {
@@ -178,13 +181,19 @@ test('the report goes first, then pages that answer lasting searches, then stori
   await material('baidu-older-also', '2026-10-09T02:10:00Z');
   await material('baidu-newer', '2026-10-09T02:20:00Z');
   await material('baidu-newer-also', '2026-10-09T02:20:00Z');
+  // Two reports that stand alone, older and newer: the single articles of the order.
+  await material('baidu-lone-older', '2026-10-09T02:15:00Z');
+  await material('baidu-lone-newer', '2026-10-09T02:25:00Z');
   // Public ids sort against their age, so only the stories' own order puts the newer first. Each gathers two
-  // reports: a story of one has a noindex page and is never pushed.
+  // reports: a story of one has a noindex page and is never pushed, and a report whose story has two is left
+  // to the story's page.
   const story = async (publicId: string, articles: string[], latest: string) => {
     const [row] = await sql<{ id: number }[]>`INSERT INTO stories (public_id,title,latest_at,created_at,updated_at)
       VALUES (${publicId},'事件',${latest},${latest},${latest}) RETURNING id`;
     const [fact] = await sql<{ id: number }[]>`INSERT INTO facts (public_id,story_id,title) VALUES (${randomUUID()},${row!.id},'事实') RETURNING id`;
     for (const article of articles) await sql`INSERT INTO fact_articles (fact_id,article_id,role) VALUES (${fact!.id},${article},'primary')`;
+    // As publishing does for a report's primary event: the reports name the story as theirs.
+    await sql`UPDATE publications SET story_id = ${row!.id} WHERE article_id = ANY(${articles})`;
   };
   const olderStory = '00000000-0000-4000-8000-000000000000';
   const publicId = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
@@ -200,7 +209,8 @@ test('the report goes first, then pages that answer lasting searches, then stori
   assert.ok(at('/topics/baidu-topic') < at(`/story/${publicId}`), 'pages for lasting searches before the day\'s news');
   assert.ok(at(`/story/${publicId}`) > 0);
   assert.ok(at(`/story/${publicId}`) < at(`/story/${olderStory}`), 'the newer story first');
-  assert.ok(at(`/story/${olderStory}`) < at('/items/baidu-newer'));
-  assert.ok(at('/items/baidu-newer') < at('/items/baidu-older'));
-  assert.ok(at('/items/baidu-older') < at('/about-new'), 'any other page last');
+  assert.ok(at(`/story/${olderStory}`) < at('/items/baidu-lone-newer'));
+  assert.ok(at('/items/baidu-lone-newer') < at('/items/baidu-lone-older'));
+  assert.ok(at('/items/baidu-lone-older') < at('/about-new'), 'any other page last');
+  assert.equal(at('/items/baidu-newer'), -1, 'a report its event page stands for is not pushed');
 });

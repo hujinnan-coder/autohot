@@ -207,11 +207,11 @@ test("article metadata names its publisher, has a representative image and a dat
   assert.equal(articleLd({ path: "/items/test", headline: "更正", modifiedAt: modified }).dateModified, modified);
 });
 
-test("an article whose own text is a summary's worth asks only Google not to index it", async () => {
+test("an article whose own text is a summary's worth asks every engine not to index it, and to follow its links", async () => {
   for (const path of ["/items/metadata-short", "/items/metadata-short/original"]) {
     const $ = await page(path);
-    assert.equal($("meta[name=googlebot]").attr("content"), "noindex", path);
-    assert.equal($("meta[name=robots]").attr("content"), "max-image-preview:large", `${path}: other engines keep indexing it`);
+    assert.equal($("meta[name=robots]").attr("content"), "noindex, follow", path);
+    assert.equal($("meta[name=googlebot]").length, 0, `${path}: robots covers every engine`);
     assert.equal($("link[rel=canonical]").attr("href"), `${web.origin}/items/metadata-short`);
   }
   const ordinary = await page(`/items/${item.id}`);

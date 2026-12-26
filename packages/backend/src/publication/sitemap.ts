@@ -129,9 +129,10 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
   // Material/translation timestamps can also record a retry or a state repair. Hash the content;
   // without a dedicated public modification clock, omitting lastmod is more accurate than guessing.
   // A selection's release is the one date of its own, and it dates the page only in the news section.
-  // Thin pages, and articles whose event page stands for them, stay out of the sitemap but not out of
-  // notifications: other engines index them. Check thinness first so summary-only pages never
-  // pay for the event's report count.
+  // Thin pages, and articles whose event page stands for them, ask every engine not to index them, so they
+  // are in neither the sitemap nor notifications: a page no engine indexes is not worth an engine's fetch or
+  // Baidu's few pushes a day (站长 2026-12-26; until then only Google was asked, and the other engines were
+  // still told about them). Check thinness first so summary-only pages never pay for the event's report count.
   const items = await sql<{ id: string; revision?: string; released: Date | null }[]>`
     SELECT p.article_id AS id,
       ${limits ? sql`` : sql`md5(concat_ws('|', p.revision::text, a.content_hash, a.cover::text, tr.title, tr.body_html, tr.body_text, tr.complete::text, qt.text_zh,
@@ -139,7 +140,7 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
       CASE WHEN p.selected THEN p.visible_after END AS released
     ${ITEM_FROM}
     WHERE ${storyReportCondition(at)} AND p.indexable
-      ${limits ? sql`AND CASE WHEN ${thinPageCondition()} THEN false ELSE NOT ${eventPageCondition(at)} END` : sql``}
+      AND CASE WHEN ${thinPageCondition()} THEN false ELSE NOT ${eventPageCondition(at)} END
     ORDER BY p.timeline_at DESC, p.article_id DESC ${limits ? sql`LIMIT ${Math.max(0, limits.urls - entries.length)}` : sql``}`;
   for (const it of items) entries.push({ loc: `/items/${it.id}`, newsAt: it.released, revision: it.revision, changefreq: "monthly", priority: 0.5 });
   return limits ? entries.slice(0, limits.urls) : entries;
