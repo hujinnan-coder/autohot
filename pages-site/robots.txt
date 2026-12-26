@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://hujinnan-coder.github.io/autohot/sitemap.xml

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head><title>AUTOHOT 汽车热点 RSS 订阅列表</title></head>
+  <body>
+    <outline text="AUTOHOT 精选摘要" title="AUTOHOT 精选摘要" type="rss" xmlUrl="https://www.autohot.tech/feed.xml" htmlUrl="https://www.autohot.tech/"/>
+    <outline text="AUTOHOT 每日汽车日报" title="AUTOHOT 每日汽车日报" type="rss" xmlUrl="https://www.autohot.tech/feed/daily.xml" htmlUrl="https://www.autohot.tech/daily"/>
+    <outline text="AUTOHOT 全部动态" title="AUTOHOT 全部动态" type="rss" xmlUrl="https://www.autohot.tech/feed/all.xml" htmlUrl="https://www.autohot.tech/all"/>
+  </body>
+</opml>
