@@ -8,10 +8,13 @@ import { isIndependentSelectedSource, latestWeiboBySource, seatCandidates } from
 import { ownFactEvidenceCondition } from "./scope.ts";
 
 // `p` (a publication) came after the press had reported: a public, eligible non-Weibo reading of its fact —
-// or of its fact's story, alias `f` — is older than it.
-const storyPress = sql`EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 ON f2.id = p2.fact_id
-  WHERE p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo' AND p2.timeline_at < p.timeline_at
-    AND (p2.fact_id = f.id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id)))`;
+// or of its fact's story, alias `f` — is older than it. Two probes, each on an index: written as one
+// condition ORed across the join, the planner could only read every earlier public report once per row
+// (2026-12-26: a 190-post Weibo fact took seconds a settle, and grouping outran its lease).
+const storyPress = sql`(EXISTS (SELECT 1 FROM publications p2
+  WHERE p2.fact_id = f.id AND p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo' AND p2.timeline_at < p.timeline_at)
+  OR EXISTS (SELECT 1 FROM publications p2 JOIN facts f2 ON f2.id = p2.fact_id
+  WHERE f2.story_id = f.story_id AND p2.visibility = 'public' AND p2.eligible AND p2.channel <> 'weibo' AND p2.timeline_at < p.timeline_at))`;
 
 /** What the seat rule reads of a publication. Joins: `p` publications, `s` sources, `f` the report's own fact. */
 export const CANDIDATE_COLUMNS = sql`p.article_id, p.source_id, p.channel, p.score, p.timeline_at, ${REPRESENTATIVE_COLUMNS},
