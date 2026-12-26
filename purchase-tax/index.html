@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026 购置税与以旧换新补贴计算器（免费在线测算） · AUTOHOT 汽车热点</title>
+<meta name="description" content="免费在线计算 2026 年新能源汽车购置税减半减免额（上限 1.5 万）、报废更新与置换更新补贴（上限 2 万/1.5 万/1.3 万）及合计节省金额，附政策规则、临界车价表与常见问题。">
+<link rel="canonical" href="https://hujinnan-coder.github.io/autohot/purchase-tax/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="2026 购置税与以旧换新补贴计算器">
+<meta property="og:description" content="按裸车开票价一键算出购置税减免、报废/置换补贴与合计能省多少钱。">
+<meta property="og:url" content="https://hujinnan-coder.github.io/autohot/purchase-tax/">
+<meta property="og:image" content="https://www.autohot.tech/og/site.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebApplication",
+      "name": "2026 购置税与以旧换新补贴计算器",
+      "url": "https://hujinnan-coder.github.io/autohot/purchase-tax/",
+      "applicationCategory": "FinanceApplication",
+      "operatingSystem": "Web",
+      "inLanguage": "zh-CN",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CNY" },
+      "publisher": { "@type": "Organization", "name": "AUTOHOT 汽车热点", "url": "https://www.autohot.tech/" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "2026 年新能源汽车购置税还是全免吗？",
+          "acceptedAnswer": { "@type": "Answer", "text": "不是。2026 年 1 月 1 日至 2027 年 12 月 31 日减半征收，法定税率 10% 减半为 5%，单车减税额最高不超过 1.5 万元。含税开票价不超过 33.9 万元的目录内新能源车减税额按开票价÷1.13×5% 计算；高于 33.9 万元时减税封顶 1.5 万元。" }
+        },
+        {
+          "@type": "Question",
+          "name": "2026 年报废更新和置换更新补贴上限分别是多少？",
+          "acceptedAnswer": { "@type": "Answer", "text": "报废更新：买目录内新能源车按新车价 12% 补贴、最高 2 万元（约 16.67 万元拿满）；报废符合条件燃油旧车并买 2.0L 及以下燃油车按 10% 补贴、最高 1.5 万元（15 万元拿满）。置换更新：换购新能源车按 8% 最高 1.5 万元（18.75 万元拿满）；换购 2.0L 及以下燃油车按 6% 最高 1.3 万元（约 21.67 万元拿满）。两者每位消费者只能二选一享受一次。" }
+        },
+        {
+          "@type": "Question",
+          "name": "购置税减免和以旧换新补贴可以同时享受吗？",
+          "acceptedAnswer": { "@type": "Answer", "text": "可以叠加。购置税减免属于税收优惠，以旧换新属于财政补贴，两者政策不同，符合各自条件的可以同时享受。" }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16191d;--ink2:#4e5560;--muted:#7a828e;--line:#e5e8ec;--accent:#c2410c;--accent-bg:#fff3eb;--ok:#15803d}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.65}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:980px;margin:0 auto;padding:20px 16px 56px}
+.topbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink2)}
+.brand{font-weight:800;font-size:16px;color:var(--ink)}
+h1{font-size:26px;line-height:1.35;margin:20px 0 10px}
+.lead{color:var(--ink2);font-size:15px;margin:0 0 8px}
+.note{font-size:13px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:16px;margin-top:18px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}h1{font-size:22px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.field{margin-bottom:16px}
+.field label.title{display:block;font-weight:700;font-size:14px;margin-bottom:6px}
+input[type=number]{width:100%;font-size:22px;font-weight:700;padding:10px 12px;border:1px solid #cfd5dd;border-radius:10px;color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--accent);margin-top:6px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.presets button{font-size:12px;padding:4px 10px;border:1px solid var(--line);background:#fafbfc;border-radius:999px;cursor:pointer}
+.presets button:hover{border-color:var(--accent);color:var(--accent)}
+.radios{display:flex;flex-wrap:wrap;gap:8px}
+.radios label{border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;font-size:14px;background:#fff;flex:1;min-width:110px}
+.radios input{accent-color:var(--accent);margin-right:5px}
+.check{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:var(--ink2);margin-top:10px}
+select{font-size:14px;padding:6px 10px;border:1px solid #cfd5dd;border-radius:8px;width:100%;margin-top:6px}
+.result-hero{background:var(--accent-bg);border-radius:12px;padding:16px;margin-bottom:14px}
+.result-hero .lab{font-size:13px;color:var(--ink2)}
+.big{font-size:34px;font-weight:800;color:var(--accent);line-height:1.2;margin:4px 0}
+.rows div{display:flex;justify-content:space-between;font-size:14px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.rows div:last-child{border-bottom:0}
+.rows span:last-child{font-weight:600;font-variant-numeric:tabular-nums}
+.warn{font-size:13px;color:#b91c1c;background:#fef2f2;border-radius:8px;padding:8px 10px;margin-top:10px}
+.cta{display:block;text-align:center;background:var(--accent);color:#fff;font-weight:700;padding:12px 14px;border-radius:10px;margin-top:14px;font-size:15px}
+.cta:hover{background:#9a3412;text-decoration:none}
+.btn2{display:inline-block;margin-top:10px;font-size:13px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;cursor:pointer;color:var(--ink)}
+h2{font-size:19px;margin:30px 0 12px}
+table{width:100%;border-collapse:collapse;background:#fff;font-size:13.5px;border-radius:10px;overflow:hidden}
+th,td{padding:10px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{background:#eef0f3;font-weight:700}
+details{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:8px}
+summary{cursor:pointer;font-weight:600;font-size:14.5px}
+details p{font-size:14px;color:var(--ink2);margin:10px 0 2px}
+.footer{margin-top:32px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span class="brand">AUTOHOT 汽车热点 · 免费工具</span>
+    <span><a href="https://www.autohot.tech/">汽车热点首页</a> · <a href="https://www.autohot.tech/daily">每日汽车日报</a> · <a href="/autohot/">专题页</a></span>
+  </div>
+
+  <h1>2026 购置税与以旧换新补贴计算器</h1>
+  <p class="lead">2026 年起新能源车购置税由「全免」改为「减半征收」（单车减税上限 1.5 万元），以旧换新补贴改为按新车开票价比例发放。输入裸车价，立即算出 <strong>购置税实缴、报废/置换补贴与合计节省</strong>。无需登录、完全免费。</p>
+  <p class="note">政策依据：财政部、税务总局、工信部新能源汽车购置税优惠政策（2026–2027 年），以及商务部等 8 部门《2026 年汽车以旧换新补贴实施细则》（商办消费函〔2025〕467 号）。</p>
+
+  <div class="grid">
+    <section class="card" aria-label="输入参数">
+      <div class="field">
+        <label class="title" for="price">新车含税开票价（裸车价，元）</label>
+        <input id="price" type="number" min="10000" max="10000000" step="1000" value="200000">
+        <input id="priceRange" type="range" min="50000" max="1000000" step="1000" value="200000" aria-label="车价滑块">
+        <div class="presets" id="presets">
+          <button type="button" data-p="100000">10万</button>
+          <button type="button" data-p="150000">15万</button>
+          <button type="button" data-p="200000">20万</button>
+          <button type="button" data-p="250000">25万</button>
+          <button type="button" data-p="339000">33.9万临界</button>
+          <button type="button" data-p="500000">50万</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="title" style="display:block;font-weight:700;font-size:14px;margin-bottom:6px">新车动力类型</span>
+        <div class="radios">
+          <label><input type="radio" name="fuel" value="nev" checked>新能源车</label>
+          <label><input type="radio" name="fuel" value="ice">燃油车</label>
+        </div>
+        <label class="check" id="ice2Wrap" style="display:none"><input type="checkbox" id="iceUnder2L" checked> 排量在 2.0 升及以下（取消可测 2.0L 以上油车不享受以旧换新）</label>
+        <label class="check" id="catWrap"><input type="checkbox" id="inCatalog" checked> 已列入工信部《减免车辆购置税的新能源汽车车型目录》</label>
+      </div>
+
+      <div class="field">
+        <span class="title" style="display:block;font-weight:700;font-size:14px;margin-bottom:6px">以旧换新方式（报废与置换不可同时享受）</span>
+        <div class="radios">
+          <label><input type="radio" name="mode" value="none">不换旧车</label>
+          <label><input type="radio" name="mode" value="scrap" checked>报废更新</label>
+          <label><input type="radio" name="mode" value="replace">置换更新</label>
+        </div>
+        <div id="oldBox">
+          <label class="check"><input type="checkbox" id="oldEligible" checked> 旧车符合注册年限且 2025-01-08 前已登记在本人名下（汽油车 2013-06-30 前、柴油及其他 2015-06-30 前、新能源 2019-12-31 前注册）</label>
+          <label class="check" style="display:block">旧车动力类型
+            <select id="oldFuel">
+              <option value="gasoline">汽油乘用车</option>
+              <option value="diesel">柴油及其他燃料乘用车</option>
+              <option value="nev">新能源乘用车</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-live="polite" aria-label="测算结果">
+      <div style="font-size:13px;color:var(--muted)" id="scenarioLabel">当前方案：新能源 · 报废更新</div>
+      <div class="result-hero">
+        <div class="lab">减税 + 以旧换新补贴 · 合计节省</div>
+        <div class="big" id="totalBenefit">¥ 28,850</div>
+        <div style="font-size:13px;color:var(--ink2)">约相当于裸车价的 <strong id="ratio">14.4%</strong></div>
+      </div>
+      <div class="rows">
+        <div><span>应缴车辆购置税</span><span id="taxDue">8,850 元</span></div>
+        <div><span>其中：购置税减免额</span><span id="taxCut" style="color:var(--ok)">- 8,850 元</span></div>
+        <div><span>以旧换新一次性补贴</span><span id="subsidy" style="color:var(--ok)">20,000 元</span></div>
+        <div><span>扣补贴后的裸车净支出参考</span><span id="effCost">180,000 元</span></div>
+      </div>
+      <div class="warn" id="blockWarn" style="display:none"></div>
+      <button class="btn2" id="copyBtn" type="button">复制测算结果</button>
+      <button class="btn2" id="shareBtn" type="button">复制本页分享链接</button>
+      <a class="cta" id="mainCta" href="https://www.autohot.tech/purchase-tax" target="_blank" rel="noopener">去 AUTOHOT 主站测算，查看最新补贴政策动态 →</a>
+      <p class="note" style="margin:10px 0 0">结果供购车预算参考（四舍五入至元，补贴依法向上取整）；实际以税务机关及当地商务部门审核为准，不含保险、上牌与经销商优惠。</p>
+    </section>
+  </div>
+
+  <h2>不同裸车价在 2026 年要交多少购置税</h2>
+  <p class="note">不含税价 = 含税开票价 ÷ 1.13；目录内新能源减半征收（约 4.425%）且单车减税封顶 1.5 万元。</p>
+  <div style="overflow-x:auto">
+  <table>
+    <thead><tr><th>裸车开票价</th><th>燃油车购置税</th><th>目录内新能源购置税</th><th>新能源比油车少缴</th></tr></thead>
+    <tbody>
+      <tr><td>100,000 元</td><td>8,850 元</td><td>4,425 元</td><td>4,425 元</td></tr>
+      <tr><td>150,000 元</td><td>13,274 元</td><td>6,637 元</td><td>6,637 元</td></tr>
+      <tr><td>200,000 元</td><td>17,699 元</td><td>8,850 元</td><td>8,850 元</td></tr>
+      <tr><td>300,000 元</td><td>26,549 元</td><td>13,274 元</td><td>13,274 元</td></tr>
+      <tr><td><strong>339,000 元（临界点）</strong></td><td>30,000 元</td><td>15,000 元</td><td>15,000 元</td></tr>
+      <tr><td>400,000 元</td><td>35,398 元</td><td>20,398 元</td><td>15,000 元</td></tr>
+      <tr><td>500,000 元</td><td>44,248 元</td><td>29,248 元</td><td>15,000 元</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>2026 以旧换新补贴四档标准与「拿满」临界车价</h2>
+  <div style="overflow-x:auto">
+  <table>
+    <thead><tr><th>补贴方式</th><th>新车条件</th><th>计算比例</th><th>封顶金额</th><th>拿满所需最低车价</th></tr></thead>
+    <tbody>
+      <tr><td>报废更新</td><td>目录内新能源乘用车</td><td>新车价 12%</td><td>20,000 元</td><td>约 166,667 元</td></tr>
+      <tr><td>报废更新</td><td>2.0L 及以下燃油车（报废旧车须为燃油车）</td><td>新车价 10%</td><td>15,000 元</td><td>150,000 元</td></tr>
+      <tr><td>置换更新</td><td>目录内新能源乘用车</td><td>新车价 8%</td><td>15,000 元</td><td>187,500 元</td></tr>
+      <tr><td>置换更新</td><td>2.0L 及以下燃油车</td><td>新车价 6%</td><td>13,000 元</td><td>约 216,667 元</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>常见问题</h2>
+  <details open><summary>2026 年新能源汽车购置税怎么算？还是全免吗？</summary><p>2026–2027 年减半征收。含税开票价不超过 33.9 万元的目录内新能源车，实缴约为开票价的 4.425%；超过 33.9 万元时减税额固定封顶 1.5 万元，超出部分仍按 10% 缴纳。必须在工信部减免购置税目录内。</p></details>
+  <details><summary>报废新能源旧车再买燃油车，能拿报废更新补贴吗？</summary><p>不能。按实施细则，报废新能源乘用车旧车换购燃油车不在报废更新补贴范围内（本页计算器会自动判为 0 并提示原因）；符合条件的话可以改用「置换更新」测算（2.0L 及以下燃油车按 6%、最高 1.3 万元）。</p></details>
+  <details><summary>置换更新需要什么旧车年限条件？</summary><p>置换更新的旧车须转让本人名下符合条件的乘用车（在 2025 年 1 月 8 日前登记在本人名下），换购 2.0L 及以下燃油车或目录内新能源车；具体旧车年限范围以各省置换更新平台细则为准。</p></details>
+  <details><summary>各地补贴额度用完了怎么办？</summary><p>以旧换新补贴按各地资金池和申报进度执行，额度和截止日期会动态调整。建议订车前在「汽车以旧换新」微信小程序或本省置换更新平台查询当期额度，同时关注 <a href="https://www.autohot.tech/topics/subsidy" target="_blank" rel="noopener">AUTOHOT 购置税与补贴实时动态</a> 和 <a href="https://www.autohot.tech/topics/pricing" target="_blank" rel="noopener">车企价格权益汇总</a>。</p></details>
+
+  <h2>最新补贴政策与降价新闻（AUTOHOT 每日更新）</h2>
+  <ul>
+    <li><a href="https://www.autohot.tech/purchase-tax" target="_blank" rel="noopener">主站完整版计算器（内置实时补贴新闻列表）</a></li>
+    <li><a href="https://www.autohot.tech/topics/subsidy" target="_blank" rel="noopener">购置税与以旧换新补贴专题</a> · <a href="https://www.autohot.tech/topics/policy" target="_blank" rel="noopener">汽车政策法规专题</a> · <a href="https://www.autohot.tech/topics/pricing" target="_blank" rel="noopener">车企价格战与权益专题</a></li>
+    <li><a href="https://www.autohot.tech/hot" target="_blank" rel="noopener">24 小时汽车热点榜</a> · <a href="https://www.autohot.tech/daily" target="_blank" rel="noopener">每天 07:00 汽车早报</a> · <a href="https://www.autohot.tech/feed.xml" target="_blank" rel="noopener">免费 RSS 订阅</a></li>
+    <li>开发者与 AI 用户：<a href="/autohot/developers/">AUTOHOT 免费 API 与 MCP 接入文档（English）</a></li>
+  </ul>
+
+  <div class="footer">由 <a href="https://www.autohot.tech/">AUTOHOT 汽车热点</a> 提供政策口径与维护 · 本站同时提供 <a href="https://www.autohot.tech/api/v1/agent">开放 API</a>、<a href="https://www.autohot.tech/api/mcp">MCP Server</a> 与 <a href="/autohot/">项目主页</a>。</div>
+</div>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  function fmt(n){return Math.round(n).toLocaleString('zh-CN')}
+  function getInput(){
+    var price=parseFloat($('price').value); if(!isFinite(price)||price<=0)price=200000; price=Math.min(10000000,Math.max(10000,Math.round(price)));
+    var fuel=document.querySelector('input[name=fuel]:checked').value;
+    var mode=document.querySelector('input[name=mode]:checked').value;
+    return {price:price,fuel:fuel,iceUnder2L:$('iceUnder2L').checked,inCatalog:$('inCatalog').checked,mode:mode,oldEligible:$('oldEligible').checked,oldFuel:$('oldFuel').value};
+  }
+  function calc(c){
+    var net=c.price/1.13, full=net*0.1;
+    var cut=(c.fuel==='nev'&&c.inCatalog)?Math.min(net*0.05,15000):0;
+    var due=full-cut, sub=0, reason='';
+    var newOk=c.fuel==='nev'?c.inCatalog:c.iceUnder2L;
+    if(c.mode!=='none'){
+      if(!c.oldEligible)reason='旧车注册登记年限或持有时间未满足上述政策条件';
+      else if(!newOk)reason=c.fuel==='ice'?'以旧换新购买燃油车需排量在 2.0 升及以下':'新车须列入工信部减免车辆购置税目录';
+      else if(c.mode==='scrap'){
+        if(c.fuel==='nev')sub=Math.min(20000,Math.ceil(c.price*0.12));
+        else if(c.oldFuel==='nev')reason='报废新能源旧车换购燃油车不在报废更新补贴范围（可改用置换更新测算）';
+        else sub=Math.min(15000,Math.ceil(c.price*0.10));
+      }else sub=c.fuel==='nev'?Math.min(15000,Math.ceil(c.price*0.08)):Math.min(13000,Math.ceil(c.price*0.06));
+    }
+    var total=cut+sub;
+    return {cut:cut,due:due,sub:sub,total:total,eff:c.price-sub,ratio:c.price>0?total/c.price*100:0,reason:reason};
+  }
+  function qsFor(c){
+    var p=new URLSearchParams({price:String(c.price),fuel:c.fuel,mode:c.mode});
+    if(c.fuel==='ice')p.set('ice2',c.iceUnder2L?'1':'0');else p.set('cat',c.inCatalog?'1':'0');
+    if(!c.oldEligible)p.set('old','0');
+    if(c.oldFuel!=='gasoline')p.set('oldfuel',c.oldFuel);
+    return p.toString();
+  }
+  function update(){
+    var c=getInput(), r=calc(c);
+    $('priceRange').value=Math.min(1000000,Math.max(50000,c.price));
+    $('ice2Wrap').style.display=c.fuel==='ice'?'flex':'none';
+    $('catWrap').style.display=c.fuel==='nev'?'flex':'none';
+    $('oldBox').style.display=c.mode==='none'?'none':'block';
+    var fl=c.fuel==='nev'?'新能源':'燃油车';
+    var ml={none:'不换旧车',scrap:'报废更新',replace:'置换更新'}[c.mode];
+    $('scenarioLabel').textContent='当前方案：'+fl+' · '+ml;
+    $('totalBenefit').textContent='¥ '+fmt(r.total);
+    $('ratio').textContent=r.ratio.toFixed(1)+'%';
+    $('taxDue').textContent=fmt(r.due)+' 元';
+    $('taxCut').textContent='- '+fmt(r.cut)+' 元';
+    $('subsidy').textContent=fmt(r.sub)+' 元';
+    $('effCost').textContent=fmt(r.eff)+' 元';
+    if(r.reason){$('blockWarn').style.display='block';$('blockWarn').textContent='提示：'+r.reason}else{$('blockWarn').style.display='none'}
+    $('mainCta').href='https://www.autohot.tech/purchase-tax?'+qsFor(c);
+  }
+  // URL params init
+  var sp=new URLSearchParams(location.search);
+  if(sp.get('price'))$('price').value=sp.get('price');
+  if(sp.get('fuel')){var rf=document.querySelector('input[name=fuel][value="'+sp.get('fuel')+'"]');if(rf)rf.checked=true}
+  if(sp.get('mode')){var rm=document.querySelector('input[name=mode][value="'+sp.get('mode')+'"]');if(rm)rm.checked=true}
+  if(sp.get('ice2'))$('iceUnder2L').checked=sp.get('ice2')!=='0';
+  if(sp.get('cat'))$('inCatalog').checked=sp.get('cat')!=='0';
+  if(sp.get('old'))$('oldEligible').checked=sp.get('old')!=='0';
+  if(sp.get('oldfuel'))$('oldFuel').value=sp.get('oldfuel');
+  document.addEventListener('input',function(e){if(e.target.id==='priceRange')$('price').value=e.target.value;update()});
+  document.addEventListener('change',update);
+  $('presets').addEventListener('click',function(e){if(e.target.dataset.p){$('price').value=e.target.dataset.p;update()}});
+  function toast(btn,msg){var o=btn.textContent;btn.textContent=msg;setTimeout(function(){btn.textContent=o},1600)}
+  $('copyBtn').addEventListener('click',function(){
+    var c=getInput(),r=calc(c);
+    var txt='【2026购车测算】裸车价 '+fmt(c.price)+' 元（'+(c.fuel==='nev'?'新能源':'燃油车')+'），购置税实缴 '+fmt(r.due)+' 元（减免 '+fmt(r.cut)+' 元），以旧换新补贴 '+fmt(r.sub)+' 元，合计节省 '+fmt(r.total)+' 元，扣补贴后裸车净支出约 '+fmt(r.eff)+' 元。测算工具：https://www.autohot.tech/purchase-tax?'+qsFor(c);
+    if(navigator.clipboard)navigator.clipboard.writeText(txt).then(function(){toast($('copyBtn'),'已复制 ✓')});
+  });
+  $('shareBtn').addEventListener('click',function(){
+    var u=location.origin+location.pathname+'?'+qsFor(getInput());
+    if(navigator.clipboard)navigator.clipboard.writeText(u).then(function(){toast($('shareBtn'),'链接已复制 ✓')});
+  });
+  update();
+})();
+</script>
+</body>
+</html>
