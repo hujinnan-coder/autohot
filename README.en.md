@@ -26,7 +26,7 @@
   <a href="https://www.autohot.tech/feed/full.xml">RSS Full-text</a> ·
   <a href="https://www.autohot.tech/feed/daily.xml">Daily Brief RSS</a> ·
   <a href="https://www.autohot.tech/llms.txt">llms.txt</a> ·
-  <a href="https://www.autohot.tech/api/mcp">MCP</a> ·
+  <a href="https://www.autohot.tech/purchase-tax">Tax Calculator</a> · <a href="https://hujinnan-coder.github.io/autohot/">Project Page</a> · <a href="https://www.autohot.tech/api/mcp">MCP</a> ·
   <a href="https://glama.ai/mcp/connectors/tech.autohot/news">Glama (rated A)</a> ·
   <a href="https://www.autohot.tech/openapi-v1.json">OpenAPI</a>
 </p>

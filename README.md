@@ -26,6 +26,9 @@
   <a href="https://www.autohot.tech/feed/full.xml">RSS 全文</a> ·
   <a href="https://www.autohot.tech/feed/daily.xml">汽车日报 RSS</a> ·
   <a href="https://www.autohot.tech/llms.txt">llms.txt</a> ·
+  <a href="https://www.autohot.tech/purchase-tax">购置税补贴计算器</a> ·
+  <a href="https://hujinnan-coder.github.io/autohot/">AUTOHOT 专题页</a> ·
+  <a href="https://www.skills.sh/hujinnan-coder/autohot/autohot-news">Skills 技能包</a> ·
   <a href="https://www.autohot.tech/api/mcp">MCP</a> ·
   <a href="https://glama.ai/mcp/connectors/tech.autohot/news">Glama 评分 A</a> ·
   <a href="https://www.autohot.tech/openapi-v1.json">OpenAPI</a>
