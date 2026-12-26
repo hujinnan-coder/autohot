@@ -13,6 +13,7 @@
   <a href="https://aihot.news"><img src="https://img.shields.io/badge/live%20site-aihot.news-202a30?style=flat-square" alt="Live site aihot.news"></a>
   <a href="https://www.autohot.tech"><img src="https://img.shields.io/badge/this%20branch%27s%20live%20site-autohot.tech-176b75?style=flat-square" alt="AUTOHOT automotive news, live site of this branch"></a>
   <a href="https://glama.ai/mcp/connectors/tech.autohot/news"><img src="https://glama.ai/mcp/connectors/tech.autohot/news/badges/score.svg" alt="Glama MCP connector score"></a>
+  <a href="https://mcptry.com/servers/tech.autohot/news"><img src="https://mcptry.com/badge/tech.autohot/news" alt="AUTOHOT on MCPtry"></a>
 </p>
 
 <p align="center">
@@ -26,7 +27,7 @@
   <a href="https://www.autohot.tech/feed/full.xml">RSS Full-text</a> ·
   <a href="https://www.autohot.tech/feed/daily.xml">Daily Brief RSS</a> ·
   <a href="https://www.autohot.tech/llms.txt">llms.txt</a> ·
-  <a href="https://hujinnan-coder.github.io/autohot/">Project Page</a> · <a href="https://www.autohot.tech/api/mcp">MCP</a> ·
+  <a href="https://hujinnan-coder.github.io/autohot/">Project Page</a> · <a href="https://mcptry.com/servers/tech.autohot/news#playground">Try MCP in your browser</a> ·
   <a href="https://glama.ai/mcp/connectors/tech.autohot/news">Glama (rated A)</a> ·
   <a href="https://www.autohot.tech/openapi-v1.json">OpenAPI</a>
 </p>
@@ -35,6 +36,7 @@
   Listed on:
   <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=tech.autohot/news">Official MCP Registry (tech.autohot/news)</a> ·
   <a href="https://glama.ai/mcp/connectors/tech.autohot/news">Glama MCP Connector</a> ·
+  <a href="https://mcptry.com/servers/tech.autohot/news">MCPtry</a> ·
   <a href="https://verifymcp.io/servers/tech-autohot-news/api-mcp">VerifyMCP</a>
 </p>
 
@@ -43,6 +45,10 @@
 </p>
 
 ---
+
+**Explore China auto and EV news in Chinese** · [Read the latest briefing](https://www.autohot.tech/daily) · [Browse hot topics](https://www.autohot.tech/hot)
+
+In the [MCPtry playground](https://mcptry.com/servers/tech.autohot/news#playground), select `autohot_get_daily`, leave the date blank and click **Run tool** for the latest briefing. No API key is required. See the [client configurations](https://mcptry.com/servers/tech.autohot/news#install) and [developer guide](https://hujinnan-coder.github.io/autohot/developers/) to connect your own tools.
 
 ## AUTOHOT Live Instance: Agent Skill / Claude Code Plugin / MCP
 
