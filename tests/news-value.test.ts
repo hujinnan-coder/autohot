@@ -43,6 +43,7 @@ import { groupArticle } from "@aihot/backend/events/group";
 import { candidateViews } from "@aihot/backend/events/recall";
 import { BatchSchema, cardSlot, normalizeSlot, reportText } from "@aihot/backend/events/relate";
 import { publishArticle } from "@aihot/backend/publication/publish";
+import { SEAT_COLUMNS, seatDrift, type SeatRow } from "@aihot/backend/publication/seats";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { loadStoryDetail } from "@aihot/backend/publication/stories";
 import { overrideFields, setVisibility } from "@aihot/backend/admin/content";
@@ -1325,6 +1326,37 @@ test("the next stage of a card opens a card of its own and retires the card befo
   const kept = await root(other);
   const unseen = await report(other + "安静的进展", "single", false);
   assert.deepEqual([(await groupArticle(unseen)).retired, (await state(kept.id)).selected], [undefined, true]);
+});
+
+test("a stage with many reports gives way in one commit: every report leaves 精选 with its sync entry in step, and no seat of either fact is left as it was", async () => {
+  sameNewsAhead();
+  const text = family();
+  const teaser = await root(text);
+  // The stage's later reports join its card and stay in the selection, each with a sync entry of its own.
+  const followers = [await report(text + "配置"), await report(text + "内饰"), await report(text + "动力")];
+  for (const id of followers) await groupArticle(id);
+  assert.equal(await cards([teaser.id, ...followers]), 1);
+  slots = { deepseek: "NEXT_STAGE", mimo: "NEXT_STAGE" };
+  const launch = await report(text + "正式上市");
+  const result = await groupArticle(launch);
+  assert.equal(result.verdict, "new-fact-in-story");
+  assert.deepEqual(result.retired?.toSorted(), [teaser.id, ...followers].toSorted());
+  for (const id of [teaser.id, ...followers]) {
+    const row = await state(id);
+    assert.deepEqual([row.selected, row.selection_adds_value], [false, false]);
+    assert.notEqual((await sql`SELECT in_set FROM selected_state WHERE article_id = ${id}`)[0]?.in_set, true, "it is not left in the machine-selected set");
+  }
+  // The next stage holds the card of its fact, the stage before has none to hold, and nothing is left for the daily check to settle.
+  assert.deepEqual([(await state(launch)).selected, (await state(launch)).seat], [true, true]);
+  assert.equal(await cards([teaser.id, ...followers, launch]), 1);
+  const facts = [teaser.result.factId!, result.factId!];
+  const seats = await sql<SeatRow[]>`
+    SELECT ${SEAT_COLUMNS} FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id WHERE p.fact_id = ANY(${facts})`;
+  assert.equal(seats.length, 5);
+  assert.deepEqual(seatDrift(seats), []);
+  const [entry] = await sql<{ after: { card: string; retired: string[] } }[]>`
+    SELECT after FROM audit_log WHERE subject = ${`fact:${teaser.result.factId}`} AND action = 'content.expire-card'`;
+  assert.deepEqual(entry?.after.retired?.toSorted(), [teaser.id, ...followers].toSorted());
 });
 
 test("a stage the review is not sure of, or only one of the models sees, joins the card instead of retiring it", async () => {

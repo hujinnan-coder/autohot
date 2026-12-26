@@ -29,7 +29,7 @@ import { isHistorical, newsCondition } from "../content/materials.ts";
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { groupingPriority } from "../jobs/content.ts";
 import { editorialPolicy } from "../modules.ts";
-import { publishArticleTx, republishTx } from "../publication/publish.ts";
+import { publishArticleTx, republishTx, settleDeferredSeats } from "../publication/publish.ts";
 import { isIndependentSelectedSource } from "../publication/rules.ts";
 import { CANDIDATE_COLUMNS, cardHolder, type SeatRow } from "../publication/seats.ts";
 import { groupingEvidenceCondition, latestCompositeCondition } from "../publication/scope.ts";
@@ -452,24 +452,46 @@ type CardReplacement = { ids: string[]; title: string };
 /** The card of the stage a report moved past: its fact, and the title of the report that tells the next stage. */
 type PassedStage = { fact: number; title: string };
 
+/** How long the commit that shows a report and retires the cards before it may run (2026-12-26: it ran 24 minutes). */
+const SHOW_COMMIT_BUDGET_MS = 240_000;
+
+/** The commit that shows a report ran past `SHOW_COMMIT_BUDGET_MS`: it rolled back whole, nothing of it remains. */
+class ShowBudgetExceeded extends Error {
+  constructor(articleId: string, budgetMs: number) {
+    super(`showing report ${articleId} and retiring the cards before it ran past its ${budgetMs} ms budget and was rolled back`);
+  }
+}
+
 /** The reports a report retires once it is shown: those it replaces by name, and every report that can hold the card of the stage it moved past. */
 const retiredBy = async (db: Db, replaces: CardReplacement | undefined, stage: PassedStage | undefined): Promise<string[]> =>
   [...(replaces?.ids ?? []), ...(stage ? await cardReports(stage.fact, db) : [])];
 
 async function publishGroupingTx(tx: Tx, articleId: string, replaces?: CardReplacement, stage?: PassedStage): Promise<string[] | undefined> {
-  const shown = await republishTx(tx, articleId);
+  // Every report republished here settles the seats of its fact, and that reads all of the fact's reports:
+  // a stage of a 225-report line (ET5T, 2026-12-26) settled them once per retired report and ran for
+  // ten minutes on every attempt, past its job's lease, while fetching waited on the rows. The seats are
+  // deferred to one pass per fact at the end, and past its budget the commit gives up whole.
+  const deferred = new Set<number>();
+  const deadline = Date.now() + SHOW_COMMIT_BUDGET_MS;
+  const shown = await republishTx(tx, articleId, { deferSeats: deferred });
+  const settle = () => settleDeferredSeats(tx, deferred);
   // A report retires earlier cards only in the commit that shows it.
-  if (!shown?.selected || shown.visibility !== "public") return;
+  if (!shown?.selected || shown.visibility !== "public") { await settle(); return; }
   const retired = [...(replaces?.ids ?? [])];
-  if (replaces) for (const id of replaces.ids) await retireCardTx(tx, id, alreadyOnCard(replaces.title));
+  const retire = async (id: string, reason: string) => {
+    if (Date.now() > deadline) throw new ShowBudgetExceeded(articleId, SHOW_COMMIT_BUDGET_MS);
+    await retireCardTx(tx, id, reason, { deferSeats: deferred });
+  };
+  if (replaces) for (const id of replaces.ids) await retire(id, alreadyOnCard(replaces.title));
   if (stage) {
     const reason = stagePassed(stage.title);
     const ids = await cardReports(stage.fact, tx);
-    for (const id of ids) await retireCardTx(tx, id, reason);
+    for (const id of ids) await retire(id, reason);
     // 过期让已入选的报道成批离开精选，是自动动作里唯一的一种：留一条记录，后台审计里看得到是哪张卡带出来的。
     await audit("grouping", "content.expire-card", `fact:${stage.fact}`, reason, null, { card: stage.title, retired: ids }, { db: tx });
     retired.push(...ids);
   }
+  await settle();
   return retired.length ? retired : undefined;
 }
 

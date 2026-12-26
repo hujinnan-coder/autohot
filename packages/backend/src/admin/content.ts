@@ -327,7 +327,7 @@ export async function overrideFields(id: string, input: { fields: unknown; clear
       INSERT INTO editorial_overrides (article_id, fields, reason, version, updated_by) VALUES (${id}, ${tx.json(next as never)}, ${input.reason}, 1, ${actor})
       ON CONFLICT (article_id) DO UPDATE SET fields = EXCLUDED.fields, reason = EXCLUDED.reason, version = editorial_overrides.version + 1, updated_by = EXCLUDED.updated_by, updated_at = now()`;
     const published = await publishArticleTx(tx, id, {
-      clearedManualSelection: before.fields.selected === true && next.selected === undefined,
+      clearedManualSelection: before.fields.selected === true && next.selected === undefined ? true : undefined,
     });
     await syncArticleEventCopyTx(tx, id);
     if (published?.changed || note) {

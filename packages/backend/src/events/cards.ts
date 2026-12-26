@@ -15,7 +15,7 @@ import { sql, type Db, type Tx } from "../db.ts";
 import { isWeiboPlaceholderUrl } from "../lib/url.ts";
 import { chatJson } from "../providers/llm.ts";
 import { completeReceipt } from "../providers/receipts.ts";
-import { republishTx } from "../publication/publish.ts";
+import { republishTx, type PublishOptions } from "../publication/publish.ts";
 import { echoesOfIndependent, independentOfEcho } from "../publication/rules.ts";
 import { ownFactEvidenceCondition, seatedCondition } from "../publication/scope.ts";
 import { CANDIDATE_COLUMNS, cardHolder, type SeatRow } from "../publication/seats.ts";
@@ -241,9 +241,9 @@ export async function cardReports(factId: number, db: Db = sql): Promise<string[
 }
 
 /** A card gives way, to the report telling the same news or to the next stage: it stays readable in 全部动态. */
-export async function retireCardTx(tx: Tx, articleId: string, reason: string): Promise<void> {
+export async function retireCardTx(tx: Tx, articleId: string, reason: string, options?: Pick<PublishOptions, "deferSeats">): Promise<void> {
   await tx`UPDATE articles SET selection_adds_value = false, selection_value_reason = ${reason} WHERE id = ${articleId}`;
-  await republishTx(tx, articleId);
+  await republishTx(tx, articleId, options);
 }
 
 /** Whether a report folds under the card: a card with a fact in a live story takes it, an independent source's as any other. */

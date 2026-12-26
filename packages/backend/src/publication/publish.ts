@@ -120,7 +120,14 @@ export interface PublishOptions {
   /** Trusted historical importer only. A release time alone carries no selection decision. */
   historicalSelection?: true;
   /** A cleared manual selection must qualify for automatic selection again. */
-  clearedManualSelection?: boolean;
+  clearedManualSelection?: true;
+  /**
+   * A caller republishing many reports of one fact in its own transaction defers their seat settling: each
+   * fact goes into the set instead, and the caller settles the set once before committing
+   * (`settleDeferredSeats`). The seat rule reads every report of the fact either way, and nothing between
+   * the writes is visible, so one pass at the end writes what a pass after each report would have.
+   */
+  deferSeats?: Set<number>;
 }
 
 export interface PublishResult {
@@ -215,6 +222,15 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
     if (m.article_id === self) own = change;
   }
   return own;
+}
+
+/**
+ * Settles, once each, the facts a transaction's deferred republications collected (`PublishOptions.deferSeats`):
+ * the end of a commit that republished many reports of one fact, before it commits. Their locks are held
+ * since each republication took them.
+ */
+export async function settleDeferredSeats(tx: Tx, facts: Iterable<number>, now = new Date()): Promise<void> {
+  for (const fact of [...facts].sort((a, b) => a - b)) await settleSeats(tx, fact, null, now);
 }
 
 /** Brings one article's place in the selected sync ledger in line with its publication. */
@@ -509,9 +525,15 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
 
   // Seats of the fact this article reports (plus any fact it left and sibling Weibo facts in the
   // affected stories when press coverage changed), then its place in the sync ledger.
-  let ledger = await settleSeats(tx, membership?.fact_id ?? null, articleId, now);
-  for (const fact of seatFacts) {
-    if (fact !== membership?.fact_id) await settleSeats(tx, fact, null, now);
+  let ledger: PublishResult["ledger"] = null;
+  const ownFact = membership?.fact_id ?? null;
+  if (options.deferSeats && ownFact !== null) {
+    for (const fact of seatFacts) options.deferSeats.add(fact);
+  } else {
+    ledger = await settleSeats(tx, ownFact, articleId, now);
+    for (const fact of seatFacts) {
+      if (fact !== ownFact) await settleSeats(tx, fact, null, now);
+    }
   }
   ledger = (await syncLedger(tx, articleId, now)) ?? ledger;
 
