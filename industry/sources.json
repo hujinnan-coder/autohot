@@ -49308,6 +49308,312 @@
         "投诉",
         "质量"
       ]
+    },
+    {
+      "id": "rss-ccj",
+      "name": "CCJ（美国卡车车队）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.ccjdigital.com/feed/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "商用车",
+        "美国",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-hdt",
+      "name": "Heavy Duty Trucking（美国重卡）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.truckinginfo.com/rss",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "商用车",
+        "美国",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-motortrader",
+      "name": "Motor Trader（英国经销行业）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.motortrader.com/feed",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "欧洲",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-fleetnews",
+      "name": "Fleet News（英国车队行业）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.fleetnews.co.uk/news/latest-fleet-news/rss.xml",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "欧洲",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-aftermarket-matters",
+      "name": "Aftermarket Matters（北美后市场）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.aftermarketmatters.com/feed/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "美国",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-charged-evs",
+      "name": "Charged EVs（电动车工程）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://chargedevs.com/feed/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "download the",
+            "webinar",
+            "white paper",
+            "sponsored",
+            "ebook",
+            "case study",
+            "infographic"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "电动车",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-fr-bis",
+      "name": "美国联邦公报·出口管制与关税",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=industry-and-security-bureau&per_page=40&order=newest",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "titleIncludes": [
+          "entity list",
+          "semiconductor",
+          "chip",
+          "batter",
+          "vehicle",
+          "automotive",
+          "tariff",
+          "china",
+          "section 232",
+          "rare earth",
+          "critical mineral",
+          "ict[s]",
+          "advanced computing",
+          "connected"
+        ]
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "官方",
+        "政策",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-guardian-tesla",
+      "name": "卫报 Tesla",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.theguardian.com/technology/tesla/rss",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 360,
+      "tags": [
+        "媒体",
+        "欧洲",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-ansa-motori",
+      "name": "ANSA 意通社·汽车（中国品牌与行业）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.ansa.it/canale_motori/notizie/motori_rss.xml",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "acceptLanguage": "it-IT,it;q=0.9",
+        "titleIncludes": [
+          "cinese",
+          "cinesi",
+          "dalla cina",
+          "in cina",
+          "byd",
+          "chery",
+          "leapmotor",
+          "mg ",
+          "geely",
+          "dongfeng",
+          "changan",
+          "wuling",
+          "dazi",
+          "dazio",
+          "produzione",
+          "stabilimento",
+          "immatricolazioni",
+          "unrae",
+          "vendite",
+          "tesla",
+          "stellantis"
+        ]
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "IT"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-autorai",
+      "name": "AutoRAI 荷兰（中国品牌与市场）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.autorai.nl/feed/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "acceptLanguage": "nl-NL,nl;q=0.9",
+        "titleIncludes": [
+          "byd",
+          "nio",
+          "xpeng",
+          "leapmotor",
+          "omoda",
+          "jaecoo",
+          "mg ",
+          "chinees",
+          "chinese",
+          "china",
+          "verkoop",
+          "verkopen",
+          "marktaandeel",
+          "tarief",
+          "heffing",
+          "subsidie",
+          "bovag"
+        ]
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "NL"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
