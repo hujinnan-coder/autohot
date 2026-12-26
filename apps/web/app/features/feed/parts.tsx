@@ -47,7 +47,7 @@ export function SourceLine({ item, className = "" }: { item: SourceLineItem; cla
 }
 
 /** Up to four media thumbnails, kept small in lists (the detail page shows them larger). Videos are stills. */
-export function MediaThumbs({ media, className = "" }: { media: MediaView[]; className?: string }) {
+export function MediaThumbs({ media, priority = false, className = "" }: { media: MediaView[]; priority?: boolean; className?: string }) {
   // Only mount the viewer on the card that was opened. Keep it for the exit animation.
   const [index, setIndex] = useState<number | null>();
   const shown = media.slice(0, 4);
@@ -59,10 +59,13 @@ export function MediaThumbs({ media, className = "" }: { media: MediaView[]; cla
   return (
     <div className={`flex gap-1.5 overflow-hidden ${className}`}>
       {shown.map((m, position) => {
-        const width = single ? (m.width && m.height ? Math.min(240, Math.ceil(112 * m.width / m.height)) : 240) : 112;
+        // With no intrinsic dimensions, use the card rendition for the 112px-high
+        // preview. The gallery still opens the original, regardless of this choice.
+        const width = single && m.width && m.height ? Math.min(240, Math.ceil(112 * m.width / m.height)) : 112;
+        const lead = priority && position === 0;
         const thumbnail = (
           <Picture src={m.poster ?? m.url} srcSet={m.srcSet} sizes={`${width}px`}
-            width={m.width ?? undefined} height={m.height ?? undefined} alt={m.alt ?? ""} loading="lazy" decoding="async"
+            width={m.width ?? undefined} height={m.height ?? undefined} alt={m.alt ?? ""} loading={lead ? "eager" : "lazy"} fetchPriority={lead ? "high" : undefined} decoding="async"
             className={`h-[112px] object-cover ${single ? "w-auto max-w-[240px]" : "w-[112px]"}`} />
         );
         if (m.kind === "image") return (

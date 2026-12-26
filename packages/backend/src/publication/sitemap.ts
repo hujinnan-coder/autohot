@@ -2,7 +2,7 @@
 // Search Console reports indexing section by section, plus a news section of the last 48 hours. Process
 // and HTTP caches share one five-minute deadline; a saved copy may bridge a restart only for the remainder
 // of that original lifetime.
-import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { STORY_INDEX_MIN_REPORTS } from "@aihot/contracts/site";
 import { ABOUT, POLICY } from "@aihot/site";
@@ -178,33 +178,66 @@ export async function buildSitemap(at: Date): Promise<Record<string, string>> {
     .sort((a, b) => b.lastmod.getTime() - a.lastmod.getTime());
   const files: Record<string, string> = { [NEWS]: urlset(news) };
   for (const [section, list] of Map.groupBy(entries, sectionOf)) files[`${section}.xml`] = urlset(list);
-  const body = Object.keys(files).map((file) => `<sitemap>\n<loc>${escapeXml(siteUrl(`/sitemaps/${file}`))}</loc>\n</sitemap>`).join("\n");
-  files[INDEX] = `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</sitemapindex>\n`;
+  files[INDEX] = sitemapIndex(files);
+  // Persist in the builder thread too, keeping the large JSON serialization off the API event loop.
+  await saveSnapshot(files, at);
   return files;
 }
 
-const rebuilding = shared<typeof buildSitemap, SitemapDocument>(() => "sitemap", refreshSitemap);
-
-export function loadSitemap(build: typeof buildSitemap): Promise<SitemapDocument> {
-  if (lastGood && lastGood.expiresAt > Date.now()) return Promise.resolve(lastGood);
-  return rebuilding(build);
+function sitemapIndex(files: Record<string, string>): string {
+  const body = Object.keys(files).filter((file) => file !== INDEX).map((file) => `<sitemap>\n<loc>${escapeXml(siteUrl(`/sitemaps/${file}`))}</loc>\n</sitemap>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</sitemapindex>\n`;
 }
 
-async function refreshSitemap(build: typeof buildSitemap): Promise<SitemapDocument> {
+async function saveSnapshot(files: Record<string, string>, at: Date) {
+  const tmp = `${CACHE_FILE}.${process.pid}.tmp`;
   try {
-    const at = Date.now();
-    const files = await build(new Date(at));
-    lastGood = { files, expiresAt: at + TTL_MS };
     await mkdir(path.dirname(CACHE_FILE), { recursive: true });
-    // The file's timestamp preserves the same deadline when another process loads it after restart.
-    await writeFile(CACHE_FILE, JSON.stringify(files)).then(() => utimes(CACHE_FILE, new Date(at), new Date(at))).catch(() => {});
-    return lastGood;
-  } catch (error) {
-    if (lastGood && lastGood.expiresAt > Date.now()) return lastGood;
-    const saved = await Promise.all([readFile(CACHE_FILE, "utf8"), stat(CACHE_FILE)]).catch(() => null);
-    if (saved && saved[1].mtimeMs + TTL_MS > Date.now()) {
-      return (lastGood = { files: JSON.parse(saved[0]) as Record<string, string>, expiresAt: saved[1].mtimeMs + TTL_MS });
-    }
-    throw error;
+    await writeFile(tmp, JSON.stringify(files));
+    // Stamp the build start before publishing. A restart never extends the original deadline.
+    await utimes(tmp, at, at);
+    await rename(tmp, CACHE_FILE);
+  } catch {
+    // A read-only volume must not make a freshly built sitemap unavailable.
+    await rm(tmp, { force: true }).catch(() => {});
   }
+}
+
+async function readSnapshot(): Promise<SitemapDocument | null> {
+  const file = await open(CACHE_FILE, "r").catch(() => null);
+  if (!file) return null;
+  try {
+    // Use one file handle so a concurrent rename cannot mix a date with a different snapshot.
+    const { mtimeMs } = await file.stat();
+    const expiresAt = Math.floor(mtimeMs) + TTL_MS;
+    if (mtimeMs > Date.now() || expiresAt <= Date.now()) return null;
+    const files = JSON.parse(await file.readFile("utf8")) as Record<string, string>;
+    if (!files[NEWS] || !files["pages.xml"] || !Object.values(files).every((xml) => typeof xml === "string")) return null;
+    // Reconstruct just the small index to reject incompatible sections or another site's URLs.
+    if (files[INDEX] !== sitemapIndex(files) || expiresAt <= Date.now()) return null;
+    return { files, expiresAt };
+  } catch {
+    return null;
+  } finally {
+    await file.close();
+  }
+}
+
+const rebuilding = shared<typeof buildSitemap, SitemapDocument>(() => "sitemap", async (build) => {
+  if (!lastGood || lastGood.expiresAt <= Date.now()) {
+    const saved = await readSnapshot();
+    if (saved) return (lastGood = saved);
+  }
+  const at = Date.now();
+  const files = await build(new Date(at));
+  const expiresAt = at + TTL_MS;
+  if (expiresAt <= Date.now()) throw new Error("Sitemap expired during rebuild");
+  return (lastGood = { files, expiresAt });
+});
+
+/** Only the background refresher asks for time in hand. Readers can keep using the current
+ * document during a rebuild, but must join that same rebuild once its original deadline passes. */
+export function loadSitemap(build: typeof buildSitemap, refreshAheadMs = 0): Promise<SitemapDocument> {
+  if (lastGood && lastGood.expiresAt > Date.now() + refreshAheadMs) return Promise.resolve(lastGood);
+  return rebuilding(build);
 }

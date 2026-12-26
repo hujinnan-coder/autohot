@@ -164,6 +164,21 @@ test("an article whose event gathers several reports is left to the event page a
   assert.ok(!inventory.has(`/story/${stories.single}`), "its page is noindex: no engine is asked to fetch it");
 });
 
+test("one report on multiple facts still needs a second, currently public article to stand behind its event page", async () => {
+  const first = await report("threshold-first", { at: ago(1), body: long });
+  const second = await report("threshold-second", { at: ago(-1), body: long });
+  const event = await story([first, second], true);
+  const [other] = await sql`INSERT INTO facts (public_id,story_id,title)
+    SELECT ${randomUUID()}, id, '进展' FROM stories WHERE public_id = ${event} RETURNING id`;
+  await sql`INSERT INTO fact_articles (fact_id,article_id,role) VALUES (${other!.id},${first},'mention')`;
+  const noindex = async () => (await app.inject(`/api/site/items/${first}`)).json().googleNoindex;
+  assert.equal(await noindex(), false, "the second report is embargoed");
+  await sql`UPDATE publications SET visible_after = ${ago(1)} WHERE article_id = ${second}`;
+  assert.equal(await noindex(), true);
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${second}`;
+  assert.equal(await noindex(), false, "withdrawal puts the remaining report back in search");
+});
+
 test("the news section lists the last 48 hours of events, selections and reports, dated", async () => {
   const index = (await app.inject("/sitemap.xml")).body;
   assert.ok(urls(index).includes("/sitemaps/news.xml"));

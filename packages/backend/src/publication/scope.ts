@@ -44,6 +44,17 @@ export function storyReportCondition(now: Date) {
   return sql`p.visibility = 'public' AND s.participation_mode = 'editorial' AND ${releasedCondition(now)}`;
 }
 
+/** Does story `st` have enough distinct public reports? One report can belong to several facts.
+ * At the two-report threshold, stop as soon as a different article is found, even for large events. */
+export function storyReportThresholdCondition(now: Date, minimum: number) {
+  const reports = sql`FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id
+    JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
+    WHERE f.story_id = st.id AND ${storyReportCondition(now)}`;
+  if (minimum !== 2) return sql`(SELECT count(DISTINCT p.article_id) ${reports}) >= ${minimum}`;
+  return sql`(SELECT 1 ${reports}
+    AND p.article_id <> (SELECT p.article_id ${reports} LIMIT 1) LIMIT 1) IS NOT NULL`;
+}
+
 /** 这条报道讲的是国内：主体里有国内的车企或机构，或中文标题、摘要与英文原标题里出现相关词（名单见 industry/home.ts）。 */
 export function homeRelevantCondition() {
   return sql`(p.tags && ${[...HOME_ENTITY_TAGS]}::text[]

@@ -4,7 +4,7 @@ import type { GroupInfo, TimelineCard, TimelineFilters, TimelineResponse } from 
 import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { FOREIGN_SOURCE_TAG } from "@aihot/industry/home";
 import { DEPLOYMENT } from "@aihot/site";
-import { sql } from "../db.ts";
+import { sql, timelineAccessSql } from "../db.ts";
 import { cachedByKey } from "../lib/cache.ts";
 import { REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
 import { cardHolder } from "./seats.ts";
@@ -484,7 +484,7 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
 /** Validate a standby answer without waiting on the publications read it covers.
  * Source restrictions take effect even before a rebuild writes a ledger entry. */
 export async function timelineAccessVersion(): Promise<string> {
-  const [row] = await sql<{ version: string }[]>`
+  const [row] = await timelineAccessSql<{ version: string }[]>`
     SELECT (SELECT coalesce(max(seq), 0) FROM selected_ledger)::text || ':' ||
       md5(coalesce(string_agg(concat_ws(':', id, participation_mode, site_fulltext, syndicate_fulltext), ',' ORDER BY id), '')) AS version
     FROM sources WHERE participation_mode = 'isolated' OR site_fulltext OR syndicate_fulltext`;

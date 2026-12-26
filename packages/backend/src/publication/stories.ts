@@ -3,7 +3,7 @@
 import type { HeatPoint, HotResponse, StoryDetail, StoryTimelineView } from "@aihot/contracts/site";
 import type { ReaderPreview } from "@aihot/contracts/reader";
 import { POLICY, SITE } from "@aihot/site";
-import { sql } from "../db.ts";
+import { one, sql } from "../db.ts";
 import { shared } from "../lib/cache.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { behindSources, currentSignals, freshSignals, heatSeries, HEAT_WINDOW_HOURS, sourceClocks, type HotRanking } from "../events/hot.ts";
@@ -165,37 +165,35 @@ async function queryStoryDetail(storyId: number, now: Date, view: StoryTimelineV
   const windowFrom = new Date(now.getTime() - HEAT_WINDOW_HOURS * 3600_000);
   // Who counts for the heat of the window is who the ranking counts (freshSignals); the reports of
   // the window are every report posted in it, restatements included.
-  const whyRead = sql<{ p24: number; p6: number; r24: number }[]>`
+  const whyRead = sql<{ p24: number; p6: number; r24: number; sources: string[] }[]>`
     WITH fresh AS MATERIALIZED (SELECT * FROM ${freshSignals(windowFrom, now, [storyId])} f)
-    SELECT (SELECT count(DISTINCT participant_key) FROM fresh) AS p24,
+    SELECT ARRAY(SELECT DISTINCT source_id FROM fresh) AS sources,
+           (SELECT count(DISTINCT participant_key) FROM fresh) AS p24,
            (SELECT count(DISTINCT participant_key) FROM fresh f
              WHERE f.observed_at > ${now}::timestamptz - interval '6 hours'
                AND NOT EXISTS (SELECT 1 FROM ${currentSignals()} x WHERE x.story_id = ${storyId} AND x.participant_key = f.participant_key
                                AND x.observed_at <= ${now}::timestamptz - interval '6 hours')) AS p6,
            (SELECT count(*) FROM ${currentSignals()} c WHERE c.story_id = ${storyId} AND c.observed_at > ${windowFrom} AND c.observed_at <= ${now}
-             AND c.kind = 'editorial') AS r24`;
-  // Complete when none of the sources behind the heat window's participants is behind on collection.
-  const partialRead = sourceClocks().then((clocks) => {
-    const behind = behindSources(clocks, now.getTime(), true);
-    return behind.length
-      ? sql<{ n: number }[]>`SELECT count(*)::int AS n FROM ${freshSignals(windowFrom, now, [storyId])} f WHERE f.source_id = ANY(${behind}::text[])`
-      : [{ n: 0 }];
+             AND c.kind = 'editorial') AS r24`.then(async (rows) => {
+    // Check collection lag only for sources counted above. Most archived stories have none.
+    const { sources, p24, p6, r24 } = one(rows);
+    const clocks = await sourceClocks(sources);
+    return {
+      participants24h: Number(p24),
+      newParticipants6h: Number(p6),
+      recentReports24h: Number(r24),
+      observationComplete: behindSources(clocks, now.getTime(), true).length === 0,
+    };
   });
-  const [document, [why], ranking, heat, [partial], topics] = await Promise.all([
+  const [document, why, ranking, heat, topics] = await Promise.all([
     storyDocument(storyId, now, view), whyRead, latestHotRanking(), heatSeries(storyId, now),
-    partialRead, topicsOfStory(storyId, now),
+    topicsOfStory(storyId, now),
   ]);
   if (!document) return null;
   const entry = ranking?.entries.find(e => e.storyId === storyId);
   return {
     ...document,
-    whyHot: {
-      participants24h: Number(why?.p24 ?? 0),
-      newParticipants6h: Number(why?.p6 ?? 0),
-      recentReports24h: Number(why?.r24 ?? 0),
-      observationComplete: !partial?.n,
-      rank: entry?.rank ?? null,
-    },
+    whyHot: { ...why, rank: entry?.rank ?? null },
     heat: heat.map((h): HeatPoint => ({ hour: h.hour.toISOString(), heat: Number(h.heat), participants: h.participants })),
     topics,
     mentions: await mentionsIn([document.digest ?? document.summary ?? document.excerpt?.text]),

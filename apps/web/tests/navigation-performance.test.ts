@@ -345,6 +345,40 @@ test("two text-only cards still let the browser preload just the first responsiv
   assert.equal($('article img[fetchpriority="high"]').length, 1);
 });
 
+test("a social thumbnail ahead of a news cover gets the only preload and downloads the card on mobile", async () => {
+  const url = "/api/img-proxy?u=post&mode=card&sig=test";
+  const srcSet = `${url} 336w, ${url.replace("card", "thumb")} 720w`;
+  const post = { ...item, channel: "weibo", weibo: { author: "实拍", media: [{ kind: "image", url, srcSet, alt: "车门", poster: null }] } };
+  const report = { ...item, id: "later", cover: { url: "/later", srcSet: "/later 720w" } };
+  const server = await startWebServer(fakeApi((u) => {
+    if (u.pathname === "/api/site/timeline") return {
+      filters: { channel: "all", category: null, tag: null }, hot: null, nextCursor: null, dayCounts: {},
+      cards: [post, report].map((item) => ({ key: item.id, anchorAt: at, item, group: null })),
+    };
+  }));
+  const page = await chrome.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 2 });
+  const downloads: string[] = [];
+  try {
+    await page.route("**/api/img-proxy?*", (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      if (query.get("u") === "post") downloads.push(query.get("mode")!);
+      return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="84" height="112"/>' });
+    });
+    await page.route("**/later", (route) => route.fulfill({ status: 204 }));
+    const response = await page.goto(server.origin);
+    const $ = load(await response!.text());
+    const hint = $('head link[as="image"]');
+    assert.equal(hint.length, 1);
+    assert.equal(hint.attr("imagesrcset"), $("article picture source").first().attr("srcset"));
+    assert.equal(hint.attr("imagesizes"), $("article picture source").first().attr("sizes"));
+    await expect(page.locator('article img[fetchpriority="high"]')).toHaveAttribute("alt", "车门");
+    assert.deepEqual(downloads, ["card-avif"]);
+  } finally {
+    await page.close();
+    await server.stop();
+  }
+});
+
 test("a prepared cover travels once in the document and retains the larger and non-AVIF candidates", async () => {
   const inline = "data:image/avif;base64,QUJDRA==";
   const url = "/api/img-proxy?u=fixture&mode=thumb&sig=test";

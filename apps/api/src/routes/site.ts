@@ -7,6 +7,7 @@ import { config } from "@aihot/backend/config";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isCategoryKey, isChannelKey, type CategoryKey, type ChannelKey } from "@aihot/contracts/taxonomy";
 import { isValidDate } from "@aihot/contracts/time";
+import { hasFeedImage } from "@aihot/contracts/site";
 import type { ReportIndexResponse, ReportLatestPage, ReportNavigationResponse, SearchSuggestions, SiteContact } from "@aihot/contracts/site";
 import { InvalidCursorError } from "@aihot/backend/lib/cursor";
 import { cachedCover } from "@aihot/backend/media/images";
@@ -235,8 +236,8 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
         reply.header("Warning", '110 - "Response is stale"');
       }
       const payload = served.value.payload;
-      const lead = q.cover === "inline" && payload.cards.slice(0, 3).find(({ item }) => item.channel === "news" && item.cover);
-      const inline = lead && lead.item.cover && await cachedCover(lead.item.cover.url);
+      const lead = q.cover === "inline" && payload.cards.slice(0, 3).find(hasFeedImage);
+      const inline = lead && lead.item.channel === "news" && lead.item.cover && await cachedCover(lead.item.cover.url);
       // Any cache in front and the home page built from this answer share one absolute deadline.
       const now = Math.floor(Date.now() / 1000);
       const deadline = (reuse ? Math.floor(served.value.at / 1000) : now) + 60;

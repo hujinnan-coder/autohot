@@ -117,6 +117,21 @@ test("withdrawn reports and changed roles are counted as they stand now", async 
   assert.equal(Number(r?.signal_participants), 1);
 });
 
+test("event observation is incomplete only while a source of its current heat is behind", async () => {
+  const s = await story();
+  const a = await source("clock-a");
+  const b = await source("clock-b");
+  await signal(s, a, 2);
+  const complete = async () => (await loadStoryDetail(s, AT))!.whyHot.observationComplete;
+  assert.equal(await complete(), true, "one voice alone is not heat");
+  await signal(s, b, 1);
+  await sql`UPDATE sources SET last_ok_at = ${AT} WHERE id = ${a}`;
+  assert.equal(await complete(), false, "the second source is behind");
+  await signal(s, await source("clock-stale"), 30);
+  await sql`UPDATE sources SET last_ok_at = ${AT} WHERE id = ${b}`;
+  assert.equal(await complete(), true, "a source outside the window does not make the event incomplete");
+});
+
 test("news is heat for a day from when it took off: restatements after that add nothing, a new development counts again", async () => {
   const s = await story();
   // Two accounts reported the launch within an hour of each other 30 hours ago: it took off then. Inside

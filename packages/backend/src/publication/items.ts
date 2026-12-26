@@ -14,7 +14,7 @@ import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { sourceOwnsPost } from "../sources/account.ts";
 import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
 import { displayTags, latestWeiboBySource, publicSourceName } from "./rules.ts";
-import { ownFactEvidenceCondition, seatedCondition, storyReportCondition } from "./scope.ts";
+import { ownFactEvidenceCondition, seatedCondition, storyReportThresholdCondition } from "./scope.ts";
 
 export interface ItemRow {
   id: string;
@@ -204,10 +204,7 @@ export function thinPageCondition() {
  * event page counts them; inside the count, `p` and `s` are the event's reports, not the article.
  */
 export function eventPageCondition(now: Date) {
-  return sql`(p.seo_indexed_at IS NULL AND st.id IS NOT NULL AND (
-    SELECT count(DISTINCT p.article_id) FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id
-    JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
-    WHERE f.story_id = st.id AND ${storyReportCondition(now)}) >= ${STORY_INDEX_MIN_REPORTS})`;
+  return sql`(p.seo_indexed_at IS NULL AND st.id IS NOT NULL AND ${storyReportThresholdCondition(now, STORY_INDEX_MIN_REPORTS)})`;
 }
 
 /** A legacy X source title may contain the complete post. */

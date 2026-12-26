@@ -9,8 +9,7 @@ const numberType = (oid: number) => ({
   parse: (value: string) => Number(value),
 });
 
-export const sql = postgres(config.databaseUrl, {
-  max: Number(process.env.DATABASE_POOL_MAX || 10),
+const options = {
   // Keep connections through quiet minutes: a reconnect costs a SCRAM exchange on the next request.
   idle_timeout: 600,
   connect_timeout: 10,
@@ -23,7 +22,13 @@ export const sql = postgres(config.databaseUrl, {
     int8: numberType(20),
     numeric: numberType(1700),
   },
-});
+};
+
+export const sql = postgres(config.databaseUrl, { ...options, max: Number(process.env.DATABASE_POOL_MAX || 10) });
+
+// A cached or standby homepage still has to check access when all ordinary connections
+// are waiting on detail reads. This single connection opens only on the first such check.
+export const timelineAccessSql = postgres(config.databaseUrl, { ...options, max: 1 });
 
 export type Sql = typeof sql;
 export type Tx = postgres.TransactionSql;
@@ -46,7 +51,7 @@ export function withCustomPlans<T>(fn: (db: Tx) => Promise<T>): Promise<T> {
 }
 
 export async function closeDb(): Promise<void> {
-  await sql.end({ timeout: 5 });
+  await Promise.all([sql.end({ timeout: 5 }), timelineAccessSql.end({ timeout: 5 })]);
 }
 
 /** First row of a query that always returns one (aggregates). */

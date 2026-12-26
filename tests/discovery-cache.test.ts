@@ -4,6 +4,7 @@ import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { sql, closeDb } from "@aihot/backend/db";
+import { buildSitemap, loadSitemap } from "@aihot/backend/publication/sitemap";
 import { buildApp } from "../apps/api/src/app.ts";
 
 const app = await buildApp();
@@ -28,14 +29,30 @@ test("sitemap responses and rebuild failures preserve the original freshness dea
   assert.ok(section.body.includes(`/items/${id}</loc>`));
   await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${id}`;
   t.mock.timers.tick(240_000);
+  // Hold a refresh open. Reads only wait for it when the old document actually expires.
+  const gate = Promise.withResolvers<void>();
+  const warming = loadSitemap(async (at) => {
+    await gate.promise;
+    return buildSitemap(at);
+  }, 60_000);
   const cached = await app.inject({ url: "/sitemap.xml", headers: { "if-none-match": String(first.headers.etag) } });
   assert.equal(cached.statusCode, 304);
   const ttl = Number(String(cached.headers["cache-control"]).match(/s-maxage=(\d+)/)?.[1] ?? Infinity);
   assert.ok(ttl <= 60, `an aged response must not restart its TTL: ${cached.headers["cache-control"]}`);
   t.mock.timers.tick(61_000);
+  const joined = loadSitemap(async () => assert.fail("a reader started a duplicate rebuild"));
+  gate.resolve();
+  const [fresh, result] = await Promise.all([warming, joined]);
+  assert.equal(result.expiresAt, fresh.expiresAt);
+  assert.ok(!result.files["items.xml"]?.includes(`/items/${id}</loc>`));
   const refreshed = await app.inject("/sitemaps/items.xml");
   assert.ok(!refreshed.body.includes(`/items/${id}</loc>`), "expired content must be rebuilt before it is sent");
   t.mock.timers.tick(301_000);
+  // A still-fresh snapshot from another process saves the first request a full database scan.
+  await buildSitemap(new Date(Date.now() - 200_000));
+  const restored = await loadSitemap(async () => assert.fail("ignored a fresh snapshot"));
+  assert.ok(restored.expiresAt > Date.now() && restored.expiresAt <= Date.now() + 100_000);
+  t.mock.timers.tick(101_000);
   await sql`ALTER TABLE publications RENAME TO unavailable_publications`;
   try {
     const failed = await app.inject("/sitemap.xml");

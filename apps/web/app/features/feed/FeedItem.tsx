@@ -18,7 +18,7 @@ import { GroupButton, GroupSources } from "./ReadingGroup";
 import { QuotedLine } from "../item/QuotedPost";
 import { rememberPreview } from "../item/preview";
 
-export const FEED_COVER_SIZES = "(min-width: 700px) 168px, (min-width: 640px) 608px, calc(100vw - 32px)";
+const FEED_COVER_SIZES = "(min-width: 700px) 168px, (min-width: 640px) 608px, calc(100vw - 32px)";
 
 export interface FeedItemProps {
   item: FeedItemSummary;
@@ -38,7 +38,7 @@ export interface FeedItemProps {
 
 // Native lazy loading still downloads several screens of covers on mobile.
 // Keep the same space and start fetching before the card scrolls into view.
-function NearbyCover({ children }: { children: ReactElement }) {
+function NearbyCover({ children, className = "feed-cover" }: { children: ReactElement; className?: string }) {
   const slot = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -52,17 +52,18 @@ function NearbyCover({ children }: { children: ReactElement }) {
     observer.observe(slot.current!);
     return () => observer.disconnect();
   }, []);
-  return near ? children : <><span ref={slot} className="feed-cover [@media(scripting:none)]:hidden" aria-hidden="true" /><noscript>{children}</noscript></>;
+  return near ? children : <><span ref={slot} className={`${className} [@media(scripting:none)]:hidden`} aria-hidden="true" /><noscript>{children}</noscript></>;
 }
 
 export const FeedItem = memo(function FeedItem({ item, group, filters, read = false, onOpen, showTags = false, at, atDay, deferCover, priority = false }: FeedItemProps) {
   const cover = item.channel === "news" && item.cover && (
-    <Picture src={item.cover.url} srcSet={item.cover.srcSet} alt="" sizes={FEED_COVER_SIZES}
+    <Picture inlineCover src={item.cover.url} srcSet={item.cover.srcSet} alt="" sizes={FEED_COVER_SIZES}
       loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined}
       decoding="async" className="feed-cover" />
   );
   const isX = item.channel === "x" && !!item.x;
   const media = isX ? item.x!.media : item.weibo?.media;
+  const thumbnails = media?.length ? <MediaThumbs media={media} priority={priority} className="mt-2.5" /> : null;
   const open = () => {
     rememberPreview(item);
     onOpen?.(item.id);
@@ -113,7 +114,7 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
         </div>
       )}
 
-      {media?.length ? <MediaThumbs media={media} className="mt-2.5" /> : null}
+      {deferCover && thumbnails ? <NearbyCover className="mt-2.5 block h-[112px]">{thumbnails}</NearbyCover> : thumbnails}
       {isX && item.x!.quoted?.text && <QuotedLine quoted={item.x!.quoted} />}
 
       {(tags.length > 0 || (showTags && item.category)) && (

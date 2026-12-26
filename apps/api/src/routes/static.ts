@@ -121,10 +121,32 @@ function buildInWorker(at: Date): Promise<Record<string, string>> {
 }
 
 export function registerStatic(app: FastifyInstance) {
+  // Start after listen without delaying readiness. One timer follows the snapshot deadline,
+  // including when a restarted process picked up a still-fresh file.
+  const ahead = 60_000;
+  let timer: NodeJS.Timeout | undefined;
+  let warming: Promise<void> | undefined;
+  const warm = async () => {
+    let delay: number;
+    try {
+      const { expiresAt } = await loadSitemap(buildInWorker, ahead);
+      delay = Math.max(0, expiresAt - Date.now() - ahead);
+    } catch (error) {
+      app.log.warn({ err: error }, "sitemap refresh failed");
+      delay = 30_000;
+    }
+    timer = setTimeout(() => { warming = warm(); }, delay).unref();
+  };
+  app.addHook("onListen", async () => { warming = warm(); });
+  app.addHook("onClose", async () => {
+    await warming;
+    clearTimeout(timer);
+  });
+
   const sendSitemap = async (req: FastifyRequest, reply: FastifyReply, file: string) => {
     try {
       const { files, expiresAt } = await loadSitemap(buildInWorker);
-      const xml = files[file];
+      const xml = Object.hasOwn(files, file) ? files[file] : undefined;
       if (xml === undefined) return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
       const seconds = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
       return sendTextWithEtag(req, reply, xml, { etagPrefix: "sitemap", cacheControl: seconds > 0 ? `public, max-age=0, s-maxage=${seconds}, must-revalidate` : "no-store", contentType: "application/xml" });

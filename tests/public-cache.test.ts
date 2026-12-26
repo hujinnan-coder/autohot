@@ -193,6 +193,19 @@ test('the home timeline answers with its previous answer while its read is slow 
     });
     const initial = await started.inject('/api/site/timeline?cover=inline');
     assert.equal(initial.statusCode, 200);
+    // A crawler burst can occupy the entire pool with event reads. A cached document
+    // must still be checked and returned before any of those connections is released.
+    const busy = await Promise.all(Array.from({ length: sql.options.max }, () => sql.reserve()));
+    try {
+      const hit = await Promise.race([
+        started.inject('/api/site/timeline?cover=inline'),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('blocked on the main pool')), 2000).unref()),
+      ]);
+      assert.equal(hit.statusCode, 200);
+      assert.equal(hit.body, initial.body);
+    } finally {
+      for (const connection of busy) connection.release();
+    }
     await sql.begin(async tx => {
       await tx`LOCK TABLE publications IN ACCESS EXCLUSIVE MODE`;
       const document = await started.inject('/api/site/timeline?cover=inline');

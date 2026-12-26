@@ -117,6 +117,12 @@ export interface TimelineCard {
   group: GroupInfo | null;
 }
 
+// The first visible picture can be a post thumbnail or video still, even when a
+// later news card has a prepared cover. Both the inline response and SSR use this order.
+export function hasFeedImage({ item }: TimelineCard) {
+  return item.channel === "news" ? !!item.cover : !!(item.x ?? item.weibo)?.media?.length;
+}
+
 export interface HotStripEntry {
   rank: number;
   title: string;
