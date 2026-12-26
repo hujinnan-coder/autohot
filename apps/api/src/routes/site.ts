@@ -7,7 +7,7 @@ import { config } from "@aihot/backend/config";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isCategoryKey, isChannelKey, type CategoryKey, type ChannelKey } from "@aihot/contracts/taxonomy";
 import { isValidDate } from "@aihot/contracts/time";
-import { hasFeedImage, type TimelineCard } from "@aihot/contracts/site";
+import { firstScreenPictures, type TimelineResponse } from "@aihot/contracts/site";
 import type { ReportIndexResponse, ReportLatestPage, ReportNavigationResponse, SearchSuggestions, SiteContact } from "@aihot/contracts/site";
 import { InvalidCursorError } from "@aihot/backend/lib/cursor";
 import { cachedCover } from "@aihot/backend/media/images";
@@ -215,58 +215,55 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
     return sendJsonWithEtag(req, reply, siteMeta(), { etagPrefix: "meta", cacheControl: "public, max-age=60, s-maxage=60" });
   }));
 
-  const documentImage = async (cards: TimelineCard[]) => {
-    const lead = cards.slice(0, 3).find(hasFeedImage)?.item;
-    return lead?.channel === "news" && lead.cover ? cachedCover(lead.cover.url) : null;
-  };
-
   app.get("/api/site/timeline", siteHandler(async (req, reply) => {
     const q = looseQuery(req);
     const filters = parseFilters(q);
     const size = Number(q.limit);
     const limit = Number.isInteger(size) && size > 0 ? Math.min(size, 40) : 20;
     const unfiltered = filters.channel === "all" && !filters.category && !filters.tag && !q.cursor;
-    if (unfiltered) {
-      const saved = previous;
-      const age = saved ? Date.now() - saved.at : Infinity;
-      const restored = limit === 20 && saved && age >= 0 && age <= 5 * 60_000
-        && saved.version === await timelineAccessVersion();
-      const page = documentPage;
-      const pageAge = page ? Date.now() - page.at : Infinity;
-      const reuse = q.cover === "inline" && limit === 20 && page && pageAge >= 0 && pageAge < 15_000
-        && page.version === await timelineAccessVersion();
-      const joiningRefresh = !reuse && limit === 20 && refreshRequested;
-      const served = restored ? { value: saved, stale: true } : reuse ? { value: page, stale: false } : await homeTimeline(limit);
-      // One visit in the last five seconds starts the next read. A failed attempt leaves
-      // this page and its deadline intact. After expiry, readers still go through standby.
-      if (!restored && reuse && page === documentPage && pageAge >= 10_000 && !refreshRequested) {
-        refreshRequested = true;
-        void homeTimeline(limit).catch(() => {});
-      }
-      // A joined read may have started before this request and a change of access.
-      if (!restored && (served.stale || joiningRefresh) && served.value.version !== await timelineAccessVersion()) {
-        reply.header("Cache-Control", "no-store");
-        return sendProblem(req, reply, { status: 503, code: "temporarily_unavailable", detail: "temporarily unavailable", retryAfter: 10 });
-      }
-      // The kept answer may be up to five minutes old: no cache holds it, and it says so.
-      if (served.stale) {
-        req.log = req.log.child({ reason: "home_timeline_stale" });
-        reply.header("Warning", '110 - "Response is stale"');
-      }
-      const payload = served.value.payload;
-      const inline = q.cover === "inline" && await documentImage(payload.cards);
-      // Any cache in front and the home page built from this answer share one absolute deadline.
-      const now = Math.floor(Date.now() / 1000);
-      const deadline = (reuse ? Math.floor(served.value.at / 1000) : now) + 60;
-      const ttl = Math.max(0, deadline - now);
-      if (!served.stale) reply.header("X-Accel-Expires", `@${deadline}`);
-      return sendJsonWithEtag(req, reply, inline ? { ...payload, inline } : payload, { etagPrefix: "tl", cacheControl: served.stale ? "no-store" : `public, max-age=${ttl}, s-maxage=${ttl}` });
+
+    async function sendTimeline(payload: TimelineResponse, stale = false, reusedAt?: number) {
+      const lead = q.cover === "inline" && !q.cursor ? firstScreenPictures(payload.cards)[0]?.item : null;
+      const inline = lead?.channel === "news" && lead.cover && await cachedCover(lead.cover.url);
+      // The page and API share one deadline. Reuse never extends it.
+      const now = Date.now();
+      const deadline = Math.floor((reusedAt ?? now) / 1000) + 60;
+      const ttl = Math.max(0, deadline - Math.floor(now / 1000));
+      if (!stale) reply.header("X-Accel-Expires", `@${deadline}`);
+      const cacheControl = stale ? "no-store" : `public, max-age=${ttl}, s-maxage=${ttl}`;
+      return sendJsonWithEtag(req, reply, inline ? { ...payload, inline } : payload, { etagPrefix: "tl", cacheControl });
     }
-    const data = await loadTimeline({ ...filters, cursor: q.cursor || null, limit });
-    const inline = q.cover === "inline" && !q.cursor && await documentImage(data.cards);
-    // Any cache in front and the home page built from this answer share one absolute deadline.
-    reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
-    return sendJsonWithEtag(req, reply, { ...data, hot: null, ...(inline && { inline }) }, { etagPrefix: "tl", cacheControl: "public, max-age=60, s-maxage=60" });
+
+    if (!unfiltered) {
+      const data = await loadTimeline({ ...filters, cursor: q.cursor || null, limit });
+      return sendTimeline({ ...data, hot: null });
+    }
+    const saved = previous;
+    const age = saved ? Date.now() - saved.at : Infinity;
+    const restored = limit === 20 && saved && age >= 0 && age <= 5 * 60_000
+      && saved.version === await timelineAccessVersion();
+    const page = documentPage;
+    const pageAge = page ? Date.now() - page.at : Infinity;
+    const reuse = q.cover === "inline" && limit === 20 && page && pageAge >= 0 && pageAge < 15_000
+      && page.version === await timelineAccessVersion();
+    const joiningRefresh = !reuse && limit === 20 && refreshRequested;
+    const served = restored ? { value: saved, stale: true } : reuse ? { value: page, stale: false } : await homeTimeline(limit);
+    // One visit in the last five seconds starts the next read. A failed attempt leaves
+    // this page and its deadline intact. After expiry, readers still go through standby.
+    if (!restored && reuse && page === documentPage && pageAge >= 10_000 && !refreshRequested) {
+      refreshRequested = true;
+      void homeTimeline(limit).catch(() => {});
+    }
+    // A joined read may have started before this request and a change of access.
+    if (!restored && (served.stale || joiningRefresh) && served.value.version !== await timelineAccessVersion()) {
+      reply.header("Cache-Control", "no-store");
+      return sendProblem(req, reply, { status: 503, code: "temporarily_unavailable", detail: "temporarily unavailable", retryAfter: 10 });
+    }
+    if (served.stale) {
+      req.log = req.log.child({ reason: "home_timeline_stale" });
+      reply.header("Warning", '110 - "Response is stale"');
+    }
+    return sendTimeline(served.value.payload, served.stale, reuse ? served.value.at : undefined);
   }));
 
   app.get("/api/site/pool", siteHandler(async (req, reply) => {

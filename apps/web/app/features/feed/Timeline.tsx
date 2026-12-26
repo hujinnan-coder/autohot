@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useLocation, useNavigation } from "react-router";
 import { Collapse } from "../../components/ui/Presence";
 import { ToggleChip } from "../../components/ui/Controls";
-import { hasFeedImage, type TimelineCard, type TimelineFilters, type TimelineResponse } from "@aihot/contracts/site";
+import { firstScreenPictures, type TimelineCard, type TimelineFilters, type TimelineResponse } from "@aihot/contracts/site";
 import { FeedItem } from "./FeedItem";
 import { IconChevronDown } from "../../components/icons";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
@@ -290,10 +290,7 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
   const toggleDay = (day: string) =>
     setState((s) => ({ ...s, collapsed: s.collapsed.includes(day) ? s.collapsed.filter((d) => d !== day) : [...s.collapsed, day] }));
 
-  const firstScreen = initial.cards.slice(0, 3);
-  // Two text-only cards can leave the third picture above the fold. With two
-  // illustrated cards already in view, let the observer handle the third.
-  const pictures = firstScreen.filter(hasFeedImage).slice(0, 2);
+  const pictures = firstScreenPictures(initial.cards);
   const lead = pictures[0];
 
   let order = 0;
