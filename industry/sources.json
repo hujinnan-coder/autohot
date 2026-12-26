@@ -49614,6 +49614,139 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-motor-es",
+      "name": "Motor.es 西班牙（中国品牌与行业）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.motor.es/feed/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "acceptLanguage": "es-ES,es;q=0.9",
+        "titleIncludes": [
+          "byd",
+          "chery",
+          "omoda",
+          "jaecoo",
+          "mg ",
+          "geely",
+          "leapmotor",
+          "nio",
+          "xpeng",
+          "gwm",
+          "haval",
+          "jac ",
+          "chinos",
+          "china",
+          "ventas",
+          "fábrica",
+          "fabrica",
+          "producción",
+          "empleo",
+          "precios"
+        ]
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "ES"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-quatorrodas",
+      "name": "Quatro Rodas 巴西（中国品牌与行业）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://quatrorodas.abril.com.br/feed/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "acceptLanguage": "pt-BR,pt;q=0.9",
+        "titleIncludes": [
+          "byd",
+          "chery",
+          "omoda",
+          "jaecoo",
+          "mg ",
+          "geely",
+          "leapmotor",
+          "nio",
+          "xpeng",
+          "gwm",
+          "haval",
+          "jac ",
+          "chines",
+          "china",
+          "anfavea",
+          "vendas",
+          "produção",
+          "fábrica",
+          "imposto",
+          "tarifa",
+          "importação"
+        ]
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "BR"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-autocarpro",
+      "name": "Autocar Professional 印度（中国车企与贸易政策）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.autocarpro.in/rssfeeds/all",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "titleIncludes": [
+          "byd",
+          "mg ",
+          "chinese",
+          "china",
+          "import duty",
+          "tariff",
+          "export",
+          "fdi",
+          "press note 3",
+          "component",
+          "gigafactory",
+          "ev sales"
+        ]
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "IN"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
