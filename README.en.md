@@ -22,10 +22,20 @@
 
 <p align="center">
   <a href="https://www.autohot.tech">AUTOHOT automotive news (live site of this branch)</a> ·
+  <a href="https://www.autohot.tech/feed.xml">RSS Curated</a> ·
+  <a href="https://www.autohot.tech/feed/full.xml">RSS Full-text</a> ·
+  <a href="https://www.autohot.tech/feed/daily.xml">Daily Brief RSS</a> ·
   <a href="https://www.autohot.tech/llms.txt">llms.txt</a> ·
   <a href="https://www.autohot.tech/api/mcp">MCP</a> ·
   <a href="https://glama.ai/mcp/connectors/tech.autohot/news">Glama (rated A)</a> ·
   <a href="https://www.autohot.tech/openapi-v1.json">OpenAPI</a>
+</p>
+
+<p align="center">
+  Listed on:
+  <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=tech.autohot/news">Official MCP Registry (tech.autohot/news)</a> ·
+  <a href="https://glama.ai/mcp/connectors/tech.autohot/news">Glama MCP Connector</a> ·
+  <a href="https://verifymcp.io/servers/tech-autohot-news/api-mcp">VerifyMCP</a>
 </p>
 
 <p align="center">

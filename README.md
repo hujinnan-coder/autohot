@@ -22,10 +22,20 @@
 
 <p align="center">
   <a href="https://www.autohot.tech">AUTOHOT 汽车热点（本分支线上实例）</a> ·
+  <a href="https://www.autohot.tech/feed.xml">RSS 精选</a> ·
+  <a href="https://www.autohot.tech/feed/full.xml">RSS 全文</a> ·
+  <a href="https://www.autohot.tech/feed/daily.xml">汽车日报 RSS</a> ·
   <a href="https://www.autohot.tech/llms.txt">llms.txt</a> ·
   <a href="https://www.autohot.tech/api/mcp">MCP</a> ·
   <a href="https://glama.ai/mcp/connectors/tech.autohot/news">Glama 评分 A</a> ·
   <a href="https://www.autohot.tech/openapi-v1.json">OpenAPI</a>
+</p>
+
+<p align="center">
+  第三方收录：
+  <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=tech.autohot/news">官方 MCP Registry（tech.autohot/news）</a> ·
+  <a href="https://glama.ai/mcp/connectors/tech.autohot/news">Glama MCP Connector</a> ·
+  <a href="https://verifymcp.io/servers/tech-autohot-news/api-mcp">VerifyMCP</a>
 </p>
 
 <p align="center">
