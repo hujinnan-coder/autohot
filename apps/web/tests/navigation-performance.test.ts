@@ -383,11 +383,14 @@ test("a prepared cover travels once in the document and retains the larger and n
   const inline = "data:image/avif;base64,QUJDRA==";
   const url = "/api/img-proxy?u=fixture&mode=thumb&sig=test";
   const cover = { url, srcSet: `${url} 720w, ${url.replace("thumb", "full")} 1600w` };
-  const server = await startWebServer(fakeApi((u) => {
+  let current: string | undefined = inline;
+  const deadline = Math.floor(Date.now() / 1000) + 45;
+  const server = await startWebServer(fakeApi((u, res) => {
+    res.setHeader("X-Accel-Expires", "@" + deadline);
     if (u.pathname === "/api/site/timeline") return {
       filters: { channel: "all", category: null, tag: null }, hot: null, nextCursor: null, dayCounts: {},
       cards: [{ key: item.id, anchorAt: at, item: { ...item, cover }, group: null }],
-      inline: u.searchParams.has("cover") ? inline : undefined,
+      inline: u.searchParams.has("cover") ? current : undefined,
     };
   }));
   try {
@@ -398,6 +401,12 @@ test("a prepared cover travels once in the document and retains the larger and n
     assert.match($("article picture source").attr("srcset") ?? "", /full-avif/);
     assert.equal($("article picture img").attr("srcset"), cover.srcSet);
     assert.equal($('head link[as="image"]').length, 0);
+    const category = await (await fetch(server.origin + "/?category=new-car")).text();
+    assert.equal(category.split(inline).length, 2);
+    current = undefined;
+    const fresh = await (await fetch(server.origin + "/")).text();
+    assert.ok(!fresh.includes(inline), "the same cards can lose their embedded candidate");
+    assert.equal(load(fresh)('head link[as="image"]').length, 1);
   } finally { await server.stop(); }
 });
 

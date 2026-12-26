@@ -64,6 +64,71 @@ test('mutable content never authorizes a reader to reuse stale data beyond the w
   assert.deepEqual(failures,[], 'a cache purge cannot evict a reader\'s private HTTP cache');
 });
 
+test('near expiry, home visits share one background read without extending the answer they receive', async (t) => {
+  const api = await buildApp();
+  t.after(() => api.close());
+  // The report was released a minute ago. Keep this test's timeline windows in the past
+  // so a later test on the real clock never sees a snapshot from the future.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() - 45_000 });
+  const home = () => api.inject('/api/site/timeline?cover=inline');
+  const first = await home();
+  assert.equal(first.statusCode, 200);
+  assert.ok(first.body.includes(id));
+  const deadline = first.headers['x-accel-expires'];
+  const waiting = async () => {
+    for (let i = 0; i < 200; i++) {
+      const rows = await sql<{ pid: number }[]>`SELECT pid FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%hot_rankings%'`;
+      if (rows.length) {
+        assert.equal(rows.length, 1, 'only one ranking read for the whole burst');
+        return rows[0]!.pid;
+      }
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error('no background read reached the locked ranking');
+  };
+
+  t.mock.timers.tick(11_000);
+  await sql.begin(async tx => {
+    await tx`LOCK TABLE hot_rankings IN ACCESS EXCLUSIVE MODE`;
+    for (const hit of await Promise.all(Array.from({ length: 6 }, home))) {
+      assert.equal(hit.body, first.body);
+      assert.equal(hit.headers['x-accel-expires'], deadline);
+      assert.equal(hit.headers['cache-control'], 'public, max-age=49, s-maxage=49');
+    }
+    await tx`SELECT pg_cancel_backend(${await waiting()})`;
+  });
+  assert.equal((await home()).headers['x-accel-expires'], deadline, 'a failed refresh grants no new lifetime');
+  t.mock.timers.tick(5_000);
+  const next = await home();
+  assert.equal(next.headers['cache-control'], 'public, max-age=60, s-maxage=60', 'a live read recovers at expiry');
+
+  t.mock.timers.tick(11_000);
+  assert.equal((await home()).headers['x-accel-expires'], next.headers['x-accel-expires']);
+  for (let i = 0; i < 200; i++) {
+    if ((await home()).headers['x-accel-expires'] !== next.headers['x-accel-expires']) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal((await home()).headers['cache-control'], 'public, max-age=60, s-maxage=60', 'a successful refresh publishes its own deadline');
+
+  t.mock.timers.tick(11_000);
+  try {
+    await sql.begin(async tx => {
+      await tx`LOCK TABLE hot_rankings IN ACCESS EXCLUSIVE MODE`;
+      assert.equal((await home()).body, first.body);
+      await waiting();
+      await sql`UPDATE sources SET participation_mode = 'isolated' WHERE id = ${T}`;
+      const blocked = await home();
+      assert.equal(blocked.statusCode, 503);
+      assert.equal(blocked.headers['cache-control'], 'no-store');
+      assert.equal(blocked.headers['x-accel-expires'], undefined);
+      assert.ok(!blocked.body.includes(id));
+    });
+  } finally {
+    await sql`UPDATE sources SET participation_mode = 'editorial' WHERE id = ${T}`;
+  }
+});
+
 test('report, story and hot responses share a one-minute deadline with the pages that read them', async (t) => {
   const publicId = randomUUID();
   const [story] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title, first_report_at, latest_at)

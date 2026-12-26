@@ -183,22 +183,52 @@ function cacheFile(url: string, mode: string): string {
   return path.join(CACHE_DIR, key.slice(0, 2), key);
 }
 
-// A document may carry one small, already prepared cover. Never fetch or resize on a page read.
-export async function cachedCover(src: string): Promise<string | null> {
+const INLINE_LIMIT = 24 * 1024;
+
+function coverUrl(src: string) {
   if (!src.startsWith("/api/img-proxy?")) return null;
   const query = new URLSearchParams(src.slice(src.indexOf("?") + 1));
   const { u, mode, exp, sig } = Object.fromEntries(query);
   const check = verifyProxyRequest({ u, mode, exp, sig });
-  if (!check.ok || check.mode !== "thumb") return null;
-  const file = cacheFile(check.url, check.mode + AVIF_MODE_SUFFIX);
-  const avif = await readFile(file).catch(() => null);
-  // Match produceAvif when a compact JPEG was already the better rendition.
-  // Only accept known raster bytes here, never an arbitrary cached MIME type.
-  const bytes = avif ?? await readFile(cacheFile(check.url, check.mode)).catch(() => null);
-  if (!bytes || bytes.length > 24 * 1024) return null;
+  return check.ok && check.mode === "thumb" ? check.url : null;
+}
+
+// A document may carry one small, already prepared cover. Never fetch or resize on a page read.
+export async function cachedCover(src: string): Promise<string | null> {
+  const url = coverUrl(src);
+  if (!url) return null;
+  const lead = await readFile(cacheFile(url, "feed-cover")).catch(() => null);
+  const avif = lead ?? await readFile(cacheFile(url, "thumb" + AVIF_MODE_SUFFIX)).catch(() => null);
+  const bytes = avif ?? await readFile(cacheFile(url, "thumb")).catch(() => null);
+  if (!bytes || bytes.length > INLINE_LIMIT) return null;
   if (avif) return "data:image/avif;base64," + bytes.toString("base64");
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "data:image/jpeg;base64," + bytes.toString("base64");
   return null;
+}
+
+/** Worker only. Derive an optional document candidate from the cached thumbnail.
+ * A feed frame is 168×112 on desktop and wider on phones. Only trim the rows
+ * hidden by object-cover in both layouts. Never change the proxy rendition. */
+export async function prepareInlineCover(src: string): Promise<void> {
+  const url = coverUrl(src);
+  if (!url || await cachedCover(src)) return;
+  const thumbnail = await readFile(cacheFile(url, "thumb")).catch(() => null);
+  if (!thumbnail) return;
+  const body = await withImageSlot(async () => {
+    const image = sharp(thumbnail);
+    const meta = await image.metadata();
+    if (!["jpeg", "webp"].includes(meta.format) || (meta.pages ?? 1) > 1 || meta.hasAlpha) return null;
+    const height = Math.min(meta.height, Math.ceil(meta.width * 2 / 3));
+    const frame = image.extract({ left: 0, top: Math.floor((meta.height - height) / 2), width: meta.width, height });
+    const avif = await frame.clone().avif({ quality: 50, effort: 5 }).toBuffer();
+    if (avif.length > INLINE_LIMIT || avif.length >= thumbnail.length) return null;
+    // Reject fine detail that suffers from a second lossy encoding.
+    return (ssim(await luma(frame), await luma(avif)) ?? 0) >= 0.96 ? avif : null;
+  });
+  if (!body) return;
+  const file = cacheFile(url, "feed-cover");
+  await mkdir(path.dirname(file), { recursive: true });
+  await saveImage(file, { body, type: "image/avif" });
 }
 
 async function saveImage(file: string, image: { body: Buffer; type: string }): Promise<void> {

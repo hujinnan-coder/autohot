@@ -8,7 +8,7 @@ import { RingMark } from "@aihot/site/brand/Logo.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Route } from "./+types/root";
 import stylesheet from "./app.css?url";
-import inlineStyles from "./app.css?inline";
+import inlineStyles from "./home.css?inline";
 import { Sidebar } from "./components/shell/Sidebar";
 import { TabBar } from "./components/shell/TabBar";
 import { PullToRefresh } from "./components/shell/PullToRefresh";
@@ -58,17 +58,17 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 // Even a navigation to a page without a loader must ask the server when the reader wall is on.
 export const shouldRevalidate: ShouldRevalidateFunction = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-reader-wall");
 
-// The home document can paint without waiting for another round trip. Keep its sheet across
-// client navigations. Hydration reuses the server's style rather than shipping CSS in the JS bundle.
+// The home document only needs the shell and feed. React waits for the complete
+// stylesheet before showing another route, then keeps that sheet across navigations.
 function DocumentStyles() {
   const { pathname } = useLocation();
   const [css] = useState(() => {
     if (!import.meta.env.PROD || pathname !== "/") return null;
     return import.meta.env.SSR ? inlineStyles : document.getElementById("home-styles")?.textContent;
   });
-  return css
+  return css && pathname === "/"
     ? <style id="home-styles" dangerouslySetInnerHTML={{ __html: css }} />
-    : <link rel="stylesheet" href={stylesheet} />;
+    : <link rel="stylesheet" href={stylesheet} precedence={css ? "app" : undefined} />;
 }
 
 export function Layout({ children }: { children: React.ReactNode }) {

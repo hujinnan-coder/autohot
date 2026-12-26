@@ -61,7 +61,10 @@ test("report-only: every inline script of the document carries the policy's nonc
   for (const attrs of scripts) assert.ok(attrs.split(/\s+/).includes(`nonce="${nonce}"`), `a script without the nonce: ${attrs}`);
   // One nonce per document: a second response is not a replay of the first.
   const again = await fetched(web);
-  assert.notEqual(NONCE.exec(again.reportOnly ?? "")?.[1], nonce);
+  const nextNonce = NONCE.exec(again.reportOnly ?? "")?.[1];
+  assert.ok(nextNonce && nextNonce !== nonce);
+  assert.ok(!again.html.includes(nonce));
+  for (const attrs of executableScripts(again.html)) assert.ok(attrs.split(/\s+/).includes(`nonce="${nextNonce}"`));
   for (const path of ["/_.data?_routes=routes%2Fhome", "/api/health", "/robots.txt"]) {
     const res = await fetch(`${web.origin}${path}`, { redirect: "manual" });
     await res.text();

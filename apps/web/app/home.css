@@ -1,0 +1,11 @@
+/* Keep the shared theme, components, brand and module sources from app.css. Only
+   scan the home route and the UI it can render for additional Tailwind utilities. */
+@import "./app.css" source(none);
+@source "./root.tsx";
+@source "./routes/home.tsx";
+@source "./features/feed";
+@source "./features/search";
+@source "./features/hot/Faces.tsx";
+@source "./features/item/QuotedPost.tsx";
+@source "./components";
+@source "./lib";

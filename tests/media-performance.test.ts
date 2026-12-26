@@ -45,6 +45,12 @@ const server = createServer(async (req, res) => {
   if (req.url === "/separator.png") { res.writeHead(200, { "content-type": "image/png" }); return res.end(separator); }
   if (req.url === "/anim.gif") { animationHits++; res.writeHead(200, { "content-type": "image/gif" }); return res.end(animatedGif); }
   if (req.url === "/tiny.gif") { res.writeHead(200, { "content-type": "image/gif" }); return res.end(tinyGif); }
+  if (req.url === "/feed.png") {
+    const tiles = Array.from({ length: 36 }, (_, i) => `<circle cx="${20 + 40 * (i % 12)}" cy="${180 + Math.floor(i / 12) * 48}" r="16" fill="#247639"/>`).join("");
+    const cover = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480"><rect width="480" height="480" fill="#fff"/>${tiles}</svg>`)).removeAlpha().png().toBuffer();
+    res.writeHead(200, { "content-type": "image/png" });
+    return res.end(cover);
+  }
   if (req.url === "/photo.jpg") { res.writeHead(200, { "content-type": "image/jpeg" }); return res.end(photo); }
   if (req.url === "/over-budget.gif") { res.writeHead(200, { "content-type": "image/gif" }); return res.end(overBudgetGif); }
   if (req.url === "/binary-image") { res.writeHead(200, { "content-type": "application/octet-stream" }); return res.end(png); }
@@ -92,6 +98,27 @@ test("only known aspect ratios outside 0.6 through 2.8 are extreme", () => {
   assert.equal(extremeAspect({ width: 281, height: 100 }), true);
   assert.equal(extremeAspect({ height: 400 }), false);
   assert.equal(extremeAspect({ width: 800 }), false);
+});
+
+test("a worker can prepare the visible feed frame without fetching a missing original or changing the proxy image", async () => {
+  const { proxiedImage } = await import("@aihot/backend/media/imgproxy");
+  const { cachedCover, prepareInlineCover } = await import("@aihot/backend/media/images");
+  const url = `${base}/feed.png`;
+  const src = proxiedImage(url, "thumb")!;
+  await prepareInlineCover(src);
+  assert.equal(await cachedCover(src), null);
+  const original = await produceImage(url, "thumb");
+  await prepareInlineCover(src + "invalid");
+  assert.equal(await cachedCover(src), null);
+  await prepareInlineCover(src);
+  const inline = await cachedCover(src);
+  assert.ok(inline?.startsWith("data:image/avif;base64,"));
+  const bytes = Buffer.from(inline!.split(",")[1]!, "base64");
+  assert.ok(bytes.length < original.body.length);
+  const { width, height } = await sharp(bytes).metadata();
+  assert.deepEqual([width, height], [480, 320]);
+  assert.deepEqual((await produceImage(url, "thumb")).body, original.body);
+  assert.equal(await cachedCover(src + "invalid"), null);
 });
 
 test("feed covers skip extreme images and omit the cover when every image is extreme", () => {

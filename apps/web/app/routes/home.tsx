@@ -28,7 +28,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const upstream = new Headers();
   const params = filterParams(filters);
   // The CDN can fill its HTML cache from a crawler that sends no document-specific Accept header.
-  const path = listPath("/api/site/timeline", { ...params, cover: hasFeedFilters(filters) ? null : "inline" });
+  const path = listPath("/api/site/timeline", { ...params, cover: "inline" });
   const { inline, ...data } = await loadOr404<TimelineResponse & { inline?: string }>(path, { responseHeaders: upstream, signal: request.signal });
   if (inline) context.set(documentCover, inline);
   // A minute at most, here and on /all: new selections must not wait longer at the edge or in a browser.

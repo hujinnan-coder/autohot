@@ -2,7 +2,7 @@
 // page ask the image proxy for is fetched and resized once (a first reader otherwise waits seconds
 // for the source site), animations are re-encoded, AVIF variants are made while the original is at
 // hand, and the share image is rendered before the content push makes chat apps fetch it.
-import { convertAnimated, convertAvif, produceImage } from "./images.ts";
+import { convertAnimated, convertAvif, prepareInlineCover, produceImage } from "./images.ts";
 import { AVIF_MODES } from "./renditions.ts";
 import { AVIF_MODE_SUFFIX } from "@aihot/contracts/site";
 import { loadItemDetail } from "../publication/detail.ts";
@@ -29,7 +29,8 @@ export async function prepareArticleMedia(articleId: string): Promise<{ renditio
   let failed = 0;
   let animatedSaved = 0;
   let avifSaved = 0;
-  const renditions = proxiedRenditions([toFeedItemSummary(zh.row), zh.item, original.item]);
+  const card = toFeedItemSummary(zh.row);
+  const renditions = proxiedRenditions([card, zh.item, original.item]);
   for (const { url, mode } of renditions) {
     try {
       const image = await produceImage(url, mode);
@@ -38,6 +39,13 @@ export async function prepareArticleMedia(articleId: string): Promise<{ renditio
     } catch {
       // The request path tries again (and answers 502) if the source is still unavailable.
       failed += 1;
+    }
+  }
+  if (card.channel === "news" && card.cover) {
+    try {
+      await prepareInlineCover(card.cover.url);
+    } catch (error) {
+      console.warn({ ...logError(error), msg: "optional feed cover preparation failed", articleId });
     }
   }
   return { renditions: renditions.length, failed, animatedSaved, avifSaved };
