@@ -5,7 +5,7 @@
 import { sql, type Tx } from "../db.ts";
 import { audit } from "../audit.ts";
 import { enqueue, QUEUES } from "../jobs/queue.ts";
-import { republishTx } from "../publication/publish.ts";
+import { republishTx, settleDeferredSeats } from "../publication/publish.ts";
 
 /** The moves of a story merge, in the caller's transaction. Null when missing/already merged, or when grouping would change an editor-confirmed identity. */
 async function mergeStoryTx(tx: Tx, fromId: number, intoId: number, actor: string): Promise<true | null> {
@@ -73,10 +73,14 @@ export async function mergeStoryInto(fromId: number, intoId: number, reason: str
     if (!(await mergeStoryTx(tx, fromId, intoId, actor))) return null;
     const articles = await tx<{ article_id: string }[]>`SELECT DISTINCT fa.article_id FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = ${intoId}`;
     const deadline = opts.budgetMs ? Date.now() + opts.budgetMs : Infinity;
+    // A republication settles the seats of its fact, reading every report of it: a merge moves hundreds of
+    // reports of the same few facts (227 on 2026-12-26), so the facts are settled once at the end.
+    const deferred = new Set<number>();
     for (const a of articles) {
       if (Date.now() > deadline) throw new MergeBudgetExceeded(fromId, intoId, opts.budgetMs!);
-      await republishTx(tx, a.article_id);
+      await republishTx(tx, a.article_id, { deferSeats: deferred });
     }
+    await settleDeferredSeats(tx, deferred);
     await enqueue(QUEUES.digest, { storyId: intoId }, { singletonKey: `story:${intoId}` }, tx);
     await audit(actor, "story.merge", `story:${fromId}`, reason, null, { into: intoId }, { db: tx });
     return { moved: articles.length };
@@ -163,7 +167,11 @@ export async function mergeFactInto(fromId: number, intoId: number, reason: stri
         await audit(actor, "story.merge", `story:${fromStory}`, `报道已全部并入另一个事实，旧地址跳到报道所在事件（事实 ${fromId}）`, null, { into: intoStory }, { db: tx });
       }
     }
-    for (const { article_id } of moved) await republishTx(tx, article_id);
+    // The moved reports are republished in this one transaction: the seats of their facts (before and after
+    // the move) are settled once at its end, not once per report.
+    const deferred = new Set<number>();
+    for (const { article_id } of moved) await republishTx(tx, article_id, { deferSeats: deferred });
+    await settleDeferredSeats(tx, deferred);
     await enqueue(QUEUES.digest, { storyId: intoStory }, { singletonKey: `story:${intoStory}` }, tx);
     await audit(actor, "fact.merge", `fact:${fromId}`, reason, null, { into: intoId, moved: moved.length }, { db: tx });
     return { moved: moved.length };
