@@ -2,10 +2,9 @@ import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } fr
 import { Link } from "react-router";
 import { READER_PAGE_HEADERS, type ReaderPreview } from "@aihot/contracts/reader";
 import { POLICY, SITE } from "@aihot/site";
-import { Wordmark } from "@aihot/site/brand/Logo.tsx";
 import { buttonClass } from "@aihot/web/components/ui/Controls";
-import { fullDateTime } from "@aihot/web/lib/format";
-import { readRaw, writeRaw } from "@aihot/web/lib/local-state";
+
+export { noteReaderSession, readerSessionSeen, ReaderPage, withReturn } from "./shell.tsx";
 
 export const headers = () => READER_PAGE_HEADERS;
 export const readerMeta = (title: string) => [{ title: `${title} · ${SITE.name}` }, { name: "robots", content: "noindex, nofollow" }];
@@ -13,7 +12,6 @@ export const EXPIRED = "你有一阵没来了，为了账号安全，请重新�
 export const PENDING = "名片已收下，等待确认";
 export const inputClass = "mt-2 min-h-11 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-[16px] text-ink outline-none focus:border-accent lg:text-[14px]";
 export const textLink = "font-medium text-accent-ink underline underline-offset-4 dark:text-accent";
-export const withReturn = (path: string, returnTo: string) => `${path}?${new URLSearchParams({ return: returnTo })}`;
 
 /** The versions of the two formal pages (/terms, /privacy): what a registration records its consent against. */
 export interface ConsentVersions {
@@ -32,26 +30,6 @@ export function PolicyLinks({ versions }: { versions: ConsentVersions }) {
       {" 与 "}
       <Link to="/terms" target="_blank" rel="noopener noreferrer" className={textLink}>《{POLICY.terms.name}》</Link>（{versions.terms_version} 版）
     </>
-  );
-}
-
-// The browser can discard an expired cookie before the server sees it. The tab only keeps
-// enough information to show the relogin message, and never uses it to grant access.
-const SESSION_SEEN = "reader-accounts:session-seen";
-export const readerSessionSeen = () => readRaw(SESSION_SEEN, "session") === "1";
-export const noteReaderSession = (signedIn: boolean) => writeRaw(SESSION_SEEN, signedIn ? "1" : null, "session");
-
-export function ReaderPage({ title, lead, children, footer }: { title: string; lead?: string; children?: ReactNode; footer?: ReactNode }) {
-  return (
-    <div className="mx-auto w-full max-w-lg px-[var(--gutter-l)] pb-16 pt-12 lg:pt-20">
-      <Link to="/join" aria-label={SITE.name} className="inline-flex text-ink"><Wordmark size={26} /></Link>
-      <header className="mb-6 mt-8">
-        <h1 data-page-title="" className="text-[26px] font-semibold leading-tight text-ink">{title}</h1>
-        {lead && <p className="mt-3 text-[14px] leading-relaxed text-ink-3">{lead}</p>}
-      </header>
-      {children}
-      {footer && <div className="mt-6 text-[13px] leading-relaxed text-ink-3">{footer}</div>}
-    </div>
   );
 }
 
@@ -191,24 +169,5 @@ export function SampleCard({ title, summary }: Pick<ReaderPreview, "title" | "su
       <h2 className="text-[16px] font-semibold leading-relaxed text-ink">{title}</h2>
       {summary && <p className="mt-2 text-[14px] leading-relaxed text-ink-3">{summary}</p>}
     </article>
-  );
-}
-
-export function SharedPreview({ preview, returnTo }: { preview: ReaderPreview; returnTo: string }) {
-  return (
-    <ReaderPage title={preview.title}>
-      <article className="card p-5 lg:p-6">
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-ink-3">
-          <span>{preview.source}</span>
-          <time dateTime={preview.published_at}>{fullDateTime(preview.published_at)}</time>
-        </div>
-        {preview.summary && <p className="mt-3 text-[15px] leading-relaxed text-ink-2">{preview.summary}</p>}
-      </article>
-      <p className="mt-6 text-[14px] leading-relaxed text-ink-3">这一条只给你看了标题和摘要，往下的部分，留给受邀的人。</p>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Link to={withReturn("/register", returnTo)} className={buttonClass("primary", "lg")}>凭邀请码入座</Link>
-        <Link to={withReturn("/apply", returnTo)} className={buttonClass("secondary", "lg")}>申请入座</Link>
-      </div>
-    </ReaderPage>
   );
 }

@@ -7,10 +7,19 @@ import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { judgedCandidates, recallFacts } from "@aihot/backend/events/recall";
+import { lexicalSimilarityTo } from "@aihot/backend/events/relate";
 
 const T = `recall-${tag()}`;
 const title = `${T}新车上市全新版本详细说明`;
 after(closeDb);
+
+test("lexical recall scores distinct pairs against the smaller set, independently for each report", () => {
+  const similarity = lexicalSimilarityTo("新车 新车 新车 上市");
+  assert.equal(similarity("新 车交付"), 1 / 3);
+  assert.equal(similarity("新车新车预售价格"), 1 / 2);
+  assert.equal(similarity("车"), 0);
+  assert.equal(similarity("新车上市"), 1);
+});
 
 // This file runs without an embedding service: recall scores shared character pairs, on its own scale.
 test("without an embedding service every recalled fact is judged, whatever the cosine floor", () => {

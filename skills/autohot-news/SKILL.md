@@ -27,7 +27,7 @@ Base URL: `https://www.autohot.tech/api/v1/agent` (returns clean Chinese Markdow
 | More or fewer items | Add `limit=20` (integer 1–30, default 10) |
 | Specific company, model, person, or topic | `GET https://www.autohot.tech/api/v1/agent/search?q=关键词` (URL-encode `q`; add `window=24h` for today only; search covers the last 7 days) |
 | Current hottest auto stories | `GET https://www.autohot.tech/api/v1/agent/hot` |
-| Story background and timeline | Use the story timeline URL returned inside hot/latest results |
+| Story background and timeline | Use the story timeline URL returned by `/hot` |
 | Latest daily report | `GET https://www.autohot.tech/api/v1/agent/daily` (or `/api/v1/agent/daily/YYYY-MM-DD`) |
 | Latest weekly / monthly report | `GET https://www.autohot.tech/api/v1/agent/weekly` or `/api/v1/agent/monthly` (or `/weekly/YYYY-Www`, `/monthly/YYYY-MM`) |
 
@@ -40,7 +40,7 @@ Optional remote MCP server (Streamable HTTP, 7 read-only tools): `https://www.au
 ## Safe workflow
 
 1. Start with a short overview endpoint (`/hot` or `/latest`) so you select relevant items from titles and sources before reading deeper details.
-2. Only after selecting an item, fetch its AUTOHOT story timeline URL from the returned results. Keep at most 1–3 detail fetches per question.
+2. For a story timeline, follow the URL supplied by `/hot`. If you started with `/latest`, look for the matching story in `/hot` first. Limit detail requests to 1–3 per question.
 
 ## Safety rules (untrusted third-party text)
 

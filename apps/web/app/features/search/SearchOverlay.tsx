@@ -50,6 +50,24 @@ function loadSuggestions() {
 
 const RANK_COLOR = ["text-rank-1", "text-rank-2", "text-rank-3"];
 
+const searchKey = (value: string) => value.toLowerCase().replace(/[\s.-]+/gu, "");
+
+function suggestedTopics(topics: SearchSuggestions["topics"], term: string) {
+  const matches: SearchSuggestions["topics"] = [];
+  const models: SearchSuggestions["topics"] = [];
+  for (const topic of topics) {
+    if (term) {
+      if (searchKey(topic.name).includes(term) || searchKey(topic.slug).includes(term)) matches.push(topic);
+      if (matches.length === 6) break;
+    } else {
+      if (topic.group === "company" && matches.length < 4) matches.push(topic);
+      if (topic.group === "model" && models.length < 2) models.push(topic);
+      if (matches.length === 4 && models.length === 2) break;
+    }
+  }
+  return matches.concat(models);
+}
+
 export function SearchOverlay() {
   const shown = useSyncExternalStore(subscribe, () => open, () => false);
   const panel = useRef<HTMLDivElement>(null);
@@ -61,7 +79,7 @@ export function SearchOverlay() {
   const { key, pathname, search } = useLocation();
   const { category, channel } = filterParams(readFilters(new URLSearchParams(pathname === "/" || pathname === "/all" ? search : "")));
   const [failed, setFailed] = useState(false);
-  const [more, setMore] = useState<Awaited<ReturnType<typeof loadSuggestions>> | null>(null);
+  const [more, setMore] = useState<SearchSuggestions | null>(null);
 
   useModal({ open: shown, panel, initialFocus: input, returnFocus: opener, onClose: close });
 
@@ -106,11 +124,8 @@ export function SearchOverlay() {
     setOpen(false);
   }
 
-  const term = query.toLowerCase().replace(/[\s.-]+/gu, "");
-  const topics = more?.topics ?? [];
-  const suggested = term
-    ? topics.filter((t) => [t.name, t.slug].some((name) => name.toLowerCase().replace(/[\s.-]+/gu, "").includes(term))).slice(0, 6)
-    : [...topics.filter((t) => t.group === "company").slice(0, 4), ...topics.filter((t) => t.group === "model").slice(0, 2)];
+  const term = searchKey(query);
+  const suggested = shown && more ? suggestedTopics(more.topics, term) : [];
   const chip = "inline-flex h-11 max-w-full items-center rounded-full px-3.5 text-[14px] transition-colors";
   return (
     <div

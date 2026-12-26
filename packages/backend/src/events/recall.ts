@@ -11,7 +11,7 @@ import { sql } from "../db.ts";
 import { beijingDate } from "@aihot/contracts/time";
 import { sha256 } from "../lib/ids.ts";
 import { embeddingsAvailable, ensureEmbeddings } from "../providers/embeddings.ts";
-import { GROUP_BODY_CHARS, lexicalSimilarity, reportText, signalText, type CandidateView, type ReportView, type ReadingContext } from "./relate.ts";
+import { GROUP_BODY_CHARS, lexicalSimilarityTo, reportText, signalText, type CandidateView, type ReportView, type ReadingContext } from "./relate.ts";
 import { groupingEvidenceCondition, ownFactEvidenceCondition, seatedCondition, selectedCondition } from "../publication/scope.ts";
 import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity, type RepresentativeRow } from "../publication/representative.ts";
 
@@ -165,37 +165,39 @@ const LEXICAL_MIN = 0.25;
 async function similarReports(queryId: string, queryText: string, pool: Array<{ article_id: string; revision?: number }>, minScore: number,
   texts: (ids: string[]) => Promise<Map<string, string>> = reportTexts): Promise<Map<string, number>> {
   const scores = new Map<string, number>();
-  if (pool.length && !embeddingsAvailable()) {
-    for (const [id, text] of await texts([...new Set(pool.map((r) => r.article_id))])) {
-      const s = lexicalSimilarity(queryText, text);
+  if (!pool.length) return scores;
+
+  // One report can support several facts. Score it once, then let each fact use that score.
+  const revisions = new Map<string, number | undefined>();
+  for (const row of pool) revisions.set(row.article_id, row.revision);
+  const ids = [...revisions.keys()];
+  if (!embeddingsAvailable()) {
+    const similarity = lexicalSimilarityTo(queryText);
+    for (const [id, text] of await texts(ids)) {
+      const s = similarity(text);
       if (s >= LEXICAL_MIN) scores.set(id, s);
     }
     return scores;
   }
-  if (pool.length) {
-    // Publication revisions invalidate changed reports without fetching every cached text. The
-    // text hash still avoids paying again when a revision changed only non-text public fields.
-    const ids = [...new Set(pool.map((r) => r.article_id))];
-    const revisions = new Map(pool.map((r) => [r.article_id, r.revision]));
-    // Keep this call's hits even if loading new vectors clears the process cache.
-    const cached = new Map<string, Float32Array>();
-    const uncached = ids.filter((id) => {
-      const hit = vectorCache.get(id);
-      if (!hit || hit.revision !== revisions.get(id)) return true;
-      cached.set(id, hit.vector);
-      return false;
-    });
-    const uncachedTexts = await texts(uncached);
-    const fresh = await vectorsFor([{ id: queryId, text: queryText }, ...uncached.map((id) => ({ id, text: uncachedTexts.get(id) ?? "", revision: revisions.get(id) })).filter((x) => x.text)]);
-    const mine = fresh.get(queryId);
-    if (mine) {
-      for (const r of pool) {
-        const v = fresh.get(r.article_id) ?? cached.get(r.article_id);
-        if (!v) continue;
-        const s = cosine32(mine, v);
-        if (s >= minScore) scores.set(r.article_id, s);
-      }
-    }
+
+  // Fetch texts only for changed revisions. Keep hits even if loading new vectors clears the cache.
+  const cached = new Map<string, Float32Array>();
+  const uncached = ids.filter((id) => {
+    const hit = vectorCache.get(id);
+    if (!hit || hit.revision !== revisions.get(id)) return true;
+    cached.set(id, hit.vector);
+    return false;
+  });
+  const uncachedTexts = await texts(uncached);
+  const missing = uncached.map(id => ({ id, text: uncachedTexts.get(id) ?? "", revision: revisions.get(id) }));
+  const fresh = await vectorsFor([{ id: queryId, text: queryText }, ...missing.filter(item => item.text)]);
+  const mine = fresh.get(queryId);
+  if (!mine) return scores;
+  for (const id of ids) {
+    const v = fresh.get(id) ?? cached.get(id);
+    if (!v) continue;
+    const s = cosine32(mine, v);
+    if (s >= minScore) scores.set(id, s);
   }
   return scores;
 }
@@ -350,13 +352,12 @@ export async function factCards(queryId: string, factId: number, only: string[])
   return rows.map((c) => cardOf(c, 1));
 }
 
-export async function recallCards(queryId: string, queryText: string, at: Date, ownFact: number | null, sources: { skip?: string[]; only?: string[] }, minScore: number, top: number): Promise<CardRow[]> {
+export async function recallCards(queryId: string, queryText: string, at: Date, ownFact: number | null, sources: { only?: string[] }, minScore: number, top: number): Promise<CardRow[]> {
   const pool = await sql<Omit<CardRow, "score">[]>`
     SELECT ${CARD_COLUMNS}
     WHERE ${seatedCondition(new Date())} AND p.article_id <> ${queryId}
       AND p.timeline_at BETWEEN ${new Date(at.getTime() - CARD_DAYS * 86_400_000)} AND ${new Date(at.getTime() + CARD_DAYS * 86_400_000)}
       AND (${ownFact}::bigint IS NULL OR p.fact_id IS DISTINCT FROM ${ownFact}::bigint)
-      ${sources.skip?.length ? sql`AND NOT p.source_id = ANY(${sources.skip})` : sql``}
       ${sources.only ? sql`AND p.source_id = ANY(${sources.only})` : sql``}`;
   const scores = await similarReports(queryId, queryText, pool, minScore);
   return pool.filter((c) => scores.has(c.article_id)).map((c) => cardOf(c, scores.get(c.article_id)!))

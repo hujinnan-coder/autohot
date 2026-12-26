@@ -1,10 +1,15 @@
 // First-party site API (/api/site/*). Not public, not versioned, never called /api/v2.
 // Reads through the same public read layer as v1; no cookies are read or set.
+import { randomUUID } from "node:crypto";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { config } from "@aihot/backend/config";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isCategoryKey, isChannelKey, type CategoryKey, type ChannelKey } from "@aihot/contracts/taxonomy";
 import { isValidDate } from "@aihot/contracts/time";
 import type { ReportIndexResponse, ReportLatestPage, ReportNavigationResponse, SearchSuggestions, SiteContact } from "@aihot/contracts/site";
 import { InvalidCursorError } from "@aihot/backend/lib/cursor";
+import { cachedCover } from "@aihot/backend/media/images";
 import { standby } from "@aihot/backend/lib/cache";
 import { keepCspReport } from "@aihot/backend/operations/csp";
 import { exportMarkdown, loadItemDetail } from "@aihot/backend/publication/detail";
@@ -97,17 +102,62 @@ function sendMarkdown(reply: FastifyReply, md: { filename: string; url: string; 
     .send(md.body);
 }
 
-export function registerSite(app: FastifyInstance) {
-  // Keep a fallback only for an unchanged publication and source access version.
+export function registerSite(app: FastifyInstance, warmHome = false) {
+  // The default document can reuse a short part of its existing CDN lifetime. Always
+  // recheck access, and keep the original deadline so a hit never extends that lifetime.
+  let documentPage: Awaited<ReturnType<typeof readHome>> | undefined;
+  async function readHome(limit: number) {
+    const start = performance.now();
+    const version = await timelineAccessVersion();
+    const checked = performance.now();
+    let hotMs = 0, timelineMs = 0;
+    const [data, hot] = await Promise.all([
+      loadTimeline({ channel: "all", category: null, tag: null, cursor: null, limit }).then((timeline) => {
+        timelineMs = Math.round(performance.now() - checked);
+        return timeline;
+      }),
+      loadHotStrip().then((strip) => {
+        hotMs = Math.round(performance.now() - checked);
+        return strip;
+      }),
+    ]);
+    const ms = Math.round(performance.now() - start);
+    if (ms >= 350) app.log.warn({ limit, ms, accessMs: Math.round(checked - start), timelineMs, hotMs }, "slow home timeline read");
+    const page = { version, payload: { ...data, hot }, at: Date.now() };
+    if (limit === 20) documentPage = page;
+    return page;
+  }
   const homeTimeline = standby(
     (limit: number) => String(limit),
-    async (limit: number) => {
-      const version = await timelineAccessVersion();
-      const [data, hot] = await Promise.all([loadTimeline({ channel: "all", category: null, tag: null, cursor: null, limit }), loadHotStrip()]);
-      return { version, payload: { ...data, hot } };
-    },
-    { maxKeys: 40, waitMs: 1_000, giveUpMs: 10_000, maxAgeMs: 5 * 60_000, onFailure: (error) => app.log.warn({ err: error }, "home timeline read failed") },
+    readHome,
+    { maxKeys: 40, waitMs: 350, giveUpMs: 10_000, maxAgeMs: 5 * 60_000, onFailure: (error) => app.log.warn({ err: error }, "home timeline read failed") },
   );
+
+  // Hand the last public page to a restarting API. It is only a standby during
+  // the first read, subject to the same age and access checks as a slow read.
+  let previous: Awaited<ReturnType<typeof readHome>> | undefined;
+  if (warmHome) {
+    const file = path.join(config.dataDir, "home-standby-v1.json");
+    app.addHook("onReady", async () => {
+      try {
+        const page = JSON.parse(await readFile(file, "utf8"));
+        if (Array.isArray(page?.payload?.cards) && Number.isFinite(page.at)) previous = page;
+      } catch {
+        // A first start or an unavailable volume simply needs a live read.
+      }
+      void homeTimeline(20).catch(() => {}).finally(() => { previous = undefined; });
+    });
+    app.addHook("onClose", async () => {
+      if (!documentPage) return;
+      const temp = file + "." + randomUUID();
+      try {
+        await writeFile(temp, JSON.stringify(documentPage), { mode: 0o600 });
+        await rename(temp, file);
+      } catch (err) {
+        app.log.warn({ err }, "could not save home standby");
+      }
+    });
+  }
 
   // Browsers post a page's Content-Security-Policy violations here (apps/web/app/lib/csp.ts). Each is one
   // log line, short and without the page's query, and the same fields kept in a file on the data volume for a
@@ -167,20 +217,32 @@ export function registerSite(app: FastifyInstance) {
     const limit = Number.isInteger(size) && size > 0 ? Math.min(size, 40) : 20;
     const unfiltered = filters.channel === "all" && !filters.category && !filters.tag && !q.cursor;
     if (unfiltered) {
-      const served = await homeTimeline(limit);
+      const saved = previous;
+      const age = saved ? Date.now() - saved.at : Infinity;
+      const restored = limit === 20 && saved && age >= 0 && age <= 5 * 60_000
+        && saved.version === await timelineAccessVersion();
+      const page = documentPage;
+      const reuse = q.cover === "inline" && limit === 20 && page && Date.now() - page.at < 15_000
+        && page.version === await timelineAccessVersion();
+      const served = restored ? { value: saved, stale: true } : reuse ? { value: page, stale: false } : await homeTimeline(limit);
       // The kept answer may be up to five minutes old: no cache holds it, and it says so.
       if (served.stale) {
-        if (served.value.version !== await timelineAccessVersion()) {
+        if (!restored && served.value.version !== await timelineAccessVersion()) {
           reply.header("Cache-Control", "no-store");
           return sendProblem(req, reply, { status: 503, code: "temporarily_unavailable", detail: "temporarily unavailable", retryAfter: 10 });
         }
         req.log = req.log.child({ reason: "home_timeline_stale" });
         reply.header("Warning", '110 - "Response is stale"');
-        return sendJsonWithEtag(req, reply, served.value.payload, { etagPrefix: "tl", cacheControl: "no-store" });
       }
+      const payload = served.value.payload;
+      const lead = q.cover === "inline" && payload.cards.slice(0, 3).find(({ item }) => item.channel === "news" && item.cover);
+      const inline = lead && lead.item.cover && await cachedCover(lead.item.cover.url);
       // Any cache in front and the home page built from this answer share one absolute deadline.
-      reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
-      return sendJsonWithEtag(req, reply, served.value.payload, { etagPrefix: "tl", cacheControl: "public, max-age=60, s-maxage=60" });
+      const now = Math.floor(Date.now() / 1000);
+      const deadline = (reuse ? Math.floor(served.value.at / 1000) : now) + 60;
+      const ttl = Math.max(0, deadline - now);
+      if (!served.stale) reply.header("X-Accel-Expires", `@${deadline}`);
+      return sendJsonWithEtag(req, reply, inline ? { ...payload, inline } : payload, { etagPrefix: "tl", cacheControl: served.stale ? "no-store" : `public, max-age=${ttl}, s-maxage=${ttl}` });
     }
     const data = await loadTimeline({ ...filters, cursor: q.cursor || null, limit });
     // Any cache in front and the home page built from this answer share one absolute deadline.

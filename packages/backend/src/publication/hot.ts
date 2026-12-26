@@ -70,62 +70,55 @@ async function queryLatestHotRanking(): Promise<HotRanking | null> {
   return { ...row, entries: visible };
 }
 
-interface Extras {
-  faces: Map<string, string | null>;
-  texts: Map<number, { summary: string | null; latest: string | null }>;
-}
+// The home strip needs only the faces. Share that read with the full ranking, where the
+// summaries also require checking each saved digest against its current evidence.
+const rankingId = (ranking: HotRanking) => String(ranking.id);
+const readParticipants = shared(rankingId, queryParticipants);
+const readTexts = shared(rankingId, (ranking) => storyTexts(ranking.entries.map((e) => e.storyId)));
 
-const readExtras = shared((ranking: HotRanking) => String(ranking.id), queryExtras);
-
-async function queryExtras(ranking: HotRanking): Promise<Extras> {
+async function queryParticipants(ranking: HotRanking) {
   const ids = ranking.entries.map((e) => e.storyId);
-  const [faces, texts] = await Promise.all([
-    // A participant's face: the source's icon, else the avatar on that account's latest post in the story.
-    // A null lookup key skips the article read; an ON guard can still fetch it before filtering.
-    sql<{ name: string; icon_url: string | null; avatar: string | null }[]>`
-      SELECT DISTINCT ON (s.id) s.name, s.icon_url, a.x_post->>'avatarUrl' AS avatar
-      FROM story_signals ss JOIN sources s ON s.id = ss.source_id
-      LEFT JOIN articles a ON a.id = CASE WHEN s.icon_url IS NULL THEN ss.article_id END AND a.x_post ? 'avatarUrl'
-        AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.article_id = a.id AND (p.suppress_original OR p.visibility <> 'public'))
-      WHERE ss.story_id = ANY(${ids}::bigint[])
-      ORDER BY s.id, (a.id IS NULL), a.discovered_at DESC, a.id DESC`,
-    storyTexts(ids),
-  ]);
-  return {
-    faces: new Map(faces.map((f) => [f.name, f.icon_url ?? f.avatar])),
-    texts: new Map([...texts].map(([id, t]) => [id, { summary: t.digest ?? t.summary, latest: t.latest?.title ?? null }])),
+  // A participant's face: the source's icon, else the avatar on that account's latest post in the story.
+  // A null lookup key skips the article read; an ON guard can still fetch it before filtering.
+  const rows = await sql<{ name: string; icon_url: string | null; avatar: string | null }[]>`
+    SELECT DISTINCT ON (s.id) s.name, s.icon_url, a.x_post->>'avatarUrl' AS avatar
+    FROM story_signals ss JOIN sources s ON s.id = ss.source_id
+    LEFT JOIN articles a ON a.id = CASE WHEN s.icon_url IS NULL THEN ss.article_id END AND a.x_post ? 'avatarUrl'
+      AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.article_id = a.id AND (p.suppress_original OR p.visibility <> 'public'))
+    WHERE ss.story_id = ANY(${ids}::bigint[])
+    ORDER BY s.id, (a.id IS NULL), a.discovered_at DESC, a.id DESC`;
+  const faces = new Map(rows.map((f) => [f.name, f.icon_url ?? f.avatar]));
+  return (e: HotEntry): HotParticipant[] => {
+    const people = e.participants
+      .map((p, i) => ({ p, i, icon: faces.get(p.name) ?? null }))
+      .sort((x, y) => Number(y.p.kind === "editorial") - Number(x.p.kind === "editorial") || tierRank(x.p.tier) - tierRank(y.p.tier) || Number(!!y.icon) - Number(!!x.icon) || x.i - y.i);
+    // A publisher's blog and its X account share a public name: listed once, with the first face.
+    const named = new Map<string, (typeof people)[number]>();
+    for (const person of people) {
+      const name = publicSourceName(person.p.name);
+      if (!named.has(name)) named.set(name, person);
+    }
+    // Every name stays for the tooltip; only visible faces carry image URLs.
+    return [...named].map(([name, { p, icon }], i): HotParticipant => {
+      const person: HotParticipant = { name, kind: p.kind };
+      if (p.kind === "editorial" && i < HOT_FACE_LIMIT) {
+        person.iconUrl = proxiedImage(icon, "avatar");
+        const srcSet = proxiedImageSet(icon, "avatar");
+        if (srcSet) person.iconSrcSet = srcSet;
+      }
+      return person;
+    });
   };
 }
 
-/**
- * What the web adds to a ranking entry: participants with proxied faces in the order Faces shows them
- * (精选组 by tier, a real face before an initial within a tier, then 氛围组), the digest and the latest turn.
- */
 export async function rankingExtras(ranking: HotRanking) {
-  const { faces, texts } = await readExtras(ranking);
+  const [participants, texts] = await Promise.all([readParticipants(ranking), readTexts(ranking)]);
   return {
-    participants: (e: HotEntry): HotParticipant[] => {
-      const people = e.participants
-        .map((p, i) => ({ p, i, icon: faces.get(p.name) ?? null }))
-        .sort((x, y) => Number(y.p.kind === "editorial") - Number(x.p.kind === "editorial") || tierRank(x.p.tier) - tierRank(y.p.tier) || Number(!!y.icon) - Number(!!x.icon) || x.i - y.i);
-      // A publisher's blog and its X account share a public name: listed once, with the first face.
-      const named = new Map<string, (typeof people)[number]>();
-      for (const person of people) {
-        const name = publicSourceName(person.p.name);
-        if (!named.has(name)) named.set(name, person);
-      }
-      // Every name stays for the tooltip; only visible faces carry image URLs.
-      return [...named].map(([name, { p, icon }], i): HotParticipant => {
-        const person: HotParticipant = { name, kind: p.kind };
-        if (p.kind === "editorial" && i < HOT_FACE_LIMIT) {
-          person.iconUrl = proxiedImage(icon, "avatar");
-          const srcSet = proxiedImageSet(icon, "avatar");
-          if (srcSet) person.iconSrcSet = srcSet;
-        }
-        return person;
-      });
+    participants,
+    text: (e: HotEntry) => {
+      const t = texts.get(e.storyId);
+      return { summary: t?.digest ?? t?.summary ?? null, latest: t?.latest?.title ?? null };
     },
-    text: (e: HotEntry) => texts.get(e.storyId) ?? { summary: null, latest: null },
   };
 }
 
@@ -133,7 +126,7 @@ export async function rankingExtras(ranking: HotRanking) {
 export async function loadHotStrip(): Promise<HotStripEntry[] | null> {
   const ranking = await latestHotRanking();
   if (!ranking || ranking.entries.length < 3) return null;
-  const extras = await rankingExtras(ranking);
+  const participants = await readParticipants(ranking);
   return ranking.entries.slice(0, 5).map((e) => ({
     rank: e.rank,
     title: e.title,
@@ -141,7 +134,7 @@ export async function loadHotStrip(): Promise<HotStripEntry[] | null> {
     trend: e.trend,
     storyPublicId: e.storyPublicId,
     itemId: e.representativeItemId,
-    participants: extras.participants(e),
+    participants: participants(e),
     participantCount: e.participantCount,
   }));
 }

@@ -18,7 +18,7 @@ if (config.environmentName === "production" && ADMIN && !(config.adminPassword &
   throw new Error("Refusing to start in production: set ADMIN_PASSWORD (at least 12 characters)");
 }
 
-const app = await buildApp();
+const app = await buildApp({ warmHome: true });
 await app.listen({ port: config.apiPort, host: process.env.API_HOST || "127.0.0.1" });
 
 let heartbeat: NodeJS.Timeout | undefined;

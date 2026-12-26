@@ -90,6 +90,8 @@ async function serveStatic(pathname: string, req: import("node:http").IncomingMe
     throw new BadRequest("malformed percent-encoding");
   }
   if (decoded.includes("\0") || decoded.includes("\\") || decoded.split("/").includes("..")) return false;
+  // React Router's navigation requests always go to loaders. Avoid a failed stat on every visit.
+  if (decoded.endsWith(".data")) return false;
   const file = path.join(CLIENT_DIR, decoded);
   if (!file.startsWith(CLIENT_DIR + path.sep)) return false;
   const info = await stat(file).catch(() => null);

@@ -68,13 +68,13 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
     { loc: "/all", revision: activity?.listed ?? "", changefreq: "hourly", priority: 0.9 },
     // /daily, /weekly and /monthly send readers on to the newest issue, listed below at its own address.
     { loc: "/hot", revision: limits ? undefined : sha256(stableJson((await latestHotRanking())?.entries ?? [])), changefreq: "hourly", priority: 0.9 },
-    { loc: "/daily/archive", revision: reportRevision("daily"), changefreq: "daily", priority: 0.7 },
-    { loc: "/topics", revision: sha256(stableJson(topics)), changefreq: "daily", priority: 0.7 },
+    { loc: "/daily/archive", revision: limits ? undefined : reportRevision("daily"), changefreq: "daily", priority: 0.7 },
+    { loc: "/topics", revision: limits ? undefined : sha256(stableJson(topics)), changefreq: "daily", priority: 0.7 },
     // /agent 只给管理员（站长 2026-12-12），sitemap 不再列出它。
-    { loc: "/about", revision: sha256(stableJson(ABOUT)), changefreq: "monthly", priority: 0.5 },
-    { loc: "/terms", revision: sha256(stableJson([POLICY.terms, await readFile(path.join(REPO_ROOT, "site/pages/terms.md"), "utf8")])), changefreq: "monthly", priority: 0.4 },
-    { loc: "/privacy", revision: sha256(stableJson([POLICY.privacy, await readFile(path.join(REPO_ROOT, "site/pages/privacy.md"), "utf8")])), changefreq: "monthly", priority: 0.4 },
-    { loc: "/changelog", revision: sha256(stableJson(loadChangelog())), changefreq: "weekly", priority: 0.5 },
+    { loc: "/about", revision: limits ? undefined : sha256(stableJson(ABOUT)), changefreq: "monthly", priority: 0.5 },
+    { loc: "/terms", revision: limits ? undefined : sha256(stableJson([POLICY.terms, await readFile(path.join(REPO_ROOT, "site/pages/terms.md"), "utf8")])), changefreq: "monthly", priority: 0.4 },
+    { loc: "/privacy", revision: limits ? undefined : sha256(stableJson([POLICY.privacy, await readFile(path.join(REPO_ROOT, "site/pages/privacy.md"), "utf8")])), changefreq: "monthly", priority: 0.4 },
+    { loc: "/changelog", revision: limits ? undefined : sha256(stableJson(loadChangelog())), changefreq: "weekly", priority: 0.5 },
   );
   for (const r of reports) entries.push({ loc: `/${r.kind}/${r.key}`, lastmod: r.t, newsAt: r.changed, revision: r.revision, changefreq: "monthly", priority: 0.6 });
   for (const t of topics) {
@@ -88,7 +88,17 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
   // noindex everywhere, so neither the sitemap nor notifications list it. Its identity follows current
   // readable reports as well as the digest, so a correction or regrouping is visible even when latest_at
   // does not advance.
-  const stories = await sql<{ id: number; public_id: string; revision: string }[]>`
+  type Story = { id: number; public_id: string; revision?: string; latest?: Date | null; digest_updated_at?: Date | null };
+  const stories = limits ? await sql<Story[]>`
+    SELECT st.id, st.public_id::text, st.digest_updated_at,
+      max(coalesce(p.published_at, p.discovered_at)) FILTER (WHERE ${evidenceCondition()} AND ${listedCondition(at)}) AS latest
+    FROM stories st JOIN facts f ON f.story_id = st.id JOIN fact_articles fa ON fa.fact_id = f.id
+    JOIN publications p ON p.article_id = fa.article_id LEFT JOIN sources s ON s.id = p.source_id
+    WHERE st.merged_into IS NULL
+    GROUP BY st.id
+    HAVING count(DISTINCT p.article_id) FILTER (WHERE ${storyReportCondition(at)}) >= ${STORY_INDEX_MIN_REPORTS}
+    ORDER BY st.latest_at DESC NULLS LAST, st.id DESC`
+    : await sql<Story[]>`
     SELECT st.id, st.public_id::text, md5(concat_ws('|', st.title, st.summary, st.digest, st.digest_updated_at::text,
       st.version::text, members.revision)) AS revision
     FROM stories st JOIN LATERAL (
@@ -103,13 +113,16 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
       WHERE f.story_id = st.id AND ${evidenceCondition()} AND ${listedCondition(at)})
       AND members.reports >= ${STORY_INDEX_MIN_REPORTS}
     ORDER BY st.latest_at DESC NULLS LAST, st.id DESC`;
-  // Dated as the page's dateModified is (storyLd): its latest public report, or a newer digest that still stands.
-  // Only for the sitemap: notifications already follow the content's identity.
-  const texts = limits ? await storyTexts(stories.map((s) => Number(s.id)), at) : null;
+  // Only a newer digest can change the date of the latest public report. Verify its evidence
+  // exactly as the event page does. A null latest date means no listed evidence at all.
+  const texts = limits ? await storyTexts(stories
+    .filter((s) => s.latest && s.digest_updated_at && s.digest_updated_at > s.latest)
+    .map((s) => s.id), at) : null;
   for (const s of stories) {
-    const text = texts?.get(Number(s.id));
-    const dates = [text?.latest?.at, text?.digestUpdatedAt].filter((d): d is Date => !!d);
-    const lastmod = dates.length ? new Date(Math.max(...dates.map(Number))) : null;
+    if (limits && !s.latest) continue;
+    const text = texts?.get(s.id);
+    const latest = text ? text.latest?.at : s.latest;
+    const lastmod = text?.digestUpdatedAt && (!latest || text.digestUpdatedAt > latest) ? text.digestUpdatedAt : latest ?? null;
     entries.push({ loc: `/story/${s.public_id}`, lastmod, newsAt: lastmod, revision: s.revision, changefreq: "daily", priority: 0.5 });
   }
   for (const m of serverModules()) if (m.sitemap?.entries) entries.push(...(await m.sitemap.entries()).map((e) => ({ ...e, section: m.name })));
@@ -117,14 +130,16 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
   // without a dedicated public modification clock, omitting lastmod is more accurate than guessing.
   // A selection's release is the one date of its own, and it dates the page only in the news section.
   // Thin pages, and articles whose event page stands for them, stay out of the sitemap but not out of
-  // notifications: other engines index them.
-  const items = await sql<{ id: string; revision: string; released: Date | null }[]>`
+  // notifications: other engines index them. Check thinness first so summary-only pages never
+  // pay for the event's report count.
+  const items = await sql<{ id: string; revision?: string; released: Date | null }[]>`
     SELECT p.article_id AS id,
-      md5(concat_ws('|', p.revision::text, a.content_hash, a.cover::text, tr.title, tr.body_html, tr.body_text, tr.complete::text, qt.text_zh,
-        s.name, s.icon_url, st.public_id::text, st.title)) AS revision,
+      ${limits ? sql`` : sql`md5(concat_ws('|', p.revision::text, a.content_hash, a.cover::text, tr.title, tr.body_html, tr.body_text, tr.complete::text, qt.text_zh,
+        s.name, s.icon_url, st.public_id::text, st.title)) AS revision,`}
       CASE WHEN p.selected THEN p.visible_after END AS released
     ${ITEM_FROM}
-    WHERE ${storyReportCondition(at)} AND p.indexable ${limits ? sql`AND NOT ${thinPageCondition()} AND NOT ${eventPageCondition(at)}` : sql``}
+    WHERE ${storyReportCondition(at)} AND p.indexable
+      ${limits ? sql`AND CASE WHEN ${thinPageCondition()} THEN false ELSE NOT ${eventPageCondition(at)} END` : sql``}
     ORDER BY p.timeline_at DESC, p.article_id DESC ${limits ? sql`LIMIT ${Math.max(0, limits.urls - entries.length)}` : sql``}`;
   for (const it of items) entries.push({ loc: `/items/${it.id}`, newsAt: it.released, revision: it.revision, changefreq: "monthly", priority: 0.5 });
   return limits ? entries.slice(0, limits.urls) : entries;
@@ -152,7 +167,7 @@ function urlset(entries: Entry[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
 }
 
-async function build(at: Date): Promise<Record<string, string>> {
+export async function buildSitemap(at: Date): Promise<Record<string, string>> {
   const entries = await loadDiscoveryEntries(at, { urls: MAX_URLS });
   // What is new, newest first, from the pages the other sections list: events by their latest report or
   // digest, selections by their release, reports by their publication or correction. A report that cites
@@ -168,14 +183,14 @@ async function build(at: Date): Promise<Record<string, string>> {
   return files;
 }
 
-const rebuilding = shared<void, SitemapDocument>(() => "sitemap", refreshSitemap);
+const rebuilding = shared<typeof buildSitemap, SitemapDocument>(() => "sitemap", refreshSitemap);
 
-export function loadSitemap(): Promise<SitemapDocument> {
+export function loadSitemap(build: typeof buildSitemap): Promise<SitemapDocument> {
   if (lastGood && lastGood.expiresAt > Date.now()) return Promise.resolve(lastGood);
-  return rebuilding();
+  return rebuilding(build);
 }
 
-async function refreshSitemap(): Promise<SitemapDocument> {
+async function refreshSitemap(build: typeof buildSitemap): Promise<SitemapDocument> {
   try {
     const at = Date.now();
     const files = await build(new Date(at));

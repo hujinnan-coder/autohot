@@ -89,11 +89,6 @@ const OWNERS: Record<string, string> = {
   story_digests: "events/", grouping_decisions: "events/", grouping_overrides: "events/",
   audit_log: "audit.ts",
   feedback_submission_state: "operations/feedback.ts",
-  reader_previewers: "../../../modules/accounts/backend/",
-  reader_sync_usage: "../../../modules/accounts/backend/",
-  reader_accounts: "../../../modules/accounts/backend/", reader_logins: "../../../modules/accounts/backend/",
-  reader_codes: "../../../modules/accounts/backend/",
-  reader_code_sends: "../../../modules/accounts/backend/", reader_data: "../../../modules/accounts/backend/",
   ...Object.fromEntries([
     "reader_users", "reader_auth_identities", "reader_invites", "reader_applications", "reader_otps", "reader_sessions",
     "reader_events", "reader_event_daily", "reader_consents", "reader_login_log", "reader_activity_daily",
@@ -180,7 +175,11 @@ const NAMED = /["']([A-Z][A-Z0-9_]+)["']/g;
 const SUBSTITUTED = /\$\{([A-Z][A-Z0-9_]+)|\{\$([A-Z][A-Z0-9_]+)\}/g;
 const COMPOSE = "docker-compose.yml";
 const DEPLOYMENT = [COMPOSE, "deploy/Caddyfile"].filter((file) => existsSync(path.join(ROOT, file)));
-const tracked = (pattern: string) => execFileSync("git", ["ls-files", "--", pattern], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
+// Check the working tree before staging too. The index still lists deleted files and misses new ones.
+function workingFiles(...patterns: string[]) {
+  const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...patterns], { cwd: ROOT, encoding: "utf8" });
+  return files.split("\0").filter((file) => file && existsSync(path.join(ROOT, file)));
+}
 
 test("the Compose proxy default agrees with the deployment guide", () => {
   const compose = readFileSync(path.join(ROOT, COMPOSE), "utf8");
@@ -191,10 +190,10 @@ test("the Compose proxy default agrees with the deployment guide", () => {
 });
 
 test("every environment variable the code reads is listed in a template, and every listed one is read", () => {
-  const listed = new Set(tracked("*.env.example").flatMap((file) => assigned(file, /^#?\s*([A-Z][A-Z0-9_]+)=/gm)));
+  const listed = new Set(workingFiles("*.env.example").flatMap((file) => assigned(file, /^#?\s*([A-Z][A-Z0-9_]+)=/gm)));
   const preset = new Set([
     ...(DEPLOYMENT.includes(COMPOSE) ? assigned(COMPOSE, /^\s+([A-Z][A-Z0-9_]+):\s/gm) : []),
-    ...tracked("*.service").flatMap((unit) => assigned(unit, /^Environment="?([A-Z][A-Z0-9_]+)=/gm)),
+    ...workingFiles("*.service").flatMap((unit) => assigned(unit, /^Environment="?([A-Z][A-Z0-9_]+)=/gm)),
   ]);
   const read = envReads(production());
   const readAnywhere = new Set([...read, ...envReads(sources("scripts")),
@@ -218,13 +217,10 @@ const CONVERTS_BEIJING_TIME: Record<string, string> = {
   "packages/backend/src/editorial/analyze.ts": "the score input keeps the form its prompt was tuned on (whole seconds without .000)",
   "packages/backend/src/operations/alerts.ts": "cost-spike alerts group receipt attempts by Beijing day in SQL",
   "packages/backend/src/operations/balances.ts": "daily attempt costs and runway days are Beijing days grouped in SQL",
-  "site/changelog/FeatureRelease.tsx": "a changelog entry's Beijing date and time with its zone, to the minute, in dateTime",
-  "clients/watchdog/watchdog.mjs": "installed as one file away from the repository, so it cannot import time.ts",
-  "clients/mp-watch/articles.ts": "installed away from the repository with only its module's contracts, so it cannot import time.ts",
 };
 
 test("Beijing time is converted only in contracts/time.ts", () => {
-  const code = ["*.ts", "*.tsx", "*.mjs", "*.js"].flatMap(tracked).filter((file) => !/(^|\/)tests\/|\.test\.ts$|^reference\//.test(file));
+  const code = workingFiles("*.ts", "*.tsx", "*.mjs", "*.js").filter((file) => !/(^|\/)tests\/|\.test\.ts$|^reference\//.test(file));
   const lines = (file: string) => readFileSync(path.join(ROOT, file), "utf8").split("\n")
     .map((line, i) => ({ at: `${file}:${i + 1}`, line: line.replace(/\s\/\/.*$/, "") }))
     .filter(({ line }) => !/^\s*(\/\/|\/\*|\*)/.test(line));

@@ -39,7 +39,7 @@
 ```
 
 - **承重断言 A**：`break` 条件在循环顶部（`entries.length >= 10`，`:191`），`if (reports.length === 0) continue`（`:199`）在 `reports` 查询**之后**、计数**之外**。→ 上限不是"前 10 个 story"，而是"扫到凑满 10 个**有代表报道**的 story 为止"，无报道的 story 不占名额但会先发 1 条 SQL。已逐行核对原文。
-- **承重断言 B**：调度是 `apps/worker/src/schedules.ts:32` → `{ name: "hot.rank", cron: "*/5 * * * *", run: () => computeHotRanking() }`，每 5 分钟一次。另在 admin 重算、`jobs/publication.ts:30`、`scripts/republish-blocked.ts:23` 被事件触发，频率低。已 grep 确认。
+- **承重断言 B**：调度是 `apps/worker/src/schedules.ts:32` → `{ name: "hot.rank", cron: "*/5 * * * *", run: () => computeHotRanking() }`，每 5 分钟一次。另在 admin 重算、`jobs/publication.ts:30` 被事件触发，频率低。已 grep 确认。
 - **承重断言 C（索引）**：查询按 `story_id` 走索引——`facts_story_idx ON facts (story_id)`（`0002_events_reports.sql:67`）、`story_signals_story_idx ON story_signals (story_id, observed_at DESC)`（`:93`）。`fact_articles` 只有 `article_id` 索引（`:79`），通过 `fa.fact_id = f.id` 由 `facts` 侧驱动。已 grep 全部 `database/migrations/*.sql` 确认。
 
 ### ② 量化：生产库只读实测

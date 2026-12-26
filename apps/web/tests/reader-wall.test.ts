@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { IncomingMessage, Server, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { test } from "node:test";
-import { chromium, expect, webkit, type BrowserType } from "@playwright/test";
+import { chromium, expect, webkit } from "@playwright/test";
 import { fakeApi, FIXTURE_AT, itemDetail, startWebServer } from "./web-server.ts";
 
 const INTERNAL = "test-only-reader-internal-token-123456";

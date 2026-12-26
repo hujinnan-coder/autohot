@@ -1,6 +1,4 @@
-// A source's T1 label and its authority to speak for an event are separate inputs. The seat goes to
-// the party involved first, then to a trusted outlet, then — among what remains — to the account with
-// the most followers, earliest first among equals (站长 2026-11-29、2026-12-13).
+// Representative selection is shared by grouping, publication and the public readers.
 import { sql } from "../db.ts";
 import { entityIdentity, subjectMismatch } from "../editorial/vocabulary.ts";
 import { SELECTION } from "@aihot/industry/selection";
@@ -34,10 +32,11 @@ export const REPRESENTATIVE_COLUMNS = sql`s.tier AS source_tier, s.config->>'pub
 function speaksForEvent(row: Partial<RepresentativeIdentity> & { source_id?: string | null }): boolean {
   if (row.source_tier === "T1") return true;
   if (row.source_id && isIndependentSelectedSource(row.source_id) && !subjectMismatch(row)) return true;
+  if (row.publisher_role !== "organization" && row.publisher_role !== "person") return false;
   const owner = entityIdentity(row.owner_entity_id);
+  if (!owner) return false;
   const subjects = row.fact_subject?.split(/[,，、;；+＋&＆/]/u).map((subject) => entityIdentity(subject)) ?? [];
-  if (!owner || subjects.some((subject) => !subject) || !subjects.includes(owner)) return false;
-  return row.publisher_role === "organization" || row.publisher_role === "person";
+  return subjects.includes(owner) && subjects.every(Boolean);
 }
 
 /**
@@ -57,46 +56,39 @@ export function representativePriority(row: Partial<RepresentativeIdentity> & { 
 /** Whether the report stands for the party involved or for a trusted account of the news (not an ordinary report). */
 export const speaksWithAuthority = (row: Partial<RepresentativeIdentity> & { source_id?: string | null }): boolean => representativePriority(row) < 3;
 
-/**
- * The report that holds a fact's card — the three tracks (站长 2026-12-02): the party itself speaking
- * takes the card outright; else the latest account carrying sources nobody had before; else the
- * trusted-outlet track; and in the leftover track the account with the most followers holds it
- * (KOL/大V 替代小卡拉米，站长 2026-12-13), earliest first among equal or unknown followings. A later
- * report that merely restates the same public occasion (a call, a filing everyone quotes) never takes
- * it, however trusted its outlet.
- */
+/** 同档里只有信源更全的稿件取最新。普通稿优先原创，原创间才比账号分量，全是转述时保留首报。 */
+function winsTie(a: RepresentativeRow, b: RepresentativeRow, priority: number): boolean {
+  if (priority === 3) {
+    if (!!a.restates_others !== !!b.restates_others) return !a.restates_others;
+    const followers = (a.author_followers ?? -1) - (b.author_followers ?? -1);
+    if (!a.restates_others && followers) return followers > 0;
+  }
+  const time = a.timeline_at.getTime() - b.timeline_at.getTime();
+  if (time) return priority === 1 ? time > 0 : time < 0;
+  // 同秒按文章编号定序，避免结算与读取因返回行序不同而选出不同的代表。
+  return (a.article_id ?? a.id ?? "").localeCompare(b.article_id ?? b.id ?? "") < 0;
+}
+
+/** 每篇报道只判一次优先级，按当事人、信源更全、权威媒体、普通稿的顺序选代表。 */
 export function holdSeatRepresentative<T extends RepresentativeRow>(rows: T[]): T | null {
-  if (rows.length === 0) return null;
-  // 同秒并列（同账号一次扫描写的两帖）必须有一个确定的胜负，否则结算写库后下次读取
-  // 行序一翻就「漂移」震荡（2026-12-13 fact 12335 实录）：时间并列时按 article_id 定序。
-  // 部分读取层保留本名 article_id，部分用 id 别名。
-  const byId = (a: T, b: T) => (a.article_id ?? a.id ?? "").localeCompare(b.article_id ?? b.id ?? "");
-  const byTime = (a: T, b: T) => a.timeline_at.getTime() - b.timeline_at.getTime() || byId(a, b);
-  const byTimeDesc = (a: T, b: T) => b.timeline_at.getTime() - a.timeline_at.getTime() || byId(a, b);
-  // 当事人 = 官方一手源、owner 匹配的发言者，以及高管/官方号微博（独立源清单，站长 12-01 起的 102 个；
-  // 跨主体的清单成员不算——12-05 余岳峰案，subjectMismatch 判负后落到媒体轨）。
-  const party = rows.filter((r) => representativePriority(r) === 0).sort(byTime)[0];
-  if (party) return party;
-  const fuller = rows.filter((r) => representativePriority(r) === 1).sort(byTimeDesc)[0];
-  if (fuller) return fuller;
-  // 权威媒体的原创稿（非转述）压过普通来源的首报（站长 11-29：当事人 > 权威媒体 > 发布早）。
-  const authority = rows.filter((r) => representativePriority(r) === 2).sort(byTime)[0];
-  if (authority) return authority;
-  // 兜底轨里分量大的账号拿卡：KOL、大V 替代小卡拉米（站长 2026-12-13）。量纲随渠道
-  // （X 粉丝数、微博认证档 1/0），没有分量的（历史条目、普通媒体）排在有分量的后面，
-  // 同分量按发布早；微博与媒体的先后不在这里——有媒体先报时微博稿已在折叠规则里
-  // 让出（rules.ts seatCandidates）。
-  const byFollowers = (a: T, b: T) => (b.author_followers ?? -1) - (a.author_followers ?? -1) || byTime(a, b);
-  // 有非转述稿时，转述不能靠账号分量抢卡。全是转述时也不以粉丝数改变首报。
-  const original = rows.filter((r) => !r.restates_others);
-  return original.length ? original.sort(byFollowers)[0]! : [...rows].sort(byTime)[0]!;
+  if (rows.length < 2) return rows[0] ?? null;
+  let best = rows[0]!;
+  let bestPriority = representativePriority(best);
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i]!;
+    const priority = representativePriority(row);
+    if (priority < bestPriority || (priority === bestPriority && winsTie(row, best, priority))) {
+      best = row;
+      bestPriority = priority;
+    }
+  }
+  return best;
 }
 
 export type RepresentativeRow = Partial<RepresentativeIdentity> & {
   id?: string;
   article_id?: string;
   source_id?: string | null;
-  body_mode: "full" | "summary";
   score: number | null;
   timeline_at: Date;
 };

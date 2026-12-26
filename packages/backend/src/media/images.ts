@@ -9,7 +9,7 @@ import { config } from "../config.ts";
 import { guardedFetch, type GuardedResponse } from "../lib/http-fetch.ts";
 import { AVIF_MODE_SUFFIX } from "@aihot/contracts/site";
 import { IMAGE_WIDTHS } from "./renditions.ts";
-import { X_VIDEO_MODE } from "./imgproxy.ts";
+import { verifyProxyRequest, X_VIDEO_MODE } from "./imgproxy.ts";
 import { isXVideoUrl } from "../lib/video-url.ts";
 import { luma, ssim } from "./similarity.ts";
 import { recordUpstream, upstreamAllowed } from "./upstream.ts";
@@ -181,6 +181,24 @@ export function produceImage(url: string, mode: string): Promise<PreparedImage> 
 function cacheFile(url: string, mode: string): string {
   const key = createHash("sha256").update(`${mode}|${url}`).digest("hex");
   return path.join(CACHE_DIR, key.slice(0, 2), key);
+}
+
+// A document may carry one small, already prepared cover. Never fetch or resize on a page read.
+export async function cachedCover(src: string): Promise<string | null> {
+  if (!src.startsWith("/api/img-proxy?")) return null;
+  const query = new URLSearchParams(src.slice(src.indexOf("?") + 1));
+  const { u, mode, exp, sig } = Object.fromEntries(query);
+  const check = verifyProxyRequest({ u, mode, exp, sig });
+  if (!check.ok || check.mode !== "thumb") return null;
+  const file = cacheFile(check.url, check.mode + AVIF_MODE_SUFFIX);
+  const avif = await readFile(file).catch(() => null);
+  // Match produceAvif when a compact JPEG was already the better rendition.
+  // Only accept known raster bytes here, never an arbitrary cached MIME type.
+  const bytes = avif ?? await readFile(cacheFile(check.url, check.mode)).catch(() => null);
+  if (!bytes || bytes.length > 24 * 1024) return null;
+  if (avif) return "data:image/avif;base64," + bytes.toString("base64");
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "data:image/jpeg;base64," + bytes.toString("base64");
+  return null;
 }
 
 async function saveImage(file: string, image: { body: Buffer; type: string }): Promise<void> {

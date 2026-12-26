@@ -92,10 +92,6 @@ export const BIG_STORY_REPORTS = 11;
 export const BIG_STORY_DEBOUNCE_SECONDS = 2 * 60 * 60;
 
 /** Seconds until the rewrite of a story whose digest still stands is due; 0 when it is due now. */
-export async function digestDebounceSeconds(storyId: number, now = new Date()): Promise<number> {
-  return digestDebounce((await storyTexts([storyId], now)).get(storyId), now);
-}
-
 function digestDebounce(text: StoryText | undefined, now: Date): number {
   if (!text?.digest || !text.digestUpdatedAt) return 0;
   const wait = text.digestReports >= BIG_STORY_REPORTS ? BIG_STORY_DEBOUNCE_SECONDS : DIGEST_DEBOUNCE_SECONDS;

@@ -45,11 +45,12 @@ export async function storyTexts(storyIds: number[], now = new Date()): Promise<
   // to be reread and fingerprinted to decide whether its text may still be shown.
   const current = rows.filter(r => r.current && r.digest && r.inputs_hash);
   const reports = await digestReports(sql, current.map(r => Number(r.id)), now, current.flatMap(r => r.article_ids ?? []));
+  const byStory = Map.groupBy(reports, (report) => Number(report.story_id));
   return new Map(rows.map((r) => {
     // New reports may extend an event without changing the evidence behind its saved digest.
     const saved = new Set(r.article_ids ?? []);
     const current = r.current && saved.size > 0 && !!r.inputs_hash
-      && digestInputsHash(reports.filter((p) => Number(p.story_id) === Number(r.id) && saved.has(p.id))) === r.inputs_hash;
+      && digestInputsHash((byStory.get(Number(r.id)) ?? []).filter((p) => saved.has(p.id))) === r.inputs_hash;
     return [Number(r.id), {
       digest: current ? r.digest : null,
       digestUpdatedAt: current ? r.digest_updated_at : null,

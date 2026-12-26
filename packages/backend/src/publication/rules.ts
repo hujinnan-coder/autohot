@@ -1,15 +1,28 @@
 // Publication rules. Each rule is defined once here and used by every exit.
 import { SELECTION } from "@aihot/industry/selection";
-import { serverModules } from '../modules.ts';
+import { serverModules, type ServerModule } from '../modules.ts';
 import { subjectMismatch } from '../editorial/vocabulary.ts';
+
+// Build the membership index once per installed module list, including when tests switch lists.
+const independentByModules = new WeakMap<readonly ServerModule[], Set<string>>();
+
+function independentSourceIds() {
+  const modules = serverModules();
+  let ids = independentByModules.get(modules);
+  if (!ids) {
+    ids = new Set(modules.flatMap((m) => m.independentSelectedSources ?? []));
+    independentByModules.set(modules, ids);
+  }
+  return ids;
+}
 
 /** Presentation exceptions never alter scoring, selection eligibility or fact membership. */
 export function independentSelectedSources(): string[] {
-  return [...new Set(serverModules().flatMap(m => m.independentSelectedSources ?? []))];
+  return [...independentSourceIds()];
 }
 
 export function isIndependentSelectedSource(sourceId: string): boolean {
-  return independentSelectedSources().includes(sourceId);
+  return independentSourceIds().has(sourceId);
 }
 
 /** The independent source a source echoes: the same author, whose post on the same news gives way to the article. */

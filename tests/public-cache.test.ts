@@ -184,6 +184,44 @@ test('the home timeline answers with its previous answer while its read is slow 
   await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,category,title_zh,summary_zh,score,selected)
     VALUES(${listed},1,'rule','pass','new-car','Home timeline example','Home timeline example summary',90,true)`;
   await publishArticle(listed,{releasedAt:minuteAgo});
+  // Health checks must not wait for a locked table. The first visit can join the warm read.
+  const started = await buildApp({ warmHome: true });
+  try {
+    await sql.begin(async tx => {
+      await tx`LOCK TABLE publications IN ACCESS EXCLUSIVE MODE`;
+      await started.ready();
+    });
+    const initial = await started.inject('/api/site/timeline?cover=inline');
+    assert.equal(initial.statusCode, 200);
+    await sql.begin(async tx => {
+      await tx`LOCK TABLE publications IN ACCESS EXCLUSIVE MODE`;
+      const document = await started.inject('/api/site/timeline?cover=inline');
+      assert.equal(document.statusCode, 200);
+      assert.equal(document.headers['x-accel-expires'], initial.headers['x-accel-expires']);
+      assert.equal(document.body, initial.body);
+      const first = await started.inject('/api/site/timeline');
+      assert.equal(first.statusCode, 200);
+      assert.equal(first.headers['cache-control'], 'no-store');
+      assert.ok(first.body.includes(listed));
+    });
+    await started.inject('/api/site/timeline');
+  } finally {
+    await started.close();
+  }
+  // A replacement process can serve its first request even before its own read finishes.
+  const replacement = await buildApp({ warmHome: true });
+  try {
+    await sql.begin(async tx => {
+      await tx`LOCK TABLE publications IN ACCESS EXCLUSIVE MODE`;
+      await replacement.ready();
+      const response = await replacement.inject('/api/site/timeline?cover=inline');
+      assert.equal(response.statusCode, 200);
+      assert.equal(response.headers['cache-control'], 'no-store');
+      assert.ok(response.body.includes(listed));
+    });
+  } finally {
+    await replacement.close();
+  }
   const fresh = await home();
   assert.equal(fresh.status, 200);
   assert.equal(fresh.cache, 'public, max-age=60, s-maxage=60');
@@ -229,8 +267,8 @@ test('the home timeline answers with its previous answer while its read is slow 
   try {
     await sql.begin(async tx => {
       await tx`LOCK TABLE publications IN ACCESS EXCLUSIVE MODE`;
-      const blocked = await home();
-      assert.equal(blocked.status, 503);
+      const blocked = await app.inject('/api/site/timeline?cover=inline');
+      assert.equal(blocked.statusCode, 503);
       assert.equal(blocked.body.includes(listed), false);
     });
   } finally {

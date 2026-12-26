@@ -955,6 +955,12 @@ test("the product-key sweep merges one pair a run, and the next run merges the n
   try {
     const one = await splitPair(`key-cap-${T}-one`, "cap-one");
     const two = await splitPair(`key-cap-${T}-two`, "cap-two");
+    // Of two reports tied for latest, both passes should read the one with the lower article id.
+    const [higher, lower] = await sql<{ article_id: string }[]>`
+      SELECT article_id FROM publications WHERE story_id = ${one.newer.storyId} ORDER BY article_id DESC LIMIT 2`;
+    await sql`UPDATE publications SET timeline_at = CASE
+      WHEN article_id IN (${higher!.article_id}, ${lower!.article_id}) THEN now() ELSE now() - interval '1 minute' END
+      WHERE story_id = ${one.newer.storyId}`;
     const first = await consolidateProductKeys();
     const mine = first.results.filter((r) => [one.newer.storyId, two.newer.storyId].includes(r.from));
     assert.equal(first.merged, 1);
@@ -962,6 +968,8 @@ test("the product-key sweep merges one pair a run, and the next run merges the n
     let rows = await sql`SELECT id, merged_into FROM stories WHERE id IN (${one.newer.storyId}, ${two.newer.storyId}) ORDER BY id`;
     assert.deepEqual([one.newer.storyId, two.newer.storyId].map((id) => rows.find((row) => Number(row.id) === id)!.merged_into !== null), [false, true]);
 
+    // Changing every other title (including the tied report) must leave both paid inputs unchanged.
+    await sql`UPDATE publications SET title = title || ' 补充' WHERE story_id = ${one.newer.storyId} AND article_id <> ${lower!.article_id}`;
     const bought = provider.hits();
     const second = await consolidateProductKeys();
     assert.equal(second.merged, 1);

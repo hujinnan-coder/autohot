@@ -38,15 +38,6 @@ function skeleton(text: string): { text: string; at: number[] } {
 
 const stripped = (s: string) => [...s].filter((c) => !SEPARATOR.test(c)).join("");
 
-/**
- * What a lowercased text whose whitespace runs are single spaces (the site's search text) holds where it
- * mentions `name`: `key`, once `separators` are taken out. Holding it is not yet a mention; `linkMentions`
- * reads the edges and the case.
- */
-export function mentionSearch(name: string): { key: string; separators: string } {
-  return { key: skeleton(name).text, separators: ` ${HYPHENS}` };
-}
-
 interface Name {
   text: string;
   key: string;
@@ -55,9 +46,24 @@ interface Name {
   href: string | null;
 }
 
-function namesOf(targets: readonly MentionTarget[]): Name[] {
-  const names = targets.flatMap((t) => t.names.map((text) => ({ text, key: skeleton(text).text, exact: /\d/.test(text) ? null : stripped(text), href: t.href })));
-  return names.filter((n) => n.key).sort((a, b) => b.key.length - a.key.length);
+export type MentionIndex = Map<string, Name[]>;
+type MentionSource = readonly MentionTarget[] | MentionIndex;
+
+/** Build once per dictionary or issue. Within a first character, try the longest name first. */
+export function indexMentions(targets: MentionSource): MentionIndex {
+  if (targets instanceof Map) return targets;
+  const index: MentionIndex = new Map();
+  for (const { href, names } of targets) {
+    for (const text of names) {
+      const key = skeleton(text).text;
+      if (!key) continue;
+      const group = index.get(key[0]) ?? [];
+      group.push({ text, key, exact: /\d/.test(text) ? null : stripped(text), href });
+      index.set(key[0], group);
+    }
+  }
+  for (const group of index.values()) group.sort((a, b) => b.key.length - a.key.length);
+  return index;
 }
 
 /**
@@ -79,8 +85,6 @@ interface Span {
   start: number;
   end: number;
   name: Name;
-  /** It may not link here (its edges, its case, a shared name) but holds its place. */
-  held: boolean;
 }
 
 /**
@@ -88,26 +92,22 @@ interface Span {
  * name that may not link where it stands still holds its place, so a shorter name inside it does not link
  * instead ("阿里" in "阿里巴巴 Qwen").
  */
-function spans(text: string, names: readonly Name[]): Span[] {
+function spans(text: string, index: MentionIndex): Span[] {
+  if (!index.size) return [];
   const sk = skeleton(text);
   const found: Span[] = [];
-  for (const name of names) {
-    for (let i = sk.text.indexOf(name.key); i !== -1; i = sk.text.indexOf(name.key, i + 1)) {
-      const start = sk.at[i];
-      const end = sk.at[i + name.key.length - 1] + 1;
-      const held = name.href === null || !bounded(text, start, end) || (name.exact !== null && stripped(text.slice(start, end)) !== name.exact);
-      found.push({ start, end, name, held });
+  for (let i = 0; i < sk.text.length; i++) {
+    const group = index.get(sk.text[i]);
+    if (!group) continue;
+    for (const name of group) {
+      if (!sk.text.startsWith(name.key, i)) continue;
+      const last = i + name.key.length - 1;
+      found.push({ start: sk.at[i], end: sk.at[last] + 1, name });
+      i = last;
+      break;
     }
   }
-  found.sort((a, b) => a.start - b.start || b.end - a.end);
-  const kept: Span[] = [];
-  let reach = 0;
-  for (const s of found) {
-    if (s.start < reach) continue;
-    kept.push(s);
-    reach = s.end;
-  }
-  return kept;
+  return found;
 }
 
 /**
@@ -116,8 +116,8 @@ function spans(text: string, names: readonly Name[]): Span[] {
  * in the text is one link, shown short (addresses.ts): a name inside it ("Z.ai" in https://Z.ai) is part of
  * the address, not a mention.
  */
-export function linkMentions(texts: ReadonlyArray<string | null | undefined>, targets: readonly MentionTarget[], perText = 3): MentionRun[][] {
-  const names = namesOf(targets);
+export function linkMentions(texts: ReadonlyArray<string | null | undefined>, targets: MentionSource, perText = 3): MentionRun[][] {
+  const index = indexMentions(targets);
   const linked = new Set<string>();
   return texts.map((text) => {
     if (!text) return [];
@@ -125,10 +125,13 @@ export function linkMentions(texts: ReadonlyArray<string | null | undefined>, ta
     for (const { at, url } of bareAddresses(text)) marks.push({ start: at, end: at + url.length, run: { text: shownAddress(url), href: url } });
     const inAddress = (s: Span) => marks.some((m) => s.start < m.end && s.end > m.start);
     let count = 0;
-    for (const s of spans(text, names)) {
-      const href = s.name.href;
-      if (s.held || href === null || linked.has(href) || count >= perText || inAddress(s)) continue;
-      marks.push({ start: s.start, end: s.end, run: { text: text.slice(s.start, s.end), href } });
+    for (const s of spans(text, index)) {
+      if (count >= perText) break;
+      const { href, exact } = s.name;
+      if (href === null || linked.has(href) || inAddress(s) || !bounded(text, s.start, s.end)) continue;
+      const label = text.slice(s.start, s.end);
+      if (exact !== null && stripped(label) !== exact) continue;
+      marks.push({ start: s.start, end: s.end, run: { text: label, href } });
       linked.add(href);
       count++;
     }
@@ -149,12 +152,12 @@ export function linkMentions(texts: ReadonlyArray<string | null | undefined>, ta
  * The targets these texts name, in order of first mention, with the names they used. Names that only hold
  * their place are among them, so a page linking with these links as it would with the whole list.
  */
-export function mentionedTargets(texts: ReadonlyArray<string | null | undefined>, targets: readonly MentionTarget[]): MentionTarget[] {
-  const names = namesOf(targets);
+export function mentionedTargets(texts: ReadonlyArray<string | null | undefined>, targets: MentionSource): MentionTarget[] {
+  const index = indexMentions(targets);
   const found = new Map<string | null, Set<string>>();
   for (const text of texts) {
     if (!text) continue;
-    for (const s of spans(text, names)) {
+    for (const s of spans(text, index)) {
       const used = found.get(s.name.href) ?? new Set<string>();
       used.add(s.name.text);
       found.set(s.name.href, used);

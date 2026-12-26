@@ -16,12 +16,15 @@ import {
   type Relation, type ReportView,
 } from "./relate.ts";
 
-interface StoryRoot {
+interface StoryReport {
   storyId: number;
+  report: ReportView;
+}
+
+interface StoryRoot extends StoryReport {
   at: Date;
   /** The story started as a multi-topic digest: never merged. */
   roundup: boolean;
-  report: ReportView;
 }
 
 /** A model-managed story's root; editor-confirmed identities are excluded before paid comparison. */
@@ -54,7 +57,7 @@ async function storyRoot(storyId: number): Promise<StoryRoot | null> {
   };
 }
 
-async function judgeStories(capability: "group" | "groupReview", a: StoryRoot, b: StoryRoot): Promise<{ relation: Relation; confidence: number; difference: string; receiptId: number }> {
+async function judgeStories(capability: "group" | "groupReview", a: StoryReport, b: StoryReport): Promise<{ relation: Relation; confidence: number; difference: string; receiptId: number }> {
   const res = await chatJson({
     ...await modelRoute(capability), purpose: capability === "group" ? "group_story" : "group_story_review", subject: `story:${a.storyId}:${b.storyId}`,
     promptVersion: RELATE_PROMPT_VERSION, system: PAIR_SYSTEM, user: pairUser(a.report, b.report), schema: PairSchema, temperature: 0, maxTokens: 400,
@@ -177,16 +180,13 @@ const latestFactOf = (story: ReturnType<typeof sql> | number) => sql`(
 /** What the story is now, not what it started as: the latest major fact's representative report.
  *  A launch burst splits stories whose roots differ (a teaser, guess-the-price posts) while both
  *  lines end in the same happening — the sweep below compares these views, not the roots. */
-async function storyLatest(storyId: number): Promise<StoryRoot | null> {
+async function storyLatest(storyId: number): Promise<StoryReport | null> {
   const [row] = await sql<{
     subject: string | null; action: string | null; object: string | null; occurred_at: Date | null;
-    title: string; summary: string | null; source: string; first_party: boolean; at: Date; publicationTime: string | null; started_at: Date; roundup: boolean;
+    title: string; summary: string | null; source: string; first_party: boolean; at: Date | null; publicationTime: string | null;
   }[]>`
     SELECT f.subject, f.action, f.object, f.occurred_at, p.title, p.summary, s.name AS source, (s.tier = 'T1') AS first_party,
-           p.published_at AS at, a.publication_time AS "publicationTime",
-           (SELECT max(coalesce(q.published_at, q.discovered_at)) FROM fact_articles z JOIN publications q ON q.article_id = z.article_id
-            WHERE z.fact_id = f.id AND z.role IN ('primary', 'report') AND ${groupingEvidenceCondition(sql`z.article_id`)}) AS started_at,
-           EXISTS (SELECT 1 FROM grouping_decisions d WHERE d.article_id = fa.article_id AND d.verdict = 'roundup') AS roundup
+           p.published_at AS at, a.publication_time AS "publicationTime"
     FROM facts f
     JOIN stories st ON st.id = f.story_id AND st.origin <> 'manual'
     JOIN fact_articles fa ON fa.fact_id = f.id AND fa.role IN ('primary', 'report') AND ${groupingEvidenceCondition(sql`fa.article_id`)}
@@ -194,11 +194,11 @@ async function storyLatest(storyId: number): Promise<StoryRoot | null> {
     JOIN articles a ON a.id = p.article_id
     JOIN sources s ON s.id = p.source_id
     WHERE f.id = ${latestFactOf(storyId)}
-    ORDER BY p.timeline_at DESC
+    ORDER BY p.timeline_at DESC, p.article_id
     LIMIT 1`;
   if (!row) return null;
   return {
-    storyId, at: row.started_at, roundup: row.roundup,
+    storyId,
     report: {
       title: row.title, source: row.source, firstParty: row.first_party, at: row.at, publicationTime: row.publicationTime, summary: row.summary,
       frame: { subject: row.subject, action: row.action, object: row.object, occurredAt: row.occurred_at ? beijingDate(row.occurred_at) : null },
@@ -260,8 +260,8 @@ export interface KeyConsolidation {
 }
 
 /**
- * The product-key sweep (stories.key-consolidate, hourly): live stories of one product that both still
- * gather selected reports are usually one event a burst split (12-20: one launch ran as two hot-list
+ * The product-key sweep (stories.key-consolidate, hourly): two live stories of one product can share
+ * enough selected reports between them to suspect a split (12-20: one launch ran as two hot-list
  * entries for a day). Roots would say "different" (teaser vs guess-the-price), so both models compare
  * the stories' latest major facts, and the bar is stricter than consolidate(): only SAME_OCCURRENCE on
  * both passes merges — a product key alone is weak evidence, and teaser→launch or launch→milestone are

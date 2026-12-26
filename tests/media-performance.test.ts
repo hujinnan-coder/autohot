@@ -667,7 +667,7 @@ test("an AVIF variant is signed as its rendition and serves that rendition until
   const { default: Fastify } = await import("fastify");
   const { registerMedia } = await import("../apps/api/src/routes/media.ts");
   const { signature } = await import("@aihot/backend/media/imgproxy");
-  const { convertAvif } = await import("@aihot/backend/media/images");
+  const { cachedCover, convertAvif } = await import("@aihot/backend/media/images");
   const { QUEUES } = await import("@aihot/backend/jobs/queue");
   const { sql } = await import("@aihot/backend/db");
   const app = Fastify();
@@ -681,6 +681,8 @@ test("an AVIF variant is signed as its rendition and serves that rendition until
     "only the renditions the pages offer as AVIF have a variant");
   const rendition = await app.inject({ url: `/api/img-proxy?${new URLSearchParams({ u: url, mode: "thumb", exp, sig })}` });
   assert.equal(rendition.headers["content-type"], "image/jpeg");
+  const cover = variant.replace("mode=thumb-avif", "mode=thumb");
+  assert.equal(await cachedCover(cover), "data:image/jpeg;base64," + rendition.rawPayload.toString("base64"));
   const waiting = await app.inject({ url: variant });
   assert.equal(waiting.statusCode, 200);
   assert.equal(waiting.headers["content-type"], "image/jpeg");
@@ -692,6 +694,9 @@ test("an AVIF variant is signed as its rendition and serves that rendition until
   assert.ok(await convertAvif(url, "thumb") > 0);
   const prepared = await app.inject({ url: variant });
   assert.equal(prepared.headers["content-type"], "image/avif");
+  assert.equal(await cachedCover(cover + "invalid"), null);
+  const embedded = await cachedCover(cover);
+  assert.equal(embedded, "data:image/avif;base64," + prepared.rawPayload.toString("base64"));
   assert.ok(prepared.rawPayload.length < rendition.rawPayload.length * 0.9);
   assert.doesNotMatch(String(prepared.headers["cache-control"]), /max-age=60,/);
   assert.notEqual(prepared.headers.etag, waiting.headers.etag);

@@ -29,7 +29,7 @@ class RequestLogs extends LogController {
   }
 }
 
-export async function buildApp(options?: { onRoute?: (route: RouteOptions) => void }): Promise<FastifyInstance> {
+export async function buildApp(options?: { warmHome?: boolean; onRoute?: (route: RouteOptions) => void }): Promise<FastifyInstance> {
   const logs = new RequestLogs();
   const app = Fastify({
     // Access logs never record query strings (tokens).
@@ -96,7 +96,7 @@ export async function buildApp(options?: { onRoute?: (route: RouteOptions) => vo
     return reply.header("Cache-Control", "no-store").send({ ok: true, db: "ok", ms: Math.round(performance.now() - started), release: process.env.AIHOT_RELEASE ?? "dev" });
   });
 
-  registerSite(app);
+  registerSite(app, options?.warmHome);
   registerOg(app, gates.length > 0);
   registerAdminAuth(app);
   // Admin pages and sign-in are site-dependent; preview identity is available on every site.

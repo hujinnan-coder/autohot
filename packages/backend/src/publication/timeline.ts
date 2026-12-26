@@ -69,12 +69,12 @@ async function coveredFactsWithin(now: Date, since: Date, until: Date | null) {
     CROSS JOIN LATERAL (
       SELECT 1 FROM publications p JOIN sources s ON s.id = p.source_id
       WHERE p.fact_id = b.fact_id AND p.selected AND (s.tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[])
-      OFFSET 0
+      LIMIT 1
     ) tagged
     CROSS JOIN LATERAL (
       SELECT 1 FROM publications p JOIN sources s ON s.id = p.source_id
       WHERE p.fact_id = b.fact_id AND NOT (s.tags && ARRAY[${FOREIGN_SOURCE_TAG}]::text[]) AND ${storyReportCondition(now)}
-      OFFSET 0
+      LIMIT 1
     ) report`).map((row) => row.fact_id);
 }
 
@@ -274,7 +274,8 @@ export function countTimelineDays(grouped: readonly { anchor: number }[], days: 
  * from the fact's memberships, by key too. The lateral subqueries are fences: left to itself the planner
  * joins the same keys against every selected report, which it expects to be a handful where there are
  * thousands (it estimates the release-time index from all reports, most of which are not selected).
- * A report can come both ways; the caller keeps one of each.
+ * In the second arm the membership must be outside the lateral lookup: joining it inside once read
+ * all 3,617 selected reports for each of 66 facts. Skip reports already read in the band.
  */
 async function windowMembers(q: TimelineQuery, now: Date, coveredFactIds: readonly number[], since: Date, until: Date | null) {
   const byKey = sql`FROM publications p JOIN sources s ON s.id = p.source_id LEFT JOIN facts f ON f.id = p.fact_id`;
@@ -295,13 +296,13 @@ async function windowMembers(q: TimelineQuery, now: Date, coveredFactIds: readon
     )
     SELECT * FROM in_band
     UNION ALL
-    SELECT m.*, t.fact_id AS via FROM touched t CROSS JOIN LATERAL (
-      SELECT ${memberColumns()}
-      FROM fact_articles fa JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
-        LEFT JOIN facts f ON f.id = p.fact_id
-      WHERE fa.fact_id = t.fact_id AND ${evidenceCondition()} AND ${memberCondition(q, now, coveredFactIds)}
+    SELECT m.*, t.fact_id AS via FROM touched t JOIN fact_articles fa ON fa.fact_id = t.fact_id
+    CROSS JOIN LATERAL (
+      SELECT ${memberColumns()} ${byKey}
+      WHERE p.article_id = fa.article_id AND ${evidenceCondition()} AND ${memberCondition(q, now, coveredFactIds)}
       OFFSET 0
-    ) m`;
+    ) m
+    WHERE NOT EXISTS (SELECT 1 FROM band WHERE band.article_id = fa.article_id)`;
   const unique = new Map<string, GroupMember>();
   for (const { via, ...row } of rows) {
     // A report of another fact that an article of this fact carries as well: that fact's reports were not
@@ -335,13 +336,13 @@ interface TimelineWindow {
 
 const DAY = 86_400_000;
 /** How far back a first page looks before it has reason to look further. */
-const FIRST_WINDOW_DAYS = 3;
+const FIRST_WINDOW_DAYS = 2;
 
 /**
  * The cards of one page. Only the days the page can lie in are read, not the whole selected set, so the read
  * costs what those days hold and not what the site has ever selected. The window is whole Beijing days
  * (the daily cap keeps a day's cards by every card of that day, and a day's count is every card it kept):
- * the last three for a first page, which has no end (a report dated ahead of today shows, as it always did);
+ * the last two for a first page, which has no end (a report dated ahead of today shows, as it always did);
  * for a later page the day of its cursor to that day's end, whether the cursor left it or not. A page that
  * is not full makes the window reach back twice as far, until the page is full or the window covers the
  * oldest report there is.
@@ -432,6 +433,8 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const factInfo = new Map(factRows.map((f) => [f.id, f]));
   const members: Member[] = representatives.map(({ press_first_at, ...m }) => ({ ...m, storyPress: storyPress(m, press_first_at) }));
 
+  const byFact = Map.groupBy(members, (m) => m.fact_id);
+  const reportsByFact = Map.groupBy(pool, (r) => r.fact_id);
   const planned: Array<{ key: string; anchorAt: string; id: string; group: GroupInfo | null }> = [];
   for (const g of page) {
     if (g.gk.startsWith("a")) {
@@ -443,11 +446,11 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
     // article_id in its party, authority and following tracks (holdSeatRepresentative), as the settling does: the rows
     // come with article_id besides id for that. Its fullest-report track orders by time alone and keeps the first of the
     // tied rows, so they are put by id first.
-    const candidates = members.filter((m) => m.fact_id === factId).sort((a, b) => a.id.localeCompare(b.id));
+    const candidates = (byFact.get(factId) ?? []).sort((a, b) => a.id.localeCompare(b.id));
     if (!candidates.length) continue;
     const rep = cardHolder(candidates);
     if (!rep) continue;
-    const reports = pool.filter((r) => r.fact_id === factId);
+    const reports = reportsByFact.get(factId) ?? [];
     const repSource = reports.find((r) => r.article_id === rep.id)?.source_id;
     const group: GroupInfo = {
       factId: factInfo.get(factId)?.public_id ?? String(factId),

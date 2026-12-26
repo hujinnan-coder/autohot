@@ -138,6 +138,18 @@ MCP 默认接受 `SITE_URL` 的主机以及 `localhost`、`127.0.0.1`、`[::1]`�
 
 ### 更新
 
+#### 2026 年 12 月 26 日退役六个一次性脚本
+
+本次无需数据库迁移或存量重算。若站外任务或操作手册仍调用以下脚本，请移除对应步骤。
+
+- 停用 `scripts/restore-first-reports.ts` 的批量恢复。最早报道可能因后续阶段出现而正常退出精选。遇到疑似误撤，先核对归组和编辑记录，再逐篇处理。
+- 停用 `scripts/gen-topics.ts` 的整文件生成。直接维护 `industry/topics.json`，保留车型组及其品牌关联。旧生成器会覆盖车型专题。
+- 移除 `scripts/republish-blocked.ts`、`scripts/fix-composite-buried.ts` 和 `scripts/fix-page-data-times.ts`。这三项旧修复均已结束。若仍有存量异常，请核对人工覆盖、归组和发布时间，再通过现有任务按需重发。
+- 移除 `modules/weibo-monitor/scripts/resolve-links-once.ts`。启用采集时，`weibo-monitor.resolve-links` 继续在每小时第 17、47 分钟补链。
+
+`scripts/rebuild-timeline.ts` 仍供旧站升级使用。时间线重算已不需要加载站点模块。
+同车型事件清扫遇到时间线时刻相同的多篇报道时，按文章标识升序取第一篇，避免重复判定。
+
 <a id="window-24h-release"></a>
 
 #### 热点榜与日报改为近 24 小时（2026-12-21）

@@ -12,6 +12,7 @@
 // - a deep return loses its anchor, or folded dates confuse the anchor search.
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
+import { load } from "cheerio";
 import { chromium, webkit, expect, type Browser } from "@playwright/test";
 import type { ReportDetail } from "@aihot/contracts/site";
 import { FIXTURE_AT as at, fakeApi, feedItem, itemDetail, startWebServer, visit, type WebServer } from "./web-server.ts";
@@ -46,6 +47,22 @@ const api=fakeApi((url,res,req)=>{
     res.setHeader('X-Accel-Expires','@'+(Math.floor(Date.now()/1000)+ttl));
     const category=url.searchParams.get('category');
     const shown={...item,title:category?'分类 '+category:'性能检查文章'};
+    if (url.searchParams.get("tag") === "covers") {
+      const cards = [0, 1, 2, 3].map((i) => {
+        const id = `report-${i}`;
+        const url = `/api/img-proxy?u=${id}&mode=thumb&sig=fixture`;
+        const cover = i >= 2 ? { url, srcSet: `${url} 360w, ${url.replace("thumb", "hero")} 720w` } : null;
+        return { key: id, anchorAt: at, item: { ...item, id, cover }, group: null };
+      });
+      return { filters: { channel: "all", category, tag: "covers" }, cards, nextCursor: null, hot: null, dayCounts: { "2026-10-04": cards.length } };
+    }
+    if (url.searchParams.get("tag") === "gallery") {
+      const media = ["车头", "视频", "车尾", "内饰", "轮毂"].map((alt, i) => ({
+        alt, kind: i === 1 ? "video" : "image", url: `/reader-image/thumb-${i}.svg`, fullUrl: `/reader-image/full-${i}.svg`, poster: null,
+      }));
+      const post = { ...item, channel: "weibo", weibo: { author: "外观实拍", media } };
+      return { filters: { channel: "all", category, tag: "gallery" }, cards: [{ key: item.id, anchorAt: at, item: post, group: null }], nextCursor: null, hot: null, dayCounts: { "2026-10-04": 1 } };
+    }
     if(url.searchParams.get('tag')==='long-reading'){
       const cards=Array.from({length:180},(_,i)=>({key:'long-'+i,anchorAt:i<60?at:'2026-10-03T08:00:00.000Z',item:{...item,id:'long-'+i,title:'长列表文章 '+i,summary:'用于核实深处阅读返回的固定摘要。'.repeat(3)},group:null}));
       return {filters:{channel:'all',category:null,tag:'long-reading'},cards,nextCursor:null,hot:null,dayCounts:{'2026-10-04':60,'2026-10-03':120}};
@@ -314,6 +331,69 @@ test('reader enhancements wait for visible code and update only the picture that
     await expect(page.getByText('Original reader text',{exact:true})).toBeVisible();
     assert.equal(await page.locator('.code-block-copy').count(),0);
   }finally{await context.close();}
+});
+
+test("two text-only cards still let the browser preload just the first responsive cover", async () => {
+  const $ = load(await (await fetch(origin + "/?tag=covers")).text());
+  const hint = $('head link[rel="preload"][as="image"]');
+  const source = $('article picture source[type="image/avif"]').first();
+  assert.equal(hint.length, 1);
+  assert.match(hint.attr("imagesrcset") ?? "", /report-2/);
+  assert.equal(hint.attr("type"), source.attr("type"));
+  assert.equal(hint.attr("imagesrcset"), source.attr("srcset"));
+  assert.equal(hint.attr("imagesizes"), source.attr("sizes"));
+  assert.equal($('article img[fetchpriority="high"]').length, 1);
+});
+
+test("a prepared cover travels once in the document and retains the larger and non-AVIF candidates", async () => {
+  const inline = "data:image/avif;base64,QUJDRA==";
+  const url = "/api/img-proxy?u=fixture&mode=thumb&sig=test";
+  const cover = { url, srcSet: `${url} 720w, ${url.replace("thumb", "full")} 1600w` };
+  const server = await startWebServer(fakeApi((u) => {
+    if (u.pathname === "/api/site/timeline") return {
+      filters: { channel: "all", category: null, tag: null }, hot: null, nextCursor: null, dayCounts: {},
+      cards: [{ key: item.id, anchorAt: at, item: { ...item, cover }, group: null }],
+      inline: u.searchParams.has("cover") ? inline : undefined,
+    };
+  }));
+  try {
+    const html = await (await fetch(server.origin + "/", { headers: { accept: "text/html" } })).text();
+    const $ = load(html);
+    assert.equal(html.split(inline).length, 2);
+    assert.ok($("article picture source").attr("srcset")?.startsWith(inline + " 720w, "));
+    assert.match($("article picture source").attr("srcset") ?? "", /full-avif/);
+    assert.equal($("article picture img").attr("srcset"), cover.srcSet);
+    assert.equal($('head link[as="image"]').length, 0);
+  } finally { await server.stop(); }
+});
+
+test("a feed gallery opens the chosen image, skips videos and returns focus to its thumbnail", async () => {
+  const page = await chrome.newPage();
+  const full: string[] = [];
+  await page.route("**/reader-image/*.svg", (route) => {
+    const url = route.request().url();
+    if (url.includes("/full-")) full.push(url);
+    return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>' });
+  });
+  try {
+    await visit(page, origin + "/?tag=gallery");
+    const thumbnail = page.getByRole("button", { name: "查看图片：车尾" });
+    await expect(thumbnail).toBeVisible();
+    assert.deepEqual(full, []);
+    await thumbnail.click();
+    const gallery = page.getByRole("dialog");
+    await expect(gallery.getByRole("img", { name: "车尾" })).toHaveAttribute("src", "/reader-image/full-2.svg");
+    await page.keyboard.press("ArrowLeft");
+    await expect(gallery.getByRole("img", { name: "车头" })).toBeVisible();
+    await page.keyboard.press("ArrowLeft");
+    await expect(gallery.getByRole("img", { name: "轮毂" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(thumbnail).toBeFocused();
+    await thumbnail.click();
+    await expect(gallery.getByRole("img", { name: "车尾" })).toBeVisible();
+  } finally {
+    await page.close();
+  }
 });
 
 test('deep reading returns to its anchor, including folded dates',async()=>{

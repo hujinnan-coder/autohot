@@ -14,16 +14,15 @@ const storyPress = sql`EXISTS (SELECT 1 FROM publications p2 LEFT JOIN facts f2 
     AND (p2.fact_id = f.id OR (f.story_id IS NOT NULL AND f2.story_id = f.story_id)))`;
 
 /** What the seat rule reads of a publication. Joins: `p` publications, `s` sources, `f` the report's own fact. */
-export const CANDIDATE_COLUMNS = sql`p.article_id, p.source_id, p.channel, p.body_mode, p.score, p.timeline_at, ${REPRESENTATIVE_COLUMNS},
+export const CANDIDATE_COLUMNS = sql`p.article_id, p.source_id, p.channel, p.score, p.timeline_at, ${REPRESENTATIVE_COLUMNS},
   CASE WHEN p.channel = 'weibo' THEN ${storyPress} ELSE false END AS "storyPress"`;
-export const SEAT_COLUMNS = sql`${CANDIDATE_COLUMNS}, p.selected, p.seat,
+export const SEAT_COLUMNS = sql`${CANDIDATE_COLUMNS}, p.seat,
   (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds`;
 
 export interface SeatRow extends RepresentativeIdentity {
   article_id: string;
   source_id: string;
   channel: string;
-  body_mode: "full" | "summary";
   score: number | null;
   timeline_at: Date;
   seat: boolean;
@@ -50,7 +49,7 @@ export function cardHolder<T extends RepresentativeRow & { channel: string; sour
  */
 export function seatsOf<T extends SeatRow>(rows: readonly T[]): Map<T, boolean> {
   const holders = rows.filter((r) => r.holds);
-  const holder = cardHolder(holders.map((r) => ({ ...r, score: r.score === null ? null : Number(r.score) })));
+  const holder = cardHolder(holders);
   const latest = latestWeiboBySource(holders.filter((r) => r.channel === "weibo"));
   const sameFactPress = holders.some((r) => r.channel !== "weibo");
   return new Map(rows.map((r) => [r, !r.holds || r.article_id === holder?.article_id

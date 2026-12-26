@@ -278,15 +278,26 @@ export function reportText(title: string, summary: string | null | undefined): s
 /** The text a discussion post is embedded with: its title and the start of its body. */
 export const signalText = (a: { title: string; body_text: string | null }) => reportText(a.title, a.body_text?.slice(0, 300) ?? null);
 
-/** Lexical stand-in for cosine when embeddings are off (no embedding key): shared character bigrams. */
-export function lexicalSimilarity(a: string, b: string): number {
-  const grams = (s: string) => {
-    const chars = [...s.replace(/\s+/g, "")];
-    return new Set(chars.map((_c, i) => chars.slice(i, i + 2).join("")).filter((g) => g.length === 2));
+function bigrams(text: string): Set<string> {
+  const chars = [...text.replace(/\s+/g, "")];
+  const pairs = new Set<string>();
+  for (let i = 0; i < chars.length; i++) {
+    // As before, collect two UTF-16 units after stepping by code point, including at the end.
+    const pair = chars[i]! + (chars[i + 1] ?? "");
+    if (pair.length === 2) pairs.add(pair);
+  }
+  return pairs;
+}
+
+/** Without embeddings, compare a whole recall pool against one set of query bigrams. */
+export function lexicalSimilarityTo(query: string) {
+  const wanted = bigrams(query);
+  return (text: string): number => {
+    const found = bigrams(text);
+    const size = Math.min(wanted.size, found.size);
+    if (!size) return 0;
+    let shared = 0;
+    for (const pair of found) if (wanted.has(pair)) shared++;
+    return shared / size;
   };
-  const g = grams(a), h = grams(b);
-  if (!g.size || !h.size) return 0;
-  let inter = 0;
-  for (const x of g) if (h.has(x)) inter++;
-  return inter / Math.min(g.size, h.size);
 }

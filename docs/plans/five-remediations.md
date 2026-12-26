@@ -44,33 +44,13 @@ const visibility = source.participation_mode === "isolated"
 
 **C. `publication/rules.ts:67` 不动**，在函数上方补一句注释：BLOCK 的不可见由投影侧 `publish.ts` 落成 withdrawn，`hasItemPage` 不读 relevance（它拿不到，`publications` 也无该列）。
 
-**D. 新增 `scripts/republish-blocked.ts`**（一次性运维脚本，不常驻、不加开关）
-```ts
-// 用法：node scripts/republish-blocked.ts
-//
-// 与队列路径（jobs/publication.ts:25-35）的唯一差异：热榜重排（:27-30 的
-// `if (result.reduced > 0) await computeHotRanking()`）在队列里是**每个源**触发一次，
-// 本脚本在全部源循环结束后补一次。语义等价（最终都重排到最新状态），且避免 N 个源重排 N 次。
-// emit("sourceRepublished") 仍逐源发出，与队列一致（当前无模块实现该 hook，调用是空转，成本为 0）。
-installModules(SERVER_MODULES);
-const sources = await sql`SELECT id FROM sources WHERE participation_mode = 'editorial'`;
-let reduced = 0;
-for (const s of sources) {
-  const r = await republishSource(s.id);
-  reduced += r.reduced;
-  if (r.total > 0) await emit("sourceRepublished", { sourceId: s.id });   // 同 jobs/publication.ts:33
-  console.log(s.id, r);
-}
-// 队列在 reduced>0 时立刻重排（jobs/publication.ts:27-30）；脚本绕过队列，必须自己补，
-// 否则大量 BLOCK 由 public → withdrawn 后，热榜可能仍挂着这些条目直到下一次 5 分钟快照。
-if (reduced > 0) await computeHotRanking();
-await closeDb();
-```
-结构照抄 `scripts/rebuild-timeline.ts:1-13`。**为什么不写 SQL UPDATE**：绕过 ledger、seat、`reduced` 统计与 IndexNow 变更采集，后续无法解释“为什么这些 URL 消失了”。**为什么不能只调 `republishSource` 就完事**：队列包装里还有热榜重排与 `sourceRepublished` 事件两件事，直接调函数会把它们一起跳过；本方案让 `reduced` 必然大量为真，漏掉重排的后果比平时更明显。
+**D. 存量处理**
+
+原有一次性修复已完成。后续逐源重发使用 `jobs/publication.ts`，由队列统一刷新热榜并通知模块。
 
 ### 1.3 副作用（必须写进 PR 说明）
 
-- `publish.ts:437-444` 的 `reduced` 会为 true。走队列时由 `jobs/publication.ts:27-30` 触发 `computeHotRanking()`；**本方案的一次性脚本绕过队列**，已在 1.2-D 里补了循环结束后的那一次重排，不要漏。
+- 当可见条目减少时，队列会触发 `computeHotRanking()`。
 - 撤回 URL 会进入 `seo.indexnow` 的“变更”集合，随每小时任务提交（`operations/indexnow.ts:20-23`）。**注意语义**：它只表示“这个 URL 变了”，不声明删除；引擎重新抓取后自行决定去留。且只有 `INDEXNOW_SUBMIT_ENABLED` 与 key 都配置时才真正发出，否则只在 `indexnow.watermark` 里记账。属于外向动作，但不是不可逆的删除请求。
 - `og.ts:17` 返回 null → `/og/items/:file` 对这些条目 404（`routes/og.ts:54-55`）。分享卡是否回落默认图取决于 web 侧 meta 兜底，本次未验证，验收时抽查 3 个页面的 `og:image`。
 - `availability.ts:17` 这些 id 变为 unavailable，前端预取会拿到该状态。
@@ -84,25 +64,26 @@ await closeDb();
 
 ### 1.5 迁移与数据影响
 
-无迁移。存量靠 1.2-D 的脚本收敛；脚本幂等，可重复跑。**执行顺序**：先发代码 → 再跑脚本（否则脚本按旧逻辑仍写 public）。
+无需迁移。新版本发布后无需批量重算。
 
 ### 1.6 验收
 
 ```sql
 -- 用每篇最新一次分析，避免 analysis_id 为空的老行被漏数。
--- 排除有 visibility 人工覆盖的行（publish.ts:310 的 override 优先是既有语义，1.2-A 保留），其余必须全为 withdrawn。
+-- 排除人工指定可见性和已由编辑收录的存档。
 SELECT count(*) FROM publications p
-JOIN LATERAL (SELECT relevance FROM analyses a WHERE a.article_id = p.article_id ORDER BY a.id DESC LIMIT 1) a ON true
-WHERE a.relevance = 'block'
+LEFT JOIN editorial_overrides o ON o.article_id = p.article_id
+JOIN LATERAL (SELECT relevance FROM analyses a WHERE a.article_id = p.article_id
+              ORDER BY a.input_revision DESC, a.id DESC LIMIT 1) a ON true
+WHERE COALESCE(o.fields->>'relevance', a.relevance) = 'block'
   AND p.visibility <> 'withdrawn'
-  AND NOT EXISTS (SELECT 1 FROM editorial_overrides o
-                  WHERE o.article_id = p.article_id AND o.visibility IS NOT NULL);   -- 0
+  AND o.visibility IS NULL AND p.seo_indexed_at IS NULL;   -- 0
 ```
 另抽查 3 条 BLOCK 的 `/api/site/items/:id` 返回 404。
 
 ### 1.7 风险与回滚
 
-代码回退 + 再跑一次脚本即可恢复可见性。IndexNow 已提交的“变更”会在下次发现时再次提交（`indexnow.watermark` 按 URL+revision 指纹比对），无需手工干预；搜索引擎侧的收录恢复有延迟。
+如需回退，先核对受影响条目和人工覆盖，再按源重发。搜索引擎收录恢复可能有延迟。
 
 ---
 
@@ -384,7 +365,7 @@ CI 的 `npm test` 自然覆盖，无需改 workflow；本地 `DATABASE_URL=... n
 
 ## 待拍板
 
-1. **项 1 的 IndexNow 副作用**：脚本执行后会给搜索引擎提交一批“变更”通知（前提是已启用 IndexNow）。若希望先观察再提交，可在 `INDEXNOW_SUBMIT_ENABLED=false` 的窗口执行脚本，之后再打开——但那样 watermark 里会积压一批待提交项，打开后仍会一次性发出。这是产品/SEO 取向，需你定。
+1. **项 1 的 IndexNow 副作用**。启用 IndexNow 时，重发产生的可见性变更会进入正常提交流程。
 2. **项 2 的保留期**：30 天是按现有读取窗口推的。若计划做“事件年度趋势”，需要提前改成 365 天（表体积约 12 倍），现在定比以后改便宜。
 
 ## 附：执行顺序
@@ -392,8 +373,7 @@ CI 的 `npm test` 自然覆盖，无需改 workflow；本地 `DATABASE_URL=... n
 1. 项 3（迁移锁 + CI 基线）——先让后续迁移安全。
 2. 项 2 的索引迁移（0174）——单独发，`CONCURRENTLY` 不锁表。
 3. 项 1 代码 + 项 5 测试——互不影响，可同批。
-4. 项 1 的一次性脚本——代码上线后执行（脚本自带 `computeHotRanking()`，不依赖队列）。
-5. 项 4 文档 + 告警——随时可发。
+4. 项 4 文档 + 告警——随时可发。
 
 ---
 
@@ -405,7 +385,7 @@ CI 的 `npm test` 自然覆盖，无需改 workflow；本地 `DATABASE_URL=... n
 |---|---|---|---|
 | 1 | 项 3.2-A | 插入点写成"`reserve()` 之后、`CREATE TABLE` 之前"有歧义。紧邻 `CREATE TABLE` 之前已有 `SET lock_timeout='1s'` 与 `SET statement_timeout='10s'`（`scripts/migrate.ts:49-50`），照此插入会让 60s 等锁被 10s 掐成 `57014 query_canceled` | 插入点写死为"`try {` 之后、**现有两条 SET 之前**"，并给出完整顺序：`lock_timeout='60s'` → `statement_timeout='0'` → `pg_advisory_lock` → 恢复 `'1s'` / `'10s'`，附错误顺序的失败现象说明 |
 | 2 | 项 3.3 | 并发测试只验"阻塞而非抛错"，验不出插入位置是否放对 | 拆成三条：并发等待后返回 up to date；**新增**"错误顺序报 `57014` / 正确顺序等待 3s 成功"的反向断言；baseline 解析仍走手工验证 |
-| 3 | 项 1.2-D | 注释称"走与队列完全相同的路径"不成立——直接调 `republishSource` 跳过了队列包装里的 `computeHotRanking()`（`jobs/publication.ts:27-30`）与 `emit("sourceRepublished")`（`:33`） | 脚本逐源补 `emit`（与队列一致），循环结束后按累计 `reduced > 0` 补一次 `computeHotRanking()`；头部注释写明与队列路径的差异及理由（最终态等价、避免 N 次重排）。项 1.3 的第一条副作用同步修正 |
+| 3 | 项 1.2-D | 直接重发曾跳过热榜刷新及模块通知 | 后续重发统一走队列。 |
 | 4 | 项 1.6 | 两条验收 SQL 是包含关系（`visibility='public'` 是 `visibility<>'withdrawn'` 的子集），且第二条的"除非有 override"让期望值不可判定 | 合并为一条，排除 `editorial_overrides.visibility IS NOT NULL` 的人工覆盖行，期望值明确为 0 |
 | 5 | 项 4.2-B | `Finding` 用了 `impact` + `action` 两个字段，与相邻 finding 的写法不一致；另 SQL 未过滤 `pending` | 改为单 `detail` 字段（附精确说明：`FindingFields` 里 `impact`/`action`/`detail` 均为可选，原写法不会 typecheck 失败，但 `formatAlert` 只渲染 impact/heals/action，故按 `detail` 统一；若需进告警正文再加 `action`）。补一句"`pending` 也计入未计价是有意口径"，禁止实施者自行加过滤 |
 

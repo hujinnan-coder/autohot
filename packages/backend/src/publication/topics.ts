@@ -323,6 +323,24 @@ export interface TopicCount {
 
 /** For discovery: every topic's pages and their current content identity. */
 export async function topicPageCounts(now?: Date, revisions = false): Promise<TopicCount[]> {
+  // A fresh directory for discovery needs only counts. Match by tag first, just as topicsOfStory
+  // does, and count each article once even when more than one of its tags matches the topic.
+  if (now && !revisions) {
+    const since = new Date(now.getTime() - RECENT_DAYS * DAY);
+    const rows = await sql<{ slug: string; total: number; recent: number }[]>`
+      WITH directory AS (SELECT t.*, unnest(t.tags) AS tag FROM ${topicRows(TOPICS)})
+      SELECT t.slug, count(DISTINCT p.article_id)::int AS total,
+        count(DISTINCT p.article_id) FILTER (WHERE date_trunc('milliseconds', p.timeline_at) > ${since})::int AS recent
+      FROM publications p JOIN sources s ON s.id = p.source_id
+      CROSS JOIN LATERAL unnest(p.tags) AS e(tag) JOIN directory t ON t.tag = e.tag
+      WHERE ${seatedCondition(now)} AND ${topicMatch(sql`t.tags`, sql`t.pattern`, sql`t.model`)}
+      GROUP BY t.slug`;
+    const counts = new Map(rows.map((r) => [r.slug, r]));
+    return TOPICS.map(({ slug }) => {
+      const { total = 0, recent = 0 } = counts.get(slug) ?? {};
+      return { slug, pages: Math.max(1, Math.ceil(total / TOPIC_PAGE_SIZE)), indexable: isIndexable(total, recent) };
+    });
+  }
   const index = await topicIndex(now);
   const brands = revisions ? await companyBrands() : null;
   return TOPICS.map((t) => {

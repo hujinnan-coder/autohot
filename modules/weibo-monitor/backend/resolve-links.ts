@@ -307,15 +307,12 @@ export async function resolveNewPosts(
   });
 }
 
-export async function resolvePendingWeiboLinks(
-  { maxAuthors = 12 }: { maxAuthors?: number } = {},
-  attemptedAuthors = new Set<string>(),
-): Promise<{ resolved: number; authors: number; skipped: number; failed: number }> {
+export async function resolvePendingWeiboLinks(): Promise<{ resolved: number; authors: number; skipped: number; failed: number }> {
   while (linkResolutionDone) await linkResolutionDone;
-  return withLinkResolution(() => resolvePending(maxAuthors, attemptedAuthors));
+  return withLinkResolution(resolvePending);
 }
 
-async function resolvePending(maxAuthors: number, attemptedAuthors: Set<string>) {
+async function resolvePending() {
   const signal = AbortSignal.any([AbortSignal.timeout(20 * 60_000), shutdownSignal.signal]);
   const recovered = await resumeWeiboLinks(signal);
   const result = { resolved: recovered.resolved, authors: 0, skipped: 0, failed: Number(recovered.failed) };
@@ -324,10 +321,9 @@ async function resolvePending(maxAuthors: number, attemptedAuthors: Set<string>)
       SELECT p.article_id, a.revision, s.id AS source_id, a.body_text, a.title, a.timeline_at, a.published_at, a.raw
       FROM articles a JOIN publications p ON p.article_id = a.id JOIN sources s ON s.id = a.source_id
       WHERE a.url LIKE ${PENDING_URL} AND s.id ~ '^weibopage-[0-9]+$'
-        AND NOT (s.id = ANY(${[...attemptedAuthors]}::text[]))
     ), authors AS (
       SELECT source_id, max(timeline_at) AS latest FROM pending GROUP BY source_id
-      ORDER BY latest DESC, source_id LIMIT ${maxAuthors}
+      ORDER BY latest DESC, source_id LIMIT 12
     )
     SELECT pending.* FROM pending JOIN authors USING (source_id)
     ORDER BY authors.latest DESC, pending.source_id, pending.timeline_at DESC, pending.article_id DESC`;
@@ -361,7 +357,6 @@ async function resolvePending(maxAuthors: number, attemptedAuthors: Set<string>)
         result.failed += 1;
       }
       if (signal.aborted) break;
-      attemptedAuthors.add(sourceId);
       result.authors += 1;
     }
   } finally {

@@ -26,6 +26,7 @@
       "./.react-router/types"
     ],
     "strict": true,
+    "noUnusedLocals": true,
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,

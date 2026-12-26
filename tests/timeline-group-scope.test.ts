@@ -138,6 +138,9 @@ test("the timeline reads whole days back from a page and pages them as the whole
   for (let i = 0; i < 45; i++) capped.push({ id: await add(`cap-${i}`, at(15, 600 + i), i), kept: i >= 5 });
   const holder = await add("holder", at(10, 10 * 60), 50, fact!.id);
   await add("later-report", at(20, 7 * 60), 90, fact!.id);
+  // Looking up members outside the current page must not resurrect an older, withdrawn holder.
+  const withdrawn = await add("withdrawn-holder", at(1, 12 * 60), 99, fact!.id);
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${withdrawn}`;
   const oldest = await add("oldest", at(2, 12 * 60), 50);
 
   const expected = [newest, second, ...capped.filter((c) => c.kept).map((c) => c.id).reverse(), holder, oldest];

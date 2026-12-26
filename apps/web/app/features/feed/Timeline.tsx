@@ -2,12 +2,14 @@
 // Keeps its place across back navigation and loads further pages. There is no "new items" prompt:
 // readers refresh for the latest head — on phones also by tapping the tab again. The paged lists
 // (DayList) share its day header and slot.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CoverContext } from "../../components/ui/Picture";
+import { preload } from "react-dom";
 import { useLocation, useNavigation } from "react-router";
 import { Collapse } from "../../components/ui/Presence";
 import { ToggleChip } from "../../components/ui/Controls";
-import type { TimelineCard, TimelineFilters, TimelineResponse } from "@aihot/contracts/site";
-import { FeedItem } from "./FeedItem";
+import { avifCandidates, type TimelineCard, type TimelineFilters, type TimelineResponse } from "@aihot/contracts/site";
+import { FEED_COVER_SIZES, FeedItem } from "./FeedItem";
 import { IconChevronDown } from "../../components/icons";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
 import { EmptyState } from "../../components/ui/Page";
@@ -290,6 +292,19 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
   const toggleDay = (day: string) =>
     setState((s) => ({ ...s, collapsed: s.collapsed.includes(day) ? s.collapsed.filter((d) => d !== day) : [...s.collapsed, day] }));
 
+  // Two text-only cards can leave the third cover above the fold. React skips automatic
+  // preloads inside <picture>, so hint the same responsive AVIF source before the app scripts.
+  const firstScreen = initial.cards.slice(0, 3);
+  const lead = firstScreen.find(({ item }) => item.channel === "news" && item.cover);
+  const cover = lead?.item.cover;
+  const inline = useContext(CoverContext);
+  if (import.meta.env.SSR && !inline && cover?.srcSet) {
+    preload(cover.url, {
+      as: "image", type: "image/avif", fetchPriority: "high",
+      imageSrcSet: avifCandidates(cover.srcSet), imageSizes: FEED_COVER_SIZES,
+    });
+  }
+
   let order = 0;
   const unreadToggle = (
     <ToggleChip on={unreadOnly} onToggle={() => setUnreadOnly(!unreadOnly)}>
@@ -332,7 +347,7 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
                     const shownAt = c.item.publishedAt ?? c.anchorAt;
                     return (
                       <TimelineSlot key={c.key} dataKey={c.key} at={shownAt} day={day} fresh={fresh} delay={delay}>
-                        <FeedItem item={c.item} priority={c === initial.cards[0]} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} onOpen={markRead} at={shownAt} atDay={day} />
+                        <FeedItem item={c.item} priority={c === lead} deferCover={!firstScreen.includes(c)} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} onOpen={markRead} at={shownAt} atDay={day} />
                       </TimelineSlot>
                     );
                   })}

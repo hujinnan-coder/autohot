@@ -2,7 +2,7 @@ import { redirect, useLoaderData } from "react-router";
 import { SITE } from "@aihot/site";
 import type { Route } from "./+types/home";
 import type { TimelineResponse } from "@aihot/contracts/site";
-import { cachedPage, loadOr404 } from "../lib/api.server";
+import { documentCover, cachedPage, loadOr404 } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { filterParams, hasFeedFilters, itemListLd, listPath, pageMeta, readFilters, siteLd } from "../lib/seo";
 import { inNav } from "../components/shell/nav";
@@ -15,7 +15,7 @@ export const handle: Screen = { tab: "featured", name: "精选" };
 export { pageHeaders as headers } from "../lib/api.server";
 export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 
-export async function loader({ request }: Route.LoaderArgs) {
+export async function loader({ request, context }: Route.LoaderArgs) {
   const url = new URL(request.url);
   if (url.searchParams.get("channel") === "firstParty") {
     for (const key of ["channel", "page", "cursor"]) url.searchParams.delete(key);
@@ -26,7 +26,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   if (q && q.trim()) throw redirect(`/all${url.search}`);
   const filters = readFilters(url.searchParams);
   const upstream = new Headers();
-  const data = await loadOr404<TimelineResponse>(listPath("/api/site/timeline", filterParams(filters)), { responseHeaders: upstream, signal: request.signal });
+  const params = filterParams(filters);
+  // The CDN can fill its HTML cache from a crawler that sends no document-specific Accept header.
+  const path = listPath("/api/site/timeline", { ...params, cover: hasFeedFilters(filters) ? null : "inline" });
+  const { inline, ...data } = await loadOr404<TimelineResponse & { inline?: string }>(path, { responseHeaders: upstream, signal: request.signal });
+  if (inline) context.set(documentCover, inline);
   // A minute at most, here and on /all: new selections must not wait longer at the edge or in a browser.
   return cachedPage(60, { data, filters }, upstream);
 }
@@ -52,7 +56,7 @@ export default function Home() {
       <h1 className="sr-only text-[24px] font-semibold leading-[1.3] text-ink lg:not-sr-only">{title}</h1>
       <div className="hidden lg:block">
         <div className="mb-5 mt-4 flex items-center justify-between gap-4">
-          <CategoryTabs base="/" category={filters.category} channel={filters.channel} layoutId="home-cat-desk" className="min-w-0" />
+          <CategoryTabs base="/" category={filters.category} layoutId="home-cat-desk" className="min-w-0" />
           <SearchField keep={{ category: filters.category, channel: filterParams(filters).channel }} />
         </div>
       </div>

@@ -54,10 +54,11 @@ interface ModelCost {
   failed: number;
 }
 
-const collect = (rows: AdminCosts["rows"], keyOf: (r: AdminCosts["rows"][number]) => string): Map<string, ModelCost> => {
+function costsByModel(rows: AdminCosts["rows"]) {
   const by = new Map<string, ModelCost>();
   for (const r of rows) {
-    const t = by.get(keyOf(r)) ?? { service: r.service, model: r.model, calls: 0, retried: 0, tokensIn: 0, tokensOut: 0, actual: {}, recorded: {}, estimate: {}, waste: 0, failed: 0 };
+    const key = `${r.service}|${r.model ?? ""}`;
+    const t = by.get(key) ?? { service: r.service, model: r.model, calls: 0, retried: 0, tokensIn: 0, tokensOut: 0, actual: {}, recorded: {}, estimate: {}, waste: 0, failed: 0 };
     t.calls += r.calls;
     t.retried += r.retried;
     t.tokensIn += r.tokensIn;
@@ -67,15 +68,14 @@ const collect = (rows: AdminCosts["rows"], keyOf: (r: AdminCosts["rows"][number]
     if (r.actualCost !== null) t.actual[r.currency ?? "CNY"] = (t.actual[r.currency ?? "CNY"] ?? 0) + r.actualCost;
     if (r.recordedCost !== null) t.recorded[r.currency ?? "CNY"] = (t.recorded[r.currency ?? "CNY"] ?? 0) + r.recordedCost;
     if (r.estimate) t.estimate[r.estimate.currency] = (t.estimate[r.estimate.currency] ?? 0) + r.estimate.amount;
-    by.set(keyOf(r), t);
+    by.set(key, t);
   }
-  return by;
-};
+  return [...by.values()];
+}
 
 // Cost per call only makes sense in one currency; mixed-currency rows stay silent instead of guessing a rate.
-const perCall = (t: ModelCost) => {
-  const totals = sumMoney(t.actual, t.recorded, t.estimate);
-  const entries = Object.entries(totals);
+const perCall = (t: { calls: number; totals: Record<string, number> }) => {
+  const entries = Object.entries(t.totals);
   return t.calls > 0 && entries.length === 1 ? { amount: entries[0]![1] / t.calls, currency: entries[0]![0] } : null;
 };
 
@@ -259,20 +259,20 @@ function PriceRowAdd({ prices }: { prices: AdminCosts["prices"] }) {
 
 export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
   const isLocal = (service: string) => c.localServices.includes(service);
-  const byModel = [...collect(c.rows, (r) => `${r.service}|${r.model ?? ""}`).values()]
+  const byModel = costsByModel(c.rows)
     .map((t) => ({ ...t, totals: sumMoney(t.actual, t.recorded, t.estimate) }))
     .sort((a, b) => spendRank(b.totals, b.calls) - spendRank(a.totals, a.calls));
   // Purposes first, then the models inside one purpose by spend: same-task models sit side by side.
-  const byPurpose = [...c.rows]
-    .map((r) => ({
-      ...r,
-      totals: sumMoney(r.actualCost !== null ? { [r.currency ?? "CNY"]: r.actualCost } : {}, r.recordedCost !== null ? { [r.currency ?? "CNY"]: r.recordedCost } : {}, r.estimate ? { [r.estimate.currency]: r.estimate.amount } : {}),
-      cell: {
-        actual: r.actualCost !== null ? { [r.currency ?? "CNY"]: r.actualCost } : {},
-        recorded: r.recordedCost !== null ? { [r.currency ?? "CNY"]: r.recordedCost } : {},
+  const byPurpose = c.rows
+    .map((r) => {
+      const currency = r.currency ?? "CNY";
+      const cell = {
+        actual: r.actualCost !== null ? { [currency]: r.actualCost } : {},
+        recorded: r.recordedCost !== null ? { [currency]: r.recordedCost } : {},
         estimate: r.estimate ? { [r.estimate.currency]: r.estimate.amount } : {},
-      },
-    }))
+      };
+      return { ...r, cell, totals: sumMoney(cell.actual, cell.recorded, cell.estimate) };
+    })
     .sort((a, b) => a.purpose.localeCompare(b.purpose) || spendRank(b.totals, b.calls) - spendRank(a.totals, a.calls));
   const totals = byModel.reduce(
     (a, t) => ({
@@ -282,15 +282,13 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
       tokensOut: a.tokensOut + t.tokensOut,
       waste: a.waste + t.waste,
       failed: a.failed + t.failed,
-      actual: Object.entries(t.actual).reduce((s, [cur, v]) => ({ ...s, [cur]: (s[cur] ?? 0) + v }), a.actual),
-      recorded: Object.entries(t.recorded).reduce((s, [cur, v]) => ({ ...s, [cur]: (s[cur] ?? 0) + v }), a.recorded),
-      estimate: Object.entries(t.estimate).reduce((s, [cur, v]) => ({ ...s, [cur]: (s[cur] ?? 0) + v }), a.estimate),
+      actual: sumMoney(a.actual, t.actual),
+      recorded: sumMoney(a.recorded, t.recorded),
+      estimate: sumMoney(a.estimate, t.estimate),
     }),
     { calls: 0, retried: 0, tokensIn: 0, tokensOut: 0, waste: 0, failed: 0, actual: {} as Record<string, number>, recorded: {} as Record<string, number>, estimate: {} as Record<string, number> },
   );
   const spent = sumMoney(totals.actual, totals.recorded, totals.estimate);
-  // Tokens were spent but neither the provider nor a price line says what they cost; local engines are free by design.
-  const unpriced = c.rows.filter((r) => !isLocal(r.service) && r.actualCost === null && r.recordedCost === null && !r.estimate && (r.tokensIn > 0 || r.tokensOut > 0));
   const costCell = (t: { service?: string; actual: Record<string, number>; recorded: Record<string, number>; estimate: Record<string, number> }) => {
     if (t.service && isLocal(t.service)) return <Badge tone="ok">本地 · 免费</Badge>;
     const guessed = sumMoney(t.recorded, t.estimate);
@@ -308,7 +306,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
   const wasteCell = (waste: number, failed: number) => {
     if (waste <= 0 && failed <= 0) return <span className="text-ink-4">0</span>;
     return (
-      <span className={waste / Math.max(1e-9, sumMoney(spent)["CNY"] ?? 1) > 0.05 || failed > 0 ? "text-hot" : ""} title={`重试浪费 ≈${money(waste)}；失败与结果未知的尝试 ≈${money(failed)}（可能计费但没有产出）`}>
+      <span className={waste / Math.max(1e-9, spent["CNY"] ?? 1) > 0.05 || failed > 0 ? "text-hot" : ""} title={`重试浪费 ≈${money(waste)}；失败与结果未知的尝试 ≈${money(failed)}（可能计费但没有产出）`}>
         {`≈ ${money(waste + failed)}`}
       </span>
     );
@@ -328,7 +326,8 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
     })),
   ];
 
-  const windowDays: string[] = Array.from({ length: c.days }, (_, i) => addDays(beijingDate(Date.now()), -(c.days - 1 - i)));
+  const today = beijingDate(Date.now());
+  const windowDays = Array.from({ length: c.days }, (_, i) => addDays(today, -(c.days - 1 - i)));
   const daySpend = new Map(c.daily.map((d) => [d.day, d]));
   const maxDaySpend = Math.max(...c.daily.map((d) => d.spend.find((s) => s.currency === "CNY")?.amount ?? 0), 0.01);
   const activeDays = c.daily.length;
@@ -339,11 +338,10 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
   const csvHref = (kind: string) => `/api/admin/costs/export?kind=${kind}&days=${c.days}`;
 
   // The month budget progress: spent of budget, and where the current pace lands at month end.
-  const monthSpendCNY = c.budget.monthSpend["CNY"] ?? 0;
   const budgetCNY = c.budget.monthlyCNY;
   const forecastCNY = c.budget.forecast["CNY"] ?? 0;
   const overBudget = budgetCNY != null && forecastCNY > budgetCNY;
-  const perSelected = c.outputs.selectedArticles > 0 ? sumMoney(...Object.entries(c.outputs.pipelineCost).map(([cur, amount]) => ({ [cur]: amount }))) : null;
+  const perSelected = c.outputs.selectedArticles > 0 ? c.outputs.pipelineCost : null;
 
   // Reservations count in-flight and unknown requests alongside settled spend.
   const capUsed = Math.round((c.hardCap.settledCNY + c.hardCap.reservedCNY) * 1e6) / 1e6;
@@ -614,7 +612,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                 { key: "c", label: "调用", align: "right", render: (t) => num(t.calls) },
                 { key: "rt", label: "重试", align: "right", render: (t) => (t.retried === 0 ? <span className="text-ink-4">0</span> : <span className={t.retried / Math.max(1, t.calls) > 0.1 ? "text-hot" : ""}>{`${num(t.retried)}（${Math.round((t.retried / Math.max(1, t.calls)) * 100)}%）`}</span>) },
                 { key: "t", label: "输入 / 输出 token", align: "right", render: (t) => <span className="whitespace-nowrap">{`${num(t.tokensIn)} / ${num(t.tokensOut)}`}</span> },
-                { key: "$", label: "实际 / 估算费用", align: "right", render: (t) => costCell({ service: t.service, actual: t.actual, recorded: t.recorded, estimate: t.estimate }) },
+                { key: "$", label: "实际 / 估算费用", align: "right", render: (t) => costCell(t) },
                 {
                   key: "pc",
                   label: "次均",
@@ -649,8 +647,8 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                   label: "次均",
                   align: "right",
                   render: (r) => {
-                    const entries = Object.entries(r.totals);
-                    return r.calls > 0 && entries.length === 1 ? <span className="whitespace-nowrap" title="窗口内该用途全部费用 ÷ 调用次数">≈ {money(entries[0]![1] / r.calls, entries[0]![0])}</span> : <span className="text-ink-4">—</span>;
+                    const pc = perCall(r);
+                    return pc ? <span className="whitespace-nowrap" title="窗口内该用途全部费用 ÷ 调用次数">≈ {money(pc.amount, pc.currency)}</span> : <span className="text-ink-4">—</span>;
                   },
                 },
                 { key: "w", label: "浪费（重试+失败）", align: "right", render: (r) => wasteCell(r.wasteCost ?? 0, r.failedCost ?? 0) },
