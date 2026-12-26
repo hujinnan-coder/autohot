@@ -40,6 +40,7 @@ import { sweepCards } from "@aihot/backend/events/cardSweep";
 import { runCardsSettleJob } from "@aihot/backend/jobs/events";
 import { ENGINE_SCHEDULES } from "../apps/worker/src/schedules.ts";
 import { groupArticle } from "@aihot/backend/events/group";
+import { mergeFactInto } from "@aihot/backend/events/merge";
 import { candidateViews } from "@aihot/backend/events/recall";
 import { BatchSchema, cardSlot, normalizeSlot, reportText } from "@aihot/backend/events/relate";
 import { publishArticle } from "@aihot/backend/publication/publish";
@@ -1357,6 +1358,31 @@ test("a stage with many reports gives way in one commit: every report leaves 精
   const [entry] = await sql<{ after: { card: string; retired: string[] } }[]>`
     SELECT after FROM audit_log WHERE subject = ${`fact:${teaser.result.factId}`} AND action = 'content.expire-card'`;
   assert.deepEqual(entry?.after.retired?.toSorted(), [teaser.id, ...followers].toSorted());
+});
+
+test("two cards that turn out to be one news merge in one commit: the surviving fact keeps one seat, the other card's reports fold with their sync entries following, and nothing is left to settle", async () => {
+  sameNewsAhead();
+  const first = family();
+  const second = family();
+  const mine = await root(first);
+  const mineReports = [await report(first + "配置"), await report(first + "内饰")];
+  const theirs = await root(second);
+  const theirsReports = [await report(second + "配置")];
+  for (const id of [...mineReports, ...theirsReports]) await groupArticle(id);
+  const all = [mine.id, ...mineReports, theirs.id, ...theirsReports];
+  assert.deepEqual([await cards([mine.id, ...mineReports]), await cards([theirs.id, ...theirsReports])], [1, 1], "fixture: two cards, each on its own fact");
+  assert.deepEqual([(await state(mine.id)).seat, (await state(theirs.id)).seat], [true, true]);
+  // The merge republishes every moved report and settles the seats of the facts once, at its end.
+  assert.deepEqual(await mergeFactInto(mine.result.factId!, theirs.result.factId!, "test", "grouping"), { moved: 3 });
+  assert.equal(await cards(all), 1);
+  const seats = await sql<SeatRow[]>`
+    SELECT ${SEAT_COLUMNS} FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id WHERE p.fact_id = ${theirs.result.factId!}`;
+  assert.equal(seats.length, 5, "every report of both cards sits in the surviving fact");
+  assert.equal(seats.filter((s) => s.seat).length, 1, "one card, one seat");
+  assert.deepEqual(seatDrift(seats), []);
+  for (const { article_id: id, seat } of seats) {
+    assert.equal((await sql`SELECT in_set FROM selected_state WHERE article_id = ${id}`)[0]?.in_set === true, seat, `${id}: its sync entry follows its seat`);
+  }
 });
 
 test("a stage the review is not sure of, or only one of the models sees, joins the card instead of retiring it", async () => {
