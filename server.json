@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "tech.autohot/news",
   "title": "AUTOHOT 汽车资讯与热点",
-  "description": "China automotive news, hot topics, daily briefs and event timelines. Free, no key.",
+  "description": "中国汽车与新能源热点日报 China auto & EV news: hot topics, daily briefs. Free.",
   "websiteUrl": "https://www.autohot.tech/",
   "repository": {
     "url": "https://github.com/hujinnan-coder/autohot",
@@ -15,7 +15,7 @@
       "sizes": ["192x192"]
     }
   ],
-  "version": "1.0.1",
+  "version": "1.0.2",
   "remotes": [
     {
       "type": "streamable-http",
