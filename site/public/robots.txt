@@ -8,4 +8,26 @@ Disallow: /more
 Disallow: /starred
 Disallow: /feedback
 
+# Crawlers that only collect pages to train models are asked not to fetch at all: nobody reads the site through
+# them, and their fetches of the whole site take the origin's narrow line to the public network from the people
+# reading it. Crawlers that fetch for a person's search are welcome (OAI-SearchBot, ChatGPT-User, PerplexityBot,
+# Claude-SearchBot, Claude-User, Bytespider, Baiduspider and the search engines' own).
+User-agent: GPTBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: meta-externalagent
+Disallow: /
+
+User-agent: Amazonbot
+Disallow: /
+
 Sitemap: {{siteUrl}}/sitemap.xml
