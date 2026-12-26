@@ -11,11 +11,19 @@
   <img src="https://img.shields.io/badge/PostgreSQL-17-176b75?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 17">
   <img src="https://img.shields.io/badge/Docker-Compose-176b75?style=flat-square&logo=docker&logoColor=white" alt="Docker Compose">
   <a href="https://aihot.news"><img src="https://img.shields.io/badge/live%20site-aihot.news-202a30?style=flat-square" alt="Live site aihot.news"></a>
+  <a href="https://www.autohot.tech"><img src="https://img.shields.io/badge/this%20branch%27s%20live%20site-autohot.tech-176b75?style=flat-square" alt="AUTOHOT automotive news, live site of this branch"></a>
 </p>
 
 <p align="center">
   <b>A website framework that finds the news and writes the daily briefing by itself.</b><br>
   Swap in your own sources and your own know-how for what matters, and it becomes the news site for your field.
+</p>
+
+<p align="center">
+  <a href="https://www.autohot.tech">AUTOHOT automotive news (live site of this branch)</a> ·
+  <a href="https://www.autohot.tech/llms.txt">llms.txt</a> ·
+  <a href="https://www.autohot.tech/api/mcp">MCP</a> ·
+  <a href="https://www.autohot.tech/openapi-v1.json">OpenAPI</a>
 </p>
 
 <p align="center">
