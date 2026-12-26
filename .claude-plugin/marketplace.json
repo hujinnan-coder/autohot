@@ -1,0 +1,16 @@
+{
+  "name": "autohot-marketplace",
+  "description": "Official AUTOHOT agent plugins for automotive news and daily briefings.",
+  "owner": {
+    "name": "hujinnan-coder",
+    "url": "https://github.com/hujinnan-coder"
+  },
+  "plugins": [
+    {
+      "name": "autohot-news",
+      "source": "./",
+      "description": "China auto & EV news, hot topics, and daily/weekly/monthly briefings from AUTOHOT.",
+      "homepage": "https://www.autohot.tech/"
+    }
+  ]
+}

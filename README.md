@@ -42,6 +42,26 @@
   <b>简体中文</b> · <a href="README.en.md">English</a>
 </p>
 
+---
+
+## AUTOHOT 汽车热点：Agent Skill / Claude Code 插件 / MCP
+
+本仓库同时附带线上汽车资讯实例 [AUTOHOT](https://www.autohot.tech) 的官方只读 Agent Skill（`skills/autohot-news/SKILL.md`），面向中国汽车与新能源动态、热点榜和每日早报，**免 API Key**，通过公开只读接口查询。
+
+- Claude Code 插件（一条命令安装）：
+  ```
+  /plugin install autohot-news --marketplace hujinnan-coder/autohot
+  ```
+  或手动注册市集：`/plugin marketplace add hujinnan-coder/autohot`
+- 通用 Agent Skills CLI：
+  ```
+  npx skills add hujinnan-coder/autohot --skill autohot-news
+  ```
+- 远程 MCP（Streamable HTTP）：`https://www.autohot.tech/api/mcp`
+- 人类读者直达：[汽车热点榜](https://www.autohot.tech/hot) · [每日汽车日报](https://www.autohot.tech/daily) · [精选 RSS](https://www.autohot.tech/feed.xml)
+
+---
+
 <p align="center">
   <a href="#跑起来">跑起来</a> ·
   <a href="docs/customize.md">改成你的行业</a> ·

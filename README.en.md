@@ -42,6 +42,26 @@
   <a href="README.md">简体中文</a> · <b>English</b>
 </p>
 
+---
+
+## AUTOHOT Live Instance: Agent Skill / Claude Code Plugin / MCP
+
+This repository ships the official read-only Agent Skill (`skills/autohot-news/SKILL.md`) for [AUTOHOT](https://www.autohot.tech), a live Chinese automotive & EV news service. Query China auto news, hot topics, and daily/weekly/monthly briefings — **free, no API key required**.
+
+- Claude Code plugin (one-step install):
+  ```
+  /plugin install autohot-news --marketplace hujinnan-coder/autohot
+  ```
+  Or add the marketplace manually: `/plugin marketplace add hujinnan-coder/autohot`
+- Standard Agent Skills CLI:
+  ```
+  npx skills add hujinnan-coder/autohot --skill autohot-news
+  ```
+- Remote MCP server (Streamable HTTP): `https://www.autohot.tech/api/mcp`
+- Human-readable pages: [Hot Topics](https://www.autohot.tech/hot) · [Daily Briefing](https://www.autohot.tech/daily) · [Curated RSS](https://www.autohot.tech/feed.xml)
+
+---
+
 <p align="center">
   <a href="#run-it">Run it</a> ·
   <a href="#make-it-your-field">Make it your field</a> ·
