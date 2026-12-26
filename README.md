@@ -26,6 +26,7 @@
   <a href="https://www.autohot.tech/feed/full.xml">RSS 全文</a> ·
   <a href="https://www.autohot.tech/feed/daily.xml">汽车日报 RSS</a> ·
   <a href="https://www.autohot.tech/llms.txt">llms.txt</a> ·
+  <a href="https://www.autohot.tech/purchase-tax">购置税补贴计算器</a> ·
   <a href="https://hujinnan-coder.github.io/autohot/">AUTOHOT 专题页</a> ·
   <a href="https://www.skills.sh/hujinnan-coder/autohot/autohot-news">Skills 技能包</a> ·
   <a href="https://www.autohot.tech/api/mcp">MCP</a> ·
@@ -49,6 +50,7 @@
 
 ## 精选指南与在线工具（外部独立页面）
 
+- [2026 购置税与以旧换新补贴计算器（GitHub Pages 免跳转版）](https://hujinnan-coder.github.io/autohot/purchase-tax/) — 浏览器本地计算，无需登录
 - [Open Data & Developer Docs（English）](https://hujinnan-coder.github.io/autohot/developers/) — REST API、MCP、RSS 接入说明
 - [2026 年汽车购置税与以旧换新补贴全解](https://telegra.ph/2026-%E5%B9%B4%E6%B1%BD%E8%BD%A6%E8%B4%AD%E7%BD%AE%E7%A8%8E%E4%B8%8E%E4%BB%A5%E6%97%A7%E6%8D%A2%E6%96%B0%E8%A1%A5%E8%B4%B4%E5%85%A8%E8%A7%A3339-%E4%B8%87%E4%B8%B4%E7%95%8C%E7%82%B9%E5%9B%9B%E6%A1%A3%E8%A1%A5%E8%B4%B4%E4%B8%8E%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA-12-26) — 33.9 万临界点、四档补贴与常见误区
 - [免费获取中国汽车行业资讯数据：API / MCP / RSS 实战](https://telegra.ph/%E5%85%8D%E8%B4%B9%E8%8E%B7%E5%8F%96%E4%B8%AD%E5%9B%BD%E6%B1%BD%E8%BD%A6%E8%A1%8C%E4%B8%9A%E8%B5%84%E8%AE%AF%E6%95%B0%E6%8D%AEREST-API%E8%BF%9C%E7%A8%8B-MCP-%E4%B8%8E-RSS-%E6%8E%A5%E5%85%A5%E5%AE%9E%E6%88%98%E6%8C%87%E5%8D%97-12-26) — 含可直接运行的 curl 与客户端配置
