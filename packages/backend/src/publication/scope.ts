@@ -94,11 +94,19 @@ export function compositeCondition() {
  * consolidation) and for publish.ts when it picks a publication's fact. They decide from the newest
  * analysis, which `p.analysis_id` only points to once the publication is rebuilt from it, and recall
  * also meets reports without a publication. Missing scope is unknown, never composite.
+ *
+ * The newest analysis says composite exactly when a composite analysis of the report has none newer
+ * (by input revision, then id). Asked that way round, the answer comes from the indexes alone:
+ * analyses_composite_id_idx lists the composite analyses and analyses_newest_scope_idx (0238) tells
+ * whether a newer one exists. Fetching the newest analysis to read its scope de-compressed the JSON of
+ * every report screened, the largest part of recall's cost.
  */
 export function latestCompositeCondition(article: ReturnType<typeof sql>) {
-  return sql`(SELECT scope_analysis.output->>'scope' = 'composite' FROM analyses scope_analysis
-    WHERE scope_analysis.article_id = ${article}
-    ORDER BY scope_analysis.input_revision DESC, scope_analysis.id DESC LIMIT 1) IS TRUE`;
+  return sql`EXISTS (SELECT 1 FROM analyses composite_analysis
+    WHERE composite_analysis.article_id = ${article} AND composite_analysis.output->>'scope' = 'composite'
+      AND NOT EXISTS (SELECT 1 FROM analyses newer_analysis
+                      WHERE newer_analysis.article_id = composite_analysis.article_id
+                        AND (newer_analysis.input_revision, newer_analysis.id) > (composite_analysis.input_revision, composite_analysis.id)))`;
 }
 
 /**
