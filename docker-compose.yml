@@ -2,9 +2,17 @@
 # docker compose --profile https up -d --build   → HTTPS for SITE_DOMAIN through Caddy
 name: aihot
 
+configs:
+  retired-check:
+    file: ./deploy/check-retired.mjs
+
 x-app: &app
   build: .
   image: aihot-app
+  configs:
+    - source: retired-check
+      target: /check-retired.mjs
+  entrypoint: ["sh", "-ec", 'node /check-retired.mjs && exec docker-entrypoint.sh "$$@"', "--"]
   restart: unless-stopped
 
 x-backend: &backend

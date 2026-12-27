@@ -23,6 +23,7 @@ const MACHINE: Array<[path: string, type: RegExp]> = [
   ["/llms.txt", /text\/plain/],
   ["/robots.txt", /text\/plain/],
   ["/sitemap.xml", /xml/],
+  ["/sitemaps/pages.xml", /xml/],
   ["/manifest.webmanifest", /manifest/],
   ["/openapi-v1.json", /json/],
   ["/og/site.png", /image\/png/],
@@ -31,11 +32,13 @@ const MACHINE: Array<[path: string, type: RegExp]> = [
 ];
 
 let failed = 0;
-async function check(path: string, expect: (res: Response, body: string) => string | null) {
+async function check(path: string, expect: (res: Response, body: string) => string | null, status = 200) {
   try {
     const res = await fetch(base + path, { redirect: "manual", headers: PULL_HEADERS, signal: AbortSignal.timeout(30_000) });
     const body = res.headers.get("content-type")?.startsWith("image/") ? "" : await res.text();
-    const problem = res.status !== 200 ? `HTTP ${res.status}` : expect(res, body);
+    const problem = res.status !== status ? `HTTP ${res.status}, expected ${status}`
+      : status === 200 && /\/purchase-tax\b/i.test(body) ? "发现已下线的购车计算器链接"
+      : expect(res, body);
     console.log(`${problem ? "✗" : "✓"} ${path}${problem ? `  ${problem}` : ""}`);
     if (problem) failed += 1;
   } catch (error) {
@@ -53,6 +56,10 @@ const newest = entry?.status === 301 ? entry.headers.get("location") : null;
 if (newest?.startsWith("/daily/")) PAGES[PAGES.indexOf("/daily")] = newest;
 for (const path of PAGES) await check(path, (_res, body) => (body.includes(SITE.name) || body.includes(htmlName) ? null : `the page does not name ${SITE.name}`));
 for (const [path, type] of MACHINE) await check(path, (res) => (type.test(res.headers.get("content-type") ?? "") ? null : `content-type ${res.headers.get("content-type")}`));
+for (const path of [
+  "/purchase-tax", "/purchase-tax/", "/purchase-tax?price=339000", "/purchase-tax.data",
+  "/assets/purchase-tax-BAmAlhTk.js", "/assets/purchase-tax-D-b4-E_o.js", "/assets/purchase-tax-DnbeWxKB.js",
+]) await check(path, () => null, 404);
 // /agent、/more 只给管理员（站长 2026-12-12、12-13）：匿名访问送去登录页，不再回答页面。
 for (const path of ["/agent", "/more"]) {
   const gate = await fetch(`${base}${path}`, { redirect: "manual", headers: PULL_HEADERS, signal: AbortSignal.timeout(30_000) }).catch(() => null);

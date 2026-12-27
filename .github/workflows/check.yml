@@ -77,6 +77,8 @@ jobs:
         run: npm run typecheck
       - name: Build web
         run: npm run build -w @aihot/web
+      - name: Check retired routes and assets
+        run: node deploy/check-retired.mjs
       - name: Browser test engines
         run: npx playwright install --with-deps chromium webkit firefox
       - name: Web tests

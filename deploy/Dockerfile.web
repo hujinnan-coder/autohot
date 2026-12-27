@@ -16,5 +16,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=app --chown=node:node /tmp/web/ /app/
 USER node
+COPY deploy/check-retired.mjs /check-retired.mjs
+RUN node /check-retired.mjs
 EXPOSE 3000
 CMD ["node", "apps/web/server.ts"]
