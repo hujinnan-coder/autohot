@@ -12,7 +12,7 @@ import { withCover, type Cover } from "../content/cover.ts";
 import { feedIssues, type FeedIssue, type ReportKind } from "./reports.ts";
 import { textToHtml } from "../content/sanitize.ts";
 import { xArticleBody } from "../content/posts.ts";
-import { exportTranslation, xView, type ItemRow } from "./items.ts";
+import { exportTranslation, publicCategoryCondition, xView, type ItemRow } from "./items.ts";
 import { publicSourceName } from "./rules.ts";
 import { SELECTION } from "@aihot/industry/selection";
 import { browsedCondition, selectedCondition } from "./scope.ts";
@@ -156,6 +156,7 @@ export async function itemFeed(kind: ItemFeedKind, category: PublicApiCategoryKe
     ? sql`${browsedCondition(now)} AND coalesce(p.published_at, p.discovered_at) > ${now}::timestamptz - interval '7 days'
         AND coalesce(p.published_at, p.discovered_at) <= ${now}`
     : sql`${selectedCondition(now)}
+        ${publicCategoryCondition(category)}
         AND p.article_id = ANY(${await timelineArticleIds({ category, window: category ? "7d" : null, now }, !clock)}::text[])
         ${category ? sql`AND coalesce(p.published_at, p.discovered_at) >= ${new Date(now.getTime() - 7 * 86400_000)}` : sql``}`;
   const rows = await sql<FeedRow[]>`

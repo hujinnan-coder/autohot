@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Presence } from "../../components/ui/Presence";
+import { useModal } from "../../components/ui/modal";
 import { ago, bj } from "./format";
 import { ACTOR_LABEL, AUDIT_ACTION_LABEL } from "./labels";
 
@@ -41,7 +42,7 @@ export function Card({ id, title, right, children, className = "", pad = true, s
 }
 
 export function AuditAction({ action }: { action: string }) {
-  return <span title={action}>{Object.hasOwn(AUDIT_ACTION_LABEL, action) ? AUDIT_ACTION_LABEL[action] : action}</span>;
+  return <span title={action} className="whitespace-nowrap">{Object.hasOwn(AUDIT_ACTION_LABEL, action) ? AUDIT_ACTION_LABEL[action] : action}</span>;
 }
 
 export function AuditActor({ actor }: { actor: string }) {
@@ -204,7 +205,7 @@ const BTN: Record<ButtonTone, string> = {
   danger: "bg-hot text-hot-contrast hover:opacity-90",
   ghost: "text-ink-2 hover:bg-bg-sunk",
 };
-const SMALL_BUTTON = "h-9 px-2.5 text-[12.5px] lg:h-7";
+const SMALL_BUTTON = "h-9 px-2.5 text-[12.5px] lg:h-7 max-lg:min-w-9";
 
 export function Button({
   tone = "secondary",
@@ -379,22 +380,16 @@ export function ReasonDialog({
   const titleId = useId();
   const panel = useRef<HTMLFormElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
+  // The dialog is the top layer while open: Tab stays inside it, Escape closes it, the page does not scroll,
+  // and focus returns to what opened it. On a phone the sheet takes focus itself, so the keyboard waits for a
+  // tap into a field; on a computer the reason field takes it.
+  const initialFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!open) return;
     setReason("");
-    if (panel.current && getComputedStyle(panel.current).display === "flex") {
-      panel.current.focus({ preventScroll: true });
-      return;
-    }
-    const t = setTimeout(() => ref.current?.focus(), 60);
-    return () => clearTimeout(t);
+    initialFocus.current = panel.current && getComputedStyle(panel.current).display === "flex" ? panel.current : ref.current;
   }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  useModal({ open, panel, initialFocus, onClose });
   return (
     <Presence show={open} enter="anim-fade-in" exit="anim-fade-out" duration={220}>
       <div className="fixed inset-0 z-[75] flex items-end justify-center p-3 sm:items-center max-lg:bottom-auto max-lg:top-[var(--admin-viewport-top,0px)] max-lg:h-[min(100dvh,var(--admin-viewport-height,100dvh))] max-lg:pt-[max(12px,env(safe-area-inset-top))] max-lg:pb-[max(12px,env(safe-area-inset-bottom))]">

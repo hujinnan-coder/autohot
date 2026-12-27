@@ -64,7 +64,8 @@ async function queryItems(query: V1ItemsQuery, clock?: Date): Promise<V1ItemsRes
     after = { a: c.a, i: c.i };
   }
   const scope = selected
-    ? sql`${selectedCondition(now)} AND p.article_id = ANY(${await timelineArticleIds({ category: query.category, window: query.window, now }, !clock)}::text[])`
+    ? sql`${selectedCondition(now)} ${publicCategoryCondition(query.category)}
+        AND p.article_id = ANY(${await timelineArticleIds({ category: query.category, window: query.window, now }, !clock)}::text[])`
     : sql`${query.q ? listedCondition(now) : browsedCondition(now)} ${publicCategoryCondition(query.category)}`;
   const terms = query.q ? searchTerms(query.q) : [];
 

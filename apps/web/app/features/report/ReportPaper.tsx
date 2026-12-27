@@ -347,18 +347,9 @@ function LeadPicture({ cover, onError, priority = false, className = "" }: { cov
  * A weekly's or monthly's overview. Such an issue leading with an event sets the event on its front
  * page as a daily does, so the overview opens the issue above it.
  */
-function CompactOverview({ text, slot }: { text: string; slot: string }) {
-  return (
-    <details className="border-b border-line sm:hidden">
-      <summary className="cursor-pointer py-2 text-[13px] font-medium text-accent">本期导读</summary>
-      <p className="pb-3 text-[14px] leading-relaxed text-ink-2"><Prose slot={slot} text={text} /></p>
-    </details>
-  );
-}
-
 function Overview({ text }: { text: string }) {
   return (
-    <section aria-label="本期导读" className="hidden border-b border-line py-7 sm:block @[880px]:py-9">
+    <section aria-label="本期导读" className="border-b border-line py-7 @[880px]:py-9">
       <Kicker>本期导读</Kicker>
       <p className="mt-4 max-w-[46em] text-[16.5px] leading-[1.9] text-ink-2 @[560px]:text-justify @[880px]:text-[17.5px]"><Prose slot="overview" text={text} /></p>
     </section>
@@ -547,7 +538,7 @@ function History({ report, index }: { report: ReportDetail; index: ReportNavigat
         ))}
       </ul>
       {limit < others.length && (
-        <button type="button" aria-controls={listId} aria-expanded={limit > batch} onClick={() => setLimit(limit + batch)} className="mt-3 min-h-11 text-[13px] font-medium text-ink-3 transition-colors hover:text-accent">
+        <button type="button" aria-controls={listId} onClick={() => setLimit(limit + batch)} className="mt-3 min-h-11 text-[13px] font-medium text-ink-3 transition-colors hover:text-accent">
           再看 12 期
         </button>
       )}
@@ -570,7 +561,6 @@ export function ReportPaper({ report, index, actions }: { report: ReportDetail; 
   const daily = report.kind === "daily";
   const leadStory = leadStoryOf(report);
   const dek = dekOf(report, leadStory);
-  const overview = leadStory ? report.overview : dek;
   const pages = pagesOf(report, leadStory);
   const count = pages.reduce((sum, p) => sum + p.items.length, 0) + (leadStory ? 1 : 0);
   // Only a daily comes out with nothing in it: a day the editors judged with nothing new (REPORTS.quiet).
@@ -592,7 +582,6 @@ export function ReportPaper({ report, index, actions }: { report: ReportDetail; 
         report.lead && <QuietFront lead={report.lead} />
       ) : (
         <>
-          {!daily && overview && <CompactOverview text={overview} slot={leadStory ? "overview" : "dek"} />}
           {!daily && leadStory && report.overview && <Overview text={report.overview} />}
           <FrontPage report={report} pages={pages} leadStory={leadStory} count={count} />
         </>

@@ -21,6 +21,8 @@ export interface TimelineQuery extends TimelineFilters {
   cursor?: string | null;
   limit?: number;
   now?: Date;
+  /** An outlet that only wants cards down to this time (epoch ms) has the window stop reaching back there. */
+  reach?: number;
 }
 
 function filterSql(q: TimelineQuery) {
@@ -370,7 +372,7 @@ async function queryWindow(q: TimelineQuery, now: Date, limit: number, bound: Bo
     // A fact read for its newer reports may hold its card at an older report: that card is not this window's.
     const allCards = capDailyCards(groupCards(await attachStoryPress(members)).filter((c) => c.anchor >= since));
     const cards = before(allCards);
-    if (cards.length > limit || since <= (oldest ?? -Infinity)) return { cards, allCards, covered };
+    if (cards.length > limit || since <= (oldest ?? -Infinity) || (q.reach !== undefined && since <= q.reach)) return { cards, allCards, covered };
     days *= 2;
   }
 }
@@ -381,7 +383,7 @@ interface WindowKey { q: TimelineQuery; limit: number; bound: string }
  * at most that much later). The cards of a page are then read again for its representatives.
  */
 const timelineWindows = cachedByKey(
-  (k: WindowKey) => `${binding(k.q)}|${k.limit}|${k.bound}`,
+  (k: WindowKey) => `${binding(k.q)}|${k.limit}|${k.bound}|${k.q.reach ?? ""}`,
   (k: WindowKey) => {
     const cut = k.bound.indexOf("|");
     return queryWindow(k.q, new Date(), k.limit, cut < 0 ? null : { a: Number(k.bound.slice(0, cut)), g: k.bound.slice(cut + 1) });
@@ -508,7 +510,9 @@ async function readOutletCards(q: OutletWindow): Promise<string[]> {
   const cards = new Map<string, string>();
   let cursor: string | null = null;
   do {
-    const page = await loadTimeline({ channel: "all", category: null, publicCategory: category, tag: null, now, limit: 40, cursor });
+    // A windowed outlet stops the first page at its cutoff: a category with few cards in the window is not filled
+    // up from the whole history.
+    const page = await loadTimeline({ channel: "all", category: null, publicCategory: category, tag: null, now, limit: 40, cursor, ...(cutoff !== null && { reach: cutoff }) });
     // A concurrent edit can move a card across a page boundary during this walk.
     for (const card of page.cards) if (!cards.has(card.key)) cards.set(card.key, card.item.id);
     cursor = page.nextCursor;

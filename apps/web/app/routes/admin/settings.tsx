@@ -135,7 +135,7 @@ export default function SettingsAdmin({ loaderData: s }: Route.ComponentProps) {
             rows={s.targets}
             rowKey={(t) => t.key}
             columns={[
-              { key: "k", label: "目的地", render: (t) => <div title={t.config_ref ?? undefined}><div className="font-medium text-ink">{t.note ?? t.key}</div>{t.note && <div className="font-mono text-[11.5px] text-ink-4">{t.key}</div>}</div> },
+              { key: "k", label: "目的地", render: (t) => <div title={t.config_ref ?? undefined}><div className="font-medium text-ink">{t.note ?? t.key}</div><div className="font-mono text-[11.5px] text-ink-4">{t.note && t.key}{t.config_ref && <span className="max-lg:hidden">{t.note ? " · " : ""}{t.config_ref}</span>}</div></div> },
               { key: "e", label: "状态", render: (t) => (t.enabled ? <Badge tone="ok">启用于 {bj(t.enabled_at)}</Badge> : <Badge>停用</Badge>) },
               { key: "d", label: "7 天投递", align: "right", render: (t) => num(t.deliveries_7d) },
               { key: "a", label: "", align: "right", render: (t) => <TargetToggle t={t} /> },

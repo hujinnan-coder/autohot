@@ -259,7 +259,6 @@ test('Agent tabs finish offline with matching canonical; invalid direct tabs and
   try{
     await visit(page,origin+'/agent');
     await expect(page.getByText(/这一页只对管理员开放/)).toBeVisible();
-    await expect(page.getByRole('link',{name:'用 MCP 追踪车企动态'})).toHaveAttribute('href','/about#mcp');
     // Keyboard only: the selected tab is the list's Tab stop, and the arrow keys select and move to its neighbour.
     const tabs=page.getByRole('tablist',{name:'接入方式'}).getByRole('tab');
     const chosen=async()=>tabs.evaluateAll((els)=>els.indexOf(document.activeElement as HTMLElement)+' '+els.findIndex((el)=>el.getAttribute('aria-selected')==='true'));

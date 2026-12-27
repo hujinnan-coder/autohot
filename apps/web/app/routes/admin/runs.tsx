@@ -104,6 +104,7 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
     { id: "scheduled-jobs", label: "定时任务", issue: !r.queueReady || failing.length > 0 },
     { id: "receipts", label: "付费回执", issue: unknownReceipts > 0 },
     { id: "deliveries", label: "投递", issue: unknownDeliveries > 0 },
+    { id: "disk", label: "数据盘接近写满", issue: !!r.disk?.warning },
   ].filter((item) => item.issue);
 
   return (
@@ -115,7 +116,7 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
         {attention.map(({ id, label }) => <a key={id} href={`#${id}`} className="text-accent underline">{label}</a>)}
       </div>
       {!r.queueReady && <p role="status" className="mb-5 text-[14px] text-hot">队列尚未初始化。请检查 worker 首次启动情况。当前无法核对队列积压、定时任务和精选去重进度。</p>}
-      <div className="mb-5 grid grid-cols-1 gap-3 [overflow-wrap:anywhere] min-[360px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-5 grid grid-cols-1 gap-3 [overflow-wrap:anywhere] min-[360px]:grid-cols-2 lg:grid-cols-5">
         <Stat
           label="工作进程"
           value={<span className="inline-flex items-center gap-2 text-[18px]"><Dot tone={worker?.alive ? "ok" : "bad"} />{worker ? (worker.alive ? "运行中" : "心跳中断") : "无心跳"}</span>}
@@ -125,10 +126,12 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
         <Stat label="失败的定时任务" value={r.queueReady ? num(failing.length) : "未知"} tone={!r.queueReady ? "warn" : failing.length ? "bad" : "ok"} hint="最近一次运行失败" />
         <Stat label="回执结果未知" value={num(unknownReceipts)} tone={unknownReceipts ? "bad" : "ok"} hint={`7 天 ${num(Object.values(r.receipts.counts).reduce((a, b) => a + b, 0))} 次付费请求`} />
         <Stat label="投递待核实" value={num(unknownDeliveries)} tone={unknownDeliveries ? "bad" : "ok"} />
-        <Stat label="数据盘用量" value={r.disk ? pct(r.disk.used / r.disk.total) : "暂无数据"}
-          tone={r.disk?.warning ? "warn" : undefined}
-          hint={r.disk ? `已用 ${num(r.disk.used / 1024 ** 3, 1)} / ${num(r.disk.total / 1024 ** 3, 1)} GB${r.disk.warning ? " · 接近写满" : ""}` : undefined} />
       </div>
+      {r.disk && (
+        <p id="disk" className={`mb-5 scroll-mt-28 text-[13px] lg:scroll-mt-5 ${r.disk.warning ? "font-medium text-hot" : "text-ink-3"}`}>
+          数据盘用量 {pct(r.disk.used / r.disk.total)}（已用 {num(r.disk.used / 1024 ** 3, 1)} / {num(r.disk.total / 1024 ** 3, 1)} GB）{r.disk.warning ? "，接近写满" : ""}
+        </p>
+      )}
 
       <Health health={r.health} />
       {r.grouping.waiting > 0 && (
