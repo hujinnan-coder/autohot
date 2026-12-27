@@ -49,9 +49,9 @@ Codex 审查最多跑三轮，第四轮交人。同理：只让贵模型做判�
 
 ## 流水线的模型配置
 
-改的是 `site/models.ts` 的 preset 和 `.env` 里的这几个键：
+改的是 `site/models.ts` 的 preset 和 `.env` 里的这几个键。下表记的是 2026-11 写它时的配置和当时的建议；各键的现值以生产 `.env` 为准。
 
-| 键 | 现在 | 建议 |
+| 键 | 2026-11 时 | 建议 |
 |---|---|---|
 | `PREFILTER_MODEL` | `deepseek-v4-pro` | 先用本地 9b 粗筛，剩下的进 `deepseek-flash` |
 | `SCORE_MODEL` | `deepseek-v4-pro-think` | 保留思考，但换成 `deepseek-flash` 的 think 档 |

@@ -95,10 +95,6 @@ export interface ModuleQueue<T = never> {
   run: (data: T[]) => Promise<unknown>;
 }
 
-export function defineQueue<T>(queue: ModuleQueue<T>): ModuleQueue<T> {
-  return queue;
-}
-
 export interface SitemapEntry {
   loc: string;
   /** Stable public-content identity for update notifications; never rendered into the sitemap. */

@@ -1,10 +1,10 @@
 # 给 Agent 的说明
 
-这是一个行业热点网站的框架：采集信源、用模型筛选和写作、归组事件、出日报周报月报，并通过网站、RSS、公开 API、Agent Markdown 和 MCP 对外提供。默认配置是一个 AI 行业的示例站。先读 README，再按任务读 `docs/` 里对应的文档。
+这是 autohot，一个汽车行业热点站的独立应用（2026-11 从 AIHOT 框架分叉而来；2026-12-27 起站长定不再当框架维护，也不往上游提改动）：采集信源、用模型筛选和写作、归组事件、出日报周报月报，并通过网站、RSS、公开 API、Agent Markdown 和 MCP 对外提供。先读 README，再按任务读 `docs/` 里对应的文档。
 
-## 最常见的任务：改成另一个行业
+## 本站自己的东西在哪
 
-按 `docs/customize.md` 的顺序做。这个站自己的东西在 `site/`：站名文案（`site.ts`）、每一步的模型（`models.ts`）、品牌与 Logo（`brand/`）、条款页（`pages/`）、发布在网站根目录的固定文件（`public/`，替换占位符后发布）、更新日志（`changelog.json`）。行业知识在 `industry/`：分类标签（`taxonomy.ts`）、主题（`topics.json`）、示范信源（`sources.json`）、提示词（`prompts/`）、门槛（`selection.ts`）。通常不需要改 `apps/` 和 `packages/`；框架里没有、只有这个站要的功能，做成模块放进 `modules/`（`docs/architecture.md` 的“模块”）。
+`docs/customize.md` 是上游的改造指南，找文件时仍可参考。这个站自己的东西在 `site/`：站名文案（`site.ts`）、每一步的模型（`models.ts`）、品牌与 Logo（`brand/`）、条款页（`pages/`）、发布在网站根目录的固定文件（`public/`，替换占位符后发布）、更新日志（`changelog.json`）。行业知识在 `industry/`：分类标签（`taxonomy.ts`）、主题（`topics.json`）、示范信源（`sources.json`）、提示词（`prompts/`）、门槛（`selection.ts`）。本站已经在 `apps/` 和 `packages/` 里做了大量自己的改动，需要时直接改；只有这个站要的独立功能，做成模块放进 `modules/`（`docs/architecture.md` 的“模块”）。
 
 这些事要问使用者本人，不要替他决定：站名；要盯哪些信源；什么消息重要、什么是噪声；分类怎么分；条款和隐私说明的内容（`site/pages/` 是模板，上线前需要他本人确认）。
 
@@ -64,9 +64,9 @@ seed 只增不改（`ON CONFLICT DO NOTHING`）：部署时跑的 seed 只补新
 
 匹配周围代码的写法、命名和注释密度。选能清楚解决问题的简单方案，只定义正在使用的抽象。验证改动涉及的重要行为，不为简单的样式改动写测试。
 
-## 给本仓库提 PR
+## 上游 AIHOT 的评审规矩（留存）
 
-要把改动提回 `KKKKhazix/AIHOT` 时，先读 `CONTRIBUTING.md`。下面是评审里最常被退回或返工的情况：
+本仓库不往 `KKKKhazix/AIHOT` 提改动。下面是上游评审里最常被退回或返工的情况，其中「先找现有的」「测试只证明你想到的情况」「测试守行为，不守写法」「改全」四条在本仓库照常适用：
 
 - **只收对所有站都成立的改进。** 新开关、新的配置入口和新功能再小也算产品行为，先开 Issue 讲清场景。你们站自己的规定、数字和例子留在自己的 `industry/`、`site/`，不写进共享的提示词模板、注释和测试。
 - **先找现有的。** 加函数、插口或配置前先搜一遍：模块发自己的文件用 `apps/api/src/routes/static.ts` 的 `sendFile`，接中转站填 `LLM_BASE_URL`。

@@ -332,7 +332,7 @@ export async function translateArticle(articleId: string, expectedRevision?: num
   return result({ status: complete ? "translated" : "partial", segments: done });
 }
 
-async function store(articleId: string, revision: number, title: string, html: string, text: string, complete: boolean, receiptIds: number[], source?: { html: string; xArticle?: boolean; exact?: boolean }) {
+async function store(articleId: string, revision: number, title: string, html: string, text: string, complete: boolean, receiptIds: number[], source?: { html: string; xArticle?: boolean }) {
   // Never over a translation of a later revision (a slow run finishing after a newer one).
   await sql.begin(async (tx) => {
     // A layout refresh can finish while the model is answering the same semantic revision.
@@ -340,7 +340,6 @@ async function store(articleId: string, revision: number, title: string, html: s
     const [current] = await tx<{ revision: number; body_html: string | null; x_html: string | null; x_text: string | null }[]>`
       SELECT revision,body_html,x_article->>'html' AS x_html,x_post->>'text' AS x_text FROM articles WHERE id=${articleId} FOR UPDATE`;
     const currentHtml = source?.xArticle && current?.x_html ? xArticleBody(current.x_text ?? "", current.x_html) : current?.body_html ?? "";
-    if (source?.exact && (current?.revision !== revision || currentHtml !== source.html)) throw new Error("Translation source changed; import rejected");
     if (source && current?.revision === revision && currentHtml !== source.html) {
       html = rebaseTranslation(source.html, currentHtml, html);
     }
@@ -356,31 +355,6 @@ async function store(articleId: string, revision: number, title: string, html: s
     if (changed.length) await emit("articleChanged", { id: articleId, kind: "body", reason: "body translation" }, tx);
     for (const receiptId of new Set(receiptIds)) await completeReceipt(tx, receiptId);
   });
-}
-
-/** Restore an externally generated model translation only against its exact source body.
- * Importers keep model credentials and execution outside reader requests; publisher translations
- * retain priority, and the original revision checks and module notifications still apply.
- */
-export async function importBodyTranslation(input: { articleId: string; sourceHtml: string; title: string; html: string; complete: boolean }) {
-  const [row] = await sql<{ revision: number }[]>`SELECT revision FROM articles WHERE id=${input.articleId}`;
-  if (!row) throw new Error("Translation article missing");
-  const clean = sanitizeBody(input.html);
-  const text = cheerio.load(clean, null, false).root().text().trim();
-  if (!clean || !text) throw new Error("Empty translation");
-  const reviewer = editorialPolicy().reviewTranslation;
-  let receiptIds: number[] = [];
-  if (reviewer) {
-    const sourceText = mergeDistinctText(htmlBlockText(input.sourceHtml), htmlAltText(input.sourceHtml));
-    const reviewTranslatedText = mergeDistinctText(htmlBlockText(clean), htmlAltText(clean), text);
-    const verdict = await reviewer({ subject: `article:${input.articleId}@${row.revision}`, title: input.title, sourceText, translatedText: reviewTranslatedText });
-    receiptIds = verdict.receiptIds ?? [];
-    if (!verdict.allow) {
-      await suppressFromTranslation(input.articleId, row.revision, receiptIds, verdict.reason ?? "imported translation suppressed");
-      throw new Error(`Imported translation rejected by compliance: ${verdict.reason ?? "original suppressed"}`);
-    }
-  }
-  await store(input.articleId, row.revision, input.title, clean, text, input.complete, receiptIds, { html: input.sourceHtml, exact: true });
 }
 
 /** A quoted post worth translating: at least a few letters beyond its links, and not already Chinese. */
