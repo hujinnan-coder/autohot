@@ -253,6 +253,19 @@ test("legacy JSON and RSS formats keep their source date and zone", () => {
   }
 });
 
+test("a day-first source's dotted dates read day, month and year; without the flag they stay unread", () => {
+  // AutoFlight's news index prints 21.12.2026.
+  assert.equal(iso("21.12.2026", "+08:00", true), "2026-12-20T16:00:00.000Z");
+  assert.equal(iso("03.11.2026 10:30", "+08:00", true), "2026-11-03T02:30:00.000Z");
+  assert.equal(readPublicationDate("21.12.2026", "+08:00", true).publicationTime, "2026-12-21");
+  // A year-first or slash date keeps its reading where a dotted one could also match.
+  assert.equal(iso("2026.12.21", "+08:00", true), "2026-12-20T16:00:00.000Z");
+  assert.equal(iso("05/11/2026", "+00:00", true), "2026-11-05T00:00:00.000Z");
+  assert.equal(iso("31.02.2026", "+08:00", true), null);
+  // A dot has no usual order, so without the flag nothing is guessed.
+  assert.equal(iso("21.12.2026", "+08:00"), null);
+});
+
 test("a day-first source's slash dates swap month and day, ambiguous ones do not silently flip", () => {
   // Default stays US month-first: 05/11/2026 is May 11th.
   assert.equal(iso("05/11/2026", "+00:00"), "2026-05-11T00:00:00.000Z");

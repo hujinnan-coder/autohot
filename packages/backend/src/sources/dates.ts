@@ -74,13 +74,15 @@ function parsePrintedDate(value: string | null | undefined, utcOffset: string, d
   const yearFirst = /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:(?:T|\s*)(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(v);
   const monthFirst = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})(?:(?:T|\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(v);
   // A slash date is US month-first unless the source says its pages print day-first (e.g. Porsche's newsroom).
-  const numericMatch = yearFirst ?? monthFirst;
+  // A dotted date (21.12.2026) is day-first, and is read only for such a source (AutoFlight's news index).
+  const dotted = dayFirst ? /\b(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)(?:(?:T|\s*)(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(v) : null;
+  const numericMatch = yearFirst ?? monthFirst ?? dotted;
   const numeric = yearFirst ?? monthFirst?.map((part, i, match) => {
     if (i === 1) return match[3]!;
     if (i === 2) return dayFirst ? match[2]! : match[1]!;
     if (i === 3) return dayFirst ? match[1]! : match[2]!;
     return part;
-  });
+  }) ?? dotted?.map((part, i, match) => i === 1 ? match[3]! : i === 2 ? match[2]! : i === 3 ? match[1]! : part);
   if (numeric && !calendarDay(numeric[1]!, numeric[2]!, numeric[3]!)) return none;
   const english = /\b([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?[,]?\s+(\d{4})\b/i.exec(v)
     ?? /\b(\d{1,2})\s+([a-z]{3,9})\.?[,]?\s+(\d{2}|\d{4})\b/i.exec(v)?.map((part, i, match) => i === 1 ? match[2]! : i === 2 ? match[1]! : part);
