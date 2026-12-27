@@ -71,12 +71,17 @@ const api=fakeApi((url,res,req)=>{
   }
   if(p==='/api/site/pool'){
     const page=Number(url.searchParams.get('page')||1);
-    return {filters:{channel:url.searchParams.get('channel')??'all',category:url.searchParams.get('category'),tag:null,q:url.searchParams.get('q'),tab:'time'},items:[{...item,title:'全部第 '+page+' 页'}],page,pageCount:3,total:3,todayCount:1,freshness:at};
+    return {filters:{channel:url.searchParams.get('channel')??'all',category:url.searchParams.get('category'),tag:url.searchParams.get('tag'),q:url.searchParams.get('q'),tab:'time'},items:[{...item,title:'全部第 '+page+' 页'}],page,pageCount:3,total:3,todayCount:1,freshness:at};
   }
   if(p==='/api/site/items/navigation-fixture')return detail;
   if(p==='/api/site/items/navigation-fixture/original')return {...detail,body:{zh:null,original:'<p>Original fixture</p>',zhKind:null,complete:true},bodyLanguage:'original'};
   if(p==='/api/site/items/reader-fixture')return {...detail,id:'reader-fixture',title:'阅读增强检查',body:{...detail.body,zh:readerBody}};
   if(p==='/api/site/items/reader-fixture/original')return {...detail,id:'reader-fixture',title:'阅读增强检查',body:{...detail.body,zh:null,original:'<p>Original reader text</p>'},bodyLanguage:'original'};
+  if(p==='/api/site/items/scroll-fixture'||p==='/api/site/items/scroll-fixture/original'){
+    const original=p.endsWith('/original');
+    const body=`<p>${original?'Original article':'中文正文'}</p>`+'<p>固定正文用于保留阅读位置。</p>'.repeat(original?45:90);
+    return {...detail,id:'scroll-fixture',summary:'固定摘要。'.repeat(90),body:{zh:original?null:body,original:original?body:null,zhKind:'translation',complete:true},bodyLanguage:original?'original':'zh'};
+  }
   if(p.startsWith('/api/site/items/long-'))return {...detail,id:p.split('/').at(-1),title:'长列表详情'};
   const reports=p.match(/^\/api\/site\/reports\/(daily|weekly|monthly)\/(.+)$/);
   if(reports){const r=report(reports[1] as 'daily'|'weekly'|'monthly');const nav=[{key:r.key,issueNumber:1,title:r.title,count:0}];
@@ -98,6 +103,27 @@ before(async()=>{
 after(async()=>{
   await chrome?.close();await safari?.close();
   await web?.stop();
+});
+
+test("a desktop tag can be cleared by its chip or by choosing all, keeping other query parameters", async () => {
+  const page = await chrome.newPage({ viewport: { width: 1280, height: 800 } });
+  const tagged = `${origin}/all?tag=${encodeURIComponent("技术发布")}`;
+  try {
+    await visit(page, tagged);
+    const chip = page.getByRole("link", { name: "取消标签：技术发布" });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    await expect(page).toHaveURL(`${origin}/all`);
+    await visit(page, `${tagged}&q=发布&tab=relevance`);
+    const filters = page.getByRole("navigation", { name: "筛选", exact: true });
+    const tech = filters.getByRole("link", { name: "技术", exact: true });
+    const href = new URL((await tech.getAttribute("href"))!, origin);
+    assert.equal(href.searchParams.get("tag"), "技术发布");
+    await filters.getByRole("link", { name: "全部", exact: true }).click();
+    await expect(page).toHaveURL(`${origin}/all?q=%E5%8F%91%E5%B8%83&tab=relevance`);
+  } finally {
+    await page.close();
+  }
 });
 
 // One engine per behaviour: WebKit for what phone readers do (iPhone Safari), Chromium for desktop-only
@@ -331,6 +357,26 @@ test('reader enhancements wait for visible code and update only the picture that
     await expect(page.getByText('Original reader text',{exact:true})).toBeVisible();
     assert.equal(await page.locator('.code-block-copy').count(),0);
   }finally{await context.close();}
+});
+
+test("changing an article's language preserves the reader's scroll position", async () => {
+  const page = await safari.newPage({ viewport: { width: 390, height: 450 }, reducedMotion: "reduce" });
+  try {
+    await visit(page, `${origin}/items/scroll-fixture`);
+    const tabs = page.getByRole("navigation", { name: "正文语言" });
+    const original = tabs.getByRole("link", { name: "原文" });
+    await original.scrollIntoViewIfNeeded();
+    const top = await page.evaluate(() => scrollY);
+    assert.ok(top > 0);
+    await original.click();
+    await expect(page.getByText("Original article", { exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(top);
+    await tabs.getByRole("link", { name: "中文" }).click();
+    await expect(page.getByText("中文正文", { exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(top);
+  } finally {
+    await page.close();
+  }
 });
 
 test("two text-only cards still let the browser preload just the first responsive cover", async () => {

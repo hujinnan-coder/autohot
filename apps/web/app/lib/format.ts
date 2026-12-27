@@ -39,13 +39,13 @@ export function relativeTime(iso: string, now = Date.now()): string {
 /** "3 天前" while that is under a month, else null: beside a full time, the date it would fall back to says nothing new. */
 export function timeAgo(iso: string, now = Date.now()): string | null {
   const t = Date.parse(iso);
-  const s = Math.max(0, Math.round((now - t) / 1000));
+  const s = Math.max(0, (now - t) / 1000);
   if (s < 60) return "刚刚";
-  const m = Math.round(s / 60);
+  const m = Math.floor(s / 60);
   if (m < 60) return `${m} 分钟前`;
-  const h = Math.round(m / 60);
+  const h = Math.floor(m / 60);
   if (h < 24) return `${h} 小时前`;
-  const d = Math.round(h / 24);
+  const d = Math.floor(h / 24);
   return d < 30 ? `${d} 天前` : null;
 }
 

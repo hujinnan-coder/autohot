@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, type LinkProps } from "react-router";
 import { IntentLink } from "./IntentLink";
 import { useEntrance } from "../../lib/hydration";
 import { reducedMotion } from "../../lib/motion";
@@ -46,6 +46,7 @@ export interface TabItem {
   /** Prefetch the page when the reader presses the tab (IntentLink). */
   prefetchOnPress?: boolean;
   replace?: boolean;
+  onClick?: LinkProps["onClick"];
   /** Start the page it opens at the top (another page rather than another view of this one). */
   resetScroll?: boolean;
   count?: number | null;
@@ -105,7 +106,7 @@ export function PillTabs({
           const cls = `relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-full font-medium outline-offset-1 transition-colors duration-150 active:scale-[0.98] ${SIZES[size]} ${on ? "text-ink" : "text-ink-3 hover:text-ink"}`;
           const TabLink = t.prefetchOnPress ? IntentLink : Link;
           return t.to ? (
-            <TabLink key={t.key} to={t.to} replace={t.replace} preventScrollReset={!t.resetScroll} aria-current={on ? "page" : undefined} className={cls}>
+            <TabLink key={t.key} to={t.to} replace={t.replace} preventScrollReset={!t.resetScroll} onClick={t.onClick} aria-current={on ? "page" : undefined} className={cls}>
               {inner}
             </TabLink>
           ) : (

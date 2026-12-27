@@ -8,7 +8,9 @@ import { IconClose, IconHeart } from "@aihot/web/components/icons";
 import { PhoneBar } from "@aihot/web/components/shell/PhoneBar";
 import type { Screen } from "@aihot/web/components/shell/screens";
 import { EmptyState } from "@aihot/web/components/ui/Page";
+import { notify } from "@aihot/web/components/ui/Toast";
 import { DayList } from "@aihot/web/features/feed/DayList";
+import { STORAGE_WRITE_FAILED } from "@aihot/web/lib/local-state";
 import { pageMeta } from "@aihot/web/lib/seo";
 import type { FollowingFeed } from "../feed.ts";
 import { FOLLOW_LIMIT, toggleFollow, useFollowing } from "./store.ts";
@@ -19,7 +21,7 @@ export function meta() {
   return pageMeta({ title: "我的关注", description: `关注几个品牌，把它们在 ${SITE.name} 上的最新动态合成一条信息流。`, path: "/following", noindex: true });
 }
 
-const chip = "inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-[12.5px] ring-1 transition-colors";
+const chip = "inline-flex min-h-10 items-center gap-1 rounded-full px-3 py-1 text-[12.5px] ring-1 transition-colors";
 /** 搜索为空时先给读者看的备选个数。 */
 const SUGGEST = 24;
 /** 聚合接口每个主题最多读取 10 页。 */
@@ -59,8 +61,12 @@ export default function FollowingPage() {
   }, [topics, following, query]);
 
   const onToggle = (slug: string) => {
-    const ok = toggleFollow(slug);
-    setFull(!ok && !following.includes(slug) && following.length >= FOLLOW_LIMIT);
+    const result = toggleFollow(slug);
+    const name = bySlug.get(slug)?.name ?? slug;
+    setFull(result === "full");
+    if (result === "failed") notify(STORAGE_WRITE_FAILED);
+    if (result === "followed") notify(`已关注 ${name}`);
+    if (result === "unfollowed") notify(`已取消关注 ${name}`);
   };
 
   return (
@@ -68,7 +74,7 @@ export default function FollowingPage() {
       <PhoneBar back={{ to: "/more", label: "我的" }} title="我的关注" />
       <header className="pb-4 pt-3 lg:pt-1">
         <h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">我的关注</h1>
-        <p className="mt-1.5 text-[13px] text-ink-3">选几个你关心的品牌，把它们的最新动态合成一条信息流。不用登录，关注的品牌只存在这个浏览器里。</p>
+        <p className="mt-1.5 text-[13px] text-ink-3">选几个你关心的品牌，把它们的最新动态合成一条信息流。不用登录，关注的品牌只存在这个浏览器里，换设备或清除浏览器数据后不会跟过来。</p>
       </header>
 
       {mounted && (

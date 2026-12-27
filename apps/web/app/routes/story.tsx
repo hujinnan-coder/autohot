@@ -159,7 +159,7 @@ function TimelineRow({ r }: { r: StoryReportView }) {
               <MentionText runs={addressRuns(r.summary)} />
             </p>
             {(clamped || open) && (
-              <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="mt-1 text-[12.5px] text-note transition-colors hover:text-accent">
+              <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="relative mt-1 text-[12.5px] text-note transition-colors after:absolute after:inset-x-0 after:-top-1 after:h-11 hover:text-accent">
                 {open ? "收起摘要" : "展开摘要"}
               </button>
             )}

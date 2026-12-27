@@ -7,9 +7,11 @@ export function Delta({ trend, pct, className = "" }: { trend: HotEntryView["tre
   if (trend === "new" || pct === null) return <span className={`${base} bg-accent-soft text-accent`}>新上榜</span>;
   if (trend === "flat") return <span className={`${base} bg-well text-ink-4`} title="较 6 小时前">持平</span>;
   const up = trend === "up";
+  const percent = Math.abs(Math.round(pct));
+  const label = `热度比 6 小时前${up ? "高" : "低"} ${percent}%`;
   return (
-    <span className={`${base} ${up ? "bg-hot-soft text-hot" : "bg-well text-ink-4"}`} title="较 6 小时前">
-      {up ? "↑" : "↓"} {Math.abs(Math.round(pct))}%
+    <span role="img" aria-label={label} title={label} className={`${base} ${up ? "bg-hot-soft text-hot" : "bg-well text-ink-4"}`}>
+      {up ? "↑" : "↓"}{percent}%
     </span>
   );
 }

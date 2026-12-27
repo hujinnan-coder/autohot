@@ -1,11 +1,11 @@
 // The page, poster and Markdown always refer to the same article, event or issue, even on
 // a filtered timeline or when the reader reached today's issue through /daily.
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { SITE } from "@aihot/site";
 import { IconCopy, IconDownload, IconImage, IconList, IconShare } from "../../components/icons";
 import { Menu, MenuItem } from "../../components/ui/Menu";
 import { Sheet } from "../../components/ui/Sheet";
+import { notify } from "../../components/ui/Toast";
 import { copyText } from "../../lib/clipboard";
 import { siteUrl } from "../../lib/seo";
 
@@ -67,25 +67,12 @@ function links(target: Target) {
   }
 }
 
-function useShareLink(title: string, path: string) {
-  const [message, notify] = useState<string | null>(null);
-  useEffect(() => {
-    if (!message) return;
-    const timer = setTimeout(() => notify(null), 1600);
-    return () => clearTimeout(timer);
-  }, [message]);
-  // A phone bar's backdrop filter would anchor a fixed notification to the bar.
-  const toast = message && createPortal(
-    <div role="status" className="fixed bottom-[calc(80px+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-[13px] text-bg shadow-[var(--shadow-pop)] lg:bottom-8">
-      {message}
-    </div>,
-    document.body,
-  );
+function shareLink(title: string, path: string) {
   const copyLink = async (withTitle = false) => {
     const url = `${siteUrl()}${path}`;
     try {
       await copyText(withTitle ? `${title}\n${url}` : url);
-      notify("链接已复制");
+      notify(withTitle ? "标题和链接已复制" : "链接已复制");
     } catch {
       notify("复制失败，请从浏览器地址栏复制链接");
     }
@@ -98,7 +85,7 @@ function useShareLink(title: string, path: string) {
       if (!(error instanceof Error && error.name === "AbortError")) notify("分享失败，请尝试复制链接");
     }
   };
-  return { share, copyLink, notify, toast };
+  return { share, copyLink };
 }
 
 interface Action {
@@ -110,7 +97,7 @@ interface Action {
 
 function useShareActions(target: Target, size: number) {
   const { path, poster, markdown } = links(target);
-  const { share, copyLink, notify, toast } = useShareLink(target.title, path);
+  const { share, copyLink } = shareLink(target.title, path);
   const [posterOpen, setPosterOpen] = useState<boolean | null>(null);
   const actions: Action[] = [{ label: "分享链接", icon: <IconShare size={size} />, onSelect: share }];
   if (poster) actions.push({ label: "生成分享海报", icon: <IconImage size={size} />, onSelect: () => setPosterOpen(true) });
@@ -151,7 +138,6 @@ function useShareActions(target: Target, size: number) {
           <PosterSheet key={poster} poster={poster} title={target.title} open={posterOpen} onClose={() => setPosterOpen(false)} />
         </Suspense>
       )}
-      {toast}
     </>
   );
   return { actions, overlays };

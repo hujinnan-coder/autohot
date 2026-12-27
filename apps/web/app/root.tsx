@@ -16,6 +16,7 @@ import { usePageTransition } from "./components/shell/transitions";
 import { SearchOverlay } from "./features/search/SearchOverlay";
 import { BackToTop, NavigationProgress } from "./components/shell/Chrome";
 import { buttonClass } from "./components/ui/Controls";
+import { Toast } from "./components/ui/Toast";
 import { rememberPage, APPEARANCE_BOOT_SCRIPT, useAppearanceSync } from "./lib/local-state";
 import { useNonce } from "./lib/csp";
 import { apiGet, READER_WALL_ENABLED } from "./lib/api.server";
@@ -134,6 +135,7 @@ function SiteShell({ changelogVersion, children }: { changelogVersion: string | 
       {interactive && <SearchOverlay />}
       {interactive && <PullToRefresh />}
       <BackToTop />
+      <Toast />
     </div>
   );
 }

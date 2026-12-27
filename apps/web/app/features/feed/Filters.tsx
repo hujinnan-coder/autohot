@@ -9,6 +9,7 @@ import { PillTabs } from "../../components/ui/Tabs";
 import { ChoiceTick, Sheet, sheetChoice } from "../../components/ui/Sheet";
 import { Wordmark } from "@aihot/site/brand/Logo.tsx";
 import { BarButton, PhoneBar } from "../../components/shell/PhoneBar";
+import { hasFeedFilters, readFilters } from "../../lib/seo";
 import { openSearch } from "../search/SearchOverlay";
 
 /** Same page with some query parameters changed (paging state dropped). */
@@ -27,9 +28,9 @@ function hrefWith(base: string, params: URLSearchParams, patch: Record<string, s
 /**
  * The feed's category filter (精选 and 全部动态 alike). Older channel links still filter their results.
  */
-function filterOptions(base: string, params: URLSearchParams, noneLabel: string) {
+function filterOptions(base: string, params: URLSearchParams, noneLabel: string, clearTag = false) {
   return [
-    { key: "all", label: noneLabel, to: hrefWith(base, params, { category: null, channel: null }) },
+    { key: "all", label: noneLabel, to: hrefWith(base, params, { category: null, channel: null, ...(clearTag ? { tag: null } : {}) }) },
     ...CATEGORY_KEYS.map((k) => ({ key: k, label: CATEGORY_LABELS[k], to: hrefWith(base, params, { category: k, channel: null }) })),
   ];
 }
@@ -37,7 +38,8 @@ function filterOptions(base: string, params: URLSearchParams, noneLabel: string)
 /** Desktop: the filter as a row of tabs beside the search field. */
 export function CategoryTabs({ base, category, layoutId, className = "" }: { base: string; category: CategoryKey | null; layoutId: string; className?: string }) {
   const [params] = useSearchParams();
-  return <PillTabs items={filterOptions(base, params, "全部").map(o => ({ ...o, prefetchOnPress: true }))} active={category ?? "all"} layoutId={layoutId} label="筛选" className={className} />;
+  const active = category ?? (hasFeedFilters(readFilters(params)) ? "" : "all");
+  return <PillTabs items={filterOptions(base, params, "全部", true).map(o => ({ ...o, prefetchOnPress: true }))} active={active} layoutId={layoutId} label="筛选" className={className} />;
 }
 
 /**
@@ -111,7 +113,7 @@ function FilterSheet({ open, onClose, base, active }: { open: boolean; onClose: 
   );
 }
 
-/** Phones: the filter and tag in use as chips under the bar; each one clears itself when tapped. */
+/** The filters in use, each with a link to clear it. */
 export function ActiveFilters({ base, category, channel, tag }: { base: string; category: CategoryKey | null; channel: ChannelKey; tag: string | null }) {
   const [params] = useSearchParams();
   const label = category ? CATEGORY_LABELS[category] : null;
@@ -119,7 +121,7 @@ export function ActiveFilters({ base, category, channel, tag }: { base: string; 
   if (!label && !tag && !channelLabel) return null;
   const chip = "inline-flex min-h-11 max-w-full items-center gap-1 rounded-full bg-accent-soft pl-3 pr-2 text-[13px] font-medium text-accent transition-opacity active:opacity-60";
   return (
-    <div className={`flex flex-wrap gap-2 pb-3 pt-1 ${channelLabel ? "" : "lg:hidden"}`}>
+    <div className="flex flex-wrap gap-2 pb-3 pt-1">
       {channelLabel && <Link to={hrefWith(base, params, { channel: null })} className={chip} aria-label={`取消筛选：${channelLabel}`}>
         只看{channelLabel}<IconClose size={14} strokeWidth={2} />
       </Link>}

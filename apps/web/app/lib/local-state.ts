@@ -1,6 +1,5 @@
 // Reader state kept only in this browser, and the site's one guarded way to browser storage. Keep the
 // keys and formats once readers have data under them: existing readers' data must stay readable as-is.
-// Storage failures degrade silently.
 import { useEffect, useSyncExternalStore } from "react";
 import { feedbackPage } from "@aihot/contracts/feedback";
 import { beijingDate } from "@aihot/contracts/time";
@@ -23,6 +22,8 @@ const RECENT_SEARCH_LIMIT = 10;
 const RECENT_SEARCH_MAX_CHARS = 200;
 const IMPORT_MAX_CHARS = 2_000_000;
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,80}$/;
+
+export const STORAGE_WRITE_FAILED = "浏览器没有保存成功，可能是隐私模式或存储已满";
 
 export interface LocalStarredItem {
   id: string;
@@ -189,26 +190,27 @@ function isStarred(id: string): boolean {
   return starredSetCache.ids.has(id);
 }
 
-export function toggleStar(item: Omit<LocalStarredItem, "savedAt">): boolean {
+export function toggleStar(item: Omit<LocalStarredItem, "savedAt">): "added" | "removed" | "failed" {
   return editLocalData(() => {
-    if (starredUnreadable()) return false;
+    if (starredUnreadable()) return "failed";
     const list = getStarred();
     const exists = list.some((s) => s.id === item.id);
     const next = exists ? list.filter((s) => s.id !== item.id) : [{ ...item, savedAt: new Date().toISOString() }, ...list].slice(0, (list.length > STARRED_LIMIT ? list.length + 1 : STARRED_LIMIT));
     const saved = writeRaw(KEYS.starred, JSON.stringify(next));
     invalidate(KEYS.starred);
-    return saved && !exists;
+    return !saved ? "failed" : exists ? "removed" : "added";
   });
 }
 
 /** Calls `listener` whenever the stars change, in this tab or another, for code outside React (a sync). */
 export const watchStarred = (listener: () => void) => subscribeStarred(listener);
 
-export function removeStar(id: string) {
-  editLocalData(() => {
-    if (starredUnreadable()) return;
-    writeRaw(KEYS.starred, JSON.stringify(getStarred().filter((s) => s.id !== id)));
+export function removeStar(id: string): boolean {
+  return editLocalData(() => {
+    if (starredUnreadable()) return false;
+    const saved = writeRaw(KEYS.starred, JSON.stringify(getStarred().filter((s) => s.id !== id)));
     invalidate(KEYS.starred);
+    return saved;
   });
 }
 

@@ -5,7 +5,8 @@ import { IconBookmark } from "../../components/icons";
 import { SourceAvatar } from "../../components/ui/SourceAvatar";
 import { Lightbox } from "../../components/ui/Lightbox";
 import { Picture } from "../../components/ui/Picture";
-import { toggleStar, useIsStarred } from "../../lib/local-state";
+import { notify } from "../../components/ui/Toast";
+import { STORAGE_WRITE_FAILED, toggleStar, useIsStarred } from "../../lib/local-state";
 
 /** The text colour of a report: grey once this browser has opened it, so the unread ones stand out. */
 export const readTone = (read: boolean, unread: string) => (read ? "text-ink-4" : unread);
@@ -105,11 +106,12 @@ export function useStar(item: Starrable) {
   const on = useIsStarred(item.id);
   const [pulse, setPulse] = useState(0);
   const toggle = () => {
-    const added = toggleStar({
+    const result = toggleStar({
       id: item.id, title: item.title, summary: item.summary, sourceName: item.source.name,
       publishedAt: item.publishedAt, score: item.score, aiSelected: item.selected,
     });
-    if (added) setPulse((p) => p + 1);
+    if (result === "failed") notify(STORAGE_WRITE_FAILED);
+    if (result === "added") setPulse((p) => p + 1);
   };
   return { on, toggle, pulse };
 }

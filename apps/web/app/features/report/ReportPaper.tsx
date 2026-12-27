@@ -7,14 +7,14 @@
 // sit in rows of two whose rules run across the page, each story as tall as its neighbour.
 import { webModules } from "../../site-modules";
 import { IntentLink } from "../../components/ui/IntentLink";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { REPORT_NAMES, type ReportCitation, type ReportDetail, type ReportNavigationEntry } from "@aihot/contracts/site";
+import { REPORT_NAMES, type ReportCitation, type ReportDetail, type ReportNavigationEntry, type StoryDetail } from "@aihot/contracts/site";
 import { REPORTS, SEO_TITLES, SITE } from "@aihot/site";
 import { linkMentions, type MentionRun } from "@aihot/contracts/mentions";
 import { MentionText } from "../../components/ui/MentionText";
 import { Badge } from "../../components/ui/Badge";
-import { IconArrowLeft, IconArrowRight, IconArrowUpRight } from "../../components/icons";
+import { IconArrowLeft, IconArrowRight, IconArrowUpRight, IconChevronDown } from "../../components/icons";
 import { Kicker } from "../../components/ui/Kicker";
 import type { OutlineEntry } from "../../components/ui/OutlineSheet";
 import { SourceAvatar } from "../../components/ui/SourceAvatar";
@@ -27,7 +27,7 @@ import { monthDay } from "../../lib/format.ts";
 import { EDITION, MOTTO, dateLine, dateMark, headline, metricItems, neighbourLabel, reportPath, shortDay } from "./format";
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const keyOf = (c: ReportCitation) => c.itemId ?? c.title;
+const keyOf = (c: Pick<ReportCitation, "itemId" | "title">) => c.itemId ?? c.title;
 const anchorOf = (c: ReportCitation) => (c.itemId ? `r-${c.itemId}` : null);
 const LINK = "inline-flex min-h-7 items-center gap-0.5 font-medium transition-colors hover:text-accent";
 
@@ -109,7 +109,7 @@ function Source({ c, size = 16 }: { c: ReportCitation; size?: number }) {
  */
 function Original({ c, className = "" }: { c: ReportCitation; className?: string }) {
   return (
-    <a href={c.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={`阅读${c.sourceName}原文：${c.title}（新标签页）`} className={`${LINK} text-[12.5px] text-ink-3 ${className}`}>
+    <a href={c.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={`阅读${c.sourceName}原文：${c.title}（新标签页）`} className={`${LINK} relative text-[12.5px] text-ink-3 after:absolute after:inset-x-0 after:top-0 after:h-11 ${className}`}>
       原文 <IconArrowUpRight size={12} />
     </a>
   );
@@ -119,7 +119,9 @@ function Original({ c, className = "" }: { c: ReportCitation; className?: string
  * Under a daily entry: the event's other developments, or other reports of the launch it stands for.
  * Titles only, each to its page; a withdrawn one stays, struck through.
  */
-function Related({ items, className = "" }: { items: ReportCitation[]; className?: string }) {
+type RelatedReport = Pick<ReportCitation, "itemId" | "title" | "sourceName" | "available">;
+
+function Related({ items, className = "" }: { items: RelatedReport[]; className?: string }) {
   return (
     <ul className={`space-y-1.5 ${className}`}>
       {items.map((r) => (
@@ -141,15 +143,63 @@ function Related({ items, className = "" }: { items: ReportCitation[]; className
   );
 }
 
-/** How many more sources reported the entry's event, and whether an earlier daily covered it. */
-function Coverage({ c }: { c: ReportCitation }) {
+/** The issue records the count at publication; the expanded list uses the event's public reports. */
+function Coverage({ c, lead = false, dated = false }: { c: ReportCitation; lead?: boolean; dated?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [reports, setReports] = useState<RelatedReport[] | "loading" | "error" | null>(null);
+  const id = useId();
+  const count = c.available ? c.otherSources ?? 0 : 0;
+  const related = c.related?.filter((r) => r.available && r.itemId) ?? [];
+  const canExpand = !!c.storyId || related.length > 0;
+  const load = async () => {
+    if (!c.storyId || reports === "loading") return;
+    setReports("loading");
+    try {
+      const res = await fetch(`/api/site/stories/${encodeURIComponent(c.storyId)}`);
+      if (!res.ok) throw new Error(String(res.status));
+      const { timeline } = await res.json() as StoryDetail;
+      const seen = new Set([c.sourceName]);
+      const other: RelatedReport[] = [];
+      for (const r of timeline) {
+        if (r.id === c.itemId || seen.has(r.source.name)) continue;
+        seen.add(r.source.name);
+        other.push({ itemId: r.id, title: r.title, sourceName: r.source.name, available: true });
+        if (other.length >= count) break;
+      }
+      setReports(other);
+    } catch {
+      setReports("error");
+    }
+  };
+  const items = Array.isArray(reports) && reports.length ? reports : related;
   return (
-    <>
-      {!!c.otherSources && (c.storyId
-        ? <IntentLink viewTransition to={`/story/${c.storyId}`} className="shrink-0 text-ink-4 transition-colors hover:text-accent">另外 {c.otherSources} 家也报道了</IntentLink>
-        : <span className="shrink-0 text-ink-4">另外 {c.otherSources} 家也报道了</span>)}
-      {c.followUp && <Badge title={`${monthDay(c.followUp)}的日报报道过这件事，这里是新进展`}>跟进</Badge>}
-    </>
+    <div className={lead ? "order-4 mt-5" : undefined}>
+      <div className={`flex flex-wrap items-center gap-y-1 text-ink-3 ${lead ? "gap-x-4 text-[12.5px]" : "gap-x-2 text-[12px]"}`}>
+        <Source c={c} size={lead ? 18 : undefined} />
+        {count > 0 && (canExpand ? (
+          <button type="button" aria-expanded={open} aria-controls={id} className="inline-flex shrink-0 items-center gap-0.5 text-ink-4 transition-colors hover:text-accent" onClick={() => {
+            setOpen(!open);
+            if (!open && reports === null) void load();
+          }}>
+            另外 {count} 家也报道了 <IconChevronDown size={13} className={open ? "rotate-180" : undefined} />
+          </button>
+        ) : <span className="shrink-0 text-ink-4">另外 {count} 家也报道了</span>)}
+        {c.available && c.followUp && <Badge title={`${monthDay(c.followUp)}的日报报道过这件事，这里是新进展`}>跟进</Badge>}
+        {lead && <Original c={c} />}
+        {dated && c.publishedAt && <span className="num ml-auto shrink-0 text-ink-4">{shortDay(c.publishedAt)}</span>}
+      </div>
+      {count > 0 && canExpand && (
+        <div id={id} hidden={!open}>
+          {open && <div className="mt-4 rounded-control bg-well px-3 py-2">
+            {items.length > 0 && <Related items={items} />}
+            <div role="status" className="text-[12.5px] text-ink-4">
+              {reports === "loading" ? "正在加载报道…" : Array.isArray(reports) && !items.length ? "暂时没有其他可读的报道。" : null}
+            </div>
+            {reports === "error" && <button type="button" onClick={() => void load()} className="min-h-11 text-[12.5px] text-hot">暂时无法加载，点此重试</button>}
+          </div>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -157,11 +207,7 @@ function Coverage({ c }: { c: ReportCitation }) {
 function Story({ c, slot, dated, className = "" }: { c: ReportCitation; slot: string; dated: boolean; className?: string }) {
   return (
     <article id={anchorOf(c) ?? undefined} className={`flex min-w-0 scroll-mt-[calc(var(--bar-h)+1.5rem)] flex-col py-6 ${className}`}>
-      <div className="flex items-center gap-2 text-[12px] text-ink-3">
-        <Source c={c} />
-        {c.available && <Coverage c={c} />}
-        {dated && c.publishedAt && <span className="num ml-auto shrink-0 text-ink-4">{shortDay(c.publishedAt)}</span>}
-      </div>
+      <Coverage c={c} dated={dated} />
       {c.available ? (
         <>
           <h3 className="mt-3 text-[19px] font-bold leading-[1.5] tracking-[-0.01em] text-ink [text-wrap:pretty] @[880px]:text-[20px]">
@@ -330,13 +376,7 @@ function FrontPage({ report, pages, leadStory, count }: { report: ReportDetail; 
             {cover && !wide && <LeadPicture cover={cover} onError={() => setBroken(cover.url)} />}
           </div>
         )}
-        {leadStory && (
-          <div className="order-4 mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-ink-3">
-            <Source c={leadStory} size={18} />
-            <Coverage c={leadStory} />
-            <Original c={leadStory} />
-          </div>
-        )}
+        {leadStory && <Coverage key={keyOf(leadStory)} c={leadStory} lead />}
         {!!leadStory?.related?.length && <Related items={leadStory.related} className="order-5 mt-5 border-t border-line pt-4" />}
       </div>
 
@@ -460,14 +500,17 @@ function Neighbours({ report, index }: { report: ReportDetail; index: ReportNavi
 }
 
 function History({ report, index }: { report: ReportDetail; index: ReportNavigationEntry[] }) {
-  const others = index.filter((e) => e.key !== report.key).slice(0, 12);
+  const batch = 12;
+  const [limit, setLimit] = useState(batch);
+  const listId = useId();
+  const others = index.filter((e) => e.key !== report.key);
   if (others.length === 0) return null;
   const label = REPORT_NAMES[report.kind];
   return (
     <section id="report-history" className="scroll-mt-[calc(var(--bar-h)+1.5rem)] pt-12">
       <Kicker>往期{label}</Kicker>
-      <ul className="mt-3">
-        {others.map((e) => (
+      <ul id={listId} className="mt-3">
+        {others.slice(0, limit).map((e) => (
           <li key={e.key}>
             <Link to={reportPath(report.kind, e.key)} className="group flex items-baseline gap-4 border-b border-line py-3">
               <span className="num w-[76px] shrink-0 text-[12.5px] text-ink-4">{e.key}</span>
@@ -476,6 +519,11 @@ function History({ report, index }: { report: ReportDetail; index: ReportNavigat
           </li>
         ))}
       </ul>
+      {limit < others.length && (
+        <button type="button" aria-controls={listId} aria-expanded={limit > batch} onClick={() => setLimit(limit + batch)} className="mt-3 min-h-11 text-[13px] font-medium text-ink-3 transition-colors hover:text-accent">
+          再看 12 期
+        </button>
+      )}
     </section>
   );
 }
@@ -561,7 +609,7 @@ export function ReportPaper({ report, index, actions }: { report: ReportDetail; 
       )}
 
       <Neighbours report={report} index={index} />
-      {!daily && <History report={report} index={index} />}
+      {!daily && <History key={`${report.kind}:${report.key}`} report={report} index={index} />}
       <footer className="py-10 text-center">
         <div className="text-[13px] font-semibold tracking-[0.6em] text-ink-4">（本期完）</div>
         <p className="mt-3 text-[12px] text-ink-4">

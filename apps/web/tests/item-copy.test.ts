@@ -378,6 +378,14 @@ test("copied briefs use the displayed ranking or issue, skipping duplicates and 
     const [heading, ...lines] = (await copied()).split("\n");
     assert.match(heading, /10月4日 16:00/);
     assert.deepEqual(lines, ["• 首个热点", "• 快充合作", "• 整车出口", web.origin + "/hot"]);
+    await share.click();
+    await page.getByRole("menuitem", { name: "分享链接" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "标题和链接已复制" })).toBeVisible();
+    assert.deepEqual((await copied()).split("\n").slice(1), [web.origin + "/hot"]);
+    await share.click();
+    await page.getByRole("menuitem", { name: "复制链接", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: /^链接已复制$/ })).toBeVisible();
+    assert.equal(await copied(), web.origin + "/hot");
     await page.setViewportSize({ width: 375, height: 812 });
     for (const path of ["/daily/2026-10-03", "/weekly/2026-W40", "/monthly/2026-10"]) {
       if (path.startsWith("/daily")) {

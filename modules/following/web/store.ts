@@ -1,5 +1,6 @@
 // 关注的品牌（主题 slug）存在浏览器的 localStorage 里：不登录、不上传。换设备或清除浏览器数据不会同步。
 import { useSyncExternalStore } from "react";
+import { readRaw, writeRaw } from "@aihot/web/lib/local-state";
 
 const KEY = "autohot-following-topics";
 /** 最多关注这么多个：每个都要请求一次品牌页。 */
@@ -11,12 +12,7 @@ const listeners = new Set<() => void>();
 
 function read(): readonly string[] {
   if (typeof window === "undefined") return EMPTY;
-  let raw: string | null = null;
-  try {
-    raw = window.localStorage.getItem(KEY);
-  } catch {
-    return EMPTY;
-  }
+  const raw = readRaw(KEY);
   if (raw === cache.raw) return cache.list;
   let list: string[] = [];
   try {
@@ -30,11 +26,7 @@ function read(): readonly string[] {
 }
 
 function write(next: string[]): boolean {
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    return false;
-  }
+  if (!writeRaw(KEY, JSON.stringify(next))) return false;
   for (const l of listeners) l();
   return true;
 }
@@ -56,10 +48,9 @@ export function useFollowing(): readonly string[] {
   return useSyncExternalStore(subscribe, read, () => EMPTY);
 }
 
-/** 关注或取消关注。满了、或者浏览器存不了时返回 false。 */
-export function toggleFollow(slug: string): boolean {
+export function toggleFollow(slug: string): "followed" | "unfollowed" | "full" | "failed" {
   const list = read();
-  if (list.includes(slug)) return write(list.filter((s) => s !== slug));
-  if (list.length >= FOLLOW_LIMIT) return false;
-  return write([...list, slug]);
+  if (list.includes(slug)) return write(list.filter((s) => s !== slug)) ? "unfollowed" : "failed";
+  if (list.length >= FOLLOW_LIMIT) return "full";
+  return write([...list, slug]) ? "followed" : "failed";
 }

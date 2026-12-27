@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
+import { timeAgo } from "../app/lib/format.ts";
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 after(() => {
@@ -86,13 +87,54 @@ test("a cached tab merges newer saved bookmarks and read marks before writing", 
 });
 
 test("failed bookmark writes and damaged existing data do not report a successful toggle", async () => {
-  const { state, values } = await reader();
+  const { state, values, setDenied } = await reader();
   const item = { id: "new", title: "New", summary: null, sourceName: "", publishedAt: null, score: null, aiSelected: false };
   values.set(state.KEYS.starred, "damaged original data");
-  assert.equal(state.toggleStar(item), false);
+  assert.equal(state.toggleStar(item), "failed");
   assert.equal(values.get(state.KEYS.starred), "damaged original data");
-  window.localStorage.setItem = () => { throw new Error("quota"); };
-  assert.equal(state.toggleStar(item), false);
+  values.delete(state.KEYS.starred);
+  setDenied(true);
+  assert.equal(state.toggleStar(item), "failed");
+  assert.deepEqual(state.getStarred(), []);
+  setDenied(false);
+  assert.equal(state.toggleStar(item), "added");
+  setDenied(true);
+  assert.equal(state.toggleStar(item), "failed");
+  assert.equal(state.getStarred()[0]?.id, item.id);
+  setDenied(false);
+  assert.equal(state.toggleStar(item), "removed");
+});
+
+test("relative time displays only completed minutes, hours and days", () => {
+  const at = "2026-12-27T00:00:00.000Z";
+  const ago = (seconds: number) => timeAgo(at, Date.parse(at) + seconds * 1000);
+  assert.equal(ago(59.9), "刚刚");
+  assert.equal(ago(119), "1 分钟前");
+  assert.equal(ago(90 * 60), "1 小时前");
+  assert.equal(ago(36 * 3600), "1 天前");
+  assert.equal(ago(30 * 86400 - 1), "29 天前");
+  assert.equal(ago(30 * 86400), null);
+});
+
+test("following distinguishes the brand limit, successful changes and denied saves", async () => {
+  const { values, setDenied } = await reader();
+  const { toggleFollow, FOLLOW_LIMIT } = await import("../../../modules/following/web/store.ts");
+  const key = "autohot-following-topics";
+  setDenied(true);
+  assert.equal(toggleFollow("byd"), "failed");
+  assert.equal(values.has(key), false);
+  setDenied(false);
+  assert.equal(toggleFollow("byd"), "followed");
+  assert.deepEqual(JSON.parse(values.get(key)!), ["byd"]);
+  const full = ["byd", ...Array.from({ length: FOLLOW_LIMIT - 1 }, (_, i) => `brand-${i}`)];
+  values.set(key, JSON.stringify(full));
+  assert.equal(toggleFollow("geely"), "full");
+  setDenied(true);
+  assert.equal(toggleFollow("byd"), "failed");
+  assert.deepEqual(JSON.parse(values.get(key)!), full);
+  setDenied(false);
+  assert.equal(toggleFollow("byd"), "unfollowed");
+  assert.deepEqual(JSON.parse(values.get(key)!), full.slice(1));
 });
 
 // Readers' browsers already keep their stars, read marks and settings under these names; a renamed key

@@ -21,8 +21,8 @@ export function Faces({ participants, total, size = 24, interactive = true }: { 
         </span>
       ))}
       {rest > 0 && (
-        <span className="-ml-1.5 inline-flex items-center justify-center rounded-full bg-bg-sunk px-1.5 text-[10.5px] font-medium text-ink-3 ring-2 ring-surface dark:bg-bg-muted" style={{ height: size, minWidth: size }}>
-          +{rest}
+        <span role="img" aria-label={`另有 ${rest} 位参与者`} title={`另有 ${rest} 位参与者`} className={`${shown.length ? "-ml-1.5" : ""} inline-flex items-center justify-center whitespace-nowrap rounded-full bg-bg-sunk px-1.5 text-[10.5px] font-medium text-ink-3 ring-2 ring-surface dark:bg-bg-muted`} style={{ height: size, minWidth: size }}>
+          +{rest} 位
         </span>
       )}
     </>

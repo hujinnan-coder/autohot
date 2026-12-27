@@ -1,5 +1,5 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Await, isRouteErrorResponse, Link, useAsyncError, useLoaderData, useNavigate, useRevalidator, type ClientLoaderFunctionArgs } from "react-router";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Await, isRouteErrorResponse, Link, useAsyncError, useLoaderData, useNavigate, useNavigationType, useRevalidator, type ClientLoaderFunctionArgs } from "react-router";
 import type { Route } from "./+types/item";
 import { REPORT_NAMES, reportDateLabel, type FeedItemSummary, type SiteItemDetail, type StoryFollowupsResponse } from "@aihot/contracts/site";
 import { ITEM_COPY, SITE, withSubject } from "@aihot/site";
@@ -279,12 +279,27 @@ function ItemGone() {
   );
 }
 
+let languageScroll: { id: string; lang: SiteItemDetail["bodyLanguage"]; top: number } | null = null;
+
 function ItemView({ item, followups }: Loaded) {
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const hasTranslation = item.hasTranslation;
   const lang = item.bodyLanguage;
   const [outlineOpen, setOutlineOpen] = useState(false);
   useEffect(() => { markRead(item.id); }, [item.id]);
+  useLayoutEffect(() => {
+    const saved = languageScroll;
+    languageScroll = null;
+    if (navigationType !== "REPLACE" || saved?.id !== item.id || saved.lang !== lang) return;
+    const frame = requestAnimationFrame(() => window.scrollTo({ top: saved.top, behavior: "instant" }));
+    return () => cancelAnimationFrame(frame);
+  }, [item.id, lang, navigationType]);
+
+  const saveLanguageScroll = (next: typeof lang) => (event: React.MouseEvent) => {
+    if (next === lang || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    languageScroll = { id: item.id, lang: next, top: window.scrollY };
+  };
 
   const bodyHtml = lang === "zh" ? (item.body?.zh ?? item.body?.original) : (item.body?.original ?? item.body?.zh);
   const bodyLabel = !item.body ? null : lang === "zh" && item.body.zhKind === "translation" ? "正文 · AI 翻译" : lang === "original" ? "正文 · 原文" : "正文";
@@ -547,8 +562,8 @@ function ItemView({ item, followups }: Loaded) {
                     label="正文语言"
                     active={lang}
                     items={[
-                      { key: "zh", label: "中文", prefetchOnPress: true, replace: true, to: `/items/${item.id}` },
-                      { key: "original", label: "原文", prefetchOnPress: true, replace: true, to: `/items/${item.id}/original` },
+                      { key: "zh", label: "中文", prefetchOnPress: true, replace: true, to: `/items/${item.id}`, onClick: saveLanguageScroll("zh") },
+                      { key: "original", label: "原文", prefetchOnPress: true, replace: true, to: `/items/${item.id}/original`, onClick: saveLanguageScroll("original") },
                     ]}
                   />
                 )}

@@ -6,10 +6,11 @@
 // the next one comes out.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { chromium, expect } from "@playwright/test";
 import type { ReportDetail, ReportKind, ReportNavigationEntry } from "@aihot/contracts/site";
 import { isoWeekLabel } from "@aihot/contracts/time";
 import { chipLabel, issueNumber, neighbourLabel, periodGrid } from "../app/features/report/format.ts";
-import { fakeApi, startWebServer, type WebServer } from "./web-server.ts";
+import { fakeApi, itemDetail, startWebServer, visit, type WebServer } from "./web-server.ts";
 
 const kinds: ReportKind[] = ["daily", "weekly", "monthly"];
 const keys = Object.fromEntries(kinds.map((kind) => [kind, Array.from({ length: 405 }, (_, i) => {
@@ -116,6 +117,71 @@ test("before the first issue, a kind's entry answers with its empty page", async
     }
   } finally {
     published = true;
+  }
+});
+
+test("phone readers can open older weekly and monthly issues in batches", async () => {
+  const browser = await chromium.launch({ channel: "chromium" });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    for (const kind of ["weekly", "monthly"] as const) {
+      await visit(page, `${web.origin}/${kind}`);
+      const more = page.getByRole("button", { name: "再看 12 期" });
+      const next = index(kind)[13]!;
+      const nextLink = page.getByRole("link", { name: new RegExp(`${next.key}.*${next.title}`) });
+      await expect(nextLink).toHaveCount(0);
+      await expect(more).toHaveAttribute("aria-expanded", "false");
+      await more.click();
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+      await expect(nextLink).toBeVisible();
+      await nextLink.click();
+      await expect(page).toHaveURL(`${web.origin}/${kind}/${next.key}`);
+      await expect(more).toHaveAttribute("aria-expanded", "false");
+    }
+    await visit(page, `${web.origin}/daily`);
+    await expect(page.getByRole("button", { name: "再看 12 期" })).toHaveCount(0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a daily opens its other coverage in place and links the other source's report", async () => {
+  const key = keys.daily.at(-1)!;
+  const issue = report("daily", key);
+  const cite = { itemId: "lead", title: "日报头条", summary: "报道摘要", sourceName: "头条来源", sourceUrl: "https://example.org/lead", sourceIconUrl: null, available: true, publishedAt: issue.generatedAt, firstParty: false, storyId: "covered", otherSources: 1 };
+  let reads = 0;
+  const api = fakeApi(({ pathname }) => {
+    if (pathname === `/api/site/reports/daily/${key}`) return { ...issue, leadItemId: cite.itemId, sections: [{ label: "要闻", summary: null, items: [cite] }] };
+    if (pathname === `/api/site/reports/daily/navigation/${key}`) return { items: index("daily") };
+    if (pathname === "/api/site/items/other") return itemDetail({ id: "other", title: "另一篇报道" });
+    if (pathname === "/api/site/stories/covered") {
+      reads++;
+      return { timeline: [{ id: "lead", title: cite.title, source: { name: cite.sourceName } }, { id: "other", title: "另一篇报道", source: { name: "另一家媒体" } }] };
+    }
+  });
+  const browser = await chromium.launch({ channel: "chromium" });
+  let server: WebServer | undefined;
+  try {
+    server = await startWebServer(api);
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const path = `${server.origin}/daily/${key}`;
+    await visit(page, path);
+    const coverage = page.getByRole("button", { name: "另外 1 家也报道了" });
+    assert.equal(reads, 0);
+    await coverage.click();
+    const other = page.getByRole("link", { name: "另一篇报道" });
+    await expect(other).toBeVisible();
+    await expect(page.getByText("另一家媒体", { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(path);
+    await coverage.click();
+    await expect(other).toHaveCount(0);
+    await coverage.click();
+    await other.click();
+    await expect(page).toHaveURL(`${server.origin}/items/other`);
+    assert.equal(reads, 1);
+  } finally {
+    await browser.close();
+    await server?.stop();
   }
 });
 

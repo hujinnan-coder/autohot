@@ -202,6 +202,7 @@ export default function FeedbackPage() {
             <IconCheck size={26} />
           </div>
           <h1 className="mt-6 text-[22px] font-semibold text-ink">收到了，谢谢你</h1>
+          <p className="mt-2 text-[14px] text-ink-3">我们会逐条看。留了邮箱的话，需要时我们会写信给你。</p>
           <p className="mt-2 text-[14px] text-ink-3">
             反馈编号 <span className="mono font-semibold text-ink">#{state.id}</span>，需要回复时我们会引用这个编号。
           </p>
@@ -215,7 +216,8 @@ export default function FeedbackPage() {
 
   const field = "w-full rounded-card bg-well text-ink outline-none ring-1 ring-inset ring-line-soft transition-[background-color,box-shadow] placeholder:text-ink-4 hover:ring-line-strong focus:bg-surface focus:shadow-[0_0_0_3px_var(--accent-soft)] focus:ring-accent";
   const label = "mb-2 block text-[13px] font-semibold text-ink";
-  const canSend = draft.content.trim().length >= 2 && state.kind !== "sending";
+  const contentLength = draft.content.trim().length;
+  const canSend = contentLength >= 2 && state.kind !== "sending";
   return (
     <>
     <PhoneBar back={{ to: "/more", label: "我的" }} title="意见反馈" />
@@ -319,14 +321,18 @@ export default function FeedbackPage() {
             </Link>
             处理。
           </p>
-          <button
-            type="submit"
-            disabled={!canSend}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 self-start rounded-full bg-accent px-6 text-[14px] font-medium text-accent-contrast transition-[background-color,opacity] hover:bg-accent-ink disabled:bg-line-strong disabled:text-ink-4 sm:self-auto"
-          >
-            {state.kind === "sending" && <RingMark className="size-4" spinning />}
-            发送反馈
-          </button>
+          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <button
+              type="submit"
+              disabled={!canSend}
+              aria-describedby={contentLength === 1 ? "fb-min-length" : undefined}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-accent px-6 text-[14px] font-medium text-accent-contrast transition-[background-color,opacity] hover:bg-accent-ink disabled:bg-line-strong disabled:text-ink-4"
+            >
+              {state.kind === "sending" && <RingMark className="size-4" spinning />}
+              发送反馈
+            </button>
+            {contentLength === 1 && <p id="fb-min-length" className="text-[12px] text-ink-4">至少写 2 个字</p>}
+          </div>
         </div>
       </form>
     </ReadingLayout>

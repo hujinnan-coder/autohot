@@ -18,7 +18,7 @@ export function useChangelogDot(latestVersion: string | null): boolean {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   if (!mounted || !latestVersion) return false;
-  return !seen || seen < latestVersion;
+  return seen !== null && seen < latestVersion;
 }
 
 function SideLink({ item, dot, active }: { item: NavItem; dot: boolean; active: boolean }) {
