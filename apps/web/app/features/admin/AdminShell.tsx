@@ -148,7 +148,7 @@ export function AdminShell({ me, counts, countsKey, children }: Counts & { me: {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* The bar is the page's banner: on a phone, where the sidebar is hidden, it is a landmark of its own. */}
         <header ref={mobileHeader} className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur lg:hidden">
-          <div className="flex min-h-11 items-center gap-2 px-4 [&_button]:min-h-9">
+          <div className="flex min-h-11 items-center gap-2 px-4">
             <a href="/" title={`回到 ${SITE.name}`} className="flex min-h-9 min-w-0 items-center gap-2">
               <RingMark className="size-5 shrink-0 text-accent" />
               <span className="truncate text-[14px] font-semibold text-ink">{`${SITE.name} 后台`}</span>

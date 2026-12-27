@@ -6,7 +6,6 @@ import { Form, Link, useLocation, useNavigation } from "react-router";
 import type { SearchSuggestions } from "@aihot/contracts/site";
 import { IconClose, IconSearch } from "../../components/icons";
 import { filterParams, listPath, readFilters } from "../../lib/seo";
-import { topicLabel } from "../../lib/topic-label";
 import { inNav, sidebar } from "../../components/shell/nav";
 import { addRecentSearch, clearRecentSearches, useRecentSearches } from "../../lib/local-state";
 import { useModal } from "../../components/ui/modal";
@@ -224,7 +223,7 @@ export function SearchOverlay() {
               <h2 className="text-[13px] font-semibold text-ink-3">按主题找</h2>
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {suggested.map((t) => (
-                  <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} {...topicLabel(t)} className={`${chip} bg-well text-ink-2 ring-1 ring-inset ring-line-soft active:bg-bg-muted`}>
+                  <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} className={`${chip} bg-well text-ink-2 ring-1 ring-inset ring-line-soft active:bg-bg-muted`}>
                     <span className="truncate">{t.name}</span>
                   </Link>
                 ))}

@@ -308,7 +308,7 @@ test('phone suggestions load only on opening, use one small read, retry failures
     await expect(page.getByRole('link',{name:'小米 SU7'})).toHaveAttribute('href','/topics/xiaomi-su7');
     await expect(page.getByRole('link',{name:'小米汽车'})).toHaveCount(0);
     await page.getByRole('searchbox').fill('比亚迪');
-    await expect(page.getByRole('link',{name:groupLabel})).toHaveAttribute('href','/topics/byd-group');
+    await expect(page.getByRole('link',{name:'比亚迪集团',exact:true})).toHaveAttribute('href','/topics/byd-group');
     assert.deepEqual(hits.slice(start),['/api/site/search/suggestions']);
     await page.getByRole('button',{name:'取消',exact:true}).click();
     suggestionsVersion=2;start=hits.length;

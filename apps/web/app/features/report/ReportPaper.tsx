@@ -32,36 +32,20 @@ const keyOf = (c: Pick<ReportCitation, "itemId" | "title">) => c.itemId ?? c.tit
 const anchorOf = (c: ReportCitation) => (c.itemId ? `r-${c.itemId}` : null);
 const LINK = "inline-flex min-h-7 items-center gap-0.5 font-medium transition-colors hover:text-accent";
 
-function CompactMasthead({ report }: { report: ReportDetail }) {
-  const { kind, key } = report;
-  const date = dateLine(kind, key);
-  const month = kind === "monthly" ? monthRange(key) : null;
-  const range = month ? `${date} 1–${month.end.slice(-2)} 日` : kind === "weekly" ? dateMark(kind, key).bottom : date;
-  return (
-    <div className="space-y-1.5 border-b border-line-strong pb-3 sm:hidden">
-      <div className="flex items-baseline gap-2.5">
-        <span className="num shrink-0 text-[11.5px] font-medium text-accent">{REPORT_NAMES[report.kind]} · 第 {report.issueNumber} 期</span>
-        <h1 className="min-w-0 truncate text-[16px] font-bold text-ink" title={report.title}>{report.title}</h1>
-      </div>
-      <div className="num flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11.5px] text-ink-3">
-        <span title={date}>{range}</span>
-        {metricItems(report.metrics).slice(0, 2).map((m) => (
-          <span key={m.unit} className="whitespace-nowrap"><b className="font-semibold text-ink">{m.value}</b> {m.unit}</span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function Masthead({ report, index, quiet, actions }: { report: ReportDetail; index: ReportNavigationEntry[]; quiet: boolean; actions?: ReactNode }) {
   const mark = dateMark(report.kind, report.key);
   const daily = report.kind === "daily";
+  // Below 640px a weekly or a monthly sets a short masthead instead: the issue and its title on one line, its date
+  // and two figures under it. The full masthead is hidden there; the heading is the same element in both.
   const full = daily ? "" : "max-sm:hidden";
+  const date = dateLine(report.kind, report.key);
+  const month = report.kind === "monthly" ? monthRange(report.key) : null;
+  const range = month ? `${date} 1–${month.end.slice(-2)} 日` : report.kind === "weekly" ? mark.bottom : date;
   return (
-    <header className="pt-5 lg:pt-0">
-      {!daily && <CompactMasthead report={report} />}
+    <header className={daily ? "pt-5 lg:pt-0" : `pt-5 lg:pt-0 max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:items-baseline max-sm:gap-x-2.5 max-sm:gap-y-1.5 max-sm:border-b max-sm:border-line-strong max-sm:pb-3`}>
+      {!daily && <span className="num hidden text-[11.5px] font-medium text-accent max-sm:inline">{REPORT_NAMES[report.kind]} · 第 {report.issueNumber} 期</span>}
       <div className={`flex items-center justify-between gap-4 text-[12px] text-ink-4 ${full}`}>
-        <span className="num">{dateLine(report.kind, report.key)}</span>
+        <span className="num">{date}</span>
         <span className="hidden tracking-[0.3em] @[640px]:inline">{MOTTO[report.kind]}</span>
         <div className="flex items-center gap-4">
           <span>{EDITION[report.kind]}</span>
@@ -69,20 +53,21 @@ function Masthead({ report, index, quiet, actions }: { report: ReportDetail; ind
         </div>
       </div>
 
-      <div className={`flex items-stretch justify-between gap-5 py-6 @[880px]:gap-10 @[880px]:py-8 ${full}`}>
-        <div className="flex min-w-0 flex-col justify-center">
-          <h1 id={daily ? "report-start" : undefined} className="scroll-mt-[calc(var(--bar-h)+1.5rem)]">
+      <div className={`flex items-stretch justify-between gap-5 py-6 @[880px]:gap-10 @[880px]:py-8 ${daily ? "" : "max-sm:contents"}`}>
+        <div className={`flex min-w-0 flex-col justify-center ${daily ? "" : "max-sm:contents"}`}>
+          <h1 id="report-start" className={`scroll-mt-[calc(var(--bar-h)+1.5rem)] ${daily ? "" : "max-sm:min-w-0 max-sm:truncate"}`}>
             <span className="sr-only">
               {/* What the issue is searched by, as its title says, with its full date. */}
-              {SEO_TITLES.latestReport(report.kind, dateLine(report.kind, report.key))}
+              {SEO_TITLES.latestReport(report.kind, date)}
             </span>
-            <Nameplate which={report.kind} className="block h-[44px] w-auto @[520px]:h-[58px] @[880px]:h-[74px] @[1040px]:h-[84px]" />
+            {!daily && <span className="hidden text-[16px] font-bold text-ink max-sm:inline" title={report.title}>{report.title}</span>}
+            <Nameplate which={report.kind} className={`block h-[44px] w-auto @[520px]:h-[58px] @[880px]:h-[74px] @[1040px]:h-[84px] ${full}`} />
           </h1>
-          <p className="mt-3 text-[11.5px] tracking-[0.36em] text-ink-4 @[880px]:mt-4 @[880px]:text-[12.5px]">{REPORTS.imprint}</p>
+          <p className={`mt-3 text-[11.5px] tracking-[0.36em] text-ink-4 @[880px]:mt-4 @[880px]:text-[12.5px] ${full}`}>{REPORTS.imprint}</p>
         </div>
         {/* 报眼: the box beside the nameplate, as a Chinese daily sets it: the issue and the date in the
             nameplate's dots, and on wider paper the issue calendar beside them. */}
-        <div className="flex shrink-0 items-stretch well rounded-panel">
+        <div className={`flex shrink-0 items-stretch well rounded-panel ${full}`}>
           <div className="flex w-[112px] flex-col items-center justify-center px-2 py-3 text-center @[880px]:w-[150px] @[880px]:py-4">
             <span className="text-[11px] tracking-[0.2em] text-ink-4">第 {report.issueNumber} 期</span>
             <Halftone seed={`${report.kind}-${report.key}-date`} className="num mt-2 whitespace-nowrap text-[44px] font-black leading-[0.95] tracking-[-0.04em] text-ink @[880px]:text-[64px]">
@@ -112,6 +97,14 @@ function Masthead({ report, index, quiet, actions }: { report: ReportDetail; ind
               <DailyPosterButton key={report.key} issue={report.key} title={`${SITE.name} · ${report.key} 日报`} />
             )}
           </div>
+        </div>
+      )}
+      {!daily && (
+        <div className="num hidden flex-wrap gap-x-2.5 gap-y-0.5 text-[11.5px] text-ink-3 max-sm:flex max-sm:col-span-2">
+          <span title={date}>{range}</span>
+          {metricItems(report.metrics).slice(0, 2).map((m) => (
+            <span key={m.unit} className="whitespace-nowrap"><b className="font-semibold text-ink">{m.value}</b> {m.unit}</span>
+          ))}
         </div>
       )}
     </header>
@@ -592,7 +585,7 @@ export function ReportPaper({ report, index, actions }: { report: ReportDetail; 
   const linked = new Map(slots.map(([slot], i) => [slot, runs[i]]));
   return (
     <Linked.Provider value={linked}>
-    <article id={daily ? undefined : "report-start"} className={`@container [overflow-wrap:anywhere] ${daily ? "" : "scroll-mt-[calc(var(--bar-h)+1.5rem)]"}`}>
+    <article className="@container [overflow-wrap:anywhere]">
       <Masthead report={report} index={index} quiet={quiet} actions={actions} />
       {daily && !quiet && webModules().map(({ name, dailyLinks: Links }) => Links && <Links key={name} report={report} />)}
       {quiet ? (

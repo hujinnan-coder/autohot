@@ -162,7 +162,7 @@ async function checkOpenWall(read: ReadPage, calls: ReturnType<typeof fixture>["
   assert.equal(account.status, 200);
   privatePage(account);
   const html = await account.text();
-  assert.match(html, /即将开放/);
+  assert.doesNotMatch(html, /即将开放|早晚两报/); // 早晚两报近不上线，账户页不再预告它
   assert.doesNotMatch(html, /子邀请码|主导航/);
 
   const previousStale = calls.filter(call => call.path === "/api/reader/session" && call.cookie === STALE).length;

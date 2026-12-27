@@ -125,7 +125,7 @@ export function tagTopics(tags: string[]): Record<string, string> {
 
 /** Stable browse links in the same order as the topic directory, without its counts or modules. */
 export function topicBrowseLinks() {
-  return TOPICS.map((topic) => ({ ...topicLink(topic), group: topic.group }));
+  return TOPICS.map(({ slug, name, group }) => ({ slug, name, group }));
 }
 
 /** One membership rule for topic discovery and a single topic's page and count. */
