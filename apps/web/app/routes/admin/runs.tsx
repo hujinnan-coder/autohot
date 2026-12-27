@@ -129,7 +129,7 @@ export default function RunsAdmin({ loaderData }: Route.ComponentProps) {
       </div>
       {r.disk && (
         <p id="disk" className={`mb-5 scroll-mt-28 text-[13px] lg:scroll-mt-5 ${r.disk.warning ? "font-medium text-hot" : "text-ink-3"}`}>
-          数据盘用量 {pct(r.disk.used / r.disk.total)}（已用 {num(r.disk.used / 1024 ** 3, 1)} / {num(r.disk.total / 1024 ** 3, 1)} GB）{r.disk.warning ? "，接近写满" : ""}
+          数据盘用量 <span>{pct(r.disk.used / r.disk.total)}</span>（已用 {num(r.disk.used / 1024 ** 3, 1)} / {num(r.disk.total / 1024 ** 3, 1)} GB）{r.disk.warning ? "，接近写满" : ""}
         </p>
       )}
 

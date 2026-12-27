@@ -538,7 +538,7 @@ function History({ report, index }: { report: ReportDetail; index: ReportNavigat
         ))}
       </ul>
       {limit < others.length && (
-        <button type="button" aria-controls={listId} onClick={() => setLimit(limit + batch)} className="mt-3 min-h-11 text-[13px] font-medium text-ink-3 transition-colors hover:text-accent">
+        <button type="button" aria-controls={listId} aria-expanded={limit > batch} onClick={() => setLimit(limit + batch)} className="mt-3 min-h-11 text-[13px] font-medium text-ink-3 transition-colors hover:text-accent">
           再看 12 期
         </button>
       )}
