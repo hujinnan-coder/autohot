@@ -2,10 +2,11 @@
 // Production, 2026-10-02: a strong lock, a whole-table backfill and a plain index build inside one migration
 // transaction blocked public reads and writes for two minutes.
 export const FIRST_ONLINE_MIGRATION = 55;
-export type MigrationPlan = { kind: "transaction" | "validation" | "statistics" } | { kind: "index"; index: string; table: string };
+export type MigrationPlan = { kind: "transaction" | "validation" | "statistics" } | { kind: "index"; index: string; table: string }
+  | { kind: "dropIndex"; index: string };
 
-// Keep quoted values opaque, including their semicolons and comment markers. SQL bodies are not in
-// the accepted vocabulary; rejecting them also prevents hiding writes in DO or function definitions.
+// Keep quoted values opaque, including their semicolons and comment markers.
+// The only routine allowed below is a trigger definition, never a call or DO block.
 function statements(text: string): string[][] {
   const result: string[][] = [];
   let tokens: string[] = [];
@@ -80,12 +81,21 @@ export function migrationPlan(text: string): MigrationPlan {
     if (!match) throw new Error("indexes require CREATE INDEX CONCURRENTLY IF NOT EXISTS");
     return { kind: "index", index: match[2], table: match[3].replace(/ \. /g, ".") };
   }
+  const dropIndex = /^drop index concurrently if exists ([a-z_][a-z0-9_]*)$/i.exec(sql);
+  if (dropIndex) return { kind: "dropIndex", index: dropIndex[1]!.toLowerCase() };
+  // Defining a trigger function stores its body without running it. No replacement,
+  // arguments, elevated privileges, calls, or extra statements. Installing an AFTER
+  // trigger is catalog-only under the runner's short lock and statement timeouts.
+  if (/^create function record_receipt_cost_change \( \) returns trigger language plpgsql as '(?:[^']|'')*'$/i.test(sql)
+    || sql.toLowerCase() === "create trigger receipt_cost_changes after insert or update of started_at , origin , reserved_cny , settled_cny or delete on receipt_attempts for each row execute function record_receipt_cost_change ( )"
+    || sql.toLowerCase() === "create trigger receipt_cost_reset after truncate on receipt_attempts for each statement execute function record_receipt_cost_change ( )")
+    return { kind: "transaction" };
   if (new RegExp(`^alter table ${RELATION} validate constraint ${IDENT}$`, "i").test(sql)) return { kind: "validation" };
   // These take SHARE UPDATE EXCLUSIVE, which permits ordinary reads and writes. Keep ANALYZE
   // scoped to named columns of one table; SKIP_LOCKED could silently leave its statistics unbuilt.
   if (new RegExp(`^create statistics ${RELATION} \\( mcv \\) on ${IDENT}(?: , ${IDENT}){1,7} from ${RELATION}$`, "i").test(sql)
     || new RegExp(`^analyze ${RELATION} \\( ${IDENT}(?: , ${IDENT})* \\)$`, "i").test(sql)) return { kind: "statistics" };
-  if (new RegExp(`^create table (?:if not exists )?${RELATION} \\(.*\\)$`, "i").test(sql)
+  if (new RegExp(`^create (?:unlogged )?table (?:if not exists )?${RELATION} \\(.*\\)$`, "i").test(sql)
     && !/\b(as|like|inherits|partition)\b/i.test(words)) return { kind: "transaction" };
   // Dropping a table, column or constraint that no code uses changes the catalog only: no scan or rewrite,
   // and the runner bounds the wait for its lock. One object and no CASCADE, so an object that still depends

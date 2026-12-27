@@ -2,7 +2,7 @@ import { redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/report-latest";
 import { REPORT_NAMES, type ReportLatestPage } from "@aihot/contracts/site";
 import { REPORTS, subjectAfter, withSubject } from "@aihot/site";
-import { cachedPage, loadOr404 } from "../lib/api.server";
+import { cachedPage, loadOr404, withLandingSource } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { pageMeta } from "../lib/seo";
 import { beijingDate } from "@aihot/contracts/time";
@@ -16,12 +16,13 @@ export { pageHeaders as headers } from "../lib/api.server";
 export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const kind = kindFromPath(new URL(request.url).pathname);
+  const url = new URL(request.url);
+  const kind = kindFromPath(url.pathname);
   const upstream = new Headers();
   const { index, report } = await loadOr404<ReportLatestPage>(`/api/site/reports/${kind}/latest-page`, { responseHeaders: upstream, signal: request.signal });
   // An issue has one address, its own: whoever arrives here is sent on to the newest. The answer is never
   // cached (a page response that is not a 200 carries no-store), so tomorrow it names tomorrow's issue.
-  if (report) throw redirect(reportPath(kind, report.key), 301);
+  if (report) throw redirect(withLandingSource(reportPath(kind, report.key), request), 301);
   // Before the first issue exists the entry stays and says so.
   return cachedPage(60, { kind, index, today: beijingDate(Date.now()) }, upstream);
 }
@@ -32,6 +33,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
     title: withSubject(REPORT_NAMES[kind]),
     description: `${REPORTS.descriptions[kind]}。`,
     path: KIND_PATH[kind],
+    noindex: true,
     image: `/og/pages/${kind}.png`,
   }), feedLink(kind)];
 }

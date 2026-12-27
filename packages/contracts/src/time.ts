@@ -91,15 +91,19 @@ export function isoWeekRange(label: string): { start: string; end: string } | nu
   start.setUTCDate(mondayWeek1.getUTCDate() + (week - 1) * 7);
   const startDate = start.toISOString().slice(0, 10);
   if (isoWeekLabel(startDate) !== label) return null;
-  return { start: startDate, end: addDays(startDate, 6) };
+  const end = addDays(startDate, 6);
+  return isValidDate(end) ? { start: startDate, end } : null;
 }
 
 /** First and last day (YYYY-MM-DD) of a calendar month label such as 2026-09; null for anything else. */
 export function monthRange(label: string): { start: string; end: string } | null {
   const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(label);
   if (!m) return null;
-  const next = Number(m[2]) === 12 ? `${Number(m[1]) + 1}-01-01` : `${m[1]}-${String(Number(m[2]) + 1).padStart(2, "0")}-01`;
-  return { start: `${label}-01`, end: addDays(next, -1) };
+  // Stay in the requested year even for December 9999 or a zero-padded year.
+  const start = `${label}-01`;
+  const last = new Date(`${start}T00:00:00Z`);
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  return { start, end: last.toISOString().slice(0, 10) };
 }
 
 export function isValidDate(date: string): boolean {

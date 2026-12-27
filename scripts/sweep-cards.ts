@@ -6,11 +6,11 @@ import { parseArgs } from "node:util";
 import { sweepCards } from "@aihot/backend/events/cardSweep";
 import { closeDb } from "@aihot/backend/db";
 import { installModules } from "@aihot/backend/modules";
-import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
+import { SERVER_MODULES } from "@aihot/site/modules/server";
 import { beijingStamp } from "@aihot/contracts/time";
 
 // The party list (高管/官方号) that decides which card gives way comes from the site's modules, as in the worker.
-installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
+installModules(SERVER_MODULES);
 
 const { values } = parseArgs({ options: { apply: { type: "boolean", default: false }, line: { type: "string" } } });
 try {

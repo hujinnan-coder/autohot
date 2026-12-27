@@ -12,7 +12,7 @@ function Share({ views, total }: { views: number; total: number }) {
   return (
     <span className="flex items-center justify-end gap-2">
       <span aria-hidden className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-bg-sunk sm:block">
-        <span className="block h-full rounded-full bg-accent/75" style={{ width: `${share * 100}%` }} />
+        <span className="block h-full rounded-full bg-accent/75 origin-left transition-transform duration-(--motion-change)" style={{ transform: `scaleX(${share})` }} />
       </span>
       <span className="num w-14 text-right">{pct(share)}</span>
     </span>

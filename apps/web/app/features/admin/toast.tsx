@@ -1,11 +1,13 @@
 // A tiny toast stack for admin command results (no dependency, one instance in the admin layout).
 import { useEffect, useState } from "react";
+import { Collapse } from "../../components/ui/Presence";
 
 type Tone = "ok" | "error" | "info";
 interface Item {
   id: number;
   text: string;
   tone: Tone;
+  visible: boolean;
 }
 
 let listeners: Array<(items: Item[]) => void> = [];
@@ -18,10 +20,10 @@ function emit() {
 
 export function toast(text: string, tone: Tone = "info") {
   const id = ++seq;
-  items = [...items, { id, text, tone }].slice(-4);
+  items = [...items.filter((i) => i.visible), { id, text, tone, visible: true }].slice(-4);
   emit();
   setTimeout(() => {
-    items = items.filter((i) => i.id !== id);
+    items = items.map((i) => i.id === id ? { ...i, visible: false } : i);
     emit();
   }, tone === "error" ? 6500 : 3200);
 }
@@ -35,16 +37,15 @@ export function Toaster() {
     };
   }, []);
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[80] flex flex-col items-center gap-2 px-4" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[80] flex flex-col items-center px-4" role="status" aria-live="polite">
       {list.map((t) => (
-        <div
-          key={t.id}
-          className={`anim-notice-in pointer-events-auto max-w-md rounded-card px-4 py-2.5 text-[13.5px] shadow-lg ring-1 backdrop-blur ${
+        <Collapse key={t.id} open={t.visible} className="max-w-full">
+          <div className={`animate-fade-up pointer-events-auto my-1 max-w-md break-words rounded-card px-4 py-2.5 text-[13.5px] shadow-lg ring-1 backdrop-blur ${
             t.tone === "error" ? "bg-hot text-hot-contrast ring-hot/40" : t.tone === "ok" ? "bg-ink text-bg ring-line-strong" : "bg-surface text-ink ring-line-strong"
-          }`}
-        >
-          {t.text}
-        </div>
+          }`}>
+            {t.text}
+          </div>
+        </Collapse>
       ))}
     </div>
   );

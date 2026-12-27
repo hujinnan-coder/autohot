@@ -12,17 +12,29 @@ export function articleUtcOffset(config: SourceRow["config"]): string | undefine
  * CST is no zone here: Date.parse reads US Central, Chinese pages mean China, so it is read in the source's offset.
  */
 const EXPLICIT_ZONE = /\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:[AP]M\s*)?(?:Z|[+-]\d{2}:?\d{2}|GMT|UTC?|[EMP][SD]T|CDT)\b/i;
+const ZONE_OFFSETS: Record<string, string> = {
+  Z: "+00:00", GMT: "+00:00", UTC: "+00:00", UT: "+00:00",
+  EDT: "-04:00", EST: "-05:00", CDT: "-05:00", MDT: "-06:00", MST: "-07:00", PDT: "-07:00", PST: "-08:00",
+};
 const CHINESE_MONTH_DAY = /^(?:(?:发布于|发布时间)\s*[:：]?\s*)?(\d{1,2})月(\d{1,2})日(?:\s*(\d{1,2}):(\d{2})(?::(\d{2}))?)?/;
+
+function printedOffset(suffix: string): string | undefined {
+  // The publisher may write GMT+8, GMT+0800 or GMT+08:00.
+  const gmt = /^(?:GMT|UTC?)\s*([+-])(\d{1,2})(?::?(\d{2}))?\b/i.exec(suffix);
+  if (gmt) return `${gmt[1]}${gmt[2]!.padStart(2, "0")}:${gmt[3] ?? "00"}`;
+  const zone = /^([+-]\d{2}:?\d{2}|[A-Z]{1,3})\b/i.exec(suffix)?.[0];
+  if (zone) return /^[+-]/.test(zone) ? zone : ZONE_OFFSETS[zone.toUpperCase()];
+}
 
 function calendarDay(y: string | number, mo: string | number, d: string | number): boolean {
   const date = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
   return date.getUTCFullYear() === Number(y) && date.getUTCMonth() === Number(mo) - 1 && date.getUTCDate() === Number(d);
 }
 
-function atOffset(y: string | number, mo: string | number, d: string | number, h: string | number, mi: string | number, s: string | number, utcOffset: string): Date | null {
+function atOffset(y: string | number, mo: string | number, d: string | number, h: string | number, mi: string | number, s: string | number, utcOffset: string, fraction = ""): Date | null {
   if (!calendarDay(y, mo, d) || Number(h) > 23 || Number(mi) > 59 || Number(s) > 59) return null;
   const p = (n: string | number) => String(n).padStart(2, "0");
-  const t = Date.parse(`${y}-${p(mo)}-${p(d)}T${p(h)}:${p(mi)}:${p(s)}${utcOffset}`);
+  const t = Date.parse(`${y}-${p(mo)}-${p(d)}T${p(h)}:${p(mi)}:${p(s)}${fraction}${utcOffset}`);
   return Number.isFinite(t) ? new Date(t) : null;
 }
 
@@ -72,7 +84,7 @@ function parsePrintedDate(value: string | null | undefined, utcOffset: string, d
     return { at, timed };
   }
   const yearFirst = /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:(?:T|\s*)(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(v);
-  const monthFirst = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})(?:(?:T|\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(v);
+  const monthFirst = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})(?:(?:T|,\s*|\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(v);
   // A slash date is US month-first unless the source says its pages print day-first (e.g. Porsche's newsroom).
   // A dotted date (21.12.2026) is day-first, and is read only for such a source (AutoFlight's news index).
   const dotted = dayFirst ? /\b(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)(?:(?:T|\s*)(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(v) : null;
@@ -95,7 +107,9 @@ function parsePrintedDate(value: string | null | undefined, utcOffset: string, d
   const text = v.replace(/(\d)(st|nd|rd|th)\b/gi, "$1");
   // Date.parse skips parenthesized comments, so they cannot supply a clock or its zone.
   const dateText = text.replace(/\([^)]*\)/g, " ");
-  if (EXPLICIT_ZONE.test(dateText)) {
+  // Date.parse always assumes month-first slash dates. Keep the source's numeric fields
+  // even when its clock carries a zone, including dates that Date.parse cannot read.
+  if (!numeric?.[4] && EXPLICIT_ZONE.test(dateText)) {
     const direct = Date.parse(text);
     if (Number.isFinite(direct)) return { at: new Date(direct), timed: true };
     if (!numeric) return none;
@@ -106,10 +120,13 @@ function parsePrintedDate(value: string | null | undefined, utcOffset: string, d
     // A later clock's AM/PM belongs to that clock. A weekday may leave the first match with just a day.
     const timed = numeric[4] !== undefined;
     const after = timed ? v.slice(numericMatch.index + numericMatch[0].length) : "";
-    const meridiem = /^\s*([AP]M)\b/i.exec(after)?.[1]?.toUpperCase();
+    const fraction = numeric[6] ? /^\.\d+/.exec(after)?.[0] ?? "" : "";
+    const clock = after.slice(fraction.length).trimStart();
+    const meridiem = /^[AP]M\b/i.exec(clock)?.[0]?.toUpperCase();
     if (meridiem && (Number(h) < 1 || Number(h) > 12)) return none;
     const hour = meridiem ? Number(h) % 12 + (meridiem === "PM" ? 12 : 0) : h;
-    return { at: atOffset(y!, mo!, d!, hour, mi, s, utcOffset), timed };
+    const offset = printedOffset(clock.slice(meridiem?.length ?? 0).trimStart()) ?? utcOffset;
+    return { at: atOffset(y!, mo!, d!, hour, mi, s, offset, fraction), timed };
   }
   // Parse English wall-clock fields in UTC so the host's daylight-saving rules cannot shift them.
   const en = Date.parse(`${text} GMT`);

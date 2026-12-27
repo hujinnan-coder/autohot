@@ -63,7 +63,14 @@ export async function runMigrations(sql: postgres.Sql, root: string, { backupWai
       try {
         await session`SELECT set_config('lock_timeout', ${plan.kind === "transaction" ? "1s" : "30s"}, false)`;
         await session`SELECT set_config('statement_timeout', ${plan.kind === "transaction" ? "10s" : "30min"}, false)`;
-        if (plan.kind === "index") {
+        if (plan.kind === "dropIndex") {
+          // Like a concurrent build this runs outside a transaction. IF EXISTS also
+          // makes the gap between a successful drop and recording it safe to retry.
+          const [existing] = await session`SELECT indisunique FROM pg_index WHERE indexrelid = to_regclass(${plan.index})`;
+          if (existing?.indisunique) throw new Error("cannot drop a uniqueness guarantee online");
+          await session.unsafe(text);
+          await session`INSERT INTO schema_migrations (name) VALUES (${name})`;
+        } else if (plan.kind === "index") {
           // A concurrent build's internal transactions cannot be wrapped in our transaction. Its
           // retry must not trust IF NOT EXISTS: an interrupted build leaves an invalid index of that name.
           const indexName = plan.index.startsWith('"') ? plan.index.slice(1, -1).replaceAll('""', '"') : plan.index.toLowerCase();

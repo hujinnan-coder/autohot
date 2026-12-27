@@ -13,7 +13,8 @@ export function isNonArticleImage(src: string, width?: string, height?: string):
   try {
     if (TRACKING_HOSTS.has(new URL(src).hostname)) return true;
   } catch {
-    return false;
+    // Relative references may still be resolved against the article. Broken HTTP URLs cannot be signed.
+    return /^https?:\/\//i.test(src);
   }
   // A video page is HTML, never image bytes. The same hosts also serve real icons and thumbnails, and
   // video links and video elements are outside this image-only exclusion.

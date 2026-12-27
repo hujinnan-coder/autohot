@@ -176,7 +176,9 @@ export async function storyContent(storyId: number, now: Date, view: ReadMode, l
   const rows = await sql<StoryRow[]>`
     SELECT p.article_id AS id, p.title, p.summary, p.selected, (s.tier = 'T1') AS first_party, s.name AS source_name,
       coalesce(p.published_at, p.discovered_at) AS at, (p.published_at IS NOT NULL) AS dated,
-      ${view === "v1" ? sql`p.url` : sql`NULL`} AS url,
+      ${view === "v1" ? sql`p.url` : view === "export"
+        ? sql`CASE WHEN NOT p.suppress_original AND p.article_id = ANY(${s.page_ids.slice(0, 60)}::text[]) THEN p.url END`
+        : sql`NULL`} AS url,
       ${image || view === "v1" ? sql`false AS restates, false AS fuller, NULL AS corrections` : sql`
         fa.restates_others AS restates, fa.fuller_source AS fuller,
         (SELECT o.fields->'publicCorrections' FROM editorial_overrides o WHERE o.article_id = p.article_id AND NOT p.suppress_original) AS corrections`}

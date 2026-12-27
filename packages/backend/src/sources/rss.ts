@@ -73,14 +73,20 @@ function parseDate(v: string): Date | null {
   return Number.isFinite(t2) ? new Date(t2) : null;
 }
 
-function atomLink(links: unknown, base: string): string {
+/** Empty for a missing link, null for a malformed address or xml:base. */
+function atomLink(links: unknown, base: URL): string | null {
   const list = arr(links as Record<string, string> | Array<Record<string, string>>);
-  const alt = list.find((l) => typeof l === "object" && (!l["@rel"] || l["@rel"] === "alternate"));
-  const link = alt ?? list[0];
-  const href = typeof link === "string" ? link : link?.["@href"];
-  if (!href) return "";
-  const linkBase = typeof link === "object" ? new URL(link["@xml:base"] ?? "", base).toString() : base;
-  return new URL(href, linkBase).toString();
+  const alternatives = list.filter(l => l && typeof l === "object" && (!l["@rel"] || l["@rel"] === "alternate"));
+  let invalid = false;
+  for (const link of alternatives.length ? alternatives : list.slice(0, 1)) {
+    const href = typeof link === "string" ? link : link?.["@href"];
+    if (!href) continue;
+    const linkBase = typeof link === "object" ? URL.parse(link["@xml:base"] ?? "", base) : base;
+    const url = linkBase && URL.parse(href, linkBase);
+    if (url && (url.protocol === "https:" || url.protocol === "http:")) return url.href;
+    invalid = true;
+  }
+  return invalid ? null : "";
 }
 
 function imagesFrom(html: string, base: string): Array<{ kind: "image"; url: string }> {
@@ -239,9 +245,14 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
   if (feed) {
     // XML Base is inherited; redirects determine the document's base, not the configured URL.
     const feedBase = new URL(feed["@xml:base"] ?? "", res.url).toString();
+    let invalidLink = false;
     for (const e of arr(feed.entry)) {
-      const entryBase = new URL(e["@xml:base"] ?? "", feedBase).toString();
-      const entryUrl = atomLink(e.link, entryBase);
+      const entryBase = URL.parse(e["@xml:base"] ?? "", feedBase);
+      const entryUrl = entryBase ? atomLink(e.link, entryBase) : null;
+      if (entryUrl === null) {
+        invalidLink = true;
+        continue;
+      }
       const title = collapseWhitespace(atomPlainText(e.title) ?? stripTags(text(e.title)));
       if (!entryUrl || !title) continue;
       const summary = text(e.summary) ? atomPlainText(e.summary) ?? stripTags(text(e.summary)) : null;
@@ -264,6 +275,11 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
         categories: arr(e.category).map((c: any) => c?.["@term"] ?? text(c)).filter(Boolean),
         raw: { id: text(e.id) || null },
       });
+    }
+    // Keep readable siblings, but never accept a 304 for a feed we could only partly read.
+    if (invalidLink) {
+      if (!out.length) throw new FetchError("invalid Atom entry URL");
+      validator.etag = validator.lastModified = null;
     }
     return { candidates: out, validator, notModified: false };
   }

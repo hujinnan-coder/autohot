@@ -1,6 +1,12 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { Link, PrefetchPageLinks, UNSAFE_DataRouterContext, UNSAFE_FrameworkContext, useHref, useLocation, type LinkProps } from "react-router";
+import { createPath, Link, PrefetchPageLinks, UNSAFE_DataRouterContext, UNSAFE_FrameworkContext, useHref, useLocation, useNavigation, type LinkProps } from "react-router";
 import { hasFreshPage } from '../../lib/page-reuse';
+
+/** Subscribe at the navigation controls, not on every article in a feed. */
+export function usePendingPath() {
+  const navigation = useNavigation();
+  return navigation.state === "loading" ? createPath(navigation.location) : null;
+}
 
 /**
  * Prefetches when the reader presses the link: a mouse or pen button going down, or a touch held

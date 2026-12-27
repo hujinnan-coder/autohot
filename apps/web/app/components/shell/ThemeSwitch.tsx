@@ -21,14 +21,14 @@ export function ThemeSwitch({ className = "" }: { className?: string }) {
 
   const choose = (key: Choice) => {
     const nextPref: ThemePreference = key === "system" ? null : key;
+    if (key === current) return;
     const apply = () => {
       setThemePreference(nextPref);
       applyTheme(resolvedTheme(nextPref), nextPref === null);
     };
-    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
-    if (doc.startViewTransition && !reducedMotion()) {
-      delete doc.documentElement.dataset.vt; // a cross-fade, not the last page change's slide (transitions.ts)
-      doc.startViewTransition(apply);
+    if (document.startViewTransition && !reducedMotion() && resolvedTheme(nextPref) !== resolvedTheme(pref)) {
+      delete document.documentElement.dataset.vt; // a cross-fade, not the last page change's slide (transitions.ts)
+      document.startViewTransition(apply);
     } else apply();
   };
 
@@ -36,7 +36,7 @@ export function ThemeSwitch({ className = "" }: { className?: string }) {
     <div role="radiogroup" aria-label="外观" className={`relative grid h-[34px] grid-cols-3 rounded-full border border-line bg-bg-sunk p-[3px] ${className}`}>
       <span
         aria-hidden="true"
-        className="absolute inset-y-[3px] left-[3px] w-[calc((100%-6px)/3)] rounded-full border border-line bg-surface shadow-[var(--shadow-card)] transition-transform duration-200 ease-[var(--ease-out-quart)]"
+        className="absolute inset-y-[3px] left-[3px] w-[calc((100%-6px)/3)] rounded-full border border-line bg-surface shadow-[var(--shadow-card)] transition-transform duration-(--motion-change) ease-[var(--ease-out-quart)]"
         style={{ transform: `translateX(${index * 100}%)` }}
       />
       {OPTIONS.map((o) => (
@@ -47,7 +47,7 @@ export function ThemeSwitch({ className = "" }: { className?: string }) {
           aria-checked={current === o.key}
           title={o.label}
           onClick={() => choose(o.key)}
-          className={`relative z-10 flex items-center justify-center rounded-full transition-colors duration-150 touch:before:absolute touch:before:inset-x-0 touch:before:top-1/2 touch:before:h-11 touch:before:-translate-y-1/2 touch:before:content-[''] ${current === o.key ? "text-ink" : "text-ink-4 hover:text-ink-2"}`}
+          className={`relative z-10 flex items-center justify-center rounded-full transition-colors touch:before:absolute touch:before:inset-x-0 touch:before:top-1/2 touch:before:h-11 touch:before:-translate-y-1/2 touch:before:content-[''] ${current === o.key ? "text-ink" : "text-ink-4 hover:text-ink-2"}`}
         >
           {o.icon}
           <span className="sr-only">{o.label}</span>

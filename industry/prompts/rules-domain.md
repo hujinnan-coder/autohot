@@ -22,6 +22,7 @@
    - 车型的字母数字代号一字不改：Model Y、ID.4、SU7 Ultra、L9、ES6、G6、bZ3X、iX3、EQE、Q6 e-tron。
    - 有标准汉字名的车型用标准汉字：方程豹的钛系列是钛3、钛7、钛9（英文 Ti3/Ti7/Ti9），来源把“钛”误写成“泰”时改为“钛”。
    - 没有通行中文名的海外品牌和公司保留原文：Rivian、Lucid、Waymo、Mobileye、Momenta。
+   - 日文假名写的公司、品牌或产品名（如 ダムド、ジゴワッツ、カロッツェリア、ゼンリン）不得把假名留在中文标题、摘要或推荐理由里，也不要写“半中文半假名”（如“卡ロッツェリア”）：有通行中文名的写中文名，没有的写官方拉丁字母/英文名称（如 DAMD、GigaWatt、Carrozzeria、Zenrin）。
    - “理想”“大众”“现代”“长城”“红旗”这类也是日常用词的品牌名，在可能混淆处写全称（理想汽车、大众汽车、现代汽车、长城汽车）。
 
 3. 以下缩写**保留英文**：SUV、MPV、OTA、NOA、ADAS、FSD、L2/L3/L4、C-NCAP、Euro NCAP、IIHS、NHTSA、CLTC、WLTP、EPA、CTB、CTC、800V、kWh、kW、V2G、Robotaxi、eVTOL。

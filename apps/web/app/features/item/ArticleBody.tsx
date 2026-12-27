@@ -18,7 +18,7 @@ function enhanceCode(root: HTMLElement): () => void {
   const blocks = [...root.querySelectorAll<HTMLPreElement>("pre")].filter((pre) => pre.textContent?.trim());
   if (!blocks.length) return () => {};
   let disposed = false;
-  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const timers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
   let highlighter: Promise<typeof import("./highlight")> | undefined;
   const pending = new Map<Element, { code: HTMLElement; source: string; label: HTMLElement }>();
   // Plain code and copying are available immediately. Colour only code near the reader, and
@@ -65,14 +65,16 @@ function enhanceCode(root: HTMLElement): () => void {
       } catch {
         ok = false;
       }
+      if (disposed) return;
+      clearTimeout(timers.get(button));
       button.dataset.status = ok ? "copied" : "error";
       button.textContent = ok ? "已复制" : "请手动复制";
       const timer = setTimeout(() => {
-        timers.delete(timer);
+        timers.delete(button);
         button.dataset.status = "";
         button.textContent = "复制";
       }, ok ? 1800 : 2400);
-      timers.add(timer);
+      timers.set(button, timer);
     });
     head.append(label, button);
     pre.parentNode?.insertBefore(shell, pre);
@@ -96,7 +98,7 @@ function enhanceCode(root: HTMLElement): () => void {
     disposed = true;
     observer.disconnect();
     pending.clear();
-    for (const t of timers) clearTimeout(t);
+    for (const t of timers.values()) clearTimeout(t);
   };
 }
 

@@ -5,6 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { credential } from "@aihot/backend/config";
 import { IngestError, ingestItems } from "@aihot/backend/ingest/items";
+import { recordBotCrawls } from "@aihot/backend/operations/bot-crawls";
 import { clientIp } from "../http/respond.ts";
 
 const PLACEHOLDER = /^(|changeme|change-me|placeholder|xxx+|todo|test|dev|your[-_]?token.*)$/i;
@@ -22,14 +23,25 @@ export function authorized(req: FastifyRequest): boolean {
 /** Pushes per client and minute (INGEST_RATE_LIMIT); 0 leaves the limit to a proxy in front. */
 const RATE_LIMIT = Math.max(0, Math.floor(Number(process.env.INGEST_RATE_LIMIT) || 0));
 const windows = new Map<string, number[]>();
-/** Whether this client used up `perMinute` in the process: pushes here, and the policy reports sent to site.ts. */
+const MAX_LIMIT_KEYS = 5000;
+const LOW_WATER_LIMIT_KEYS = 4000;
+/**
+ * Whether this client used up `perMinute` in the process: pushes here, and the policy reports sent to site.ts.
+ * Keys are kept most-recently-used last; a flood of cold addresses drops expired windows and then the oldest
+ * keys down to the low-water mark rather than clearing everyone (which used to reset active abusers' counts).
+ */
 export function limited(key: string, perMinute: number): boolean {
   const now = Date.now();
-  if (windows.size > 5000) {
+  const previous = windows.get(key);
+  if (previous) windows.delete(key);
+  if (windows.size >= MAX_LIMIT_KEYS) {
     for (const [k, list] of windows) if (!list.some((t) => now - t < 60_000)) windows.delete(k);
-    if (windows.size > 5000) windows.clear();
+    for (const k of windows.keys()) {
+      if (windows.size <= LOW_WATER_LIMIT_KEYS) break;
+      windows.delete(k);
+    }
   }
-  const list = (windows.get(key) ?? []).filter((t) => now - t < 60_000);
+  const list = (previous ?? []).filter((t) => now - t < 60_000);
   if (list.length >= perMinute) {
     windows.set(key, list);
     return true;
@@ -55,5 +67,12 @@ export function registerIngest(app: FastifyInstance) {
       req.log.error({ err: error }, "ingest items failed");
       return reply.code(500).send({ ok: false, error: "internal error" });
     }
+  });
+
+  // Coarse crawler hit counters sent by the web server at most once a minute (fixed labels + ints only, no PII).
+  app.post("/api/site/internal/bot-crawls", { bodyLimit: 16 * 1024 }, async (req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    if (limited(`bot-crawls:${clientIp(req)}`, 30)) return reply.code(429).send({ accepted: 0 });
+    return recordBotCrawls(req.body);
   });
 }

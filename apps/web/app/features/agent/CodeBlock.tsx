@@ -1,24 +1,37 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { copyText } from "../../lib/clipboard";
 import { IconCheck, IconCopy } from "../../components/icons";
 
 export function CopyButton({ text, label = "复制", className = "" }: { text: string; label?: string; className?: string }) {
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean } | null>(null);
+  useEffect(() => {
+    if (!result) return;
+    const timer = setTimeout(() => setResult(null), 1600);
+    return () => clearTimeout(timer);
+  }, [result]);
+  const feedback = result?.ok ? "已复制" : "复制失败";
   return (
     <button
       type="button"
       onClick={async () => {
-        await copyText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
+        try {
+          await copyText(text);
+          setResult({ ok: true });
+        } catch {
+          setResult({ ok: false });
+        }
       }}
-      className={`inline-flex h-7 items-center gap-1 rounded-mark border border-line bg-surface px-2 text-[12px] transition-colors ${copied ? "text-ok" : "text-ink-3 hover:border-line-strong hover:text-ink"} ${className}`}
-      aria-label={copied ? "已复制" : label}
+      className={`inline-flex h-7 items-center gap-1 rounded-mark border border-line bg-surface px-2 text-[12px] transition-colors ${result ? (result.ok ? "text-ok" : "text-hot") : "text-ink-3 hover:border-line-strong hover:text-ink"} ${className}`}
+      aria-label={result ? feedback : label}
     >
-      <span key={copied ? "ok" : "copy"} className={copied ? "anim-swap-in" : ""}>
-        {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+      <span className="grid place-items-center" aria-hidden="true">
+        <IconCopy size={14} className={`col-start-1 row-start-1 transition-[opacity,scale] ${result?.ok ? "scale-75 opacity-0" : ""}`} />
+        <IconCheck size={14} className={`col-start-1 row-start-1 transition-[opacity,scale] ${result?.ok ? "" : "scale-75 opacity-0"}`} />
       </span>
-      {copied ? "已复制" : label}
+      <span className="grid text-center" aria-live="polite">
+        <span className={`col-start-1 row-start-1 ${result ? "invisible" : ""}`}>{label}</span>
+        <span className={`col-start-1 row-start-1 ${result ? "anim-swap-in" : "invisible"}`}>{result ? feedback : "复制失败"}</span>
+      </span>
     </button>
   );
 }

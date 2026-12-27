@@ -14,11 +14,12 @@ import { AVIF_MODE_SUFFIX, avifCandidates } from "@aihot/contracts/site";
 import { AVIF_MODES, IMAGE_WIDTHS, RESPONSIVE_MODES, type ProxyMode, type ResponsiveImageKind } from "./renditions.ts";
 export type { ProxyMode } from "./renditions.ts";
 
-// A URL keeps its expiry for a whole day, so the edge and browsers can reuse one copy of an image all
-// day; it stays valid for two to three days. Avatars (source icons and authors' pictures) are a small
-// set that appears on every visit: they keep one address for 30 days, so a returning reader's browser
-// still has them instead of downloading them again each day.
-const WINDOW_SECONDS = 24 * 3600;
+// A URL keeps its expiry for a three-day bucket, so the edge and browsers reuse one copy of an image
+// across days instead of rotating every address at one daily boundary (08:00 Beijing, right before the
+// morning peak); it stays valid for between 48 hours and 120 hours. Avatars (source icons and authors'
+// pictures) are a small set that appears on every visit: they keep one address for 30 days, so a
+// returning reader's browser still has them instead of downloading them again each day.
+const WINDOW_SECONDS = 3 * 24 * 3600;
 const AVATAR_WINDOW_SECONDS = 30 * 24 * 3600;
 const LIFETIME_SECONDS = 48 * 3600;
 const SIG_HEX = 16;
@@ -68,7 +69,7 @@ export function verifyProxyRequest(params: { u?: string; mode?: string; exp?: st
   if (!u || !mode || !exp || !sig) return { ok: false, reason: "missing" };
   if (!/^\d{9,11}$/.test(exp)) return { ok: false, reason: "missing" };
   if (Number(exp) * 1000 < nowMs) return { ok: false, reason: "expired" };
-  if (!/^https?:\/\//i.test(u)) return { ok: false, reason: "bad-url" };
+  if (!/^https?:\/\//i.test(u) || !URL.canParse(u)) return { ok: false, reason: "bad-url" };
   const avif = mode.endsWith(AVIF_MODE_SUFFIX);
   const rendition = avif ? mode.slice(0, -AVIF_MODE_SUFFIX.length) : mode;
   if (rendition === X_VIDEO_MODE && !isXVideoUrl(u)) return { ok: false, reason: "bad-url" };

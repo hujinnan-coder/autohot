@@ -28,7 +28,7 @@ const api = fakeApi((url) => {
   const path = url.pathname;
   if (path === "/api/site/items/fit") return article;
   if (path === "/api/site/topics") return { groups: [], topics: [] };
-  if (path === "/api/site/hot") return { computedAt: at, windowHours: 48, entries: [] };
+  if (path === "/api/site/hot") return { computedAt: at, windowHours: 24, entries: [] };
   if (path === "/api/site/timeline") return { filters: { channel: "all", category: null, tag: null }, cards: [groupCard], nextCursor: null, hot: null, dayCounts: { "2026-10-04": 1 } };
   if (path === "/api/site/groups/f1/reports") {
     return { factId: "f1", reports: [
