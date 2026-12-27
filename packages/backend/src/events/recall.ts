@@ -12,7 +12,7 @@ import { beijingDate } from "@aihot/contracts/time";
 import { sha256 } from "../lib/ids.ts";
 import { embeddingsAvailable, ensureEmbeddings } from "../providers/embeddings.ts";
 import { GROUP_BODY_CHARS, lexicalSimilarityTo, reportText, signalText, type CandidateView, type ReportView, type ReadingContext } from "./relate.ts";
-import { groupingEvidenceCondition, groupingEvidenceConditionOf, latestScopes, ownFactEvidenceCondition, seatedCondition, selectedCondition } from "../publication/scope.ts";
+import { groupingEvidenceCondition, ownFactEvidenceCondition, seatedCondition, selectedCondition } from "../publication/scope.ts";
 import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity, type RepresentativeRow } from "../publication/representative.ts";
 
 /** Reports discovered this recently are candidates (keyed on discovery, so an old page found today still meets its peers). */
@@ -48,25 +48,17 @@ export const rootFactOf = (story: ReturnType<typeof sql> | number) => sql`(
   ORDER BY coalesce(q.published_at, q.discovered_at), y.id
   LIMIT 1)`;
 
-/**
- * Reports of the recall window that belong to a live fact, screened by the evidence rule over the whole
- * window at once (scope.ts latestScopes and groupingEvidenceConditionOf): per report, it looked up the
- * newest analysis of each of the window's 28,000 reports one at a time, the database's most expensive
- * statement (2.3 s a call, 12-27).
- */
+/** Reports of the recall window that belong to a live fact. */
 async function recallPool(): Promise<PoolRow[]> {
+  // Correlate the analysis lookup with articles so its discovery window is applied first.
   return sql<PoolRow[]>`
-    WITH pool AS MATERIALIZED (
-      SELECT fa.article_id, fa.fact_id, f.story_id, f.title AS fact_title
-      FROM fact_articles fa
-      JOIN facts f ON f.id = fa.fact_id
-      JOIN stories st ON st.id = f.story_id AND st.merged_into IS NULL
-      JOIN articles a ON a.id = fa.article_id
-      WHERE fa.role IN ('primary', 'report') AND a.discovered_at > now() - make_interval(days => ${RECALL_DAYS})),
-    latest AS MATERIALIZED (${latestScopes(sql`SELECT DISTINCT article_id FROM pool`)})
-    SELECT pool.article_id, pool.fact_id, pool.story_id, pool.fact_title, coalesce(p.revision, 0) AS revision
-    FROM pool LEFT JOIN publications p ON p.article_id = pool.article_id
-    WHERE ${groupingEvidenceConditionOf(sql`pool.article_id`)}`;
+    SELECT fa.article_id, fa.fact_id, f.story_id, f.title AS fact_title, coalesce(p.revision, 0) AS revision
+    FROM fact_articles fa
+    JOIN facts f ON f.id = fa.fact_id
+    JOIN stories st ON st.id = f.story_id AND st.merged_into IS NULL
+    JOIN articles a ON a.id = fa.article_id
+    LEFT JOIN publications p ON p.article_id = a.id
+    WHERE fa.role IN ('primary', 'report') AND ${groupingEvidenceCondition(sql`a.id`)} AND a.discovered_at > now() - make_interval(days => ${RECALL_DAYS})`;
 }
 
 /**

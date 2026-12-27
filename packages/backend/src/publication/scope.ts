@@ -89,14 +89,6 @@ export function compositeCondition() {
   return sql`EXISTS (SELECT 1 FROM analyses evidence_an WHERE evidence_an.id = p.analysis_id AND evidence_an.output->>'scope' = 'composite')`;
 }
 
-/** Which analysis of a report counts, and what its scope must say: spelled here for both forms below. */
-/** The newest first, by input revision then id; `a` names the analyses table in the query. */
-const newestFirst = (a: string) => sql`${sql(a)}.input_revision DESC, ${sql(a)}.id DESC`;
-const isComposite = (scope: ReturnType<typeof sql>) => sql`${scope} = 'composite'`;
-const withdrawnReport = (article: ReturnType<typeof sql>) => sql`EXISTS (
-  SELECT 1 FROM publications grouping_publication
-  WHERE grouping_publication.article_id = ${article} AND grouping_publication.visibility = 'withdrawn')`;
-
 /**
  * The same rule over the latest analysis of report `article`, for grouping (recall, story roots,
  * consolidation) and for publish.ts when it picks a publication's fact. They decide from the newest
@@ -104,9 +96,9 @@ const withdrawnReport = (article: ReturnType<typeof sql>) => sql`EXISTS (
  * also meets reports without a publication. Missing scope is unknown, never composite.
  */
 export function latestCompositeCondition(article: ReturnType<typeof sql>) {
-  return sql`(SELECT ${isComposite(sql`scope_analysis.output->>'scope'`)} FROM analyses scope_analysis
+  return sql`(SELECT scope_analysis.output->>'scope' = 'composite' FROM analyses scope_analysis
     WHERE scope_analysis.article_id = ${article}
-    ORDER BY ${newestFirst("scope_analysis")} LIMIT 1) IS TRUE`;
+    ORDER BY scope_analysis.input_revision DESC, scope_analysis.id DESC LIMIT 1) IS TRUE`;
 }
 
 /**
@@ -115,25 +107,9 @@ export function latestCompositeCondition(article: ReturnType<typeof sql>) {
  * Historical memberships and judgements are retained independently of this predicate.
  */
 export function groupingEvidenceCondition(article: ReturnType<typeof sql>) {
-  return sql`NOT ${latestCompositeCondition(article)} AND NOT ${withdrawnReport(article)}`;
-}
-
-/**
- * The same choice over the newest analysis of each report of `reports` (a query of article ids), one row
- * per report with its scope, for a query that screens a whole set at once: keep it as the query's CTE
- * `latest` and screen with groupingEvidenceConditionOf. The per-report form costs one lookup per report,
- * which for recall's window of 28,000 reports was the database's most expensive statement (2.3 s a call).
- */
-export function latestScopes(reports: ReturnType<typeof sql>) {
-  return sql`SELECT DISTINCT ON (x.article_id) x.article_id, x.output->>'scope' AS scope
-    FROM analyses x JOIN (${reports}) reports ON reports.article_id = x.article_id
-    ORDER BY x.article_id, ${newestFirst("x")}`;
-}
-
-/** groupingEvidenceCondition for every report of a set, its newest analyses held by the CTE `latest`. */
-export function groupingEvidenceConditionOf(article: ReturnType<typeof sql>) {
-  return sql`NOT EXISTS (SELECT 1 FROM latest WHERE latest.article_id = ${article} AND ${isComposite(sql`latest.scope`)})
-    AND NOT ${withdrawnReport(article)}`;
+  return sql`NOT ${latestCompositeCondition(article)} AND NOT EXISTS (
+    SELECT 1 FROM publications grouping_publication
+    WHERE grouping_publication.article_id = ${article} AND grouping_publication.visibility = 'withdrawn')`;
 }
 
 /** `fa` links report `p` to a fact as evidence: a primary or report membership, never a composite. */
