@@ -178,9 +178,14 @@ if (process.argv.includes("--apply")) {
 await closeDb();
 process.exit(0);
 JS
-cd /root/myhot && docker compose run --rm --no-deps -T -v /root/zz-traffic-recount.mjs:/app/zz-traffic-recount.mjs:ro api node /app/zz-traffic-recount.mjs < /dev/null
-# 数字对得上再带 --apply 跑一遍，用完删掉脚本
+# 用 api 容器当前的那条配置链（容器标签里是逗号分隔，COMPOSE_FILE 要冒号）：基础配置指向的镜像里没有新的统计代码。
+# 脚本要是 644，容器以 node 用户读它。
+cd /root/myhot && COMPOSE_FILE="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.config_files"}}' aihot-api-1 | tr ',' ':')" \
+  docker compose -p aihot run --rm --no-deps -T -v /root/zz-traffic-recount.mjs:/app/zz-traffic-recount.mjs:ro api node /app/zz-traffic-recount.mjs < /dev/null
+# 数字对得上再带 --apply 跑一遍；用完删掉脚本
 ```
+
+2026-12-27 在生产做过一遍：12-12 到 12-27 共 16 天，去掉 1,776 次这样的页面浏览和同一次浏览的 66 条上报，逐日重算后这种页面剩 0。重算后 12-18 是 303 次浏览、81 个读者（重算前报表是 500 / 278），12-26 是 508 / 81。
 
 #### 2026 年 12 月 26 日退役六个一次性脚本
 
