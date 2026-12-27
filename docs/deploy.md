@@ -138,6 +138,14 @@ MCP 默认接受 `SITE_URL` 的主机以及 `localhost`、`127.0.0.1`、`[::1]`�
 
 ### 更新
 
+#### 2026 年 12 月 27 日归组召回池整批算证据、回执尝试表的覆盖索引
+
+两条迁移（`0236`、`0237`，都在线执行、各一条语句），没有新的环境变量。代码的回滚只需回退 worker 的镜像；索引的撤销写在下面。
+
+- **归组召回池**（`events/recall.ts` 的 `recallPool`，20:52 起在线上的 worker 上）：证据规则（不是综述、没被撤下、以最新一次分析为准）对整个 14 天窗口一次算完（`publication/scope.ts` 新增的 `latestScopes` 与 `groupingEvidenceConditionOf`，规则仍只在这一处拼写），不再每篇报道各查一次。规则本身没变：生产库同一个只读快照里新旧两种写法的结果逐行一致（28,306 行）。此前这条语句是数据库里最贵的一条（统计重置以来 341 次、平均 2.24 秒、最慢 33.5 秒、每次访问约 68 万个页）；同一时段单独跑，旧写法 1.1 秒、新写法 0.7 秒（应用的连接关着 JIT）。新写法走的是整表顺序扫描，每次过约 820MB 的页，对数据库缓存的压力要看上线后统计里的真实均值再定去留。
+- **回执尝试表的覆盖索引**（`0236`、`0237`）：「本月已花多少」的求和（`costCapMonthSpend`：费用告警每半小时一次、花费节奏、后台费用页）本月要读 67.6 万行，原来的时间索引不带要加的列，每次回表 21.6 秒、读 252MB——数据库缓存的四分之一，每半小时冲一次。新索引 `(started_at) INCLUDE (origin, reserved_cny, settled_cny) WHERE reserved_cny IS NOT NULL` 让它只读索引；旧的时间索引（`0230`，键与条件相同）随之删掉，磁盘净增约 17MB。上线后用 `EXPLAIN` 核对这条求和走的是仅索引扫描。
+- **撤销索引**：`DROP INDEX CONCURRENTLY receipt_attempts_cost_cover_idx;`，再把 `0230` 的语句执行一遍（`CREATE INDEX CONCURRENTLY IF NOT EXISTS receipt_attempts_cost_time_idx ON receipt_attempts (started_at) WHERE reserved_cny IS NOT NULL;`），并从 `schema_migrations` 删掉 `0236`、`0237` 两行，之后的部署才会重做它们。
+
 #### 2026 年 12 月 27 日评分先打一次，数据库打开慢查询日志、统计与更大的缓存（站长确认按方案执行）
 
 没有迁移，没有新的环境变量；评分的回滚只需回退 worker 的镜像，数据库各参数的撤销办法写在下面。
