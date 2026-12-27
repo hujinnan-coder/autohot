@@ -81,10 +81,12 @@ export const FEED_ITEM_COLUMNS = sql`${ITEM_COLUMNS},
 
 /** Public API listings never render article bodies, X media or story metadata. */
 export type ApiItemRow = Pick<ItemRow, "id" | "channel" | "title" | "original_title" | "summary" | "source_name" | "url" | "published_at" | "discovered_at" | "category" | "score" | "selected" | "reason">;
-/** `selected` is the machine meaning: the report holds its fact's selected seat (scope.ts seatedCondition). */
-export const API_ITEM_COLUMNS = sql`
-  p.article_id, p.article_id AS id, p.title, p.channel, p.original_title, p.summary, s.name AS source_name, p.url,
-  p.published_at, p.discovered_at, p.category, p.score, (p.selected AND p.seat) AS selected, p.reason`;
+/** All-mode keeps the seat marker; selected-mode rows have already been picked by the timeline. */
+export function apiItemColumns(timelineSelected: boolean) {
+  return sql`p.article_id, p.article_id AS id, p.title, p.channel, p.original_title, p.summary, s.name AS source_name, p.url,
+    p.published_at, p.discovered_at, p.category, p.score,
+    ${timelineSelected ? sql`p.selected` : sql`(p.selected AND p.seat)`} AS selected, p.reason`;
+}
 export const API_ITEM_FROM = sql`FROM publications p JOIN sources s ON s.id = p.source_id`;
 
 /** A translation of an older revision is left out: the original changed after it (the worker translates it again). */

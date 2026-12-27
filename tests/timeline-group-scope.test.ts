@@ -6,7 +6,9 @@ import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
+import { itemFeed } from "@aihot/backend/publication/feeds";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
+import { v1Items } from "@aihot/backend/publication/v1";
 
 after(closeDb);
 
@@ -75,37 +77,50 @@ test("the home timeline keeps a foreign source's reports about China and those o
   const fact = async (name: string) => (await sql<{ id: number }[]>`INSERT INTO facts (public_id, title) VALUES (${`${prefix}-${name}`}, ${prefix}) RETURNING id`)[0]!.id;
   const coveredFact = await fact("covered");
   const uncoveredFact = await fact("uncovered");
-  const add = async (suffix: string, sourceId: string, seconds: number, options: { fact?: number; title?: string; summary?: string | null; entity?: string; selected?: boolean } = {}) => {
+  const add = async (suffix: string, sourceId: string, seconds: number, options: { fact?: number; title?: string; summary?: string | null; entity?: string; selected?: boolean; scope?: string } = {}) => {
     const id = `${prefix}-${suffix}`;
     const time = new Date(+at + seconds * 1000);
     await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at)
       VALUES (${id}, ${sourceId}, ${id}, ${`https://example.org/${id}`}, ${id}, ${time}, ${time})`;
     const [analysis] = await sql<{ id: number }[]>`INSERT INTO analyses (article_id, input_revision, origin, output)
-      VALUES (${id}, 1, 'rule', ${sql.json({ scope: "single" })}) RETURNING id`;
+      VALUES (${id}, 1, 'rule', ${sql.json({ scope: options.scope ?? "single" })}) RETURNING id`;
     await sql`INSERT INTO publications (article_id, source_id, analysis_id, title, summary, url, discovered_at, timeline_at, sort_at, visible_after,
-      selected, eligible, visibility, channel, tags, fact_id)
+      selected, eligible, visibility, channel, tags, fact_id, category)
       VALUES (${id}, ${sourceId}, ${analysis!.id}, ${options.title ?? id}, ${options.summary ?? null}, ${`https://example.org/${id}`}, ${time}, ${time}, ${time}, ${time},
-        ${options.selected ?? true}, true, 'public', 'news', ${[prefix, ...(options.entity ? [`entity:${options.entity}`] : [])]}, ${options.fact ?? null})`;
+        ${options.selected ?? true}, true, 'public', 'news', ${[prefix, ...(options.entity ? [`entity:${options.entity}`] : [])]}, ${options.fact ?? null}, 'market')`;
     if (options.fact) await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${options.fact}, ${id}, 'report')`;
     return id;
   };
   const aboutChina = await add("about-china", foreign, 10, { title: "特斯拉 FSD 即将进入中国" });
   const inSummary = await add("in-summary", foreign, 15, { title: "Tesla expands its driver-assist rollout", summary: "特斯拉在华推送辅助驾驶功能，一次性收费 6.4 万元" });
   const bySubject = await add("by-subject", foreign, 20, { title: "第 10000 辆车交付", entity: "xpeng" });
-  await add("abroad", foreign, 30, { title: "特斯拉 Cybercab 在迈阿密开放乘坐" });
+  const abroad = await add("abroad", foreign, 30, { title: "特斯拉 Cybercab 在迈阿密开放乘坐" });
   const holder = await add("holder", foreign, 40, { fact: coveredFact, title: "特斯拉董事长否认合并协议已达成" });
   // The Chinese report is folded under the foreign one that holds the card; the card still stands.
   await add("zh-report", zh, 5, { fact: coveredFact, title: "特斯拉董事长称合并尚未达成协议", selected: false });
   await add("uncovered", foreign, 50, { fact: uncoveredFact, title: "福特将关闭科隆工厂" });
   await add("everyday-words", foreign, 60, { title: "理想情况下激光雷达与远程升级解放了深蓝色仰望星空地平线" });
+  const composite = await add("composite", zh, 70, { scope: "composite" });
 
   const expected = [`f${coveredFact}`, `a${bySubject}`, `a${inSummary}`, `a${aboutChina}`];
-  const filters = { channel: "all" as const, category: null, tag: prefix };
+  const filters = { channel: "all", category: "market", tag: prefix } as const;
   const given = await loadTimeline({ ...filters, now });
   assert.deepEqual(given.cards.map((card) => card.key), expected);
   assert.deepEqual(given.cards[0]!.group!.memberIds, [holder]);
   // The home page's own clock reads through the five-second caches and shows the same cards.
   assert.deepEqual((await loadTimeline(filters)).cards.map((card) => card.key), expected);
+
+  const query = { mode: "selected", window: "24h", by: "timeline", category: "market", q: null, limit: 100, cursor: null } as const;
+  const ids = given.cards.map((c) => c.item.id);
+  assert.deepEqual((await v1Items(query, now)).items.map((i) => i.id), ids);
+  const rss = await itemFeed("selected", "market", { now });
+  assert.deepEqual([...rss.matchAll(/<guid isPermaLink="false">([^<]+)<\/guid>/g)].map((m) => m[1]), ids);
+  const all = (await v1Items({ ...query, mode: "all" }, now)).items.map((i) => i.id);
+  const allRss = await itemFeed("all", null, { now });
+  for (const id of [abroad, composite]) {
+    assert.ok(all.includes(id));
+    assert.ok(allRss.includes(`<guid isPermaLink="false">${id}</guid>`));
+  }
 });
 
 // Failure cases: a page that is not full because the cards lie further back than its first days; a fact whose
@@ -117,16 +132,16 @@ test("the timeline reads whole days back from a page and pages them as the whole
   const now = new Date("2026-03-20T04:00:00Z");
   const at = (day: number, minutes: number) => new Date(Date.parse(`2026-03-${String(day).padStart(2, "0")}T00:00:00+08:00`) + minutes * 60_000);
   await sql`INSERT INTO sources (id, name, kind, tier) VALUES (${prefix}, ${prefix}, 'rss', 'T2')`;
-  const add = async (suffix: string, time: Date, score: number, fact: number | null = null) => {
+  const add = async (suffix: string, time: Date, score: number, fact: number | null = null, category = "industry") => {
     const id = `${prefix}-${suffix}`;
     await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at)
       VALUES (${id}, ${prefix}, ${id}, ${`https://example.org/${id}`}, ${id}, ${time}, ${time})`;
     const [analysis] = await sql<{ id: number }[]>`INSERT INTO analyses (article_id, input_revision, origin, output)
       VALUES (${id}, 1, 'rule', ${sql.json({ scope: "single" })}) RETURNING id`;
     await sql`INSERT INTO publications (article_id, source_id, analysis_id, title, url, discovered_at, timeline_at, sort_at, visible_after,
-      selected, eligible, visibility, channel, tags, score, fact_id)
+      selected, eligible, visibility, channel, tags, score, fact_id, category)
       VALUES (${id}, ${prefix}, ${analysis!.id}, ${id}, ${`https://example.org/${id}`}, ${time}, ${time}, ${time}, ${time},
-        true, true, 'public', 'news', ${[prefix]}, ${score}, ${fact})`;
+        true, true, 'public', 'news', ${[prefix]}, ${score}, ${fact}, ${category})`;
     if (fact !== null) await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${fact}, ${id}, 'report')`;
     return id;
   };
@@ -167,6 +182,20 @@ test("the timeline reads whole days back from a page and pages them as the whole
   assert.deepEqual(new Set(factCard.group!.memberIds), new Set([holder, `${prefix}-later-report`]));
   const first = await loadTimeline({ ...filters, limit: 20 });
   assert.deepEqual(first.dayCounts, { "2026-03-20": 2, "2026-03-15": 40 }, "a day's count is every card the cap kept for it (eighteen of them on this page), not the ones on this page");
+
+  // This high-scoring card takes a slot on the full timeline but must not take it in the industry feed.
+  const otherCategory = await add("other-category", at(15, 700), 99, null, "tech");
+  const inWindow = expected.slice(0, -2);
+  const query = { mode: "selected", window: "7d", by: "timeline", category: "industry", q: null, limit: 40, cursor: null } as const;
+  const apiFirst = await v1Items(query, now);
+  assert.ok(apiFirst.page.nextCursor);
+  const apiNext = await v1Items({ ...query, cursor: apiFirst.page.nextCursor }, now);
+  assert.equal(apiNext.page.hasMore, false);
+  assert.deepEqual([...apiFirst.items, ...apiNext.items].map((i) => i.id), inWindow);
+  const rss = await itemFeed("selected", "industry", { now });
+  assert.deepEqual([...rss.matchAll(/<guid isPermaLink="false">([^<]+)<\/guid>/g)].map((m) => m[1]), inWindow);
+  const unfiltered = await v1Items({ ...query, category: null, limit: 100 }, now);
+  assert.deepEqual(unfiltered.items.map((i) => i.id), [newest, second, otherCategory, ...inWindow.slice(2, -1)]);
 });
 
 // Failure case: the database going away under a cold read. The read fails as one rejected promise, which

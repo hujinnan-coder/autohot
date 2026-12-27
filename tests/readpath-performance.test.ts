@@ -110,6 +110,33 @@ test('RSS summary excludes bodies; full RSS includes only licensed items', async
   assert.ok(!item.includes('<content:encoded>'));
 });
 
+test('selected readers keep the original date window and ordering when a card has an older timeline date', async () => {
+  const historical = (n: number) => `${T}-historical-${n}`;
+  await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at, published_at)
+    SELECT id, ${SOURCE}, id, 'https://example.org/' || id, id, published,
+      CASE WHEN n = 1 THEN '1970-01-01T00:00:00Z'::timestamptz ELSE published END, published
+    FROM (
+      SELECT n, ${`${T}-historical-`} || n AS id, CASE WHEN n = 1 THEN '1970-02-13T00:00:00Z'::timestamptz
+        ELSE '1970-02-10T02:00:00Z'::timestamptz + ((n - 1) / 30) * interval '1 day' + n * interval '1 minute' END AS published
+      FROM generate_series(1, 90) n
+    ) reports`;
+  await sql`INSERT INTO publications (article_id, title, source_id, channel, url, discovered_at, timeline_at, published_at, sort_at,
+      eligible, selected, visible_after, visibility, category)
+    SELECT id, title, source_id, 'news', url, discovered_at, timeline_at, published_at, timeline_at,
+      true, true, published_at, 'public', 'tech' FROM articles WHERE source_id = ${SOURCE} AND id LIKE ${`${T}-historical-%`}`;
+
+  const historicalNow = new Date('1970-02-21T00:00:00Z');
+  const rssIds = (xml: string) => [...xml.matchAll(/<guid isPermaLink="false">([^<]+)<\/guid>/g)].map((m) => m[1]);
+  const ordered = [historical(1), ...Array.from({ length: 89 }, (_, i) => historical(90 - i))];
+  assert.deepEqual(rssIds(await itemFeed('selected', null, { now: historicalNow })), ordered.slice(0, 50));
+  assert.deepEqual(rssIds(await itemFeed('selected', 'tech', { now: historicalNow })), []);
+  const query = { mode: 'selected', window: '7d', by: 'published', category: 'tech', q: null, limit: 100, cursor: null } as const;
+  const recent = new Date('1970-02-14T00:00:00Z');
+  assert.deepEqual(rssIds(await itemFeed('selected-full', 'tech', { now: recent })), ordered.slice(0, 50));
+  assert.deepEqual((await v1Items(query, recent)).items.map((i) => i.id), ordered);
+  assert.deepEqual((await v1Items({ ...query, by: 'timeline' }, recent)).items.map((i) => i.id), ordered.slice(1));
+});
+
 test('report directories skip a withdrawn lead for the next citation, including absent historical ones', async () => {
   const content = { sections: [
     { label: 'first', items: [{ itemId: id(2106), title: 'Withdrawn first' }] },

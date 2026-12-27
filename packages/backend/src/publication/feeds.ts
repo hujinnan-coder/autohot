@@ -12,11 +12,12 @@ import { withCover, type Cover } from "../content/cover.ts";
 import { feedIssues, type FeedIssue, type ReportKind } from "./reports.ts";
 import { textToHtml } from "../content/sanitize.ts";
 import { xArticleBody } from "../content/posts.ts";
-import { publicCategoryCondition, exportTranslation, xView, type ItemRow } from "./items.ts";
+import { exportTranslation, xView, type ItemRow } from "./items.ts";
 import { publicSourceName } from "./rules.ts";
 import { SELECTION } from "@aihot/industry/selection";
-import { browsedCondition, seatedCondition } from "./scope.ts";
+import { browsedCondition, selectedCondition } from "./scope.ts";
 import { dailyUrl, itemUrl, periodUrl, readerWeiboLink, siteUrl } from "./links.ts";
+import { ITEM_FEED_LIMIT, timelineArticleIds } from "./timeline.ts";
 
 interface FeedMeta {
   id: string;
@@ -148,17 +149,19 @@ export type ItemFeedKind = "selected" | "selected-full" | "all";
 // Items are the newest by their original publish time (the pubDate shown): 50 per feed; a category
 // feed holds only its last 7 days (by original publish time).
 
-export async function itemFeed(kind: ItemFeedKind, category: PublicApiCategoryKey | null, { now = new Date() }: { now?: Date } = {}): Promise<string> {
+export async function itemFeed(kind: ItemFeedKind, category: PublicApiCategoryKey | null, { now: clock }: { now?: Date } = {}): Promise<string> {
+  const now = clock ?? new Date();
   const includeContent = kind === "selected-full";
   const scope = kind === "all"
     ? sql`${browsedCondition(now)} AND coalesce(p.published_at, p.discovered_at) > ${now}::timestamptz - interval '7 days'
         AND coalesce(p.published_at, p.discovered_at) <= ${now}`
-    : sql`${seatedCondition(now)} ${publicCategoryCondition(category)}
+    : sql`${selectedCondition(now)}
+        AND p.article_id = ANY(${await timelineArticleIds({ category, window: category ? "7d" : null, now }, !clock)}::text[])
         ${category ? sql`AND coalesce(p.published_at, p.discovered_at) >= ${new Date(now.getTime() - 7 * 86400_000)}` : sql``}`;
   const rows = await sql<FeedRow[]>`
     WITH page AS MATERIALIZED (
       SELECT p.article_id FROM publications p WHERE ${scope}
-      ORDER BY coalesce(p.published_at, p.discovered_at) DESC, p.article_id DESC LIMIT 50
+      ORDER BY coalesce(p.published_at, p.discovered_at) DESC, p.article_id DESC LIMIT ${ITEM_FEED_LIMIT}
     )
     SELECT p.article_id AS id, p.title, p.summary, p.url, p.category, p.published_at, s.name AS source_name
       ${includeContent ? sql`, p.channel, (p.syndicate AND s.site_fulltext AND s.syndicate_fulltext) AS syndicate, a.language, a.x_post, a.x_article,

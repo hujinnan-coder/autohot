@@ -77,7 +77,7 @@ export function selectedCondition(now: Date) {
 }
 
 /**
- * The selected set as machines receive it (v1, RSS, the sync ledger): the representative of ordinary
+ * The selected set for the sync ledger: the representative of ordinary
  * reports of each fact, plus any independently displayed selected articles (publish.ts settleSeats).
  */
 export function seatedCondition(now: Date) {

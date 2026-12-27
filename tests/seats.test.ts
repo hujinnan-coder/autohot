@@ -1,5 +1,5 @@
-// Machines receive one selected seat per fact: several selected reports of one fact give v1, RSS and the
-// sync ledger only the representative, a better report taking over removes the old one; a broken
+// Several selected reports of one fact give v1 and RSS the timeline representative, and sync gets
+// the stored seat. A better report taking over removes the old representative; a broken
 // snapshot page asks for a new snapshot, and a database outage during sync is a retryable answer, never
 // a reason to discard the client's snapshot.
 import { tag } from "./setup.ts";
@@ -16,7 +16,9 @@ import { factsWithoutHolder } from "@aihot/backend/operations/selection-health";
 import { installModules } from "@aihot/backend/modules";
 import { ITEM_COPY } from "@aihot/site";
 import { encodeCursor, decodeCursor, queryBinding } from "@aihot/backend/lib/cursor";
+import { itemFeed } from "@aihot/backend/publication/feeds";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
+import { v1Items } from "@aihot/backend/publication/v1";
 import type { PoolResponse } from "@aihot/contracts/site";
 import { buildApp } from "../apps/api/src/app.ts";
 import { resolveAuthor, resolveNewPosts, resumeWeiboLinks } from "../modules/weibo-monitor/backend/resolve-links.ts";
@@ -132,6 +134,32 @@ test("one fact holds one selected seat on v1, RSS and the sync ledger", async ()
   const agent = (await get('/api/v1/agent/latest?limit=30')).body;
   assert.ok(agent.includes(evaluated) && agent.includes(official) && !agent.includes(first));
 
+});
+
+test("a later first-party report replaces the timeline card in RSS and v1 even while the seat still points to the press", async () => {
+  const [fact] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, title)
+    VALUES (${`late-card-${T}`}, 'Late first-party confirmation') RETURNING id`;
+  const at = new Date("2026-05-23T02:00:00Z");
+  const now = new Date(+at + 2 * 3600_000);
+  const first = await report(MEDIA, fact!.id, { at });
+  const timeline = { channel: "all", category: "industry", tag: `t-${T}`, now } as const;
+  const api = { mode: "selected", window: "24h", by: "timeline", category: "industry", q: null, limit: 100, cursor: null } as const;
+  const check = async (expected: string) => {
+    const cards = (await loadTimeline(timeline)).cards.filter((c) => c.key === `f${fact!.id}`);
+    assert.deepEqual(cards.map((c) => c.item.id), [expected]);
+    const items = (await v1Items(api, now)).items;
+    assert.deepEqual(items.map((i) => [i.id, i.selected]), [[expected, true]]);
+    const rss = await itemFeed("selected", "industry", { now });
+    assert.deepEqual([...rss.matchAll(/<guid isPermaLink="false">([^<]+)<\/guid>/g)].map((m) => m[1]), [expected]);
+  };
+  await check(first);
+  const official = await report(OFFICIAL, fact!.id, { at: new Date(+at + 3600_000) });
+  await sql`UPDATE publications SET seat = (article_id = ${first}) WHERE article_id IN ${sql([first, official])}`;
+  try {
+    await check(official);
+  } finally {
+    await sql`UPDATE publications SET seat = (article_id = ${official}) WHERE article_id IN ${sql([first, official])}`;
+  }
 });
 
 test("a report discovered after Beijing midnight keeps the selected representative's publication time", async () => {

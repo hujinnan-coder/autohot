@@ -1,6 +1,7 @@
 // Selected news timeline: ordinary reports fold by fact; standalone and independent-source articles
 // keep their own cards. Each ordinary fact is dated by its representative's timeline time.
 import type { GroupInfo, TimelineCard, TimelineFilters, TimelineResponse } from "@aihot/contracts/site";
+import type { PublicApiCategoryKey } from "@aihot/contracts/taxonomy";
 import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { FOREIGN_SOURCE_TAG } from "@aihot/industry/home";
 import { DEPLOYMENT } from "@aihot/site";
@@ -10,23 +11,25 @@ import { REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative
 import { cardHolder } from "./seats.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
 import {
-  FEED_ITEM_COLUMNS, ITEM_FROM, categoryCondition, channelCondition, tagCondition, toFeedItemSummary,
+  FEED_ITEM_COLUMNS, ITEM_FROM, categoryCondition, channelCondition, publicCategoryCondition, tagCondition, toFeedItemSummary,
   type ItemRow,
 } from "./items.ts";
 import { visibleSourceCondition, compositeCondition, evidenceCondition, homeEligibleCondition, listedCondition, ownFactEvidenceCondition, selectedCondition, storyReportCondition } from "./scope.ts";
 
 export interface TimelineQuery extends TimelineFilters {
+  publicCategory?: PublicApiCategoryKey | null;
   cursor?: string | null;
   limit?: number;
   now?: Date;
 }
 
 function filterSql(q: TimelineQuery) {
-  return sql`${channelCondition(q.channel)} ${categoryCondition(q.category)} ${tagCondition(q.tag)}`;
+  const category = q.publicCategory ? publicCategoryCondition(q.publicCategory) : categoryCondition(q.category);
+  return sql`${channelCondition(q.channel)} ${category} ${tagCondition(q.tag)}`;
 }
 
 function binding(q: TimelineQuery): string {
-  return queryBinding({ c: q.channel, k: q.category, t: q.tag });
+  return queryBinding({ c: q.channel, k: q.category, t: q.tag, ...(q.publicCategory && { p: q.publicCategory }) });
 }
 
 /**
@@ -98,7 +101,7 @@ function memberCondition(q: TimelineQuery, now: Date, coveredFactIds: readonly n
   // Nothing here may cost a scan per row: a per-row EXISTS over publications (a story-level press check nobody read) once took 12 seconds.
   // A composite (multi-topic) analysis has no fact of its own; its lead topic's own card is
   // on the same screen, so the retelling card would sit right next to it. It still shows on
-  // fact pages (mention), the browse stream and feeds; only its own home-timeline card folds.
+  // fact pages (mention) and the browse stream; its own selected card folds.
   // 外文源的报道照常公开、进事件页与全部动态，上首页要讲国内或同一事实有中文源报道过
   // （scope.ts homeEligibleCondition）；只在海外卖的车、海外本地市场的新闻沉到次级展示（站长 2026-12-05）。
   return sql`${selectedCondition(now)} AND NOT ${compositeCondition()} AND ${homeEligibleCondition(coveredFactIds)} ${filterSql(q)}`;
@@ -479,6 +482,63 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const last = page[page.length - 1];
   const nextCursor = hasMore && last ? encodeCursor("tl2", { a: last.anchor, g: last.gk, b: bind }) : null;
   return { filters: { channel: q.channel, category: q.category, tag: q.tag }, cards, nextCursor, dayCounts };
+}
+
+export const ITEM_FEED_LIMIT = 50;
+
+interface OutletWindow {
+  category: PublicApiCategoryKey | null;
+  window: "24h" | "7d" | null;
+  now: Date;
+}
+
+/** A published-time cutoff still includes older timeline anchors on rows whose two clocks differ. */
+async function timelineCutoff(since: Date, { category, now }: OutletWindow): Promise<number> {
+  const [row] = await sql<{ oldest: Date | null }[]>`
+    SELECT min(p.sort_at) AS oldest FROM publications p
+    WHERE ${selectedCondition(now)} ${publicCategoryCondition(category)}
+      AND p.sort_at < ${since} AND coalesce(p.published_at, p.discovered_at) >= ${since}`;
+  return row?.oldest?.getTime() ?? since.getTime();
+}
+
+/** Collect whole timeline pages. The outlets apply their own date, ordering and limits when reading these ids. */
+async function readOutletCards(q: OutletWindow): Promise<string[]> {
+  const { category, window, now } = q;
+  let cutoff = window ? await timelineCutoff(new Date(+now - (window === "24h" ? DAY : 7 * DAY)), q) : null;
+  const cards = new Map<string, string>();
+  let cursor: string | null = null;
+  do {
+    const page = await loadTimeline({ channel: "all", category: null, publicCategory: category, tag: null, now, limit: 40, cursor });
+    // A concurrent edit can move a card across a page boundary during this walk.
+    for (const card of page.cards) if (!cards.has(card.key)) cards.set(card.key, card.item.id);
+    cursor = page.nextCursor;
+    if (!cursor) break;
+    // The main feed has no time window. Its 50th newest original time is a safe cutoff once we
+    // have 50 cards, including any unseen cards tied at that time or dated earlier on the timeline.
+    if (cutoff === null && cards.size >= ITEM_FEED_LIMIT) {
+      const [edge] = await sql<{ published: Date }[]>`
+        SELECT coalesce(p.published_at, p.discovered_at) AS published FROM publications p
+        WHERE p.article_id IN ${sql([...cards.values()])} AND ${selectedCondition(now)}
+        ORDER BY published DESC OFFSET ${ITEM_FEED_LIMIT - 1} LIMIT 1`;
+      if (edge) cutoff = await timelineCutoff(edge.published, q);
+    }
+    if (cutoff !== null && decodeCursor<{ a: number }>("tl2", cursor).a < cutoff) break;
+  } while (cursor);
+  return [...new Set(cards.values())];
+}
+
+type CachedOutletWindow = OutletWindow & { version: string };
+const outletCards = cachedByKey(
+  (q: CachedOutletWindow) => JSON.stringify([q.category, q.window, q.version]),
+  async (q: CachedOutletWindow) => ({ at: q.now.getTime(), ids: await readOutletCards(q) }),
+  { freshMs: 60_000, maxStaleMs: 60_000, maxKeys: 200 },
+);
+
+export async function timelineArticleIds(q: OutletWindow, useCache: boolean): Promise<string[]> {
+  if (!useCache) return readOutletCards(q);
+  const result = await outletCards({ ...q, version: await timelineAccessVersion() });
+  // The cached scan covers a rolling window only for clocks at or after the one that started it.
+  return result.at <= q.now.getTime() ? result.ids : readOutletCards(q);
 }
 
 /** Validate a standby answer without waiting on the publications read it covers.

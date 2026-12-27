@@ -4,11 +4,12 @@ import { POLICY } from "@aihot/site";
 import { sql, type Db } from "../db.ts";
 import { decodeCursor, encodeCursor, InvalidCursorError, queryBinding } from "../lib/cursor.ts";
 import { newShortId } from "../lib/ids.ts";
-import { publicCategoryCondition, API_ITEM_COLUMNS, API_ITEM_FROM, publicOriginalTitle, type ApiItemRow } from "./items.ts";
-import { browsedCondition, listedCondition, seatedCondition } from "./scope.ts";
+import { publicCategoryCondition, apiItemColumns, API_ITEM_FROM, publicOriginalTitle, type ApiItemRow } from "./items.ts";
+import { browsedCondition, listedCondition, seatedCondition, selectedCondition } from "./scope.ts";
 import { publicMatchCondition, searchTerms, withSearchCapacity } from "./pool.ts";
-import { sharedSearch } from "../lib/cache.ts";
+import { shared } from "../lib/cache.ts";
 import { v1Payload, type V1ItemPayload } from "./publish.ts";
+import { timelineArticleIds } from "./timeline.ts";
 
 export interface V1ItemsQuery {
   mode: "selected" | "all";
@@ -36,17 +37,23 @@ export function rowToV1(row: ApiItemRow): V1ItemPayload {
 }
 
 /** Search callers across HTTP and tools share one read. */
-export const v1Items = sharedSearch(
+const sharedItemsSearch = shared(
   (q: V1ItemsQuery) => JSON.stringify([q.mode, q.window, q.by, q.category, q.q, q.limit, q.cursor]),
-  queryItems, (q) => !!q.q?.trim(),
+  queryItems,
 );
 
-async function queryItems(query: V1ItemsQuery, now: Date): Promise<V1ItemsResult> {
+export function v1Items(query: V1ItemsQuery, now?: Date): Promise<V1ItemsResult> {
+  return !now && query.q?.trim() ? sharedItemsSearch(query) : queryItems(query, now);
+}
+
+async function queryItems(query: V1ItemsQuery, clock?: Date): Promise<V1ItemsResult> {
+  const now = clock ?? new Date();
+  const selected = query.mode === "selected";
   const windowMs = query.window === "24h" ? 86400000 : 7 * 86400000;
   const windowStart = new Date(now.getTime() - windowMs);
   const binding = queryBinding({ m: query.mode, w: query.window, b: query.by, c: query.category, q: query.q });
   // by=timeline is the site's own order: every item uses its own timeline time.
-  const sortCol = query.by === "published" ? sql`coalesce(p.published_at, p.discovered_at)` : query.mode === "selected" ? sql`p.sort_at` : sql`p.timeline_at`;
+  const sortCol = query.by === "published" ? sql`coalesce(p.published_at, p.discovered_at)` : selected ? sql`p.sort_at` : sql`p.timeline_at`;
   let after: { a: number; i: string } | null = null;
   if (query.cursor) {
     const c = decodeCursor<{ a: number; i: string; c: string }>("it3", query.cursor);
@@ -56,12 +63,14 @@ async function queryItems(query: V1ItemsQuery, now: Date): Promise<V1ItemsResult
     if (c.a < windowStart.getTime()) throw new InvalidCursorError("the rolling window moved past this cursor");
     after = { a: c.a, i: c.i };
   }
-  const scope = query.mode === "selected" ? seatedCondition(now) : query.q ? listedCondition(now) : browsedCondition(now);
+  const scope = selected
+    ? sql`${selectedCondition(now)} AND p.article_id = ANY(${await timelineArticleIds({ category: query.category, window: query.window, now }, !clock)}::text[])`
+    : sql`${query.q ? listedCondition(now) : browsedCondition(now)} ${publicCategoryCondition(query.category)}`;
   const terms = query.q ? searchTerms(query.q) : [];
 
   const run = (db: Db) => db<(ApiItemRow & { sort_at: Date })[]>`
-    SELECT ${API_ITEM_COLUMNS}, ${sortCol} AS sort_at ${API_ITEM_FROM}
-    WHERE ${scope} ${publicCategoryCondition(query.category)} ${publicMatchCondition(terms)}
+    SELECT ${apiItemColumns(selected)}, ${sortCol} AS sort_at ${API_ITEM_FROM}
+    WHERE ${scope} ${publicMatchCondition(terms)}
       AND ${sortCol} >= ${windowStart} AND ${sortCol} <= ${now}
       ${after ? sql`AND (${sortCol}, p.article_id) < (${new Date(after.a)}, ${after.i})` : sql``}
     ORDER BY ${sortCol} DESC, p.article_id DESC
