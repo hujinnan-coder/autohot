@@ -5,7 +5,8 @@ import { describePublicationTime } from "../sources/dates.ts";
 // revision before any step.
 //   1. prefilter: does the material belong to this industry at all (wide recall). Only BLOCK stops an
 //      item; a BLOCK on an original post without text counts as UNKNOWN;
-//   2. score: two independent scores against the source's threshold (tier and class, industry/selection.ts) decide 精选;
+//   2. score: a score against the source's threshold (tier and class, industry/selection.ts) decides 精选,
+//      a second one near either line it decides and their mean then;
 //   3. structure: category, tags, subjects and the current news fact, beside scoring;
 //   4. writing, once the structure is in: the Chinese title, summary and reason by the content
 //      understanding for selected and near-selected items, by the cheaper title/summary prompts for the rest;
@@ -21,6 +22,7 @@ import { editorialPolicy } from "../modules.ts";
 import { chatJson, MODELS, type ContentPart } from "../providers/llm.ts";
 import { completeReceipt, failedReceiptId, failureKind, providerContentRefused } from "../providers/receipts.ts";
 import { collapseWhitespace } from "../lib/text.ts";
+import { shortHash } from "../lib/ids.ts";
 import { modelFor, modelRoute, modelSupportsVision } from "./models.ts";
 import { buildMaterial, firstImagePart, loadAnalyzeInput, loadArticleImageParts, type AnalyzeInputArticle } from "./input.ts";
 import { pageFetchable } from "../content/extract.ts";
@@ -52,13 +54,10 @@ export const ANALYZE_PROMPT_VERSION = Object.values(PROMPT_VERSIONS).join("+");
 
 // Scoring
 
-/** Independent score calls per article; their sum decides, their mean (floored) is shown. */
-export const SCORE_CALLS = 2;
-
 /**
  * The threshold on the mean score for a source (industry/selection.ts): its tier's, raised to its
- * class's floor; a class never lowers it. Selected when score1 + score2 >= 2 × threshold. Tiers
- * without a threshold are not scored for 精选.
+ * class's floor; a class never lowers it. Selected when the mean reaches it. Tiers without a
+ * threshold are not scored for 精选.
  */
 export function selectionThreshold(source: { tier: string; selectionClass?: string | null }): number | null {
   const tier = SELECTION.thresholds[source.tier];
@@ -68,6 +67,23 @@ export function selectionThreshold(source: { tier: string; selectionClass?: stri
 
 /** Unselected items above this mean are written like selected ones. */
 export const UNDERSTAND_FLOOR = SELECTION.understandFloor;
+
+/** Whether the article is of the group still scored twice wherever its first score lands (industry/selection.ts). */
+export function inScoreControl(articleId: string): boolean {
+  return parseInt(shortHash(articleId, 8), 16) % SELECTION.resampleControl === 0;
+}
+
+/**
+ * Whether the first score needs a second one. A score decides against two lines: the source's threshold
+ * selects, the understand floor chooses the writing step. Clear of both by more than the pack's margin
+ * it decides alone; within it, a second, independent score follows and the mean decides (the same score
+ * twice in a row varies by several points, and nearly all of the decisions the mean changes lie there).
+ * The control group is scored twice regardless, so that stays measurable on live traffic.
+ */
+export function secondScoreNeeded(first: number, threshold: number, articleId: string): boolean {
+  return Math.abs(first - threshold) <= SELECTION.resampleMargin || Math.abs(first - UNDERSTAND_FLOOR) <= SELECTION.resampleMargin
+    || inScoreControl(articleId);
+}
 
 /** Call parameters of the score step, unless the model sets its own (the site's preset, `scoreCall`). */
 const scoreCall = (model: string) => MODELS[model]?.scoreCall ?? { temperature: 0.2, maxTokens: 1024, timeoutMs: 120_000 };
@@ -204,7 +220,7 @@ export interface AnalysisRun {
    * The independent score calls and the source's threshold they are held against; absent when the material
    * is not scored. `refused`: the model's content filter declined it, so it is not selected.
    */
-  scores: { model: string; threshold: number; values: number[]; receiptIds: number[]; reused: boolean; refused?: boolean; exclusion?: typeof SCORE_EXCLUSION } | null;
+  scores: { model: string; threshold: number; /** One score, or two when the first asked for another (secondScoreNeeded). */ values: number[]; receiptIds: number[]; reused: boolean; refused?: boolean; exclusion?: typeof SCORE_EXCLUSION } | null;
   /** The reader-facing copy: `understand` (selected, near-selected), `summarize`, `verbatim` (a Chinese short post), `none`. */
   writing: {
     kind: "understand" | "summarize" | "verbatim" | "none";
@@ -227,7 +243,8 @@ export function waitsForPage(a: AnalyzeInputArticle): boolean {
   return a.bodyStatus === "pending" && !a.bodyText && !a.xPost && pageFetchable(a.url, a.source.kind);
 }
 
-type StepOpts = { workload?: "auxiliary"; attemptTag?: string; scoreModel?: string };
+/** `scorePair`: both scores whatever the first one says. An evaluation sweeps other thresholds over the same scores. */
+type StepOpts = { workload?: "auxiliary"; attemptTag?: string; scoreModel?: string; scorePair?: boolean };
 type ReceiptObserver = (receiptId: number) => void;
 
 /** A stopping worker finishes the stage it is in, never starts the next. */
@@ -286,8 +303,10 @@ async function runScores(
   let exclusion: typeof SCORE_EXCLUSION | undefined;
   const receiptIds: number[] = [];
   let reused = true;
-  // One after the other: the second call reuses the provider's cached prompt.
-  for (let i = 0; i < SCORE_CALLS; i++) {
+  // One call unless the first score asks for another (secondScoreNeeded); it follows right after, reusing
+  // the provider's cached prompt.
+  let calls = 1;
+  for (let i = 0; i < calls; i++) {
     checkAnalysisRunning();
     try {
       const res = await chatJson({
@@ -298,6 +317,7 @@ async function runScores(
       });
       onReceipt?.(res.receiptId);
       values.push(res.data.attentionScore);
+      if (i === 0 && (opts.scorePair || secondScoreNeeded(res.data.attentionScore, threshold, a.id))) calls = 2;
       exclusion ??= res.data.exclusion;
       receiptIds.push(res.receiptId);
       reused &&= res.reused;
@@ -464,24 +484,24 @@ export function awaitsMaterial(a: AnalyzeInputArticle): boolean {
   return missingEvidence(a) && !originalPostCopy(a.xPost, a.url);
 }
 
-/** The two scores' sum; null when the scoring was refused or is incomplete. */
+/** The scores' sum; null when the scoring was refused or left no score. */
 function scoreSum(scores: AnalysisRun["scores"]): number | null {
-  return scores && !scores.refused && scores.values.length === SCORE_CALLS ? scores.values.reduce((total, v) => total + v, 0) : null;
+  return scores && !scores.refused && scores.values.length > 0 ? scores.values.reduce((total, v) => total + v, 0) : null;
 }
 
-/** The score shown: the two scores' mean, floored (it never decides a half point on its own). */
+/** The score shown: the scores' mean, floored (it never decides a half point on its own). */
 export function shownScore(scores: AnalysisRun["scores"]): number | null {
   const sum = scoreSum(scores);
-  return sum === null ? null : Math.floor(sum / SCORE_CALLS);
+  return sum === null ? null : Math.floor(sum / scores!.values.length);
 }
 
 /**
- * The selection rule on the scores: they add up to twice the source's threshold (or `threshold`,
- * when an evaluation sweeps it). The item must also pass relevance (normalizeAnalysis).
+ * The selection rule on the scores: their mean reaches the source's threshold (or `threshold`, when an
+ * evaluation sweeps it). The item must also pass relevance (normalizeAnalysis).
  */
 export function scoresSelect(scores: AnalysisRun["scores"], threshold = scores?.threshold ?? null): boolean {
   const sum = scoreSum(scores);
-  return !scores?.exclusion && sum !== null && threshold !== null && sum >= threshold * SCORE_CALLS;
+  return !scores?.exclusion && sum !== null && threshold !== null && sum >= threshold * scores!.values.length;
 }
 
 /** Runs the steps on the material as it is (or reuses their receipts) without writing business results. */
@@ -512,7 +532,7 @@ export async function runAnalysis(a: AnalyzeInputArticle, opts: StepOpts = {}): 
     }
     if ("error" in s) throw s.error;
     const sum = scoreSum(scores);
-    const near = scoresSelect(scores) || (sum !== null && sum > UNDERSTAND_FLOOR * SCORE_CALLS);
+    const near = scoresSelect(scores) || (sum !== null && sum > UNDERSTAND_FLOOR * scores!.values.length);
     // Writing checks the material itself and is never handed the structure's fact: given those
     // extracted conclusions, it rewrote copy that had been right.
     const understood = !original && near ? await runUnderstand(a, opts) : undefined;

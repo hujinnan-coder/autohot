@@ -14,7 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { after, before, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
-import { analyzeArticle, buildMaterial, loadAnalyzeInput, normalizeAnalysis, normalizeStructure, runAnalysis, scoresSelect, selectionThreshold, StructureSchema, type AnalysisRun, type AnalyzeInputArticle, UNDERSTAND_FLOOR } from "@aihot/backend/editorial/analyze";
+import { analyzeArticle, buildMaterial, inScoreControl, loadAnalyzeInput, normalizeAnalysis, normalizeStructure, runAnalysis, scoresSelect, selectionThreshold, StructureSchema, type AnalysisRun, type AnalyzeInputArticle, UNDERSTAND_FLOOR } from "@aihot/backend/editorial/analyze";
 import { createSource, updateSource } from "@aihot/backend/admin/sources";
 import { groupArticle } from "@aihot/backend/events/group";
 import { processArticle, queueProcessing } from "@aihot/backend/jobs/content";
@@ -42,7 +42,7 @@ const invalidStructures: Record<string, object> = {
   MISSING_FACT: { scope: "unknown" },
   INVALID_FACT: { scope: "unknown", fact: "a title" },
 };
-const MARKERS = ["PRICE_TRIM", "CLEAR", "RESCUE", "LOW", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT", "INSUFFICIENT", ...Object.keys(invalidStructures)];
+const MARKERS = ["PRICE_TRIM", "CLEAR", "RESCUE", "LOW", "ALONE", "UNDER", "DRAWN", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT", "INSUFFICIENT", ...Object.keys(invalidStructures)];
 // The scores sit a few points around the pack's T1 threshold and understand floor, so each case means
 // the same after a site recalibrates them: selected when the two add up to 2 × T1, written like a
 // selected item when they add up to more than 2 × FLOOR, translated otherwise.
@@ -51,7 +51,11 @@ const T2 = selectionThreshold({ tier: "T2" })!;
 const FLOOR = UNDERSTAND_FLOOR;
 // A pack class whose floor lies between the official and the media threshold: it raises the first, not the second.
 const [CLASS, CLASS_FLOOR] = Object.entries(SELECTION.classes).map(([key, c]) => [key, c.threshold] as const).find(([, t]) => t > T1 && t < T2) ?? [undefined, NaN];
+// A first score this far above the threshold, or below the floor, is clear of both lines: its second
+// answer is only asked for when something else (the control group, an evaluation) calls for it.
+const CLEAR_OF_LINES = SELECTION.resampleMargin + 1;
 const scoreAnswers: Record<string, number[]> = {
+  ALONE: [T1 + CLEAR_OF_LINES, 0], UNDER: [FLOOR - CLEAR_OF_LINES, 100], DRAWN: [T1 + CLEAR_OF_LINES, T1 + CLEAR_OF_LINES + 2],
   CLEAR: [T1 + 3, T1 - 1], RESCUE: [FLOOR + 1, FLOOR], LOW: [FLOOR, FLOOR - 1], THIN: [T1, T1], SENSITIVE: [T1, T1], 推文: [FLOOR, FLOOR],
   BARE: [FLOOR - 2, FLOOR - 4], VAGUE: [T1, T1 + 2], WORDY: [T1, T1], REFUSAL: [T1, T1], RENUMBER: [T1, T1], UNMENDED: [T1, T1],
   ECOSYS: [CLASS_FLOOR, CLASS_FLOOR - 1],
@@ -138,6 +142,8 @@ before(async () => {
     (${CLASSED_SOURCE}, 'Test official source that gets a class', 'rss', 'T1', 'editorial', '2100-01-01')`;
   await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, tags, next_fetch_at) VALUES
     (${FOREIGN_X_SOURCE}, '海外分析师 X 账号', 'x_search', 'T1', 'editorial', '{外文}', '2100-01-01')`;
+  // The whole file runs against one stub in well under a minute: its services get a minute budget the file cannot meet.
+  await sql`UPDATE budgets SET per_minute = 10000 WHERE service IN ('dashscope', 'zhipu', 'deepseek')`;
 });
 after(async () => {
   active?.scoreAnswer.open(); active?.structureAnswer.open(); active?.writingAnswer?.open();
@@ -295,6 +301,39 @@ test("a near-selected item is written like a selected one; below the floor it is
   assert.deepEqual((await row(lowId)).tags, ["新车上市", "动力电池", "特斯拉"], "structure tags");
 });
 
+test("a first score clear of both lines decides alone, above the threshold and below the floor: one paid score", async () => {
+  // One article in resampleControl is scored twice wherever its first score lands; these cases are not of that group.
+  let n = 0;
+  const outside = async (marker: string) => {
+    let id: string;
+    do id = await article(marker, { url: `https://example.com/${marker.toLowerCase()}-${T}/${n++}` }); while (inScoreControl(id));
+    return id;
+  };
+  const highId = await outside("ALONE");
+  const high = await analyzeArticle(highId);
+  // A second score of 0 would have pulled the mean far below the threshold.
+  assert.deepEqual([high!.output!.selected, high!.output!.score], [true, T1 + CLEAR_OF_LINES]);
+  assert.deepEqual(calls("ALONE").sort(), ["prefilter", "score", "structure", "understand"]);
+  assert.equal((await row(highId)).receipt_ids.length, 4);
+  const lowId = await outside("UNDER");
+  const low = await analyzeArticle(lowId);
+  // A second score of 100 would have selected it.
+  assert.deepEqual([low!.output!.selected, low!.output!.score, low!.output!.titleZh], [false, FLOOR - CLEAR_OF_LINES, "翻译标题 UNDER"]);
+  assert.deepEqual(calls("UNDER").sort(), ["prefilter", "score", "structure", "summarize"]);
+  // An evaluation sweeps other thresholds over the same scores: it gets both, clear or not.
+  const pair = await runAnalysis((await loadAnalyzeInput(highId))!, { scorePair: true });
+  assert.deepEqual(pair.scores!.values, [T1 + CLEAR_OF_LINES, 0]);
+});
+
+test("the control group is scored twice wherever its first score lands, and the mean decides", async () => {
+  let drawn = "";
+  for (let n = 0; !inScoreControl(drawn) && n < 5000; n++) drawn = await article("DRAWN", { url: `https://example.com/drawn-${T}/${n}` });
+  assert.ok(inScoreControl(drawn), `none of the articles taken was drawn`);
+  const res = await analyzeArticle(drawn);
+  assert.deepEqual([res!.output!.selected, res!.output!.score], [true, T1 + CLEAR_OF_LINES + 1], `${T1 + CLEAR_OF_LINES} + ${T1 + CLEAR_OF_LINES + 2}: the mean is shown`);
+  assert.deepEqual(calls("DRAWN").sort(), ["prefilter", "score", "score", "structure", "understand"]);
+});
+
 test("the prefilter's BLOCK stops everything; UNKNOWN with material goes on like PASS", async () => {
   const off = await analyzeArticle(await article("OFFTOPIC"));
   assert.deepEqual([off!.output!.relevance, off!.output!.selected], ["block", false]);
@@ -383,12 +422,13 @@ test("the pack's thresholds stay in the order the scoring and writing steps assu
   for (const v of classes) assert.ok(v >= t.T1, "a class floor raises the tiers it names, never lowers one");
 });
 
-test("scoresSelect needs two scores at the threshold, and both of them", () => {
+test("scoresSelect holds the scores' mean to the threshold: one score, or both", () => {
   const scores = (values: number[], threshold: number | null) =>
     ({ model: "stub", threshold, values, receiptIds: [], reused: false }) as NonNullable<AnalysisRun["scores"]>;
   assert.equal(scoresSelect(scores([58, 58], 58)), true);
   assert.equal(scoresSelect(scores([57, 57], 58)), false);
-  assert.equal(scoresSelect(scores([58], 58)), false);
+  assert.equal(scoresSelect(scores([58], 58)), true, "one score at the threshold selects");
+  assert.equal(scoresSelect(scores([59, 57], 58)), true);
   assert.equal(scoresSelect(scores([90, 90], null)), false);
   assert.equal(scoresSelect({ ...scores([90, 90], 58), refused: true }), false);
   assert.equal(scoresSelect(null), false);
@@ -754,19 +794,14 @@ test("a source tagged 外文 while an X candidate waits for grouping cannot get 
   assert.equal((await publishArticle(id))?.selected, false);
 });
 
-test("the explicit price exception keeps both weighted scores but prevents automatic selection at every ordinary tier", async () => {
+test("the explicit price exception keeps the weighted score but prevents automatic selection at every ordinary tier", async () => {
   const { ScoreSchema, shownScore } = await import("@aihot/backend/editorial/analyze");
   for (const attentionScore of [null, true, false, [], ["98"], "", " ", "0x60", "2e1"]) {
     assert.equal(ScoreSchema.safeParse({ attentionScore }).success, false);
   }
   assert.equal(ScoreSchema.parse({ attentionScore: " 98 " }).attentionScore, 98);
-  // This file already fills the simulated provider's minute window. Age only the
-  // test database's earlier calls, preserving both its quota and its history.
-  await sql`UPDATE receipt_attempts SET started_at = started_at - interval '2 minutes'
-    WHERE service = 'zhipu' AND started_at > now() - interval '1 minute'`;
   const id = await article("PRICE_TRIM", { title: "PRICE_TRIM 单一版本从39.99万上调到40.99万，其他版本不变" });
   const result = await analyzeArticle(id);
-  assert.equal(calls("PRICE_TRIM").filter(step => step === "score").length, 2);
   assert.deepEqual([result!.output!.score, (await row(id)).selected], [46, false]);
   const small = ScoreSchema.parse({ attentionScore: 46, exclusion: "minor_single_trim_raise" });
   const scores = { threshold: 40, model: "fixture", values: [46, 46], receiptIds: [], reused: false };
