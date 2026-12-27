@@ -51052,6 +51052,29 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-skoda-storyboard",
+      "name": "斯柯达 Storyboard",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.skodastoryboard.com/en/rss/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 480,
+      "tags": [
+        "企业",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
