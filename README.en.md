@@ -1,3 +1,5 @@
+**AUTOHOT · China Auto & EV News** · [See trending stories](https://www.autohot.tech/hot?utm_source=github) · [Track BYD](https://www.autohot.tech/topics/byd?utm_source=github) · [Try MCP in your browser](https://mcptry.com/servers/tech.autohot/news#playground) · [中文](README.md)
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
@@ -11,7 +13,7 @@
   <img src="https://img.shields.io/badge/PostgreSQL-17-176b75?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 17">
   <img src="https://img.shields.io/badge/Docker-Compose-176b75?style=flat-square&logo=docker&logoColor=white" alt="Docker Compose">
   <a href="https://aihot.news"><img src="https://img.shields.io/badge/live%20site-aihot.news-202a30?style=flat-square" alt="Live site aihot.news"></a>
-  <a href="https://www.autohot.tech"><img src="https://img.shields.io/badge/this%20branch%27s%20live%20site-autohot.tech-176b75?style=flat-square" alt="AUTOHOT automotive news, live site of this branch"></a>
+  <a href="https://www.autohot.tech/?utm_source=github"><img src="https://img.shields.io/badge/this%20branch%27s%20live%20site-autohot.tech-176b75?style=flat-square" alt="AUTOHOT automotive news, live site of this branch"></a>
   <a href="https://glama.ai/mcp/connectors/tech.autohot/news"><img src="https://glama.ai/mcp/connectors/tech.autohot/news/badges/score.svg" alt="Glama MCP connector score"></a>
   <a href="https://mcptry.com/servers/tech.autohot/news"><img src="https://mcptry.com/badge/tech.autohot/news" alt="AUTOHOT on MCPtry"></a>
 </p>
@@ -22,7 +24,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.autohot.tech">AUTOHOT automotive news (live site of this branch)</a> ·
+  <a href="https://www.autohot.tech/?utm_source=github">AUTOHOT automotive news (live site of this branch)</a> ·
   <a href="https://www.autohot.tech/feed.xml">RSS Curated</a> ·
   <a href="https://www.autohot.tech/feed/full.xml">RSS Full-text</a> ·
   <a href="https://www.autohot.tech/feed/daily.xml">Daily Brief RSS</a> ·
@@ -46,7 +48,9 @@
 
 ---
 
-**Explore China auto and EV news in Chinese** · [Read the latest briefing](https://www.autohot.tech/daily) · [Browse hot topics](https://www.autohot.tech/hot)
+**Explore China auto and EV news in Chinese** · [Read the latest briefing](https://www.autohot.tech/daily) · [Browse past issues](https://www.autohot.tech/daily/archive?utm_source=github)
+
+Try “What happened at BYD this week? Cite dated sources.” Select `autohot_search` and enter `比亚迪` in `q`. Results are in Chinese.
 
 In the [MCPtry playground](https://mcptry.com/servers/tech.autohot/news#playground), select `autohot_get_daily`, leave the date blank and click **Run tool** for the latest briefing. No API key is required. See the [client configurations](https://mcptry.com/servers/tech.autohot/news#install) and [developer guide](https://hujinnan-coder.github.io/autohot/developers/) to connect your own tools.
 
