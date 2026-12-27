@@ -581,6 +581,8 @@ export interface TopicGroup {
 export interface TopicLink {
   slug: string;
   name: string;
+  /** For a group topic, the brand topics it covers, in directory order. */
+  memberBrands?: Array<Pick<TopicLink, "slug" | "name">>;
 }
 
 /** A mark drawn beside a name: its logo, or a monogram when there is none. */

@@ -1,20 +1,21 @@
 import { memo, useMemo, useState } from "react";
 import { useLoaderData } from "react-router";
-import { SITE, subjectAfter, withSubject } from "@aihot/site";
+import { SITE, subjectAfter } from "@aihot/site";
 import type { Route } from "./+types/topics";
 import type { TopicSummary, TopicsResponse } from "@aihot/contracts/site";
 import { apiGet, cachedPage } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { breadcrumbLd, pageMeta, siteUrl } from "../lib/seo";
 import { relativeTime } from "../lib/format";
+import { topicLabel } from "../lib/topic-label";
 import { IconSearch } from "../components/icons";
 import { IntentLink } from "../components/ui/IntentLink";
 import { BrandMark } from "../components/BrandMark";
 import { PhoneBar } from "../components/shell/PhoneBar";
-import { navUp } from "../components/shell/nav";
+import { navUp, TOPICS_NAME } from "../components/shell/nav";
 import type { Screen } from "../components/shell/screens";
 
-export const handle: Screen = { home: navUp("/topics").tab, name: "主题" };
+export const handle: Screen = { home: navUp("/topics").tab, name: TOPICS_NAME };
 export { pageHeaders as headers } from "../lib/api.server";
 export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 
@@ -44,7 +45,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
         "@type": "CollectionPage",
         "@id": `${base}/topics#collection`,
         url: `${base}/topics`,
-        name: withSubject("主题"),
+        name: TOPICS_NAME,
         inLanguage: SITE.locale,
         isPartOf: { "@id": `${base}/#website` },
         mainEntity: {
@@ -53,7 +54,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
           itemListElement: indexed.map((t, i) => ({ "@type": "ListItem", position: i + 1, name: t.name, url: `${base}/topics/${t.slug}` })),
         },
       },
-      breadcrumbLd([{ name: SITE.name, path: "/" }, { name: "主题", path: "/topics" }]),
+      breadcrumbLd([{ name: SITE.name, path: "/" }, { name: TOPICS_NAME, path: "/topics" }]),
     ],
   });
 }
@@ -65,6 +66,7 @@ const TopicCard = memo(function TopicCard({ t }: { t: TopicSummary }) {
       viewTransition
       to={`/topics/${t.slug}`}
       className="topic-card"
+      {...topicLabel(t)}
     >
       {t.brand && (
         <span className="flex shrink-0 lg:hidden">
@@ -121,9 +123,9 @@ export default function TopicsPage() {
   })).filter(g => g.cards.length);
   return (
     <div className="pb-10">
-      <PhoneBar back={{ to: "/", label: "精选" }} title="主题" />
+      <PhoneBar back={{ to: "/", label: "精选" }} title={TOPICS_NAME} />
       <header className="pb-2 pt-3 lg:pt-1">
-        <h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">{subjectAfter("按主题看")}</h1>
+        <h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">{TOPICS_NAME}</h1>
         <p className="mt-1.5 text-[13px] leading-relaxed text-ink-3">
           {`按${groups.map((g) => g.name).join("、")}浏览 `}
           <span className="num">{topics.length}</span> 个主题，追踪最新精选与重要进展。

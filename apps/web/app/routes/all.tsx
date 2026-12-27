@@ -16,6 +16,8 @@ import { PhoneBar } from "../components/shell/PhoneBar";
 import { isPhone, type Screen } from "../components/shell/screens";
 import { openSearch } from "../features/search/SearchOverlay";
 import { addRecentSearch } from "../lib/local-state";
+import { topicLabel } from "../lib/topic-label";
+import { TOPICS_NAME } from "../components/shell/nav";
 
 export const handle: Screen = { tab: "featured", name: "全部" };
 export { pageHeaders as headers } from "../lib/api.server";
@@ -92,9 +94,9 @@ function RelatedResults({ query }: { query: string }) {
   const tidy = (s: string) => s.toLowerCase().replace(/[\s.-]+/gu, "");
   const term = tidy(query);
   if (!term) return null;
-  const links = [
+  const links: Array<{ to: string; label: string; attrs?: ReturnType<typeof topicLabel> }> = [
     ...data.topics.filter(t => [t.slug, t.name].some(x => tidy(x).includes(term))).slice(0, 3)
-      .map(t => ({ to: `/topics/${t.slug}`, label: `主题 · ${t.name}` })),
+      .map(t => ({ to: `/topics/${t.slug}`, label: `主题 · ${t.name}`, attrs: topicLabel(t, `主题 · ${t.name}`) })),
     ...data.hot.filter(e => tidy(e.title).includes(term)).slice(0, 2).map(e => ({ to: e.to, label: `热点事件 · ${e.title}` })),
     ...(data.daily ?? []).filter(d => tidy(d.key).includes(term) || tidy(d.title ?? "").includes(term)).slice(0, 2)
       .map(d => ({ to: `/daily/${d.key}`, label: `日报 · ${d.key} ${d.title ?? ""}` })),
@@ -102,7 +104,7 @@ function RelatedResults({ query }: { query: string }) {
   if (!links.length) return null;
   return (
     <nav aria-label="相关主题、热点和近 30 期日报" className="mb-2 flex flex-wrap gap-x-4 text-[13px] text-accent">
-      {links.map(link => <Link className="max-w-full truncate py-3 hover:underline" key={link.to} to={link.to}>{link.label}</Link>)}
+      {links.map(link => <Link className="max-w-full truncate py-3 hover:underline" key={link.to} to={link.to} {...link.attrs}>{link.label}</Link>)}
     </nav>
   );
 }
@@ -198,7 +200,7 @@ export default function AllPage() {
         )}
       </div>
       <Pagination page={data.page} pageCount={data.pageCount} href={(p) => pageHref(params, p)} />
-      {data.page >= 50 && <p className="mt-4 text-center text-[12px] text-ink-4">最多提供 50 页，更早的内容请使用搜索或主题页。</p>}
+      {data.page >= 50 && <p className="mt-4 text-center text-[12px] text-ink-4">最多提供 50 页，更早的内容可搜索，或到「{TOPICS_NAME}」里找。</p>}
     </div>
   );
 }

@@ -19,6 +19,8 @@ export interface NavItem {
   changelog?: boolean;
 }
 
+export const TOPICS_NAME = "品牌与车型";
+
 const SECTIONS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: "内容",
@@ -27,7 +29,7 @@ const SECTIONS: Array<{ title: string; items: NavItem[] }> = [
       { to: "/all", label: "全部", icon: IconList },
       { to: "/hot", label: "热点", icon: IconFlame },
       { to: "/daily", label: "日报", icon: IconDoc, covers: ["/weekly", "/monthly"] },
-      { to: "/topics", label: "主题", icon: IconGrid },
+      { to: "/topics", label: TOPICS_NAME, icon: IconGrid },
       { to: "/stories", label: "事件", icon: IconCalendar },
       { to: "/starred", label: "收藏", icon: IconBookmark },
     ],
@@ -48,7 +50,7 @@ export const inNav = (to: string) => !(NAV.hidden as readonly string[]).includes
 
 const UP = {
   "/hot": { name: "热点", back: "热点", tab: "hot" },
-  "/topics": { name: "主题", back: "全部主题", tab: "me" },
+  "/topics": { name: TOPICS_NAME, back: TOPICS_NAME, tab: "me" },
 } as const;
 
 /**

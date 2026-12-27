@@ -10,6 +10,7 @@ import { IntentLink } from "../../components/ui/IntentLink";
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { REPORT_NAMES, type ReportCitation, type ReportDetail, type ReportNavigationEntry, type StoryDetail } from "@aihot/contracts/site";
+import { monthRange } from "@aihot/contracts/time";
 import { REPORTS, SEO_TITLES, SITE } from "@aihot/site";
 import { linkMentions, type MentionRun } from "@aihot/contracts/mentions";
 import { MentionText } from "../../components/ui/MentionText";
@@ -31,11 +32,35 @@ const keyOf = (c: Pick<ReportCitation, "itemId" | "title">) => c.itemId ?? c.tit
 const anchorOf = (c: ReportCitation) => (c.itemId ? `r-${c.itemId}` : null);
 const LINK = "inline-flex min-h-7 items-center gap-0.5 font-medium transition-colors hover:text-accent";
 
+function CompactMasthead({ report }: { report: ReportDetail }) {
+  const { kind, key } = report;
+  const date = dateLine(kind, key);
+  const month = kind === "monthly" ? monthRange(key) : null;
+  const range = month ? `${date} 1–${month.end.slice(-2)} 日` : kind === "weekly" ? dateMark(kind, key).bottom : date;
+  return (
+    <div className="space-y-1.5 border-b border-line-strong pb-3 sm:hidden">
+      <div className="flex items-baseline gap-2.5">
+        <span className="num shrink-0 text-[11.5px] font-medium text-accent">{REPORT_NAMES[report.kind]} · 第 {report.issueNumber} 期</span>
+        <h1 className="min-w-0 truncate text-[16px] font-bold text-ink" title={report.title}>{report.title}</h1>
+      </div>
+      <div className="num flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11.5px] text-ink-3">
+        <span title={date}>{range}</span>
+        {metricItems(report.metrics).slice(0, 2).map((m) => (
+          <span key={m.unit} className="whitespace-nowrap"><b className="font-semibold text-ink">{m.value}</b> {m.unit}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Masthead({ report, index, quiet, actions }: { report: ReportDetail; index: ReportNavigationEntry[]; quiet: boolean; actions?: ReactNode }) {
   const mark = dateMark(report.kind, report.key);
+  const daily = report.kind === "daily";
+  const full = daily ? "" : "max-sm:hidden";
   return (
     <header className="pt-5 lg:pt-0">
-      <div className="flex items-center justify-between gap-4 text-[12px] text-ink-4">
+      {!daily && <CompactMasthead report={report} />}
+      <div className={`flex items-center justify-between gap-4 text-[12px] text-ink-4 ${full}`}>
         <span className="num">{dateLine(report.kind, report.key)}</span>
         <span className="hidden tracking-[0.3em] @[640px]:inline">{MOTTO[report.kind]}</span>
         <div className="flex items-center gap-4">
@@ -44,9 +69,9 @@ function Masthead({ report, index, quiet, actions }: { report: ReportDetail; ind
         </div>
       </div>
 
-      <div className="flex items-stretch justify-between gap-5 py-6 @[880px]:gap-10 @[880px]:py-8">
+      <div className={`flex items-stretch justify-between gap-5 py-6 @[880px]:gap-10 @[880px]:py-8 ${full}`}>
         <div className="flex min-w-0 flex-col justify-center">
-          <h1 id="report-start" className="scroll-mt-[calc(var(--bar-h)+1.5rem)]">
+          <h1 id={daily ? "report-start" : undefined} className="scroll-mt-[calc(var(--bar-h)+1.5rem)]">
             <span className="sr-only">
               {/* What the issue is searched by, as its title says, with its full date. */}
               {SEO_TITLES.latestReport(report.kind, dateLine(report.kind, report.key))}
@@ -72,9 +97,9 @@ function Masthead({ report, index, quiet, actions }: { report: ReportDetail; ind
 
       {/* A quiet day has no figures to set and nothing to read through: the masthead just closes. */}
       {quiet ? (
-        <div aria-hidden="true" className="border-t border-line-strong" />
+        <div aria-hidden="true" className={`border-t border-line-strong ${full}`} />
       ) : (
-        <div className="flex flex-wrap items-baseline gap-x-8 gap-y-1.5 border-y border-line-strong py-3">
+        <div className={`flex flex-wrap items-baseline gap-x-8 gap-y-1.5 border-y border-line-strong py-3 ${full}`}>
           {metricItems(report.metrics).map((m) => (
             <span key={m.unit} className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
               <span className="num text-[22px] font-bold leading-none tracking-[-0.02em] text-ink @[880px]:text-[24px]">{m.value}</span>
@@ -329,9 +354,18 @@ function LeadPicture({ cover, onError, priority = false, className = "" }: { cov
  * A weekly's or monthly's overview. Such an issue leading with an event sets the event on its front
  * page as a daily does, so the overview opens the issue above it.
  */
+function CompactOverview({ text, slot }: { text: string; slot: string }) {
+  return (
+    <details className="border-b border-line sm:hidden">
+      <summary className="cursor-pointer py-2 text-[13px] font-medium text-accent">本期导读</summary>
+      <p className="pb-3 text-[14px] leading-relaxed text-ink-2"><Prose slot={slot} text={text} /></p>
+    </details>
+  );
+}
+
 function Overview({ text }: { text: string }) {
   return (
-    <section aria-label="本期导读" className="border-b border-line py-7 @[880px]:py-9">
+    <section aria-label="本期导读" className="hidden border-b border-line py-7 sm:block @[880px]:py-9">
       <Kicker>本期导读</Kicker>
       <p className="mt-4 max-w-[46em] text-[16.5px] leading-[1.9] text-ink-2 @[560px]:text-justify @[880px]:text-[17.5px]"><Prose slot="overview" text={text} /></p>
     </section>
@@ -358,9 +392,9 @@ function FrontPage({ report, pages, leadStory, count }: { report: ReportDetail; 
   return (
     <section aria-label="头版" className="grid @[880px]:grid-cols-[minmax(0,1fr)_300px] @[1040px]:grid-cols-[minmax(0,1fr)_340px]">
       {/* On a phone the headline comes before a landscape picture, so the first screen carries the news. */}
-      <div id={leadStory ? (anchorOf(leadStory) ?? undefined) : undefined} className="flex min-w-0 scroll-mt-[calc(var(--bar-h)+1.5rem)] flex-col py-7 @[880px]:border-r @[880px]:border-line @[880px]:py-10 @[880px]:pr-10">
+      <div id={leadStory ? (anchorOf(leadStory) ?? undefined) : undefined} className={`flex min-w-0 scroll-mt-[calc(var(--bar-h)+1.5rem)] flex-col py-7 @[880px]:border-r @[880px]:border-line @[880px]:py-10 @[880px]:pr-10 ${daily ? "" : leadStory ? "max-sm:py-4" : "max-sm:hidden"}`}>
         <Kicker>{byEvent ? "头条" : "本期导读"}</Kicker>
-        {cover && wide && <LeadPicture cover={cover} onError={() => setBroken(cover.url)} priority className="order-2 mt-5 @[560px]:order-1" />}
+        {cover && wide && <LeadPicture cover={cover} onError={() => setBroken(cover.url)} priority className={`order-2 mt-5 @[560px]:order-1 ${daily ? "" : "max-sm:hidden"}`} />}
         <h2 className="order-1 mt-4 text-[32px] font-black leading-[1.28] tracking-[-0.03em] text-ink [text-wrap:balance] @[520px]:text-[40px] @[560px]:order-2 @[1040px]:text-[48px] @[1040px]:leading-[1.22]">
           {leadStory?.itemId ? (
             <IntentLink viewTransition to={`/items/${leadStory.itemId}`} className="transition-colors hover:text-accent">
@@ -373,14 +407,14 @@ function FrontPage({ report, pages, leadStory, count }: { report: ReportDetail; 
         {dek && (
           <div className={cover && !wide ? "order-3 mt-6 grid gap-6 @[640px]:grid-cols-[minmax(0,1fr)_minmax(0,38%)] @[880px]:mt-7" : "order-3"}>
             <p className={`text-[16.5px] leading-[1.9] text-ink-2 @[880px]:text-[17.5px] ${cover && !wide ? "" : "mt-6 @[560px]:text-justify @[880px]:mt-7"}`}><Prose slot="dek" text={dek} /></p>
-            {cover && !wide && <LeadPicture cover={cover} onError={() => setBroken(cover.url)} />}
+            {cover && !wide && <LeadPicture cover={cover} onError={() => setBroken(cover.url)} className={daily ? "" : "max-sm:hidden"} />}
           </div>
         )}
         {leadStory && <Coverage key={keyOf(leadStory)} c={leadStory} lead />}
         {!!leadStory?.related?.length && <Related items={leadStory.related} className="order-5 mt-5 border-t border-line pt-4" />}
       </div>
 
-      <aside aria-label="本期看点" className="min-w-0 border-t border-line py-7 @[880px]:border-t-0 @[880px]:py-10 @[880px]:pl-8">
+      <aside aria-label="本期看点" className={`min-w-0 border-t border-line py-7 @[880px]:border-t-0 @[880px]:py-10 @[880px]:pl-8 ${daily ? "" : highlights.length ? "max-sm:py-4" : "max-sm:hidden"}`}>
         {highlights.length > 0 && (
           <>
             <Kicker>{period}看点</Kicker>
@@ -415,7 +449,7 @@ function FrontPage({ report, pages, leadStory, count }: { report: ReportDetail; 
           </>
         )}
         {index.length > 0 && (
-          <nav aria-label="本期版面" className={highlights.length > 0 ? "mt-8" : ""}>
+          <nav aria-label="本期版面" className={`${highlights.length > 0 ? "mt-8" : ""} ${daily ? "" : "max-sm:hidden"}`}>
             <Kicker>本期版面</Kicker>
             <ol className="mt-3">
               {index.map((p, i) => (
@@ -542,6 +576,8 @@ export function reportOutline(report: ReportDetail): OutlineEntry[] {
 export function ReportPaper({ report, index, actions }: { report: ReportDetail; index: ReportNavigationEntry[]; actions?: ReactNode }) {
   const daily = report.kind === "daily";
   const leadStory = leadStoryOf(report);
+  const dek = dekOf(report, leadStory);
+  const overview = leadStory ? report.overview : dek;
   const pages = pagesOf(report, leadStory);
   const count = pages.reduce((sum, p) => sum + p.items.length, 0) + (leadStory ? 1 : 0);
   // Only a daily comes out with nothing in it: a day the editors judged with nothing new (REPORTS.quiet).
@@ -549,20 +585,21 @@ export function ReportPaper({ report, index, actions }: { report: ReportDetail; 
   // Each name links once in the issue, where a reader meets it first: the texts in the order they are drawn.
   const slots: Array<[string, string | null]> = [
     ...(!daily && leadStory ? [["overview", report.overview] as [string, string | null]] : []),
-    ["dek", dekOf(report, leadStory)],
+    ["dek", dek],
     ...pages.flatMap((p) => [[`page:${p.id}`, p.summary] as [string, string | null], ...p.items.map((c) => [`story:${p.id}:${keyOf(c)}`, c.available ? c.summary : null] as [string, string | null])]),
   ];
   const runs = linkMentions(slots.map(([, text]) => text), report.mentions);
   const linked = new Map(slots.map(([slot], i) => [slot, runs[i]]));
   return (
     <Linked.Provider value={linked}>
-    <article className="@container [overflow-wrap:anywhere]">
+    <article id={daily ? undefined : "report-start"} className={`@container [overflow-wrap:anywhere] ${daily ? "" : "scroll-mt-[calc(var(--bar-h)+1.5rem)]"}`}>
       <Masthead report={report} index={index} quiet={quiet} actions={actions} />
       {daily && !quiet && webModules().map(({ name, dailyLinks: Links }) => Links && <Links key={name} report={report} />)}
       {quiet ? (
         report.lead && <QuietFront lead={report.lead} />
       ) : (
         <>
+          {!daily && overview && <CompactOverview text={overview} slot={leadStory ? "overview" : "dek"} />}
           {!daily && leadStory && report.overview && <Overview text={report.overview} />}
           <FrontPage report={report} pages={pages} leadStory={leadStory} count={count} />
         </>

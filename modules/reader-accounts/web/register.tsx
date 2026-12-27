@@ -81,7 +81,7 @@ function Registration({ code, returnTo, initialVersions }: { code: string; retur
               <span>我已阅读并同意<Link to="/privacy" target="_blank" rel="noopener noreferrer" className={textLink}>《隐私说明》</Link>（{versions.privacy_version} 版）</span>
             </label>
             <label className="flex items-start gap-2"><input type="checkbox" name="tracking" className="mt-1 accent-accent" />
-              <span>允许记录我的浏览行为，用来定制早晚报，也让我们知道大家关心什么（随时可以在「我的」里关闭、导出或清空；不勾选也能正常使用）</span>
+              <span>允许记录我的浏览行为，让我们知道大家关心什么（随时可以在「我的」里关闭、导出或清空，不勾选也能正常使用）</span>
             </label>
           </fieldset>
           <Notice>{message}</Notice>

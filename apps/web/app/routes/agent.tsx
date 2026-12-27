@@ -196,7 +196,10 @@ export default function AgentPage() {
       <header className="lg:pt-5">
         <Kicker>AGENT 接入</Kicker>
         <h1 data-page-title="" className="mt-4 text-[28px] font-semibold leading-[1.3] text-ink sm:text-[32px]">{`把 ${SITE.name} 接进你的 Agent`}</h1>
-        <p className="mt-3 max-w-[40em] text-[15px] leading-[1.8] text-ink-3">{`${TRACKS.map((t) => t.short).join("、")} ${WAYS}种方式读的是同一份数据：精选、热点、日报、周报和月报，按你用的工具选一种就行。全部匿名只读，不用注册，也不用 API Key。`}</p>
+        <p className="mt-3 max-w-[40em] text-[15px] leading-[1.8] text-ink-3">
+          这一页只对管理员开放。对外的接入说明在关于页的「<IntentLink to="/about#mcp" className="text-accent hover:underline">用 MCP 追踪车企动态</IntentLink>」一节。
+        </p>
+        <p className="mt-3 max-w-[40em] text-[15px] leading-[1.8] text-ink-3">{`${TRACKS.map((t) => t.short).join("、")} ${WAYS}种方式读的是同一份数据：精选、热点、日报、周报和月报，按你用的工具选一种就行。接口本身可以匿名读取，无需注册或密钥。`}</p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <span className={`${chip} ${healthy ? "text-ok" : "text-hot"}`}>
             <span className={`size-1.5 rounded-full ${healthy ? "bg-ok" : "bg-hot"}`} aria-hidden="true" />

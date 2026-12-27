@@ -15,6 +15,7 @@ import { pageReuse } from "../lib/page-reuse";
 import { breadcrumbLd, pageMeta, storyLd, titled } from "../lib/seo";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { byBeijingDay, monthDay, monthDayTime, relativeTime } from "../lib/format";
+import { topicLabel } from "../lib/topic-label";
 import { useCurrentSection } from "../lib/motion";
 import { HeatChart } from "../features/story/HeatChart";
 import { PhoneShare, ShareActions } from "../features/share/ShareActions";
@@ -500,7 +501,7 @@ function StoryView({ story }: { story: StoryDetail }) {
             <RailCard title="相关主题">
               <div className="flex flex-wrap gap-1.5">
                 {story.topics.map((t) => (
-                  <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} className="chip">
+                  <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} {...topicLabel(t)} className="chip">
                     {t.name}
                   </Link>
                 ))}

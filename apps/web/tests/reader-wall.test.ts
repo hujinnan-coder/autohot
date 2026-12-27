@@ -105,7 +105,8 @@ async function checkOpenWall(read: ReadPage, calls: ReturnType<typeof fixture>["
     privatePage(result);
     const html = await result.text();
     if (path === "/join") {
-      assert.match(html, /早上看去向，夜里听余声/);
+      assert.match(html, /每天 07:00，这里有一份日报。/);
+      assert.doesNotMatch(html, /早晚两报|晚报/);
       assert.match(html, /样例一.*样例二/);
       assert.doesNotMatch(html, /不显示的样例信源|不显示的第三条样例|正文机密标记/);
     }

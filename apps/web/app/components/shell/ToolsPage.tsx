@@ -4,7 +4,7 @@ import { POLICY, SITE } from "@aihot/site";
 import type { loader as rootLoader } from "../../root";
 import { useChangelogDot } from "./Sidebar";
 import { PhoneBar } from "./PhoneBar";
-import { inNav } from "./nav";
+import { inNav, TOPICS_NAME } from "./nav";
 import { webModules } from "../../site-modules";
 import { setFontPreference, useFontPreference, useStarred } from "../../lib/local-state";
 import { Select } from "../ui/Controls";
@@ -20,7 +20,7 @@ const agentWays = () => [...webModules().flatMap((m) => m.agentWays ?? []), "MCP
 /** The modules' tools first, then the engine's. */
 const tools = (owner: boolean): Row[] => [
   ...webModules().flatMap((m) => m.tools ?? []),
-  ...(inNav("/topics") ? [{ to: "/topics", label: "主题", icon: <IconGrid size={20} /> }] : []),
+  ...(inNav("/topics") ? [{ to: "/topics", label: TOPICS_NAME, icon: <IconGrid size={20} /> }] : []),
   ...(owner && inNav("/agent") ? [{ to: "/agent", label: "Agent 接入", icon: <IconPlug size={20} />, detail: agentWays().slice(0, 3).join(" · ") }] : []),
 ];
 

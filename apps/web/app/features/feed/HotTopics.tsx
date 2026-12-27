@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import type { HotStripEntry } from "@aihot/contracts/site";
 import { IconArrowRight, IconMinus, IconTrendDown, IconTrendUp } from "../../components/icons";
 import { Faces } from "../hot/Faces";
-import { inNav } from "../../components/shell/nav";
+import { inNav, TOPICS_NAME } from "../../components/shell/nav";
 
 // As on the original list: the top three in the ranking colours at the heaviest weight.
 const RANK_COLOR = ["text-[15px] font-black text-rank-1", "text-[15px] font-black text-rank-2", "text-[15px] font-black text-rank-3"];
@@ -43,7 +43,7 @@ export function HotTopics({ entries }: { entries: HotStripEntry[] }) {
         </h2>
         {inNav("/topics") && (
           <Link to="/topics" className="-my-2 ml-auto mr-2 inline-flex h-10 items-center text-[12.5px] text-ink-3 transition-colors hover:text-accent lg:mr-5">
-            品牌与车型
+            {TOPICS_NAME}
           </Link>
         )}
         <Link to="/hot" className="group -my-2 -mr-1.5 inline-flex h-10 items-center gap-1 px-1.5 text-[12.5px] text-ink-3 transition-colors hover:text-accent lg:my-0 lg:mr-0 lg:h-auto lg:px-0">

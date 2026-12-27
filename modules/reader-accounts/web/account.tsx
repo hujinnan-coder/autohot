@@ -184,7 +184,6 @@ function Account({ initial, invites }: { initial: Profile; invites: Awaited<Retu
             </div>
           )}
         </AccountCard>
-        <AccountCard title="早晚报"><p className="text-[14px] text-ink-3">即将开放</p></AccountCard>
         {invites && (
           <AccountCard title="子邀请码">
             <p className="text-[14px] text-ink-3">额度 {invites.quota}</p>

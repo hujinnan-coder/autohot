@@ -12,6 +12,7 @@ import { ReaderPreview } from "../components/ReaderPreview";
 import { pageReuse } from "../lib/page-reuse";
 import { articleLd, breadcrumbLd, pageMeta, titled } from "../lib/seo";
 import { fullDateTime, timeAgo } from "../lib/format";
+import { topicLabel } from "../lib/topic-label";
 import { markRead } from "../lib/local-state";
 import { ShareActions, usePhoneShare } from "../features/share/ShareActions";
 import { SameEventBadge, SelectedBadge } from "../components/ui/Badge";
@@ -406,7 +407,7 @@ function ItemView({ item, followups }: Loaded) {
         <RailSection title="主题">
           <div className="flex flex-wrap gap-1.5">
             {item.topics.map((t) => (
-              <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} className="chip">
+              <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} {...topicLabel(t)} className="chip">
                 {t.name}
               </Link>
             ))}
@@ -594,7 +595,7 @@ function ItemView({ item, followups }: Loaded) {
                 </Link>
               )}
               {item.topics.map((t) => (
-                <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} className="chip">
+                <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} {...topicLabel(t)} className="chip">
                   {t.name}
                 </Link>
               ))}

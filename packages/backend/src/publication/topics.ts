@@ -93,8 +93,19 @@ export function findTopic(slug: string): Topic | null {
 
 const position = (slug: string) => BY_SLUG.get(slug)?.position ?? Number.MAX_SAFE_INTEGER;
 
+const BRAND_TOPICS = TOPICS.filter((t) => t.group === "company" && t.entityId);
+const MEMBER_BRANDS = new Map(TOPICS.filter((t) => t.group === "company" && !t.entityId).map((group) => [
+  group.slug,
+  BRAND_TOPICS.filter((brand) => group.tags.includes(`entity:${brand.entityId}`)).map(({ slug, name }) => ({ slug, name })),
+]));
+
+function topicLink({ slug, name }: Topic): TopicLink {
+  const memberBrands = MEMBER_BRANDS.get(slug);
+  return { slug, name, ...(memberBrands?.length ? { memberBrands } : {}) };
+}
+
 export function topicLinks(slugs: string[]): TopicLink[] {
-  return slugs.map((s) => findTopic(s)).filter((t): t is Topic => !!t).map((t) => ({ slug: t.slug, name: t.name }));
+  return slugs.map((s) => findTopic(s)).filter((t): t is Topic => !!t).map(topicLink);
 }
 
 /** The tags readers see that are a topic's own: a direction's or a form's, and the tag cards show for a company (never its subject tag). */
@@ -114,7 +125,7 @@ export function tagTopics(tags: string[]): Record<string, string> {
 
 /** Stable browse links in the same order as the topic directory, without its counts or modules. */
 export function topicBrowseLinks() {
-  return TOPICS.map(({ slug, name, group }) => ({ slug, name, group }));
+  return TOPICS.map((topic) => ({ ...topicLink(topic), group: topic.group }));
 }
 
 /** One membership rule for topic discovery and a single topic's page and count. */
@@ -295,8 +306,7 @@ function summarize(t: Topic, seats: TopicMember[], now: Date, brands: Map<string
   const recent = recentCount(seats, now);
   const latest = seats.slice(0, LATEST_CANDIDATES).map((s) => live.get(s.id)).find((s) => s?.topics.includes(t.slug));
   return {
-    slug: t.slug,
-    name: t.name,
+    ...topicLink(t),
     group: t.group,
     definition: t.definition,
     brand: brands.get(t.slug) ?? null,

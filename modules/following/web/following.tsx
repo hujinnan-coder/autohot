@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import type { TopicsResponse, TopicSummary } from "@aihot/contracts/site";
 import { SITE } from "@aihot/site";
 import { IconClose, IconHeart } from "@aihot/web/components/icons";
+import { TOPICS_NAME } from "@aihot/web/components/shell/nav";
 import { PhoneBar } from "@aihot/web/components/shell/PhoneBar";
 import type { Screen } from "@aihot/web/components/shell/screens";
 import { EmptyState } from "@aihot/web/components/ui/Page";
@@ -12,6 +13,7 @@ import { notify } from "@aihot/web/components/ui/Toast";
 import { DayList } from "@aihot/web/features/feed/DayList";
 import { STORAGE_WRITE_FAILED } from "@aihot/web/lib/local-state";
 import { pageMeta } from "@aihot/web/lib/seo";
+import { topicLabel } from "@aihot/web/lib/topic-label";
 import type { FollowingFeed } from "../feed.ts";
 import { FOLLOW_LIMIT, toggleFollow, useFollowing } from "./store.ts";
 
@@ -56,8 +58,21 @@ export default function FollowingPage() {
     const q = query.trim().toLowerCase();
     const taken = new Set(following);
     const pool = (topics ?? []).filter((t) => !taken.has(t.slug));
-    if (!q) return [...pool].sort((a, b) => b.recent - a.recent || a.name.localeCompare(b.name, "zh-CN")).slice(0, SUGGEST);
-    return pool.filter((t) => t.name.toLowerCase().includes(q) || t.slug.includes(q)).slice(0, SUGGEST);
+    const visible = (q
+      ? pool.filter((t) => t.name.toLowerCase().includes(q) || t.slug.includes(q))
+      : pool.sort((a, b) => b.recent - a.recent || a.name.localeCompare(b.name, "zh-CN"))).slice(0, SUGGEST);
+    const grouped = new Set(visible.flatMap((t) => t.memberBrands?.map((brand) => brand.slug) ?? []));
+    // A shared brand appears once, under the first of its groups in the candidate list.
+    const pending = new Map(visible.map((t) => [t.slug, t]));
+    return visible.filter((t) => !grouped.has(t.slug)).flatMap((t) => [
+      t,
+      ...(t.memberBrands ?? []).flatMap(({ slug }) => {
+        const brand = pending.get(slug);
+        if (!brand) return [];
+        pending.delete(slug);
+        return [brand];
+      }),
+    ]);
   }, [topics, following, query]);
 
   const onToggle = (slug: string) => {
@@ -75,6 +90,7 @@ export default function FollowingPage() {
       <header className="pb-4 pt-3 lg:pt-1">
         <h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">我的关注</h1>
         <p className="mt-1.5 text-[13px] text-ink-3">选几个你关心的品牌，把它们的最新动态合成一条信息流。不用登录，关注的品牌只存在这个浏览器里，换设备或清除浏览器数据后不会跟过来。</p>
+        <p className="mt-1.5 text-[13px] text-ink-3">比亚迪集团、吉利系这样的主题是旗下品牌的合订，关注它就不必再单独关注里面的品牌。</p>
       </header>
 
       {mounted && (
@@ -86,14 +102,18 @@ export default function FollowingPage() {
             <p className="mt-2 text-[13px] text-ink-4">还没有关注的品牌，从下面选几个。</p>
           ) : (
             <ul className="mt-2.5 flex flex-wrap gap-2">
-              {followed.map((slug) => (
-                <li key={slug}>
-                  <button type="button" onClick={() => onToggle(slug)} aria-label={`取消关注${bySlug.get(slug)?.name ?? slug}`} className={`${chip} bg-accent-soft text-accent-ink ring-accent/30 hover:ring-accent dark:text-accent`}>
-                    {bySlug.get(slug)?.name ?? slug}
-                    <IconClose size={12} />
-                  </button>
-                </li>
-              ))}
+              {followed.map((slug) => {
+                const topic = bySlug.get(slug);
+                const name = topic?.name ?? slug;
+                return (
+                  <li key={slug}>
+                    <button type="button" onClick={() => onToggle(slug)} {...topicLabel(topic, `取消关注${name}`)} className={`${chip} bg-accent-soft text-accent-ink ring-accent/30 hover:ring-accent dark:text-accent`}>
+                      {name}
+                      <IconClose size={12} />
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
 
@@ -119,7 +139,7 @@ export default function FollowingPage() {
               <ul className="mt-3 flex flex-wrap gap-2">
                 {candidates.map((t) => (
                   <li key={t.slug}>
-                    <button type="button" onClick={() => onToggle(t.slug)} aria-label={`关注${t.name}`} className={`${chip} text-ink-2 ring-line hover:bg-bg-sunk hover:ring-line-strong`}>
+                    <button type="button" onClick={() => onToggle(t.slug)} {...topicLabel(t, `关注${t.name}`)} className={`${chip} text-ink-2 ring-line hover:bg-bg-sunk hover:ring-line-strong`}>
                       <span aria-hidden="true">+</span> {t.name}
                     </button>
                   </li>
@@ -174,7 +194,7 @@ function Feed({ slugs, ready }: { slugs: string[]; ready: boolean }) {
       <div className="mt-4 flex flex-col items-center rounded-card border border-dashed border-line-strong px-6 py-12 text-center">
         <IconHeart size={20} className="text-ink-4" />
         <p className="mt-3 text-[13px] text-ink-3">关注几个品牌后，它们的最新动态会出现在这里。</p>
-        <Link to="/topics" className="mt-4 text-[12.5px] font-medium text-accent hover:text-accent-ink">浏览全部品牌与主题 →</Link>
+        <Link to="/topics" className="mt-4 text-[12.5px] font-medium text-accent hover:text-accent-ink">浏览{TOPICS_NAME} →</Link>
       </div>
     );
   }

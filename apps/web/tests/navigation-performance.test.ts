@@ -25,6 +25,8 @@ const readerBody=Array.from({length:30},(_,i)=>`<p>阅读段落 ${i}：先阅读
   +Array.from({length:12},(_,i)=>`<img src="/reader-image/${i}.svg" alt="正文配图 ${i}" width="640" height="360" loading="lazy">`).join('')
   +'<img src="/reader-image/tiny.svg" alt="小图标" width="16" height="16" loading="lazy"><a href="https://example.org"><img src="/reader-image/linked.svg" alt="链接图片" width="640" height="360" loading="lazy"></a>';
 const report = (kind:'daily'|'weekly'|'monthly'): ReportDetail => ({kind,key:kind==='daily'?'2026-10-04':kind==='weekly'?'2026-W40':'2026-10',issueNumber:1,title:'Fixture '+kind,generatedAt:at,lead:{title:'Fixture '+kind,leadParagraph:'Fixture report'},leadItemId:null,overview:null,highlights:[],sections:[],flashes:[],cover:null,metrics:{},readingMinutes:1,prev:null,next:null,mentions:[]});
+const memberBrands = [{slug:'byd',name:'比亚迪'},{slug:'denza',name:'腾势'},{slug:'yangwang',name:'仰望'}];
+const groupLabel = '比亚迪集团（含旗下品牌：比亚迪、腾势、仰望）';
 const hits: string[] = [];
 let suggestionsVersion=1;
 let failing='';
@@ -39,9 +41,17 @@ const api=fakeApi((url,res,req)=>{
   if(p==='/api/admin/me'){ if(failing===p)res.statusCode=401;return {}; }
   hits.push(req.url!);
   if(p===failing){res.statusCode=503;return {code:'unavailable'};}
-  const topics = [{slug:'xiaomi',name:'小米汽车',group:'company'},{slug:'xiaomi-su7',name:'小米 SU7',group:'model'}];
+  const topics = [
+    {slug:'xiaomi',name:'小米汽车',group:'company',recent:5},
+    {slug:'xiaomi-su7',name:'小米 SU7',group:'model',recent:1},
+    {slug:'byd-group',name:'比亚迪集团',group:'company',recent:4,memberBrands},
+    {...memberBrands[2]!,group:'company',recent:2},
+    {...memberBrands[0]!,group:'company',recent:8},
+    {...memberBrands[1]!,group:'company',recent:6},
+  ];
   if(p==='/api/site/search/suggestions')return {topics,daily:[{key:'2026-10-03',title:'小米汽车发布'}],hot:[{rank:1,title:'建议版本 '+suggestionsVersion,to:'/story/fixture'}]};
-  if(p==='/api/site/topics')return {groups:[{key:'company',name:'品牌与公司'},{key:'model',name:'车型'}],topics:topics.map(t=>({...t,definition:'Fixture',brand:null,total:1,recent:1,indexable:false,latest:null}))};
+  if(p==='/api/site/topics')return {groups:[{key:'company',name:'品牌与公司'},{key:'model',name:'车型'}],topics:topics.map(t=>({...t,definition:'Fixture',brand:null,total:1,indexable:false,latest:null}))};
+  if(p==='/api/site/following/feed')return {items:[],hasMore:false};
   if(p==='/api/site/hot')return {computedAt:at,windowHours:48,entries:[{rank:1,story:{publicId:'fixture',title:'建议版本 '+suggestionsVersion},heat:10,trend:'flat',trendPct:0,badges:[],participantCount:0,sourceCount:0,sourceNames:[],participants:[],spark:[],summary:null,latest:null,cover:null}]};
   if(p==='/api/site/timeline'){
     res.setHeader('X-Accel-Expires','@'+(Math.floor(Date.now()/1000)+ttl));
@@ -248,6 +258,8 @@ test('Agent tabs finish offline with matching canonical; invalid direct tabs and
   const context=await chrome.newContext();const page=await context.newPage();
   try{
     await visit(page,origin+'/agent');
+    await expect(page.getByText(/这一页只对管理员开放/)).toBeVisible();
+    await expect(page.getByRole('link',{name:'用 MCP 追踪车企动态'})).toHaveAttribute('href','/about#mcp');
     // Keyboard only: the selected tab is the list's Tab stop, and the arrow keys select and move to its neighbour.
     const tabs=page.getByRole('tablist',{name:'接入方式'}).getByRole('tab');
     const chosen=async()=>tabs.evaluateAll((els)=>els.indexOf(document.activeElement as HTMLElement)+' '+els.findIndex((el)=>el.getAttribute('aria-selected')==='true'));
@@ -295,6 +307,8 @@ test('phone suggestions load only on opening, use one small read, retry failures
     await page.getByRole('searchbox').fill('su7');
     await expect(page.getByRole('link',{name:'小米 SU7'})).toHaveAttribute('href','/topics/xiaomi-su7');
     await expect(page.getByRole('link',{name:'小米汽车'})).toHaveCount(0);
+    await page.getByRole('searchbox').fill('比亚迪');
+    await expect(page.getByRole('link',{name:groupLabel})).toHaveAttribute('href','/topics/byd-group');
     assert.deepEqual(hits.slice(start),['/api/site/search/suggestions']);
     await page.getByRole('button',{name:'取消',exact:true}).click();
     suggestionsVersion=2;start=hits.length;
@@ -314,6 +328,8 @@ test('topic directory filters by group and model locally without losing the bran
   const page = await chrome.newPage({viewport:{width:375,height:812}});
   try {
     await visit(page,origin+'/topics');
+    await expect(page.getByRole('heading',{name:'品牌与车型',level:1})).toBeVisible();
+    await expect(page.getByRole('link',{name:groupLabel})).toHaveAttribute('title',groupLabel);
     const start = hits.length;
     await page.getByRole('button',{name:'车型',exact:true}).click();
     await expect(page.getByRole('link',{name:/小米汽车/})).toHaveCount(0);
@@ -323,6 +339,20 @@ test('topic directory filters by group and model locally without losing the bran
     await page.getByRole('group',{name:'主题分组'}).getByRole('button',{name:'全部'}).click();
     await expect(page.getByRole('link',{name:/小米汽车/})).toHaveAttribute('href','/topics/xiaomi');
     assert.deepEqual(hits.slice(start),[]);
+  } finally { await page.close(); }
+});
+
+test('following keeps candidate brands beside their group and identifies the group after following it',async()=>{
+  const page = await chrome.newPage({viewport:{width:390,height:844}});
+  try {
+    await visit(page,origin+'/following');
+    const group = page.getByRole('button',{name:`关注${groupLabel}`,exact:true});
+    await expect(group).toHaveAttribute('title',groupLabel);
+    assert.deepEqual(await page.getByRole('button',{name:/^关注/}).allTextContents(),[
+      '+ 小米汽车', '+ 比亚迪集团', '+ 比亚迪', '+ 腾势', '+ 仰望',
+    ]);
+    await group.click();
+    await expect(page.getByRole('button',{name:`取消关注${groupLabel}`,exact:true})).toHaveAttribute('title',groupLabel);
   } finally { await page.close(); }
 });
 
