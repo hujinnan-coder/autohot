@@ -140,15 +140,16 @@ MCP 默认接受 `SITE_URL` 的主机以及 `localhost`、`127.0.0.1`、`[::1]`�
 
 #### 2026 年 12 月 27 日给归组证据判定与费用求和配的索引（归组召回池的整批写法试过、已撤回）
 
-五条迁移（`0236`–`0240`，都在线执行、各一条语句）和一处等价的 SQL 改写，没有新的环境变量；代码的回滚只需回退 worker 的镜像，索引的撤销写在下面。
+六条迁移（`0236`–`0241`，都在线执行、各一条语句）和一处等价的 SQL 改写，没有新的环境变量；代码的回滚只需回退 worker 的镜像，索引的撤销写在下面。
 
 - **归组召回池**（`events/recall.ts` 的 `recallPool`，归组每次判定前把近 14 天的候选整个取一遍）是数据库里最贵的一条：统计重置以来 341 次、平均 2.24 秒、最慢 33.5 秒、每次访问约 68 万个页。先试过把证据规则改成对整个窗口一次算完（`de145f45`，20:52–21:07 在线上）：结果逐行一致，单独跑更快（0.7 秒对 1.1 秒），但线上 9 次平均 4.5 秒、每次读盘 1.9 万个页（原写法 5 千）——整表顺序扫描每次过约 820MB，1GB 的数据库缓存留不住。已回滚 worker 并撤回代码。改为让两条逐行探查各自便宜，13 处逐行调用方（召回池、候选视图、事件线的根报道、并线）一起受益：
   - 规则没变，「最新一次分析是不是综述」换了个等价写法（`publication/scope.ts` 的 `latestCompositeCondition`）：「存在一次综述分析、且它之后没有更新的分析（先比 input_revision、再比 id）」。原写法要把最新那行取出来读它的 JSON，每篇稿都解压一次；仅索引扫描只能用表达式做判断、不能取值，所以要反过来问。生产库同一个只读快照里两种写法对近 14 天每篇稿的判定逐行一致，召回池整条语句热态从 1.1 秒降到 0.4 秒左右。
-  - `0238`：`analyses (article_id, input_revision DESC, id DESC, (output->>'scope'))`。「有没有更新的分析」只读这个索引（`INCLUDE` 列不允许表达式，所以 scope 放在键列末尾）；列出综述分析用的是 `0056` 的 `analyses_composite_id_idx`。
+  - `0238`：`analyses (article_id, input_revision DESC, id DESC, (output->>'scope'))`。「有没有更新的分析」只读这个索引（`INCLUDE` 列不允许表达式，所以 scope 放在键列末尾）；列出综述分析用的是 `0056` 的 `analyses_composite_id_idx`，按稿件查用的是 `0241` 的 `analyses_composite_article_idx`。
+  - `0241`：`analyses (article_id, input_revision, id) WHERE output->>'scope' = 'composite'`。「这篇稿有没有综述分析」按稿件编号直接查这张小索引（`0056` 的那张是按行号组织的，按稿件查仍要回表读每行的 scope），连同「有没有更新的」要比的两个值都在索引里。
   - `0239`：`analyses` 的 `autovacuum_vacuum_insert_scale_factor = 0.005`。仅索引扫描遇到还不可见的页仍要回表，而一篇稿被查得最多的是头几个小时；这张表上一次自动清理停在 12-24（默认要新增 20% 才清理），改后约每 1000 行清理一次。
   - `0240`：`publications (article_id) WHERE visibility = 'withdrawn'`。「有没有被撤下」原来每次整表读 18 万个页、哈希出 7 万条撤下行；部分索引只含撤下的行。
 - **回执尝试表的覆盖索引**（`0236`、`0237`）：「本月已花多少」的求和（`costCapMonthSpend`：费用告警每半小时一次、花费节奏、后台费用页）本月要读 67.6 万行，原来的时间索引不带要加的列，每次回表 21.6 秒、读 252MB——数据库缓存的四分之一，每半小时冲一次。新索引 `(started_at) INCLUDE (origin, reserved_cny, settled_cny) WHERE reserved_cny IS NOT NULL` 让它只读索引；旧的时间索引（`0230`，键与条件相同）随之删掉。
-- **撤销**：逐个 `DROP INDEX CONCURRENTLY`（`analyses_newest_scope_idx`、`publications_withdrawn_idx`、`receipt_attempts_cost_cover_idx`），把 `0230` 的语句执行一遍重建 `receipt_attempts_cost_time_idx`，`ALTER TABLE analyses SET (autovacuum_vacuum_insert_scale_factor = 0.2)`，再从 `schema_migrations` 删掉这五行的名字，之后的部署才会重做它们。
+- **撤销**：逐个 `DROP INDEX CONCURRENTLY`（`analyses_composite_article_idx`、`analyses_newest_scope_idx`、`publications_withdrawn_idx`、`receipt_attempts_cost_cover_idx`），把 `0230` 的语句执行一遍重建 `receipt_attempts_cost_time_idx`，`ALTER TABLE analyses SET (autovacuum_vacuum_insert_scale_factor = 0.2)`，再从 `schema_migrations` 删掉这六行的名字，之后的部署才会重做它们。
 
 #### 2026 年 12 月 27 日评分先打一次，数据库打开慢查询日志、统计与更大的缓存（站长确认按方案执行）
 
