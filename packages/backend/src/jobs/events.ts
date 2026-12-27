@@ -47,12 +47,13 @@ export async function runGroupingJob(data: JobData["events.group"]) {
     return result;
   } catch (error) {
     if (!(error instanceof BudgetExceededError)) throw error;
-    const [row] = await sql<{ revision: number; published_at: Date | null; discovered_at: Date; backfill: boolean }[]>`
-      SELECT revision, published_at, discovered_at, backfill FROM articles
-      WHERE id = ${articleId} AND grouping_status = 'pending' AND grouping_error = ${String(error)}`;
+    const [row] = await sql<{ revision: number; published_at: Date | null; discovered_at: Date; backfill: boolean; selected: boolean | null }[]>`
+      SELECT a.revision, a.published_at, a.discovered_at, a.backfill, an.selected FROM articles a
+      LEFT JOIN LATERAL (SELECT selected FROM analyses WHERE article_id = a.id AND input_revision = a.revision ORDER BY id DESC LIMIT 1) an ON true
+      WHERE a.id = ${articleId} AND a.grouping_status = 'pending' AND a.grouping_error = ${String(error)}`;
     if (row) await enqueue(QUEUES.group, { ...data, resumeRevision: row.revision }, {
       singletonKey: `waiting:${articleId}:${row.revision}`, startAfter: error.retryAfterSeconds,
-      priority: regroup ? 1 : groupingPriority({ signal: !!signalOnly, historical: isHistorical(row) }),
+      priority: regroup ? 1 : groupingPriority({ signal: !!signalOnly, historical: isHistorical(row), selected: row.selected === true }),
     });
     return { verdict: "waiting" };
   }
@@ -132,8 +133,10 @@ export async function enqueueDigest(storyId: number, immediate?: boolean): Promi
 export async function sweepUngrouped(): Promise<{ enqueued: number }> {
   await ensureQueue(QUEUES.group);
   return sql.begin(async (tx) => {
-    const rows = await tx<{ id: string; participation_mode: string; manual: boolean; backfill: boolean; published_at: Date | null; discovered_at: Date }[]>`
-      SELECT a.id, s.participation_mode, a.regroup_revision IS NOT DISTINCT FROM a.revision AS manual, a.backfill, a.published_at, a.discovered_at FROM articles a JOIN sources s ON s.id = a.source_id
+    const rows = await tx<{ id: string; participation_mode: string; manual: boolean; backfill: boolean; published_at: Date | null; discovered_at: Date; selected: boolean | null }[]>`
+      SELECT a.id, s.participation_mode, a.regroup_revision IS NOT DISTINCT FROM a.revision AS manual, a.backfill, a.published_at, a.discovered_at,
+        (SELECT an.selected FROM analyses an WHERE an.article_id = a.id AND an.input_revision = a.revision ORDER BY an.id DESC LIMIT 1) AS selected
+      FROM articles a JOIN sources s ON s.id = a.source_id
       WHERE a.grouping_status = 'pending' AND a.created_at < now() - interval '3 minutes'
         AND ${editorAllowsRecovery(sql`a.id`)}
         AND (s.participation_mode = 'editorial' AND a.processing_state = 'analyzed' AND (
@@ -145,7 +148,7 @@ export async function sweepUngrouped(): Promise<{ enqueued: number }> {
     let enqueued = 0;
     for (const row of rows) {
       const signal = row.participation_mode !== "editorial";
-      const priority = row.manual ? 1 : groupingPriority({ signal, historical: isHistorical(row) });
+      const priority = row.manual ? 1 : groupingPriority({ signal, historical: isHistorical(row), selected: row.selected === true });
       const data = { articleId: row.id, ...(signal && { signalOnly: true }), ...(row.manual && { regroup: true }) };
       if (await enqueue(QUEUES.group, data, { singletonKey: row.id, priority }, tx)) enqueued += 1;
     }
