@@ -90,7 +90,8 @@ export function compositeCondition() {
 }
 
 /** Which analysis of a report counts, and what its scope must say: spelled here for both forms below. */
-const newestFirst = sql`input_revision DESC, id DESC`;
+/** The newest first, by input revision then id; `a` names the analyses table in the query. */
+const newestFirst = (a: string) => sql`${sql(a)}.input_revision DESC, ${sql(a)}.id DESC`;
 const isComposite = (scope: ReturnType<typeof sql>) => sql`${scope} = 'composite'`;
 const withdrawnReport = (article: ReturnType<typeof sql>) => sql`EXISTS (
   SELECT 1 FROM publications grouping_publication
@@ -105,7 +106,7 @@ const withdrawnReport = (article: ReturnType<typeof sql>) => sql`EXISTS (
 export function latestCompositeCondition(article: ReturnType<typeof sql>) {
   return sql`(SELECT ${isComposite(sql`scope_analysis.output->>'scope'`)} FROM analyses scope_analysis
     WHERE scope_analysis.article_id = ${article}
-    ORDER BY ${newestFirst} LIMIT 1) IS TRUE`;
+    ORDER BY ${newestFirst("scope_analysis")} LIMIT 1) IS TRUE`;
 }
 
 /**
@@ -126,7 +127,7 @@ export function groupingEvidenceCondition(article: ReturnType<typeof sql>) {
 export function latestScopes(reports: ReturnType<typeof sql>) {
   return sql`SELECT DISTINCT ON (x.article_id) x.article_id, x.output->>'scope' AS scope
     FROM analyses x JOIN (${reports}) reports ON reports.article_id = x.article_id
-    ORDER BY x.article_id, ${newestFirst}`;
+    ORDER BY x.article_id, ${newestFirst("x")}`;
 }
 
 /** groupingEvidenceCondition for every report of a set, its newest analyses held by the CTE `latest`. */
