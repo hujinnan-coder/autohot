@@ -138,6 +138,17 @@ MCP 默认接受 `SITE_URL` 的主机以及 `localhost`、`127.0.0.1`、`[::1]`�
 
 ### 更新
 
+#### 2026 年 12 月 27 日评分先打一次，数据库打开慢查询日志、统计与更大的缓存（站长确认按方案执行）
+
+没有迁移，没有新的环境变量；评分的回滚只需回退 worker 的镜像，数据库各参数的撤销办法写在下面。
+
+- **评分先打一次**（`editorial/analyze.ts`，15:20 起在线上的 worker 上）。第一次的分离入选门槛、或离 `understandFloor` 不超过 `resampleMargin`（5 分）时再打一次取平均，两条线都远时一次就定了；两条线都远的稿里每 `resampleControl`（20）篇仍有 1 篇照旧打两次，按稿件编号取，是对照组。近 7 天 18,493 篇回放：需要第二次的占 13.1%，这之外按第一次定与按两次平均定相比，精选结论只差 14 篇（放宽 9、收紧 5），走内容理解还是翻译只差 10 篇。只看入选门槛时写作方式会差 286 篇，所以两条线都算。评测脚本 `scripts/eval-selection.ts` 拿同一组分数扫不同门槛，始终打两次。线上核对：`analyses.output->'scores'` 只有一个值的约占评分稿的八成多；对照组里「按第一次定」与「按平均定」结论不同的比例超过 1% 时要回头看，每日 09:20 的日检会读这个数。
+- **归组队列的优先级没有改**。方案里要把分析判入精选的报道排到前面，改动已落到分支又撤回：线上这段代码当时正被另一个会话重构成 `jobs/priority.ts`，整文件叠不上去。等那次重构落定再在它上面加这一档。顺带更正方案里的一个数：归组等待的「p90 一小时级」只出现在 12-20、12-25、12-26 三个停摆日，正常日子 p90 约 3 分钟。
+- **数据库的在线改动**（`ALTER SYSTEM`，重载即生效，参数记在数据卷里的 `postgresql.auto.conf`，**不在 compose 文件里**，用新的数据卷重建库时不会带过去）：`log_min_duration_statement = 500ms`（超过 500 毫秒的语句连同参数写进数据库容器的日志，由 docker 按 10MB × 3 轮转）、`log_line_prefix = '%m [%p] %a '`（带上应用名）、`track_io_timing = on`；五张大表的自动清理阈值改成「2000 + 活元组的 5%」（默认 50 + 20%）：`receipts`、`articles`、`story_heat_hourly`、`job_runs`、`publications`。撤销：`ALTER SYSTEM RESET <名字>; SELECT pg_reload_conf();`，表上的用 `ALTER TABLE <表> RESET (autovacuum_vacuum_scale_factor, autovacuum_vacuum_threshold);`。
+- **数据库重启后才生效的改动**（同在 `postgresql.auto.conf`）：`shared_preload_libraries = 'pg_stat_statements'`（已 `CREATE EXTENSION pg_stat_statements`，从此能按语句看总耗时与调用次数）和 `shared_buffers = '1GB'`（原 160MB）。15:20:31 做过一次：先优雅停 worker，再 `docker restart aihot-db-1`，镜像是 `SIGINT` 快速关闭，自带关闭检查点，库不可用不到 1 秒，随后用新镜像把 worker 起起来。撤销这两个要再重启一次库。读数时注意 `pg_stat_io` 的计数器在干净重启后不会清零，是累计值。
+- **慢查询日志开出来当天看到的**（40 分钟 87 条超过 500 毫秒）：归组发布后的一条同步查询中位 2.6 秒（12 次）、归组召回每次重查近 14 天的整池子报道中位 1.3 秒（22 次，`events/recall.ts` 的 `recallPool`，没有缓存）、读者「我的标签」计数 0.56 秒（31 次）。前两条跑在串行的归组里，是下一轮优化的头两个目标。接口与 worker 的连接在日志里都显示 `postgres.js`，分不开，要分开得给两边各起 `application_name`。
+- **没有做的**：方案里说清掉回执体能在盘上回出约 1GB，查下来回执体早有保留策略（2026-12-13 站长同意，闲置 30 天清请求与响应体），回执表的 81.6 万行正是 30 天的量，已是稳态。
+
 #### 2026 年 12 月 27 日让引擎走得到每个事件页（站长确认）
 
 没有迁移，没有新的环境变量，回滚只需回退镜像。方案与证据见 `traffic-100x-second-pass-2026-12-27.md`。
