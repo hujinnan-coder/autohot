@@ -11,6 +11,8 @@ import { stopBoss } from "@aihot/backend/jobs/queue";
 import { sha256 } from "@aihot/backend/lib/ids";
 import { sessionPrincipal } from "@aihot/backend/admin/auth";
 import { buildApp } from "../apps/api/src/app.ts";
+import { isApiOwned } from "@aihot/contracts/http-policy";
+import { beijingDate } from "@aihot/contracts/time";
 
 process.env.INGEST_TOKEN = "private-route-test-ingest-token";
 const app = await buildApp();
@@ -95,4 +97,25 @@ test("ingest skips malformed entries and still accepts and deduplicates the vali
   assert.deepEqual(articles.map((row) => ({ ...row })), [{ title: "valid", url }]);
   const [source] = await sql<{ participation_mode: string }[]>`SELECT participation_mode FROM sources WHERE id = ${sourceId}`;
   assert.equal(source!.participation_mode, "isolated");
+});
+
+test("crawler hit counts keep known bots and whole numbers only, on a path the web server never proxies", async () => {
+  assert.equal(isApiOwned("/internal/bot-crawls"), false, "a visitor cannot reach the report through the site");
+  const stored = async () => {
+    const [row] = await sql<{ value: Record<string, Record<string, { hits: number; sitemap: number; md: number }>> }[]>`SELECT value FROM settings WHERE key = 'seo.bot-crawls'`;
+    return row?.value?.[beijingDate(new Date())] ?? {};
+  };
+  const report = { Googlebot: { hits: 3, sitemap: 2, md: 0 }, "NotABot": { hits: 100 }, GPTBot: { hits: -5 }, ClaudeBot: { hits: 2.9, sitemap: 1, md: 99_999 } };
+  const accepted = await app.inject({ method: "POST", url: "/internal/bot-crawls", payload: report });
+  assert.equal(accepted.statusCode, 200);
+  assert.equal(accepted.headers["cache-control"], "no-store");
+  assert.deepEqual(accepted.json(), { accepted: 2 });
+  const day = await stored();
+  assert.deepEqual(day.Googlebot, { hits: 3, sitemap: 2, md: 0 });
+  assert.deepEqual(day.ClaudeBot, { hits: 2, sitemap: 1, md: 20_000 });
+  assert.equal("NotABot" in day, false);
+  assert.equal("GPTBot" in day, false);
+  const noise = await app.inject({ method: "POST", url: "/internal/bot-crawls", payload: { "NotABot": { hits: 100 }, bytes: "x" } });
+  assert.deepEqual(noise.json(), { accepted: 0 });
+  assert.deepEqual(await stored(), day);
 });

@@ -42,7 +42,8 @@ async function flush(): Promise<void> {
   pendingHits = 0;
   try {
     const base = (process.env.API_BASE_URL || "http://127.0.0.1:3001").replace(/\/+$/, "");
-    const res = await fetch(`${base}/api/site/internal/bot-crawls`, {
+    // Not under /api/, which the web server proxies for visitors: this path only works from inside.
+    const res = await fetch(`${base}/internal/bot-crawls`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(snapshot),

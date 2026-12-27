@@ -70,7 +70,9 @@ export function registerIngest(app: FastifyInstance) {
   });
 
   // Coarse crawler hit counters sent by the web server at most once a minute (fixed labels + ints only, no PII).
-  app.post("/api/site/internal/bot-crawls", { bodyLimit: 16 * 1024 }, async (req, reply) => {
+  // Deliberately outside /api/: the web server proxies only the api-owned paths to this process, so nobody
+  // can reach this through the site and inflate the counters; the web server's own report arrives inside.
+  app.post("/internal/bot-crawls", { bodyLimit: 16 * 1024 }, async (req, reply) => {
     reply.header("Cache-Control", "no-store");
     if (limited(`bot-crawls:${clientIp(req)}`, 30)) return reply.code(429).send({ accepted: 0 });
     return recordBotCrawls(req.body);
