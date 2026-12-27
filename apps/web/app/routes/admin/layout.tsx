@@ -1,29 +1,18 @@
-import { Suspense } from "react";
 import { ADMIN, SITE } from "@aihot/site";
-import { Await, data, NavLink, Outlet, useLocation, useNavigation, type ShouldRevalidateFunction } from "react-router";
+import { data, Outlet, type ShouldRevalidateFunction } from "react-router";
 import type { Route } from "./+types/layout";
-import { RingMark } from "@aihot/site/brand/Logo.tsx";
-import { NavigationProgress } from "../../components/shell/Chrome";
-import type { AdminMe, AdminNavCounts } from "@aihot/contracts/admin";
-import { Toaster } from "../../features/admin/toast";
-import { AccountMenu, SignOutForm } from "../../features/admin/AccountMenu";
+import type { AdminMe } from "@aihot/contracts/admin";
+import { AdminShell } from "../../features/admin/AdminShell";
+import { loadAdminBadges } from "../../features/admin/badges.server";
 import { adminGet } from "../../lib/admin.server";
-
-interface AdminNavEntry {
-  to: string;
-  label: string;
-  /** The badge: one of the navigation counts. */
-  count?: keyof AdminNavCounts;
-  tone?: "bad" | "accent";
-}
 
 export async function loader({ request }: Route.LoaderArgs) {
   // A site without admin pages (null ADMIN settings) has no admin API behind them either.
   if (!ADMIN) throw data({ message: "not_found" }, { status: 404 });
-  const counts = adminGet<AdminNavCounts>(request, "/api/admin/nav-counts").catch((): AdminNavCounts => ({}));
+  const badges = loadAdminBadges(request);
   const me = await adminGet<AdminMe>(request, "/api/admin/me");
   // Reset the badge boundaries so a navigation transition never keeps the old page waiting on them.
-  return { me, counts, countsKey: crypto.randomUUID() };
+  return { me, ...badges };
 }
 
 // Verify identity and update badges on every navigation/command; badges do not hold up the page.
@@ -33,127 +22,6 @@ export const meta: Route.MetaFunction = () => [{ title: `${SITE.name} 后台` },
 
 export const headers: Route.HeadersFunction = () => ({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Accel-Buffering": "no" });
 
-const nav = (): Array<{ group: string; items: AdminNavEntry[] }> => [
-  {
-    group: "内容",
-    items: [
-      { to: "/admin/content", label: "内容诊断" },
-      { to: "/admin/sources", label: "信源", count: "sources", tone: "bad" },
-      { to: "/admin/feedback", label: "反馈", count: "feedback", tone: "accent" },
-    ],
-  },
-  {
-    group: "系统",
-    items: [
-      { to: "/admin/runs", label: "运行", count: "runs", tone: "bad" },
-      { to: "/admin/models", label: "模型与评测" },
-      { to: "/admin/costs", label: "成本" },
-      { to: "/admin/selectbench", label: "SelectBench" },
-      { to: "/admin/settings", label: "设置" },
-      { to: "/admin/audit", label: "审计记录" },
-    ],
-  },
-];
-
-type Counts = Pick<Route.ComponentProps["loaderData"], "counts" | "countsKey">;
-
-// The counts the last navigation resolved. While the next ones load, a badge keeps showing them
-// instead of blinking out and back on every page change.
-let lastCounts: AdminNavCounts | null = null;
-
-function NavCount({ counts, countsKey, name, className }: Counts & { name: keyof AdminNavCounts | undefined; className: string }) {
-  if (!name) return null;
-  const last = lastCounts?.[name];
-  const keep = last ? <span className={className}>{last}</span> : null;
-  return (
-    <Suspense key={countsKey} fallback={keep}>
-      <Await resolve={counts} errorElement={keep}>
-        {(resolved: AdminNavCounts) => {
-          lastCounts = resolved;
-          return resolved[name] ? <span className={className}>{resolved[name]}</span> : null;
-        }}
-      </Await>
-    </Suspense>
-  );
-}
-
-function NavItem({ to, label, count, counts, countsKey, tone }: AdminNavEntry & Counts) {
-  return (
-    <NavLink
-      to={to}
-      className={({ isActive }) =>
-        `flex items-center justify-between rounded-control px-3 py-[7px] text-[13.5px] transition-colors active:bg-bg-sunk ${isActive ? "bg-surface font-medium text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink"}`
-      }
-    >
-      <span>{label}</span>
-      <NavCount counts={counts} countsKey={countsKey} name={count} className={`num min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 ${tone === "bad" ? "bg-hot text-hot-contrast" : "bg-accent-soft text-accent"}`} />
-    </NavLink>
-  );
-}
-
 export default function AdminLayout({ loaderData }: Route.ComponentProps) {
-  const { me, counts, countsKey } = loaderData;
-  const navigation = useNavigation();
-  const location = useLocation();
-  const groups = nav();
-  const flat = groups.flatMap((g) => g.items);
-  return (
-    <div className="flex min-h-dvh bg-bg">
-      <NavigationProgress active={navigation.state === "loading"} />
-      <aside className="sticky top-0 hidden h-dvh w-[216px] shrink-0 flex-col border-r border-line bg-bg-sunk/50 px-3 py-4 lg:flex">
-        <a href="/" className="mb-5 flex items-center gap-2 px-2">
-          <RingMark className="size-6 text-accent" />
-          <span className="text-[15px] font-semibold tracking-tight text-ink">{`${SITE.name} 后台`}</span>
-        </a>
-        <nav className="scrollbar-thin flex-1 space-y-4 overflow-y-auto">
-          {groups.map((g) => (
-            <div key={g.group}>
-              <div className="mb-1 px-3 text-[11.5px] font-medium tracking-wide text-ink-4">{g.group}</div>
-              <div className="space-y-0.5">
-                {g.items.map((i) => (
-                  <NavItem key={i.to} {...i} counts={counts} countsKey={countsKey} />
-                ))}
-              </div>
-            </div>
-          ))}
-        </nav>
-        <div className="mt-3 border-t border-line px-2 pt-3 text-[12.5px] text-ink-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate">{me.name}</span>
-            {me.dev && <span className="rounded-mark bg-amber/15 px-1.5 text-[11px] font-medium text-amber">开发</span>}
-          </div>
-          <SignOutForm className="mt-1.5" buttonClassName="text-ink-4 hover:text-ink-2" />
-        </div>
-      </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* The bar is the page's banner: on a phone, where the sidebar is hidden, it is a landmark of its own. */}
-        <header className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur lg:hidden">
-          <div className="flex min-h-11 items-center gap-2 px-4">
-            <RingMark className="size-5 text-accent" />
-            <span className="text-[14px] font-semibold text-ink">{`${SITE.name} 后台`}</span>
-            {me.dev && <span className="rounded-mark bg-amber/15 px-1.5 text-[11px] font-medium text-amber">开发</span>}
-            {/* Phones have no sidebar: who is signed in, and the way out, sit at the end of the bar. */}
-            <div className="-mr-2 ml-auto">
-              <AccountMenu name={me.name} />
-            </div>
-          </div>
-          <nav className="scrollbar-none flex gap-1 overflow-x-auto px-3 py-2">
-            {flat.map((i) => {
-              const active = location.pathname === i.to || location.pathname.startsWith(`${i.to}/`);
-              return (
-                <NavLink key={i.to} to={i.to} className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[13px] transition-colors duration-150 active:opacity-70 ${active ? "bg-ink text-bg" : "text-ink-3"}`}>
-                  {i.label}
-                  <NavCount counts={counts} countsKey={countsKey} name={i.count} className="num ml-1 text-[11px] opacity-70" />
-                </NavLink>
-              );
-            })}
-          </nav>
-        </header>
-        <main className="min-w-0 flex-1">
-          <Outlet />
-        </main>
-      </div>
-      <Toaster />
-    </div>
-  );
+  return <AdminShell {...loaderData}><Outlet /></AdminShell>;
 }

@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Rea
 import { Link, useSearchParams } from "react-router";
 import { Presence } from "../../components/ui/Presence";
 import { ago, bj } from "./format";
+import { ACTOR_LABEL, AUDIT_ACTION_LABEL } from "./labels";
 
 export function AdminPage({ title, subtitle, actions, children }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
@@ -23,9 +24,9 @@ export function AdminPage({ title, subtitle, actions, children }: { title: React
 /** Inside a scrollable card, tables scroll within it under a sticky header. */
 const InScrollCard = createContext(false);
 
-export function Card({ title, right, children, className = "", pad = true, scrollable = false }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; pad?: boolean; scrollable?: boolean }) {
+export function Card({ id, title, right, children, className = "", pad = true, scrollable = false }: { id?: string; title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; pad?: boolean; scrollable?: boolean }) {
   return (
-    <section className={`rounded-panel bg-surface ring-1 ring-line ${scrollable ? "flex max-h-120 min-h-0 min-w-0 flex-col" : ""} ${className}`}>
+    <section id={id} className={`scroll-mt-28 lg:scroll-mt-5 rounded-panel bg-surface ring-1 ring-line ${scrollable ? "flex max-h-120 min-h-0 min-w-0 flex-col" : ""} ${className}`}>
       {(title || right) && (
         <div className={`flex items-center justify-between gap-3 border-b border-line px-4 py-3 ${scrollable ? "shrink-0" : ""}`}>
           <h2 className="text-[14px] font-semibold text-ink">{title}</h2>
@@ -37,6 +38,14 @@ export function Card({ title, right, children, className = "", pad = true, scrol
       </div>
     </section>
   );
+}
+
+export function AuditAction({ action }: { action: string }) {
+  return <span title={action}>{Object.hasOwn(AUDIT_ACTION_LABEL, action) ? AUDIT_ACTION_LABEL[action] : action}</span>;
+}
+
+export function AuditActor({ actor }: { actor: string }) {
+  return <span title={actor}>{Object.hasOwn(ACTOR_LABEL, actor) ? ACTOR_LABEL[actor] : actor}</span>;
 }
 
 export function Stat({ label, value, hint, tone }: { label: ReactNode; value: ReactNode; hint?: ReactNode; tone?: "ok" | "warn" | "bad" }) {
@@ -308,6 +317,7 @@ export function ReasonDialog({
   busy?: boolean;
 }) {
   const [reason, setReason] = useState("");
+  const titleId = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -328,6 +338,7 @@ export function ReasonDialog({
         <form
           role="dialog"
           aria-modal="true"
+          aria-labelledby={titleId}
           className="sheet-panel anim-sheet-in relative w-full max-w-lg rounded-sheet bg-raised p-5 shadow-2xl ring-1 ring-line-strong"
           onSubmit={async (e) => {
             e.preventDefault();
@@ -336,7 +347,7 @@ export function ReasonDialog({
             if (closed !== false) onClose();
           }}
         >
-          <h2 className="text-[16px] font-semibold text-ink">{title}</h2>
+          <h2 id={titleId} className="text-[16px] font-semibold text-ink">{title}</h2>
           {description && <div className="mt-1.5 text-[13px] leading-relaxed text-ink-3">{description}</div>}
           {children && <div className="mt-4 space-y-3">{children}</div>}
           {requireReason && (

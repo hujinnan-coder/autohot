@@ -74,6 +74,7 @@ test("an outage is announced once, repeated every four hours, and closed with on
     const [state] = await sql<{ value: Record<string, { since: string }> }[]>`SELECT value FROM settings WHERE key = 'alerts.state'`;
     assert.equal(Date.parse(state!.value["content.process"]!.since), t0, "the episode is not dated by the oldest waiting article");
     const finding = (await collectFindings(t0)).find((f) => f.key === "content.process")!;
+    assert.equal(finding.adminPath, "/admin/runs");
     assert.match(finding.detail!, /最老的一篇 .* 收进/);
     r = await checkAlerts(t0 + 50 * 60_000);
     assert.deepEqual(stuck(r.sent), [], "no repeat within the four hours");
@@ -205,6 +206,7 @@ test("many sources failing within the hour is announced while the rest still col
     await run(ids.slice(49, 60), "failed", 15);
     const finding = await fetching();
     assert.equal(finding?.level, "now");
+    assert.equal(finding.adminPath, "/admin/sources?health=failing");
     assert.match(finding!.impact!, /300 个信源.*60 个/);
     assert.equal(finding!.since!.getTime(), now - 20 * 60_000, "dated by the first failure still standing");
     // A failing source is not fetched again for hours (its backoff), while the others keep being fetched: neither
@@ -335,6 +337,7 @@ test("Jina costs above the Beijing month's threshold are announced to the owner"
     await sql`UPDATE receipts SET cost = 0.75 WHERE logical_key = ${prefix + "second"}`;
     const finding = await monthly();
     assert.equal(finding?.level, "today");
+    assert.equal(finding.adminPath, "/admin/costs");
     assert.equal(finding.owner, "only");
     assert.match(finding.impact!, /8\.25 元.*8 元/);
     process.env.ALERT_JINA_COST_CNY = "9";

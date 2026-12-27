@@ -35,6 +35,10 @@ export function money(n: number | string | null | undefined, currency = "CNY"): 
   return `${sign}${v.toLocaleString("zh-CN", { maximumFractionDigits: v < 10 ? 3 : 2, minimumFractionDigits: 2 })}`;
 }
 
+export function balanceMoney(balance: number | null, currency: string): string {
+  return balance === null ? "未知" : balance <= 0 ? "已用完" : money(balance, currency);
+}
+
 export function duration(from: string | null, to: string | null): string {
   if (!from || !to) return "—";
   const ms = new Date(to).getTime() - new Date(from).getTime();

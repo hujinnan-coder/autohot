@@ -1,15 +1,15 @@
 import { SITE } from "@aihot/site";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { CATEGORY_KEYS, CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import type { Route } from "./+types/content-item";
-import type { AdminContentChain, AdminPresentationRefresh } from "@aihot/contracts/admin";
+import type { AdminContentChain, AdminPresentationRefresh, AdminStoryTarget } from "@aihot/contracts/admin";
 import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
 import { bj, money } from "../../features/admin/format";
-import { KIND_LABEL, MODE_LABEL, VISIBILITY_LABEL } from "../../features/admin/labels";
-import { AdminPage, Badge, Button, Card, Empty, Field, Input, Json, KV, ReasonDialog, Select, Textarea } from "../../features/admin/ui";
+import { BODY_STATUS_LABEL, DELIVERY_STATUS_LABEL, KIND_LABEL, MODE_LABEL, PROCESSING_LABEL, RECEIPT_STATUS_LABEL, RELEVANCE_LABEL, VISIBILITY_LABEL } from "../../features/admin/labels";
+import { AdminPage, AuditAction, AuditActor, Badge, Button, Card, Empty, Field, Input, Json, KV, ReasonDialog, Select, Textarea } from "../../features/admin/ui";
 
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -34,6 +34,34 @@ function Step({ title, meta, children, tone = "accent", last }: { title: ReactNo
 }
 
 type Dialog = null | "visibility" | "seo" | "override" | "analyze" | "extract" | "presentation" | "group" | "detach" | "merge";
+
+function StoryTarget({ input }: { input: string }) {
+  const value = input.trim();
+  const id = /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null;
+  const [result, setResult] = useState<{ id: number; message: string } | null>(null);
+  useEffect(() => {
+    if (id === null) return;
+    const controller = new AbortController();
+    async function lookup(target: number) {
+      let message: string;
+      try {
+        const response = await fetch(`/api/admin/stories/${target}`, { signal: controller.signal });
+        if (response.status === 404) message = "没有这个事件";
+        else if (!response.ok) message = "暂时无法查询事件";
+        else {
+          const story: AdminStoryTarget = await response.json();
+          message = `${story.title} · ${story.reportCount} 篇报道`;
+        }
+      } catch {
+        message = "暂时无法查询事件";
+      }
+      if (!controller.signal.aborted) setResult({ id: target, message });
+    }
+    void lookup(id);
+    return () => controller.abort();
+  }, [id]);
+  return <p role="status" className="mt-1 break-words text-[13px] text-ink-3">{value && (id === null ? "请输入有效的事件编号" : result?.id === id ? result.message : "查询中…")}</p>;
+}
 
 export default function ContentItem({ loaderData }: Route.ComponentProps) {
   const c = loaderData;
@@ -101,7 +129,7 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
         {p?.selected && <Badge tone="accent">精选</Badge>}
         {p?.eligible === false && <Badge>不进公开面</Badge>}
         {a.backfill && <Badge tone="warn">历史回灌</Badge>}
-        <Badge>处理 {a.processing_state}</Badge>
+        <Badge>处理 {PROCESSING_LABEL[a.processing_state] ?? a.processing_state}</Badge>
         {c.override && <Badge tone="info" title={c.override.reason ?? undefined}>有人工设置 v{c.override.version}</Badge>}
       </div>
       {a.processing_error && <div className="mb-5 rounded-card bg-hot-soft px-4 py-3 text-[13px] text-hot ring-1 ring-hot/20">{a.processing_error}</div>}
@@ -127,7 +155,7 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
                 原文时间 {a.published_at ? bj(a.published_at, true) : "未知"}{a.published_at_claim && !a.published_at ? `（声称 ${a.published_at_claim}，未采信）` : ""} · 时间轴 {bj(a.timeline_at, true)}
               </div>
             </Step>
-            <Step title="正文与修订" meta={`第 ${a.revision} 版 · 正文 ${a.body_status} · ${a.body_chars ?? 0} 字符`}>
+            <Step title="正文与修订" meta={`第 ${a.revision} 版 · 正文 ${BODY_STATUS_LABEL[a.body_status] ?? a.body_status} · ${a.body_chars ?? 0} 字符`}>
               {c.revisions.length ? (
                 <ul className="space-y-1">
                   {c.revisions.map((r) => (
@@ -151,7 +179,7 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
                   {c.analyses.map((an) => (
                     <div key={an.id} className="rounded-control bg-bg-sunk/60 p-3 ring-1 ring-line">
                       <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-                        <Badge tone={an.relevance === "pass" ? "ok" : "muted"}>{an.relevance}</Badge>
+                        <Badge tone={an.relevance === "pass" ? "ok" : "muted"}>{an.relevance ? RELEVANCE_LABEL[an.relevance] ?? an.relevance : "未判断"}</Badge>
                         {an.selected && <Badge tone="accent">入选</Badge>}
                         <Badge tone="info">分数 {an.score}</Badge>
                         {an.category && <Badge>{CATEGORY_LABELS[an.category as keyof typeof CATEGORY_LABELS] ?? an.category}</Badge>}
@@ -163,7 +191,7 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
                         <div className="mt-2 flex flex-wrap gap-1.5 text-[11.5px]">
                           {an.receipts.map((r) => (
                             <span key={r.id} className="num rounded-mark bg-surface px-1.5 py-0.5 text-ink-3 ring-1 ring-line">
-                              回执 #{r.id} · {r.status} · {r.model ?? r.service}{r.cost !== null ? ` · ${money(r.cost, r.currency ?? "CNY")}` : ""}
+                              回执 #{r.id} · {RECEIPT_STATUS_LABEL[r.status] ?? r.status} · {r.model ?? r.service}{r.cost !== null ? ` · ${money(r.cost, r.currency ?? "CNY")}` : ""}
                               {" · "}{r.bodiesPruned ? "正文已清理，重跑可能再次付费" : ["completed", "received"].includes(r.status) ? "相同请求可复用" : "当前不可复用"}
                             </span>
                           ))}
@@ -256,7 +284,7 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
                   {c.deliveries.map((d, i) => (
                     <li key={i} className="flex flex-wrap gap-2">
                       <span>{d.target_key}</span>
-                      <Badge tone={d.status === "sent" ? "ok" : d.status === "unknown" ? "bad" : "muted"}>{d.status}</Badge>
+                      <Badge tone={d.status === "sent" ? "ok" : d.status === "unknown" ? "bad" : "muted"}>{DELIVERY_STATUS_LABEL[d.status] ?? d.status}</Badge>
                       <span className="num text-ink-4">{bj(d.created_at)}{d.sent_at ? ` → ${bj(d.sent_at)}` : ""}</span>
                     </li>
                   ))}
@@ -284,7 +312,7 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
               <ul className="space-y-3 text-[12.5px]">
                 {c.history.map((h, i) => (
                   <li key={i}>
-                    <div className="text-ink-2"><span className="font-medium">{h.action}</span> · {h.actor} · {bj(h.created_at)}</div>
+                    <div className="text-ink-2"><span className="font-medium"><AuditAction action={h.action} /></span> · <AuditActor actor={h.actor} /> · {bj(h.created_at)}</div>
                     {h.reason && <div className="text-ink-3">{h.reason}</div>}
                   </li>
                 ))}
@@ -487,8 +515,9 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
         }}
       >
         <Field label="并入的目标事件编号" hint="在目标事件任一内容的诊断页里可以看到 #编号">
-          <Input inputMode="numeric" value={mergeInto} onChange={(e) => setMergeInto(e.target.value)} placeholder="例如 1234" />
+          <Input aria-label="并入的目标事件编号" inputMode="numeric" value={mergeInto} onChange={(e) => setMergeInto(e.target.value)} placeholder="例如 1234" />
         </Field>
+        {dialog === "merge" && <StoryTarget input={mergeInto} />}
       </ReasonDialog>
     </AdminPage>
   );

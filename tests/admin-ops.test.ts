@@ -7,6 +7,7 @@ import { createHmac } from "node:crypto";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { config } from "@aihot/backend/config";
+import { MODULES } from "@aihot/site/modules";
 import { runsOverview } from "@aihot/backend/admin/runs";
 import { archiveReceipt, autoReleaseUnknownReceipts, releaseReceipt } from "@aihot/backend/operations/recover";
 import { logicalKeyFor, paidRequest, ReceiptUnknownError } from "@aihot/backend/providers/receipts";
@@ -56,6 +57,23 @@ test("the runs overview stays read-only while the queue is not initialized", asy
   assert.equal(overview.queueReady, !!(before.jobs && before.schedule));
   assert.deepEqual(await tables(), before);
   assert.equal(typeof overview.health.sources.enabled, "number");
+  assert.equal(overview.disk, null, "a test server does not report its disk as the production disk");
+});
+
+test("the applications badge counts only pending decisions", { skip: !MODULES.some(m => m.name === "reader-accounts") }, async () => {
+  const before = (await navCounts()).readerApplications!;
+  const emails = ["pending", "approved", "rejected"].map((status) => `${status}-${T}@example.test`);
+  try {
+    await sql`INSERT INTO reader_applications (email, name, company, job_title, wechat, reason, status)
+      VALUES (${emails[0]!}, '申请人', '公司', '职位', '微信', '原因', 'pending'),
+             (${emails[1]!}, '申请人', '公司', '职位', '微信', '原因', 'approved'),
+             (${emails[2]!}, '申请人', '公司', '职位', '微信', '原因', 'rejected')`;
+    assert.equal((await navCounts()).readerApplications, before + 1);
+    await sql`UPDATE reader_applications SET status = 'rejected' WHERE email = ${emails[0]!}`;
+    assert.equal((await navCounts()).readerApplications, before);
+  } finally {
+    await sql`DELETE FROM reader_applications WHERE email IN ${sql(emails)}`;
+  }
 });
 
 test("releasing an unknown receipt of an analysis step puts the article back", async () => {

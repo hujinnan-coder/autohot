@@ -9,12 +9,103 @@ import { after, test, type TestContext } from "node:test";
 import { chromium, expect, webkit, type Browser } from "@playwright/test";
 import { ADMIN, NAV } from "@aihot/site";
 import { MODULES } from "@aihot/site/modules";
-import { fakeApi, firefoxOrSkip, startWebServer, visit, type WebServer } from "./web-server.ts";
+import { fakeApi, firefoxOrSkip, FIXTURE_AT, startWebServer, visit, type WebServer } from "./web-server.ts";
 
 const PASSWORD = "fixture-password";
 const COOKIE = "aihot_admin=fixture";
 const HOME = "/admin/audit";
 const OUT = "退出登录";
+
+test("the admin opens on runs and shares its navigation with reader approvals at 390 px", {
+  skip: (!ADMIN || !MODULES.some(m => m.name === "reader-accounts")) && "requires the admin and reader accounts",
+}, async (t) => {
+  let healthy = true;
+  const api = fakeApi((url) => {
+    switch (url.pathname) {
+      case "/api/admin/me": return { name: "站长", csrf: "fixture", dev: false };
+      case "/api/admin/page-access": return { name: "站长" };
+      case "/api/admin/nav-counts": return { readerApplications: 3 };
+      case "/api/admin/reader-applications": return { applications: [] };
+      case "/api/admin/runs": return {
+        queueReady: true, checkedAt: FIXTURE_AT, disk: { used: 25 * 1024 ** 3, total: 100 * 1024 ** 3, warning: false },
+        processes: [{ role: "worker", at: FIXTURE_AT, startedAt: FIXTURE_AT, alive: healthy }],
+        jobs: [{ job: "ops.alerts", status: healthy ? "ok" : "failed", failed_24h: 0, runs_24h: 1 }],
+        health: { sources: { enabled: 0, paused: 0, provider: 0, disabled: 0 }, important: [], pipeline: {}, daily: { end: FIXTURE_AT }, recoveries: [], runway: [], waits: [] },
+        grouping: { waiting: 0 }, receipts: { counts: {}, issues: [] }, retrying: { count: 0 },
+        timeline: [], queues: [], failedJobs: [], lagging: [], deliveries: [], errors: [], ingest: [],
+      };
+    }
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const web = await startWebServer(api);
+  t.after(() => web.stop());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  await visit(page, `${web.origin}/admin`);
+  await expect(page).toHaveURL(`${web.origin}/admin/runs`);
+  await expect(page.getByText("现在一切正常 · 16:00 检查")).toBeVisible();
+  await expect(page.getByText("25.0%", { exact: true })).toBeVisible();
+  await expect(page.getByText("运行巡检", { exact: true })).toBeVisible();
+  const approvals = page.getByRole("navigation").getByRole("link", { name: /申请审批\s*3/ });
+  await approvals.click();
+  await expect(page).toHaveURL(`${web.origin}/admin/reader-applications`);
+  await expect(approvals).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByRole("complementary").getByRole("link", { name: /申请审批\s*3/ })).toBeVisible();
+  healthy = false;
+  await page.getByRole("navigation").getByRole("link", { name: "运行", exact: true }).click();
+  await expect(page.getByText("有 2 处需要你看")).toBeVisible();
+  await page.getByRole("link", { name: "定时任务", exact: true }).click();
+  await expect(page).toHaveURL(`${web.origin}/admin/runs#scheduled-jobs`);
+  await expect(page.getByRole("heading", { name: "定时任务", exact: true })).toBeInViewport();
+});
+
+test("RSS address and advanced JSON stay in sync, and a merge gets a live target preview", { skip: !ADMIN && "this site has no admin pages" }, async (t) => {
+  const api = fakeApi((url) => {
+    switch (url.pathname) {
+      case "/api/admin/me": return { name: "站长", csrf: "fixture", dev: false };
+      case "/api/admin/sources/rss-fixture": return {
+        source: { id: "rss-fixture", kind: "rss", name: "示例信源", tier: "T1", interval_minutes: 30, participation_mode: "editorial", tags: [], uses: [], config: { feedUrl: "https://example.test/one", limit: 2 }, updated_at: FIXTURE_AT },
+        history: [], runs: [], items: [], stats: { total: 0, last7d: 0, selected: 0 }, useLabels: {},
+      };
+      case "/api/admin/content/fixture": return {
+        article: { id: "fixture", source_id: "rss-fixture", source_name: "示例信源", title: "示例报道", source_kind: "rss", url: "https://example.test/article", revision: 1, body_status: "ok", processing_state: "analyzed" },
+        membership: [{ fact_id: 1, fact_title: "示例事实", story_id: 10, story_title: "当前事件", role: "primary" }],
+        discoveries: [], revisions: [], analyses: [], ledger: [], decisions: [], deliveries: [], history: [],
+      };
+      case "/api/admin/stories/21": return { title: "另一场发布会", reportCount: 5 };
+    }
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const web = await startWebServer(api);
+  t.after(() => web.stop());
+  const page = await browser.newPage();
+  await visit(page, `${web.origin}/admin/sources/rss-fixture`);
+  const address = page.getByLabel(/订阅地址/);
+  const json = page.getByLabel("采集配置（JSON）");
+  await expect(address).toHaveValue("https://example.test/one");
+  await expect(json).toBeHidden();
+  await address.fill("https://example.test/two");
+  await page.getByText("高级设置", { exact: true }).click();
+  assert.deepEqual(JSON.parse(await json.inputValue()), { feedUrl: "https://example.test/two", limit: 2 });
+  await json.fill('{"feedUrl":"https://example.test/three","limit":2}');
+  await expect(address).toHaveValue("https://example.test/three");
+  await json.fill("{");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText(/配置不是合法 JSON/)).toBeVisible();
+
+  await visit(page, `${web.origin}/admin/content/fixture`);
+  await page.getByRole("button", { name: "把这个事件并入…" }).click();
+  const dialog = page.getByRole("dialog", { name: "合并事件" });
+  const target = dialog.getByLabel(/并入的目标事件编号/);
+  await target.fill("21");
+  await expect(dialog.getByText("另一场发布会 · 5 篇报道")).toBeVisible();
+  await target.fill("9999");
+  await expect(dialog.getByText("没有这个事件")).toBeVisible();
+  await expect(dialog.getByText("另一场发布会 · 5 篇报道")).toBeHidden();
+});
 
 /** The admin's API as far as signing in and out goes: the session is the cookie, and nothing else is kept. */
 const api = (onSessionRead?: () => void) => fakeApi(async (url, res, req) => {

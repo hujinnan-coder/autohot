@@ -7,7 +7,8 @@ import { Reply, stub, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { closeDb } from "@aihot/backend/db";
-import { sendAlert } from "@aihot/backend/notify/feishu";
+import { config } from "@aihot/backend/config";
+import { formatAlert, sendAlert } from "@aihot/backend/notify/feishu";
 
 const T = tag();
 const envNames = ["FEISHU_APP_ID", "FEISHU_APP_SECRET", "FEISHU_ALERT_CHAT_ID", "FEISHU_ALERT_WEBHOOK_URL", "FEISHU_INTERNAL_CHAT_ID",
@@ -15,6 +16,7 @@ const envNames = ["FEISHU_APP_ID", "FEISHU_APP_SECRET", "FEISHU_ALERT_CHAT_ID", 
 const savedEnv = new Map(envNames.map((name) => [name, process.env[name]]));
 const told: { auth: string | null; key: string; text: string }[] = [];
 const grouped: string[] = [];
+const posts: unknown[] = [];
 let hub: "up" | "refusing" | "down" | "takes one" = "up";
 // Outside production every alert names its environment first.
 const unlabelled = (text: string) => text.replace(/^【[^】]+】/, "");
@@ -22,7 +24,9 @@ const feishu = await stub(async (_hit, req) => {
   if (req.url.endsWith("/auth/v3/tenant_access_token/internal")) return { code: 0, tenant_access_token: "fictional-token", expire: 7200 };
   // The app sends content as a JSON string, the group's bot webhook as an object.
   const content = JSON.parse(req.body).content;
-  grouped.push((typeof content === "string" ? JSON.parse(content) : content).text as string);
+  const message = typeof content === "string" ? JSON.parse(content) : content;
+  if (message.text) grouped.push(message.text);
+  else posts.push(message.post ?? message);
   return { code: 0, data: { message_id: `message-${T}` } };
 });
 const hubStub = await stub(async () => (hub === "refusing" || (hub === "takes one" && told.length > 1) ? new Reply(503, { error: "restarting" }) : { duplicate: false }));
@@ -44,6 +48,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 beforeEach(() => {
   told.length = 0;
   grouped.length = 0;
+  posts.length = 0;
   hub = "up";
   process.env.FEISHU_APP_ID = "test-app";
   process.env.FEISHU_APP_SECRET = "test-secret";
@@ -70,6 +75,39 @@ test("with the hub set up, an alert goes to the hub's /tell with the source key,
   assert.match(told[0]!.key, /^[a-z0-9][a-z0-9._-]{0,63}$/);
   assert.equal(unlabelled(told[0]!.text), "🔴 网站停止收录\n影响：读者看不到新内容");
   assert.deepEqual(grouped, []);
+});
+
+test("alert destinations use the production site and stay out of nonproduction notices", async () => {
+  const { environmentName, siteUrl } = config;
+  const since = new Date();
+  const finding = { key: "cost.test", level: "today", title: "费用超支", adminPath: "/admin/costs" } as const;
+  config.siteUrl = "https://production.example.test";
+  try {
+    config.environmentName = "production";
+    const notice = formatAlert(finding, since, since.getTime());
+    assert.equal(await sendAlert(notice.title, notice.lines), "sent");
+    assert.match(told[0]!.text, /去后台查看 https:\/\/production\.example\.test\/admin\/costs/);
+
+    hub = "refusing";
+    for (const group of ["chat", "bot webhook"] as const) {
+      if (group === "bot webhook") process.env.FEISHU_ALERT_WEBHOOK_URL = `https://open.feishu.cn/open-apis/bot/v2/hook/test-${T}`;
+      const before = posts.length;
+      assert.equal(await sendAlert(notice.title, notice.lines), "sent");
+      assert.equal(posts.length, before + 1, group);
+      assert.match(JSON.stringify(posts.at(-1)), /"tag":"a","text":"去后台查看","href":"https:\/\/production\.example\.test\/admin\/costs"/);
+    }
+
+    hub = "up";
+    config.environmentName = "test";
+    const testNotice = formatAlert(finding, since, since.getTime());
+    assert.deepEqual(testNotice.lines, []);
+    assert.equal(await sendAlert(notice.title, notice.lines, "saved-private-notice"), "sent");
+    assert.match(told.at(-1)!.text, /^【test】/);
+    assert.doesNotMatch(told.at(-1)!.text, /production\.example\.test/);
+  } finally {
+    config.environmentName = environmentName;
+    config.siteUrl = siteUrl;
+  }
 });
 
 test("a long report reaches him in pieces, in order, each under its own key", async () => {

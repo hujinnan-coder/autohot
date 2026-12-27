@@ -62,7 +62,12 @@ export interface AdminRerun {
 }
 
 /** Items waiting for the admin, shown on the navigation. */
-export type AdminNavCounts = Partial<Record<"feedback" | "sources" | "runs", number>>;
+export type AdminNavCounts = Partial<Record<"feedback" | "sources" | "runs" | "readerApplications", number>>;
+
+export interface AdminStoryTarget {
+  title: string;
+  reportCount: number;
+}
 
 /** One manual change (audit_log), as a history list shows it. */
 export interface AdminAuditEntry {
@@ -332,6 +337,7 @@ export interface AdminDeliveryIssue {
 export interface AdminRuns {
   queueReady: boolean;
   checkedAt: Timestamp;
+  disk: { used: number; total: number; warning: boolean } | null;
   processes: Array<{ role: string; pid: number; host: string; release: string; startedAt: Timestamp; at: Timestamp; alive: boolean }>;
   jobs: Array<{ job: string; started_at: Timestamp; finished_at: Timestamp | null; status: string; error: string | null; failed_24h: number; runs_24h: number; last_ok: Timestamp | null }>;
   timeline: Array<{ id: number; job: string; started_at: Timestamp; finished_at: Timestamp | null; status: string; error: string | null }>;

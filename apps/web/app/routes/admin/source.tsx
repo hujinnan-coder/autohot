@@ -6,8 +6,8 @@ import { REPLACEABLE_SOURCE_KINDS, type AdminSource, type AdminSourceDetail, typ
 import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
 import { bj, duration, num } from "../../features/admin/format";
-import { HEALTH_LABEL, KIND_LABEL, MODE_LABEL, SELECTION_CLASS_LABEL, TIER_LABEL, VISIBILITY_LABEL } from "../../features/admin/labels";
-import { AdminPage, Badge, Button, Card, DataTable, Dot, Empty, Field, healthTone, Input, Json, KV, ReasonDialog, Select, Stat, Textarea, Time } from "../../features/admin/ui";
+import { HEALTH_LABEL, KIND_LABEL, MODE_LABEL, PROCESSING_LABEL, RUN_STATUS_LABEL, SELECTION_CLASS_LABEL, sourceErrorLabel, TIER_LABEL, VISIBILITY_LABEL } from "../../features/admin/labels";
+import { AdminPage, AuditAction, AuditActor, Badge, Button, Card, DataTable, Dot, Empty, Field, healthTone, Input, Json, KV, ReasonDialog, Select, Stat, Textarea, Time } from "../../features/admin/ui";
 
 
 /** X runs: pages read, and older stretches still to read (backlog) or given up (dropped). */
@@ -38,6 +38,15 @@ function draftOf(s: AdminSource): Draft {
     tags: s.tags.join(", "),
     config: JSON.stringify(s.config, null, 2),
   };
+}
+
+function configObject(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
 }
 
 export default function SourceDetail({ loaderData }: Route.ComponentProps) {
@@ -88,6 +97,13 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
       return 1;
     }
   })();
+  const rssConfig = draft.kind === "rss" ? configObject(draft.config) : null;
+  const configField = (
+    <Field label="采集配置（JSON）">
+      <Textarea aria-label="采集配置（JSON）" className="font-mono !text-[12px]" rows={Math.min(18, draft.config.split("\n").length + 1)} value={draft.config} onChange={(e) => setDraft({ ...draft, config: e.target.value })} spellCheck={false} />
+    </Field>
+  );
+  const errorLabel = s.last_error ? sourceErrorLabel(s.last_error) : undefined;
 
   return (
     <AdminPage
@@ -139,7 +155,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
         <Stat label="近 7 天" value={num(stats.last7d)} />
         <Stat label="入选精选" value={num(stats.selected)} />
       </div>
-      {s.last_error && s.health !== "ok" && <div className="mb-5 rounded-card bg-hot-soft px-4 py-3 text-[13px] text-hot ring-1 ring-hot/20">{s.last_error}</div>}
+      {s.last_error && s.health !== "ok" && <div className="mb-5 rounded-card bg-hot-soft px-4 py-3 text-[13px] text-hot ring-1 ring-hot/20">{errorLabel && <>{errorLabel}。 </>}{s.last_error}</div>}
 
       {preview && (
         <Card className="mb-5" title={`预览：${preview.count} 条（${preview.ms}ms，未入库）`} right={<button onClick={() => setPreview(null)}>收起</button>}>
@@ -231,9 +247,16 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
               </div>
             </div>
             <div className="mt-4">
-              <Field label="采集配置（JSON）">
-                <Textarea className="font-mono !text-[12px]" rows={Math.min(18, draft.config.split("\n").length + 1)} value={draft.config} onChange={(e) => setDraft({ ...draft, config: e.target.value })} spellCheck={false} />
-              </Field>
+              {draft.kind === "rss" ? <>
+                <Field label="订阅地址" hint={rssConfig ? undefined : "请先在高级设置中修正 JSON 配置"}>
+                  <Input aria-label="订阅地址" inputMode="url" value={typeof rssConfig?.feedUrl === "string" ? rssConfig.feedUrl : ""} disabled={!rssConfig}
+                    onChange={(e) => setDraft({ ...draft, config: JSON.stringify({ ...rssConfig, feedUrl: e.target.value }, null, 2) })} />
+                </Field>
+                <details className="mt-3">
+                  <summary className="mb-2 cursor-pointer text-[13px] text-ink-3">高级设置</summary>
+                  {configField}
+                </details>
+              </> : configField}
               {configError && <div className="mt-1 text-[12.5px] text-hot">{configError}</div>}
             </div>
             <div className="mt-4 flex items-center justify-end gap-2">
@@ -256,7 +279,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
                     <Link to={`/admin/content/${r.id}`} className="line-clamp-2 min-w-[260px] text-ink hover:text-accent">{r.title_zh || r.title}</Link>
                   ),
                 },
-                { key: "s", label: "状态", render: (r) => <span className="flex gap-1">{r.selected && <Badge tone="accent">精选</Badge>}{r.visibility && r.visibility !== "public" && <Badge tone="warn">{VISIBILITY_LABEL[r.visibility]}</Badge>}<Badge>{r.processing_state}</Badge></span> },
+                { key: "s", label: "状态", render: (r) => <span className="flex gap-1">{r.selected && <Badge tone="accent">精选</Badge>}{r.visibility && r.visibility !== "public" && <Badge tone="warn">{VISIBILITY_LABEL[r.visibility]}</Badge>}<Badge>{PROCESSING_LABEL[r.processing_state] ?? r.processing_state}</Badge></span> },
                 { key: "d", label: "发现", render: (r) => <Time at={r.discovered_at} /> },
               ]}
             />
@@ -288,7 +311,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
                   label: "结果",
                   render: (r) => (
                     <span className="inline-flex gap-1">
-                      <Badge tone={r.status === "ok" ? "ok" : r.status === "failed" ? "bad" : "muted"} title={r.error ?? undefined}>{r.status}</Badge>
+                      <Badge tone={r.status === "ok" ? "ok" : r.status === "failed" ? "bad" : "muted"} title={r.error ?? undefined}>{RUN_STATUS_LABEL[r.status] ?? r.status}</Badge>
                       {!!r.detail?.dropped && <Badge tone="bad" title="有一段更早的帖子没能读完，其中的内容可能漏采">可能漏采</Badge>}
                       {!r.detail?.dropped && !!r.detail?.backlog && <Badge tone="warn" title="帖子多于一轮能读的页数，余下的在后面几轮接着读">续读 {r.detail.backlog} 段</Badge>}
                     </span>
@@ -304,7 +327,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
               <ul className="space-y-3 text-[12.5px]">
                 {history.map((h, i) => (
                   <li key={i}>
-                    <div className="text-ink-2"><span className="font-medium">{h.action}</span> · {h.actor} · {bj(h.created_at)}</div>
+                    <div className="text-ink-2"><span className="font-medium"><AuditAction action={h.action} /></span> · <AuditActor actor={h.actor} /> · {bj(h.created_at)}</div>
                     {h.reason && <div className="text-ink-3">{h.reason}</div>}
                   </li>
                 ))}

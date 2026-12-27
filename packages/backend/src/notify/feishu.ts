@@ -83,6 +83,7 @@ export type Level = "now" | "today" | "later";
 interface FindingFields {
   key: string;
   level: Level;
+  adminPath?: `/admin/${string}`;
   /** Newly observed source policy changes must not wait behind an ordinary configuration reminder. */
   sourceRisks?: ("selection" | "fulltext")[];
   /** Plain words: no queue, unit or table names. */
@@ -127,7 +128,17 @@ interface FindingFields {
 export type Finding = FindingFields & ({ agentOnly?: undefined; agentType?: undefined } | { agentOnly: true; agentType: `alert.${string}` });
 
 const MARK: Record<Exclude<Level, "later">, string> = { now: "🔴", today: "🟠" };
+const ADMIN_LINK_LABEL = "去后台查看";
 
+export function adminAlertLink(path: Finding["adminPath"]): string | undefined {
+  if (!path || config.environmentName !== "production") return;
+  try {
+    const url = new URL(path, config.siteUrl);
+    if (url.protocol === "https:" || url.protocol === "http:") return `${ADMIN_LINK_LABEL} ${url.href}`;
+  } catch {
+    // A misconfigured SITE_URL must not suppress the alert itself.
+  }
+}
 
 export function duration(ms: number): string {
   const min = Math.max(1, Math.round(ms / 60_000));
@@ -140,21 +151,31 @@ export function duration(ms: number): string {
 export function formatAlert(f: Finding, since: Date, now: number, repeat = false): { title: string; lines: string[] } {
   const level = f.level === "later" ? "today" : f.level;
   const lasting = now - since.getTime() >= 60_000 ? `（已持续 ${duration(now - since.getTime())}）` : "";
-  const lines = [f.impact && `影响：${f.impact}`, f.heals && `会自己好吗：${f.heals}`, f.action && `你需要：${f.action}`];
+  const lines = [f.impact && `影响：${f.impact}`, f.heals && `会自己好吗：${f.heals}`, f.action && `你需要：${f.action}`, adminAlertLink(f.adminPath)];
   return { title: `${MARK[level]} ${repeat ? "仍未恢复：" : ""}${f.title}${lasting}`, lines: lines.filter((l): l is string => !!l) };
 }
 
 /** A problem handed to the agent that keeps coming back: told once, with no recovery to follow. */
 export function formatReturn(f: Finding, count: number): { title: string; lines: string[] } {
   const level = f.level === "later" ? "today" : f.level;
-  const lines = [f.impact && `影响：${f.impact}`, "会自己好吗：每次都交给 AI 处理好了，但又出现，说明还没修到根上", "你需要：让 AI 查清它为什么反复出现，不只处理这一次"];
+  const lines = [f.impact && `影响：${f.impact}`, "会自己好吗：每次都交给 AI 处理好了，但又出现，说明还没修到根上", "你需要：让 AI 查清它为什么反复出现，不只处理这一次", adminAlertLink(f.adminPath)];
   return { title: `${MARK[level]} 反复出现：${f.title}（一天内第 ${count} 次）`, lines: lines.filter((l): l is string => !!l) };
 }
 
-export function formatRecovery(title: string, since: Date, now: number): { title: string; lines: string[] } {
-  return { title: `✅ 已恢复：${title}`, lines: [`持续 ${duration(now - since.getTime())}（${beijingStamp(since)} 起）`] };
+export function formatRecovery(title: string, since: Date, now: number, adminPath?: Finding["adminPath"]): { title: string; lines: string[] } {
+  const link = adminAlertLink(adminPath);
+  return { title: `✅ 已恢复：${title}`, lines: [`持续 ${duration(now - since.getTime())}（${beijingStamp(since)} 起）`, ...(link ? [link] : [])] };
 }
 
+/** The hub takes plain text with a URL; Feishu's rich-text messages can label the link itself. */
+function alertPost(text: string) {
+  const parts = text.split(/^去后台查看 (https?:\/\/\S+)$/m);
+  if (parts.length === 1) return null;
+  const content = parts.flatMap((part, i) => part ? [i % 2
+    ? { tag: "a", text: ADMIN_LINK_LABEL, href: part }
+    : { tag: "text", text: part }] : []);
+  return { zh_cn: { content: [content] } };
+}
 /**
  * The hub sends the notification to the owner. A private message ID lets the caller retry exactly
  * that notice through the hub. Other alerts use the existing group channel if the hub is unavailable.
@@ -169,21 +190,28 @@ export async function sendAlert(title: string, lines: string[], privateMessageId
   }
   alertsDisabledLogged = false;
   // Production needs no label; any other environment that has sending on says which one it is.
-  const text = `${config.environmentName === "production" ? "" : `【${config.environmentName}】`}${title}\n${lines.join("\n")}`;
+  const production = config.environmentName === "production";
+  // A copied alert state can contain a private notice formatted in production.
+  const body = production ? lines.join("\n") : lines.join("\n").replace(/^去后台查看 https?:\/\/\S+\n?/gm, "");
+  const text = `${production ? "" : `【${config.environmentName}】`}${title}\n${body}`;
   const rest = await toldThroughHub(webhookPieces(text), privateMessageId);
   if (!rest.length) return "sent";
   if (privateMessageId) return "pending";
   const webhook = credential("integrations", "FEISHU_ALERT_WEBHOOK_URL");
   if (webhook) {
     for (const piece of rest) {
-      const result = await webhookTurn(() => sendWebhook(webhook, { msg_type: "text", content: { text: piece } }));
+      const post = alertPost(piece);
+      const result = await webhookTurn(() => sendWebhook(webhook, post ? { msg_type: "post", content: { post } } : { msg_type: "text", content: { text: piece } }));
       if (result.status !== "sent") throw new Error(`feishu alert webhook ${result.status}: ${result.body}`);
     }
     return "sent";
   }
   const chat = credential("integrations", "FEISHU_ALERT_CHAT_ID") ?? credential("integrations", "FEISHU_INTERNAL_CHAT_ID");
   if (!chat) return "disabled";
-  await sendToChat(chat, "text", { text: rest.join("") });
+  const tail = rest.join("");
+  const post = alertPost(tail);
+  if (post) await sendToChat(chat, "post", post);
+  else await sendToChat(chat, "text", { text: tail });
   return "sent";
 }
 

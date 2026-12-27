@@ -4,8 +4,9 @@ import { addDays, beijingDate } from "@aihot/contracts/time";
 import { SITE } from "@aihot/site";
 import { SPEND_PLAN, spendLimits } from "@aihot/site/models";
 import { adminGet } from "../../lib/admin.server";
+import { PURPOSE_LABEL } from "../../features/admin/labels";
 import { useAdminAction } from "../../features/admin/action";
-import { bj, money, num } from "../../features/admin/format";
+import { balanceMoney, bj, money, num } from "../../features/admin/format";
 import { toast } from "../../features/admin/toast";
 import { AdminPage, Badge, Button, Card, DataTable, Empty, FilterChips, Input, Select, Stat } from "../../features/admin/ui";
 import { useEffect, useState } from "react";
@@ -124,10 +125,7 @@ function BudgetEditor({ initial }: { initial: AdminCosts["budget"] }) {
   );
 }
 
-// Show the actual thresholds even when a percentage leaves a fraction of a fen.
-const limitMoney = (value: number) => value > 0 && value < 0.000001
-  ? "<¥0.000001"
-  : `¥${value.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`;
+const limitMoney = (value: number) => value > 0 && value < 0.001 ? "<¥0.001" : money(value);
 
 // The hard cap editor: the month's limit and the rate a USD-priced call is converted at, through the audited PUT.
 function HardCapEditor({ initial, used }: { initial: AdminCosts["hardCap"]; used: number }) {
@@ -153,8 +151,8 @@ function HardCapEditor({ initial, used }: { initial: AdminCosts["hardCap"]; used
         <Input className="mt-1 w-28" inputMode="decimal" value={v.monthlyCNY} onChange={(e) => setV({ ...v, monthlyCNY: e.target.value })} placeholder="不拦" />
       </label>
       <label className="text-[12px] text-ink-3">
-        1 美元 = ? 元
-        <Input className="mt-1 w-28" inputMode="decimal" value={v.usdCny} onChange={(e) => setV({ ...v, usdCny: e.target.value })} placeholder="美元计价的调用拒发" />
+        美元兑人民币汇率{initial.usdCny === null && "（未设置）"}
+        <Input className="mt-1 w-28" inputMode="decimal" value={v.usdCny} onChange={(e) => setV({ ...v, usdCny: e.target.value })} placeholder="每美元折合人民币" />
       </label>
       <Button size="sm" busy={pending === "hardCap"} disabled={!changed} onClick={save}>保存</Button>
       <div aria-live="polite" className="basis-full text-[12px] leading-5 text-ink-3">
@@ -501,7 +499,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                   align: "right",
                   render: (row) => (
                     <span className="whitespace-nowrap" title={row.detail?.granted ? `其中赠金 ${money(row.detail.granted, row.detail.currency)}` : undefined}>
-                      {row.runway ? row.runway.balance === null ? "未知" : money(row.runway.balance, row.runway.currency) : money(row.detail!.balance, row.detail!.currency)}
+                      {row.runway ? balanceMoney(row.runway.balance, row.runway.currency) : balanceMoney(row.detail!.balance, row.detail!.currency)}
                       <span className="block text-[11px] text-ink-3">{row.runway?.manual
                         ? `手工快照 ${money(row.runway.manual.amount, row.runway.currency)} · ${row.runway.balance === null ? "费用不完整" : "扣除后续回执估算"}`
                         : "平台快照"}</span>
@@ -537,7 +535,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                   align: "right",
                   render: (row) =>
                     row.runway?.daysLeft != null ? (
-                      <Badge tone={toneOfDays(row.runway.daysLeft)} title="余额 ÷ 日均消耗（向下取整）。低于 7 天该留意，低于 3 天该充值了">{`≈ ${row.runway.daysLeft} 天`}</Badge>
+                      <Badge tone={toneOfDays(row.runway.daysLeft)} title="余额 ÷ 日均消耗（向下取整）。低于 7 天该留意，低于 3 天该充值了">{row.runway.daysLeft < 0 ? "已用完" : `≈ ${row.runway.daysLeft} 天`}</Badge>
                     ) : (
                       <span className="text-ink-4">未知</span>
                     ),
@@ -637,7 +635,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
               rows={byPurpose}
               rowKey={(r) => `${r.service}|${r.model ?? ""}|${r.purpose}`}
               columns={[
-                { key: "p", label: "用途", render: (r) => <span className="whitespace-nowrap font-mono text-[11.5px] text-ink-3">{r.purpose}</span> },
+                { key: "p", label: "用途", render: (r) => <span className="whitespace-nowrap font-mono text-[11.5px] text-ink-3">{Object.hasOwn(PURPOSE_LABEL, r.purpose) ? PURPOSE_LABEL[r.purpose] : r.purpose}</span> },
                 { key: "s", label: "服务", render: (r) => <span className="whitespace-nowrap font-mono text-[12px]">{r.service}</span> },
                 { key: "m", label: "模型", render: (r) => <span className="whitespace-nowrap font-mono text-[12px]">{r.model ?? "—"}</span> },
                 { key: "c", label: "调用", align: "right", render: (r) => num(r.calls) },

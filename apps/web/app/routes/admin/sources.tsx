@@ -5,7 +5,7 @@ import type { AdminSources } from "@aihot/contracts/admin";
 import { SELECTION } from "@aihot/industry/selection";
 import { adminGet } from "../../lib/admin.server";
 import { num } from "../../features/admin/format";
-import { HEALTH_LABEL, KIND_LABEL, MODE_LABEL } from "../../features/admin/labels";
+import { HEALTH_LABEL, KIND_LABEL, MODE_LABEL, TIER_HINT, TIER_LABEL } from "../../features/admin/labels";
 import { AdminPage, Badge, ButtonLink, Card, DataTable, Dot, FilterChips, healthTone, Input, Pager, Select, Stat, Time } from "../../features/admin/ui";
 
 
@@ -90,7 +90,7 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
                 <div className="flex gap-1">
                   <Badge tone={r.participation_mode === "editorial" ? "accent" : "muted"}>{MODE_LABEL[r.participation_mode] ?? r.participation_mode}</Badge>
                   {r.uses.map((u) => <Badge key={u} tone="info">{useLabels[u] ?? u}</Badge>)}
-                  <Badge tone="info">{r.tier.replace("_", ".")}</Badge>
+                  <Badge tone="info" title={TIER_HINT[r.tier]}>{TIER_LABEL[r.tier] ?? r.tier}</Badge>
                   {r.selection_class && <Badge tone="muted">{SELECTION.classes[r.selection_class]?.label ?? r.selection_class}</Badge>}
                   {r.first_party && <Badge tone="ok">一手</Badge>}
                 </div>

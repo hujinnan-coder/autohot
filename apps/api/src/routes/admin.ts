@@ -10,7 +10,7 @@ import { importSelectBenchRun, listSelectBenchRuns, selectBenchRun } from "@aiho
 import { modelsOverview, switchModel } from "@aihot/backend/admin/models";
 import { costsOverview, updateCostBudget, updateCostHardCap, upsertCostPrice } from "@aihot/backend/admin/costs";
 import { costsCsv, isCostExportKind } from "@aihot/backend/admin/costs-export";
-import { contentChain, overrideFields, rerun, searchContent, setSeoIndexed, setVisibility } from "@aihot/backend/admin/content";
+import { contentChain, overrideFields, rerun, searchContent, setSeoIndexed, setVisibility, storyMergeTarget } from "@aihot/backend/admin/content";
 import { detachFromFact, mergeStories } from "@aihot/backend/events/corrections";
 import { banFeedbackEmail, banSource, eraseFeedback, feedbackScreenshot, listFeedback, unbanSource, updateFeedback } from "@aihot/backend/admin/feedback";
 import { requeueFailedArticles, runsOverview } from "@aihot/backend/admin/runs";
@@ -67,6 +67,10 @@ export function registerAdmin(app: FastifyInstance) {
     return orNotFound(req, reply, await rerun(param(req, "id"), b.step, requestId, actorOf(admin), { preview: b.preview, version: b.version }));
   }));
   app.post("/api/admin/content/:id/detach", adminHandler(async (req, _reply, admin) => detachFromFact(param(req, "id"), String(body(req).reason ?? ""), actorOf(admin))));
+  app.get("/api/admin/stories/:id", adminHandler(async (req, reply) => {
+    const id = param(req, "id");
+    return orNotFound(req, reply, /^\d+$/.test(id) ? await storyMergeTarget(Number(id)) : null);
+  }));
   app.post("/api/admin/stories/merge", adminHandler(async (req, _reply, admin) => {
     const b = body<{ from: number; into: number; reason: string }>(req);
     return mergeStories(Number(b.from), Number(b.into), b.reason, actorOf(admin));

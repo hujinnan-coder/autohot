@@ -22,7 +22,7 @@ import { audit } from "../audit.ts";
 import { config, isProduction } from "../config.ts";
 import { sql } from "../db.ts";
 import { agentConfigured, agentTransportFindings, flushAgentEvents, handoffs, wakeAgent, wakeDigest } from "../notify/agent.ts";
-import { duration, formatAlert, formatRecovery, formatReturn, sendAlert, type Finding, type Level } from "../notify/feishu.ts";
+import { adminAlertLink, duration, formatAlert, formatRecovery, formatReturn, sendAlert, type Finding, type Level } from "../notify/feishu.ts";
 import { stepsOnService } from "../editorial/models.ts";
 import { backupConfigured, KEEP_LOCAL } from "./backup.ts";
 import { balanceRunway, balancesEnabled, dailyAttemptCosts, latestProviderBalances } from "./balances.ts";
@@ -43,6 +43,20 @@ const HANDED_MS: Record<Exclude<Level, "later">, number> = { now: 3600_000, toda
 /** The handoff that tells the owner a problem keeps coming back, counted over a day; told at most once a day. */
 const RETURNS = 3;
 const DAY_MS = 86_400_000;
+
+function alertAdminPath(key: string): NonNullable<Finding["adminPath"]> {
+  if (key.startsWith("cost.") || key.startsWith("provider.") || key.startsWith("budget.month.")) return "/admin/costs";
+  if (key.startsWith("budget.day.") || key === "webhook.transport") return "/admin/settings";
+  if (key === "content.fetch") return "/admin/sources?health=failing";
+  if (key.startsWith("sources.")) return "/admin/sources";
+  if (key.startsWith("traffic.")) return "/admin/traffic";
+  if (key.startsWith("deliveries.")) return "/admin/runs#deliveries";
+  if (key.startsWith("receipts.")) return "/admin/runs#receipts";
+  if (key.startsWith("queue.")) return "/admin/runs#queues";
+  if (key.startsWith("report.") || key.startsWith("backup.") || key.startsWith("seo.") || key === "ops.stuck") return "/admin/runs#scheduled-jobs";
+  if (key === "ops.interrupted" || key === "ops.unclean-exit") return "/admin/runs#processes";
+  return "/admin/runs";
+}
 
 // Valves default off: read at call time, only an explicit "true" turns them on.
 const collecting = () => process.env.COLLECT_ENABLED === "true";
@@ -95,7 +109,7 @@ export async function collectFindings(now = Date.now(), open?: AlertState, unver
   const announced = open ?? await alertState();
   const out: Finding[] = [];
   for (const check of CHECKS) out.push(...(await check(now, announced, unverified)));
-  return out;
+  return out.map((finding) => finding.adminPath ? finding : { ...finding, adminPath: alertAdminPath(finding.key) });
 }
 
 // Content flow, judged by outcome: whatever broke (worker, egress proxy, models, queues), readers see
@@ -399,7 +413,7 @@ async function sourceDrift(now: number): Promise<Finding[]> {
   }];
 }
 
-const DISK_USED_ALERT = 0.85;
+export const DISK_USED_ALERT = 0.85;
 
 /** How much of the disk holding `dir` is in use, in bytes; null where it cannot be read, or reads nonsense. */
 export async function diskUse(dir: string, read: (dir: string) => Promise<{ blocks: number; bsize: number; bavail: number }> = statfs): Promise<{ used: number; total: number } | null> {
@@ -496,6 +510,7 @@ async function sourceFollowUps(now: number): Promise<Finding[]> {
   if (!collecting()) return [];
   return (await sourceHealth(now)).flatMap(group => SOURCE_PROBLEMS.flatMap(p => group[p.problem].map((s): Finding => ({
     key: `sources.${p.problem}.${s.id}`, level: "later", title: `${group.name}信源「${s.name}」${p.title}`,
+    adminPath: `/admin/sources/${encodeURIComponent(s.id)}`,
     detail: `${s.id}：${p.describe(s)}；${p.action}`, observedAt: p.observedAt(s) ?? undefined,
   }))));
 }
@@ -812,7 +827,7 @@ async function checkCostAlerts(now: number, state: AlertState, sent: string[]) {
     if (sentToday(finding.key)) return;
     const open = state[finding.key];
     const since = open ? new Date(open.since) : new Date(now);
-    const msg = formatAlert(finding, since, now, !!open?.sentAt);
+    const msg = formatAlert({ ...finding, adminPath: alertAdminPath(finding.key) }, since, now, !!open?.sentAt);
     const entry = { title: finding.title, since: since.toISOString() };
     if (await sendAlert(msg.title, msg.lines) === "sent") {
       const delivered = { ...entry, ...progress, sentAt: new Date(now).toISOString() };
@@ -855,7 +870,7 @@ async function checkCostAlerts(now: number, state: AlertState, sent: string[]) {
           continue;
         }
         if (nightQuiet(now)) continue;
-        const msg = formatRecovery(open.title, new Date(open.since), now);
+        const msg = formatRecovery(open.title, new Date(open.since), now, alertAdminPath(key));
         if (await sendAlert(msg.title, [...msg.lines, `当前余额 ${balance} ${currency}`]) !== "sent") {
           state[key] = undelivered(open, now);
           continue;
@@ -1056,7 +1071,8 @@ async function settleReports(open: AlertState, found: Set<string>, now: number):
           continue;
         }
         const name = REPORT_NAMES[kind];
-        if (await sendAlert(`${issue} 的${name}没能补出，停止提醒`, [`读者看不到 ${issue} 的${name}；缺期从 ${beijingStamp(new Date(entry.since))} 起，已超出${SCAN_SPANS[kind]}的检查范围`]) !== "sent") {
+        const link = adminAlertLink(alertAdminPath(key));
+        if (await sendAlert(`${issue} 的${name}没能补出，停止提醒`, [`读者看不到 ${issue} 的${name}；缺期从 ${beijingStamp(new Date(entry.since))} 起，已超出${SCAN_SPANS[kind]}的检查范围`, ...(link ? [link] : [])]) !== "sent") {
           open[key] = undelivered(entry, now);
           missing.add(key);
           continue;
@@ -1197,7 +1213,7 @@ export async function checkAlerts(now = Date.now()) {
       delete state[key];
       continue;
     }
-    const msg = formatRecovery(open.title, new Date(open.since), now);
+    const msg = formatRecovery(open.title, new Date(open.since), now, alertAdminPath(key));
     if (open.privateOwner) {
       await tellPrivate(key, open, msg, true);
       continue;
@@ -1300,7 +1316,10 @@ export async function sendDigest(now = Date.now()) {
   const lapsed = Object.keys(await savedDismissals()).filter((key) => !dismissed[key]);
   if (lapsed.length) await sql`UPDATE settings SET value = value - ${sql.array(lapsed)}::text[], updated_at = now() WHERE key = 'alerts.dismissed'`;
   const items = found.filter((f) => !dismissed[f.key] && !f.agentOnly);
-  const lines = items.map((f, i) => `${i + 1}. ${f.title}${f.detail ? `\n   ${f.detail}` : ""}`);
+  const lines = items.map((f, i) => {
+    const link = adminAlertLink(f.adminPath ?? alertAdminPath(f.key));
+    return [`${i + 1}. ${f.title}`, f.detail && `   ${f.detail}`, link].filter(Boolean).join("\n");
+  });
   // Once the hub has the list, the agent works through it alone and passes on what is still the owner's. Without
   // an agent, or when the list did not get through, the owner gets it as before.
   const taken = found.some(f => !dismissed[f.key]) && await wakeDigest(beijingDate(now), lines.length || found.length);

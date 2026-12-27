@@ -16,6 +16,8 @@ import { judgedReports } from "../reports/edition.ts";
 import { dueDaily } from "../reports/compose.ts";
 import { addDays, beijingAt } from "@aihot/contracts/time";
 import { EDITION_TIMES } from "@aihot/site";
+import { config, isProduction } from "../config.ts";
+import { DISK_USED_ALERT, diskUse } from "../operations/alerts.ts";
 
 const STALE_HEARTBEAT_MS = 3 * 60_000;
 
@@ -49,7 +51,7 @@ export async function runsOverview(): Promise<Runs> {
     ingest,
     grouping,
     [retrying],
-    [sources], important, waits, [pipeline], judged, recoveries, runway,
+    [sources], important, waits, [pipeline], judged, recoveries, runway, disk,
   ] = await Promise.all([
     sql<{ key: string; value: Heartbeat; updated_at: Date }[]>`SELECT key, value, updated_at FROM settings WHERE key LIKE 'heartbeat.%' ORDER BY key`,
     queueReady ? sql<Runs["jobs"]>`
@@ -154,10 +156,13 @@ export async function runsOverview(): Promise<Runs> {
       SELECT split_part(key,'.',3) AS role, (value->>'recoveredAt')::timestamptz AS at FROM settings
       WHERE key IN ('watchdog.observed.api','watchdog.observed.worker') AND value ? 'recoveredAt' ORDER BY at DESC`,
     balanceRunway(7),
+    // Docker mounts the same data volume in the API and worker.
+    isProduction ? diskUse(config.dataDir) : null,
   ]);
   const now = Date.now();
   return {
     checkedAt: new Date(now).toISOString(), queueReady,
+    disk: disk && { ...disk, warning: disk.used / disk.total >= DISK_USED_ALERT },
     health: { sources: sources!, important, waits, pipeline: pipeline!, daily: { end, judged }, recoveries, runway },
     processes: heartbeats.map((h) => ({
       role: h.key.slice("heartbeat.".length),

@@ -4,7 +4,7 @@
 // overrides with a version check, are re-projected to every public exit, and are audited.
 import { z } from "zod";
 import { correctReportClassification } from "../reports/correct.ts";
-import type { AdminContentChain, AdminContentRow, AdminPublication, AdminPresentationRefresh, AdminRerun, BeforeJson } from "@aihot/contracts/admin";
+import type { AdminContentChain, AdminContentRow, AdminPublication, AdminPresentationRefresh, AdminRerun, AdminStoryTarget, BeforeJson } from "@aihot/contracts/admin";
 import { ARTICLE_ID_PATTERN, CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
 import { sql, type Db, type Tx } from "../db.ts";
 import { enqueue, QUEUES } from "../jobs/queue.ts";
@@ -23,6 +23,15 @@ import type { SourceRow } from "../sources/types.ts";
 import { computeHotRanking, storedHotRanking } from "../events/hot.ts";
 import { audit, auditHistory, Conflict } from "../audit.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
+
+export async function storyMergeTarget(id: number): Promise<AdminStoryTarget | null> {
+  if (!Number.isSafeInteger(id) || id < 1) return null;
+  const [story] = await sql<AdminStoryTarget[]>`
+    SELECT s.title, (SELECT count(DISTINCT a.article_id)::int
+      FROM facts f JOIN fact_articles a ON a.fact_id = f.id WHERE f.story_id = s.id AND a.role <> 'mention') AS "reportCount"
+    FROM stories s WHERE s.id = ${id} AND s.merged_into IS NULL`;
+  return story ?? null;
+}
 
 interface PublicationDateMaterial {
   id: string;

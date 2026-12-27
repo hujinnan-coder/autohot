@@ -1,6 +1,4 @@
-// Who is signed in and the way out, for the back offices: the account button of the phone-width bar and
-// the sign-out of the sidebar's footer. The engine's admin (routes/admin/layout.tsx) and the modules' admin
-// (routes/admin/module-layout.tsx) both show them, so a phone reaches the way out from either.
+// Who is signed in and the way out on both screen sizes of the back office.
 import { IconUser } from "../../components/icons";
 import { Menu, menuItemClass } from "../../components/ui/Menu";
 

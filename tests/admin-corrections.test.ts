@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { config } from "@aihot/backend/config";
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
@@ -157,13 +157,17 @@ test("a rejected SEO correction leaves both the decision and public indexing unc
   assert.equal(excluded!.indexable, false);
 });
 
-test("bad admin input is a client error and never starts processing", async () => {
-  const token = `admin-session-${T}`;
+async function adminHeaders() {
+  const token = `admin-session-${tag()}`;
   const [user] = await sql`INSERT INTO admin_users (display_name) VALUES ('Review') RETURNING id`;
   config.adminPassword = "admin-corrections-test-password";
   const binding = createHmac("sha256", process.env.SESSION_SECRET!).update(JSON.stringify(["admin-session-v1", "password", config.adminPassword])).digest("hex");
   await sql`INSERT INTO admin_sessions (id_hash, user_id, csrf_token, expires_at, auth_method, auth_binding) VALUES (${sha256(token)}, ${user!.id}, 'review-csrf', now() + interval '1 hour', 'password', ${binding})`;
-  const headers = { cookie: `aihot_admin=${token}`, "x-csrf-token": "review-csrf", "idempotency-key": `invalid-${T}` };
+  return { cookie: `aihot_admin=${token}`, "x-csrf-token": "review-csrf", "idempotency-key": `invalid-${T}` };
+}
+
+test("bad admin input is a client error and never starts processing", async () => {
+  const headers = await adminHeaders();
   const source = await app.inject({ method: "POST", url: "/api/admin/sources", headers, payload: { id: "bad" } });
   assert.equal(source.statusCode, 400);
   const id = await article();
@@ -172,4 +176,24 @@ test("bad admin input is a client error and never starts processing", async () =
   assert.equal(response.statusCode, 400);
   const [state] = await sql`SELECT processing_state FROM articles WHERE id = ${id}`;
   assert.equal(state!.processing_state, "analyzed");
+});
+
+test("the authenticated merge preview gives the target title and counts each report once", async () => {
+  const headers = await adminHeaders();
+  const [target] = await sql`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, '目标事件') RETURNING id`;
+  const [retired] = await sql`INSERT INTO stories (public_id, title, merged_into) VALUES (${randomUUID()}, '已合并事件', ${target!.id}) RETURNING id`;
+  const facts = await sql`INSERT INTO facts (public_id, story_id, title) VALUES
+    (${tag()}, ${target!.id}, '事实一'), (${tag()}, ${target!.id}, '事实二') RETURNING id`;
+  const report = await article();
+  const mention = await article();
+  await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES
+    (${facts[0]!.id}, ${report}, 'primary'), (${facts[1]!.id}, ${report}, 'report'), (${facts[0]!.id}, ${mention}, 'mention')`;
+  const url = `/api/admin/stories/${target!.id}`;
+  assert.equal((await app.inject({ url })).statusCode, 401);
+  const preview = await app.inject({ url, headers });
+  assert.equal(preview.statusCode, 200);
+  assert.deepEqual(preview.json(), { title: "目标事件", reportCount: 1 });
+  for (const missing of ["999999999", "1e0", String(retired!.id)]) {
+    assert.equal((await app.inject({ url: `/api/admin/stories/${missing}`, headers })).statusCode, 404);
+  }
 });
