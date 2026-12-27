@@ -2128,7 +2128,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 120,
+      "interval_minutes": 720,
       "tags": [
         "媒体",
         "欧洲",
@@ -2590,7 +2590,12 @@
       "name": "乘联会",
       "kind": "web_list",
       "config": {
-        "url": "https://r.jina.ai/https://www.cpcaauto.com/news.php?types=news",
+        "url": "https://www.cpcaauto.com/news.php?types=news",
+        "parseMode": "html",
+        "itemSelector": "div.list_d > ul > li.q",
+        "linkSelector": "a[href*='newslist.php']",
+        "titleSelector": "a[href*='newslist.php']",
+        "publishedAtSelector": "span",
         "allowUrlPrefixes": [
           "https://www.cpcaauto.com/newslist.php"
         ],
@@ -2853,7 +2858,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 240,
+      "interval_minutes": 720,
       "tags": [
         "公众号",
         "自媒体"
@@ -4259,7 +4264,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 60,
+      "interval_minutes": 720,
       "tags": [
         "官方",
         "中国车市"
@@ -4292,7 +4297,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 60,
+      "interval_minutes": 720,
       "tags": [
         "官方",
         "中国车市"
@@ -4324,7 +4329,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 60,
+      "interval_minutes": 720,
       "tags": [
         "官方",
         "产业"
@@ -4354,7 +4359,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 60,
+      "interval_minutes": 720,
       "tags": [
         "官方",
         "中国车市"
@@ -4384,7 +4389,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 60,
+      "interval_minutes": 720,
       "tags": [
         "官方",
         "中国车市"
@@ -5582,7 +5587,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 60,
+      "interval_minutes": 720,
       "tags": [
         "官方",
         "海外",
@@ -6061,11 +6066,11 @@
         "_aihot": {
           "initialBackfillLimit": 10
         },
-        "maxListingIntervalMinutes": 360
+        "maxListingIntervalMinutes": 720
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 360,
+      "interval_minutes": 720,
       "tags": [
         "官方",
         "中国车市"
@@ -6095,11 +6100,11 @@
         "_aihot": {
           "initialBackfillLimit": 10
         },
-        "maxListingIntervalMinutes": 360
+        "maxListingIntervalMinutes": 720
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 360,
+      "interval_minutes": 720,
       "tags": [
         "官方",
         "中国车市"
@@ -15554,14 +15559,15 @@
       "name": "经济观察网",
       "kind": "web_list",
       "config": {
-        "url": "https://www.eeo.com.cn/",
+        "url": "https://www.eeo.com.cn/jg/chanye/qiche/",
         "parseMode": "html",
         "allowUrlPrefixes": [
+          "https://www.eeo.com.cn/2027/",
           "https://www.eeo.com.cn/2026/",
           "https://www.eeo.com.cn/2025/"
         ],
         "detail": {
-          "maxFetches": 10,
+          "maxFetches": 20,
           "publishedAtSelector": "h1 + p > span:not([data-focus])",
           "publishedAtRegex": "var publishedTime\\s*=\\s*['\"](20\\d{2}-\\d{2}-\\d{2} \\d{2}:\\d{2})"
         },
@@ -36191,7 +36197,7 @@
       "name": "第一财经",
       "kind": "web_list",
       "config": {
-        "url": "https://www.yicai.com/news/",
+        "url": "https://www.yicai.com/news/automobile",
         "itemSelector": "#newslist a[href^='/news/']",
         "titleSelector": "h2",
         "listSummarySelector": ".common p",
@@ -36218,7 +36224,7 @@
       },
       "tier": "T2",
       "participation_mode": "editorial",
-      "interval_minutes": 120,
+      "interval_minutes": 60,
       "tags": [
         "媒体",
         "财经"
@@ -41532,14 +41538,21 @@
       "name": "乘联会·一周政策",
       "kind": "web_list",
       "config": {
-        "url": "https://r.jina.ai/https://www.cpcaauto.com/news.php?types=meeting&anid=47",
+        "url": "https://www.cpcaauto.com/news.php?types=meeting&anid=47",
+        "parseMode": "html",
+        "itemSelector": "div.list_d > ul > li.q",
+        "linkSelector": "a[href*='newslist.php']",
+        "titleSelector": "li.q",
+        "publishedAtSelector": "span",
         "allowUrlPrefixes": [
           "https://www.cpcaauto.com/newslist.php"
         ],
         "detail": {
           "maxFetches": 10,
           "publishedAtRegex": "发布时间[：:]\\s*(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})",
-          "publishedAtAuthoritative": true
+          "publishedAtAuthoritative": true,
+          "titleSelector": "div.read_content > div.tit",
+          "titleAuthoritative": true
         },
         "_aihot": {
           "initialBackfillLimit": 5
@@ -51075,6 +51088,125 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-arstechnica",
+      "name": "Ars Technica",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://arstechnica.com/cars/feed/",
+        "publishedAfter": "2026-12-27T08:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 3
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "外文",
+        "海外"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-wardsauto",
+      "name": "WardsAuto",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Awardsauto.com%20%28car%20OR%20cars%20OR%20EV%20OR%20Tesla%20OR%20BYD%20OR%20vehicle%29&hl=en&gl=US&ceid=US%3Aen",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 3
+        },
+        "titleIncludes": [
+          "cars",
+          "car ",
+          "car-",
+          "car,",
+          "auto ",
+          "auto-",
+          "autos",
+          "automotive",
+          "vehicle",
+          "vehicles",
+          "suv",
+          "sedan",
+          "pickup",
+          "electric vehicle",
+          "electric car",
+          "electric suv",
+          "self-driving",
+          "autonomous",
+          "robotaxi",
+          "driverless",
+          "lidar",
+          "tesla",
+          "byd",
+          "toyota",
+          "volkswagen",
+          "ford motor",
+          "ford f-",
+          "ford's",
+          "chevrolet",
+          "chevy",
+          "cadillac",
+          "buick",
+          "gmc ",
+          "rivian",
+          "waymo",
+          "porsche",
+          "bmw",
+          "mercedes",
+          "audi",
+          "volvo",
+          "hyundai",
+          "kia",
+          "nissan",
+          "honda",
+          "mazda",
+          "subaru",
+          "lexus",
+          "ferrari",
+          "lamborghini",
+          "bentley",
+          "geely",
+          "chery",
+          "xpeng",
+          "xiaomi",
+          "zeekr",
+          "leapmotor",
+          "stellantis",
+          "renault",
+          "peugeot",
+          "fiat",
+          "jeep",
+          "skoda",
+          "land rover",
+          "jaguar",
+          "polestar",
+          "lucid",
+          "plug-in hybrid",
+          "general motors",
+          "mini cooper"
+        ]
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "外文",
+        "海外"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "已改用官方订阅 rss-wardsauto-official（12-27）；谷歌新闻线的条目取不到原文地址，只有标题"
     }
   ]
 }
