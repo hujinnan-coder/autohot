@@ -22,6 +22,10 @@ export default [
   route("items/:id/original", "routes/item-original.tsx", { id: "item-original" }),
   route("hot", "routes/hot.tsx"),
   route("story/:publicId", "routes/story.tsx"),
+  // The story archive: every event page by the day it was first reported.
+  route("stories", "routes/stories.tsx", { id: "stories" }),
+  route("stories/day/:date", "routes/story-day.tsx", { id: "story-day" }),
+  route("stories/day/:date/page/:page", "routes/story-day.tsx", { id: "story-day-page" }),
   route("daily", "routes/report-latest.tsx", { id: "daily-latest" }),
   route("daily/archive", "routes/daily-archive.tsx"),
   route("daily/:key", "routes/report-detail.tsx", { id: "daily-detail" }),
@@ -31,6 +35,9 @@ export default [
   route("monthly/:key", "routes/report-detail.tsx", { id: "monthly-detail" }),
   route("topics", "routes/topics.tsx"),
   route("topics/:slug", "routes/topic.tsx", { id: "topic" }),
+  // A topic's events, where the site offers them beside the topic's selected reports.
+  route("topics/:slug/events", "routes/topic-events.tsx", { id: "topic-events" }),
+  route("topics/:slug/events/page/:page", "routes/topic-events.tsx", { id: "topic-events-page" }),
   route("topics/:slug/page/:page", "routes/topic.tsx", { id: "topic-page" }),
   route("about", "routes/about.tsx"),
   route("terms", "routes/terms.tsx"),

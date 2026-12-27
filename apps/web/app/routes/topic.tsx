@@ -149,6 +149,12 @@ export default function TopicRoute() {
             <span>
               共收录 <span className="num font-semibold text-ink-2">{topic.poolTotal.toLocaleString("zh-CN")}</span> 条
             </span>
+            {/* Where the site offers them (TOPIC_EVENTS), the way to every event with a report in the topic. */}
+            {data.events && (
+              <Link to={`/topics/${topic.slug}/events`} className="font-medium text-accent hover:underline">
+                全部事件 <span className="num">{data.events.total.toLocaleString("zh-CN")}</span> 个 ›
+              </Link>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-4 text-[12px] text-ink-4">

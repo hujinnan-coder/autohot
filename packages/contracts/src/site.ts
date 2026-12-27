@@ -320,6 +320,43 @@ export interface StoryFactView {
  */
 export const STORY_INDEX_MIN_REPORTS = 2;
 
+/** An event page as a list names it: the story archive and a topic's events both list the events the sitemap does. */
+export interface StoryListEntry {
+  publicId: string;
+  title: string;
+  /** When the event was first reported. */
+  firstReportAt: string;
+  /** Its public reports, as its page counts them. */
+  reportCount: number;
+  /** The start of its digest, when it has one. */
+  digest: string | null;
+}
+
+/** The story archive (/stories): every event page, reached from the day it was first reported. */
+export interface StoryArchiveIndex {
+  total: number;
+  days: Array<{ date: string; count: number; pages: number }>;
+}
+
+export interface StoryArchiveDay {
+  date: string;
+  page: number;
+  pages: number;
+  pageSize: number;
+  total: number;
+  items: StoryListEntry[];
+}
+
+/** A topic's event pages (/topics/<slug>/events), newest first. */
+export interface TopicEventsPage {
+  topic: TopicLink;
+  page: number;
+  pages: number;
+  pageSize: number;
+  total: number;
+  items: StoryListEntry[];
+}
+
 export type StoryTimelineOrder = "desc" | "asc";
 export type StoryTimelineFilter = "all" | "selected";
 
@@ -598,4 +635,6 @@ export interface TopicPage {
   page: number;
   pageCount: number;
   pageSize: number;
+  /** The topic's event pages, how many there are to show; where the site offers them (site/site.ts). */
+  events?: { total: number };
 }

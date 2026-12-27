@@ -131,6 +131,15 @@ export const NAV = {
   hidden: ["/agent"] as Array<"/hot" | "/topics" | "/agent">,
 };
 
+/**
+ * 主题页的「全部事件」入口：这些公司、车型主题的页面除了精选，还链到该主体下的全部事件页（/topics/<slug>/events）。
+ * 站长 2026-12-27 定先拿事件最多的 10 家公司、10 个车型试点，其余主题照旧只列精选。
+ */
+export const TOPIC_EVENTS = {
+  companies: ["tesla", "byd", "nio", "xpeng", "huawei", "bmw", "xiaomi", "li-auto", "volkswagen", "geely"],
+  models: ["nio-et5t", "xiaomi-yu7", "nissan-nx7", "tesla-model-y", "xiaomi-su7", "bmw-ix3", "li-auto-i6", "aito-m7", "nio-es8", "xpeng-l05"],
+};
+
 /** 条目卡片和详情页上的几处说法和显示。 */
 export const ITEM_COPY = {
   /** 模型写的那句理由叫什么：卡片、详情页、Markdown 导出、给 Agent 的回答和群推送都用它。 */

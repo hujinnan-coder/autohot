@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { NAV } from "@aihot/site";
 import { webModules } from "../../site-modules";
 import {
-  IconBolt, IconBookmark, IconDoc, IconFlame, IconGrid, IconHeart, IconHistory, IconList, IconMessage, IconPlug, IconUser,
+  IconBolt, IconBookmark, IconCalendar, IconDoc, IconFlame, IconGrid, IconHeart, IconHistory, IconList, IconMessage, IconPlug, IconUser,
 } from "../icons";
 
 export interface NavItem {
@@ -28,6 +28,7 @@ const SECTIONS: Array<{ title: string; items: NavItem[] }> = [
       { to: "/hot", label: "热点", icon: IconFlame },
       { to: "/daily", label: "日报", icon: IconDoc, covers: ["/weekly", "/monthly"] },
       { to: "/topics", label: "主题", icon: IconGrid },
+      { to: "/stories", label: "事件", icon: IconCalendar },
       { to: "/starred", label: "收藏", icon: IconBookmark },
     ],
   },

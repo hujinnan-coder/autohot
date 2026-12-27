@@ -26,6 +26,7 @@ import { loadContact, loadMakerAvatar } from "@aihot/backend/site/contact";
 import { loadSiteStats } from "@aihot/backend/site/stats";
 import { itemAvailability } from "@aihot/backend/publication/availability";
 import { listTopicSummaries, loadTopicPage, topicBrowseLinks } from "@aihot/backend/publication/topics";
+import { loadStoryArchive, loadStoryArchiveDay, loadTopicEvents, topicEventsCount } from "@aihot/backend/publication/story-list";
 import { registerFeedback } from "./feedback.ts";
 import { limited } from "./ingest.ts";
 import { loadHot, loadStoryDetail, loadStoryExport, resolveStory } from "@aihot/backend/publication/stories";
@@ -341,7 +342,31 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
     const slug = (req.params as { slug: string }).slug;
     const data = await loadTopicPage(slug, Number(looseQuery(req).page ?? 1));
     if (!data) return sendProblem(req, reply, { status: 404, code: "not_found", detail: "topic page not found", cacheControl: "public, max-age=60" });
+    // The topics the site names (TOPIC_EVENTS) link from their page to all their events.
+    const events = await topicEventsCount(slug);
+    if (events !== null) data.events = { total: events };
     return sendJsonWithEtag(req, reply, data, { etagPrefix: "topic", cacheControl: "public, max-age=60, s-maxage=60" });
+  }));
+
+  app.get("/api/site/topics/:slug/events", siteHandler(async (req, reply) => {
+    const slug = (req.params as { slug: string }).slug;
+    const data = await loadTopicEvents(slug, Math.max(Number(looseQuery(req).page) || 1, 1));
+    if (!data) return sendProblem(req, reply, { status: 404, code: "not_found", detail: "no events for this topic", cacheControl: "public, max-age=60" });
+    reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
+    return sendJsonWithEtag(req, reply, data, { etagPrefix: "topic-events", cacheControl: "public, max-age=60, s-maxage=60" });
+  }));
+
+  // The story archive: every event page by the day it was first reported (站长 2026-12-27).
+  app.get("/api/site/story-archive", siteHandler(async (req, reply) => {
+    return sendJsonWithEtag(req, reply, await loadStoryArchive(), { etagPrefix: "story-archive", cacheControl: "public, max-age=60, s-maxage=60" });
+  }));
+
+  app.get("/api/site/story-archive/:date", siteHandler(async (req, reply) => {
+    const date = (req.params as { date: string }).date;
+    const data = await loadStoryArchiveDay(date, Math.max(Number(looseQuery(req).page) || 1, 1));
+    if (!data) return sendProblem(req, reply, { status: 404, code: "not_found", detail: "no events that day", cacheControl: "public, max-age=60" });
+    reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
+    return sendJsonWithEtag(req, reply, data, { etagPrefix: "story-archive-day", cacheControl: "public, max-age=60, s-maxage=60" });
   }));
 
   registerFeedback(app);
