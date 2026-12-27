@@ -270,14 +270,6 @@ export default function AboutPage() {
         </ol>
       </section>
 
-      <section id="mcp" aria-labelledby="about-mcp-title" className="mt-16 scroll-mt-[calc(var(--bar-h)+1.5rem)] border-t border-line pt-6">
-        <h2 id="about-mcp-title" className="text-[22px] font-bold text-ink">用 MCP 追踪车企动态</h2>
-        <p className="mt-3 max-w-[40em] text-[15px] leading-[1.85] text-ink-3">
-          在支持远程 MCP 的客户端里，添加本站域名下的 <code className="mono text-ink-2">/api/mcp</code>，就可以查品牌动态、看热点和读最新日报。
-          <a href="/api/v1/agent" className="text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent">查看接入说明</a>。
-        </p>
-      </section>
-
       {ABOUT.maker && <Maker maker={ABOUT.maker} contact={contact} />}
 
       <p className="mt-16 well rounded-card px-5 py-4 text-[13px] leading-[1.85] text-ink-3">

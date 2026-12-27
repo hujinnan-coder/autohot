@@ -31,7 +31,7 @@ export default function JoinPage() {
       <p className="mt-4 max-w-lg text-[16px] leading-relaxed text-ink-2">同一件事，众家说法，我们并作一处。反复说的话，少占你一点时间。</p>
       <p className="mt-7 border-y border-line py-5 text-[14px] leading-relaxed text-ink-3">{EDITION_WHEN.daily}，这里有一份日报。</p>
       {samples.length > 0 && <div className="mt-8 grid gap-3 sm:grid-cols-2">{samples.map((sample, i) => <SampleCard key={i} {...sample} />)}</div>}
-      <p className="mt-8 max-w-lg text-[14px] leading-relaxed text-ink-2">我们是一家独立运营了几年的公司，这份日报暂时只请受邀的朋友来读。若你也在这一行，欢迎来坐坐。</p>
+      <p className="mt-8 max-w-lg text-[14px] leading-relaxed text-ink-2">我们是一家独立运营了几年的公司，这里暂时只请受邀的朋友来。若你也在这一行，欢迎来坐坐。</p>
       <div className="mt-5 flex flex-wrap gap-2">
         <Link to="/register" className={buttonClass("primary", "lg")}>凭邀请码入座</Link>
         <Link to="/apply" className={buttonClass("secondary", "lg")}>申请入座</Link>
