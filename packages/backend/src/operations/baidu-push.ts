@@ -9,6 +9,7 @@ import { config } from "../config.ts";
 import { sql } from "../db.ts";
 import { siteUrl } from "../publication/links.ts";
 import { loadDiscoveryEntries } from "../publication/sitemap.ts";
+import { storyTexts } from "../publication/story-text.ts";
 
 const ENDPOINT = "http://data.zz.baidu.com/urls";
 const MAX_URLS = 2000;
@@ -19,7 +20,7 @@ type Entry = Awaited<ReturnType<typeof loadDiscoveryEntries>>[number];
 
 // A new site's quota is a handful of URLs a day: a report issue or a story stands for a whole day's or a
 // whole event's coverage, so they go before single articles; within each, newer first, and among stories one
-// with a digest before one without: the digest is the page's own text, the rest being a list of reports
+// whose digest stands before one without: the digest is the page's own text, the rest being a list of reports
 // (站长 2026-12-27). A new model-board
 // page (a model, a board's prices) or topic answers searches for months and comes a few a week, so it goes
 // right after the report instead of waiting behind each day's news for good. Stories carry no date in the
@@ -27,7 +28,16 @@ type Entry = Awaited<ReturnType<typeof loadDiscoveryEntries>>[number];
 const RANK: [RegExp, number][] = [[/^\/(daily|weekly|monthly)\//, 0], [/^\/leaderboard\//, 1], [/^\/topics\//, 2], [/^\/story\//, 3], [/^\/items\//, 4]];
 const rank = (loc: string) => RANK.find(([pattern]) => pattern.test(loc))?.[1] ?? 5;
 const time = (e: Entry) => e.newsAt?.getTime() ?? e.lastmod?.getTime() ?? 0;
-const digested = (e: Entry) => (e.digested ? 1 : 0);
+const STORY = "/story/";
+
+/** The new stories whose digest stands, as their pages show it: storyTexts reads the evidence it was written from. */
+async function standingDigests(fresh: Entry[], now: Date): Promise<Set<string>> {
+  const ids = fresh.flatMap((e) => (e.loc.startsWith(STORY) ? [e.loc.slice(STORY.length)] : []));
+  if (ids.length === 0) return new Set();
+  const rows = await sql<{ id: number; public_id: string }[]>`SELECT id, public_id::text FROM stories WHERE public_id = ANY(${ids}::uuid[])`;
+  const texts = await storyTexts(rows.map((r) => r.id), now);
+  return new Set(rows.filter((r) => texts.get(r.id)?.digest).map((r) => STORY + r.public_id));
+}
 
 export async function submitBaiduPush(now = new Date()) {
   const [row] = await sql<{ value: State }[]>`SELECT value FROM settings WHERE key = ${KEY}`;
@@ -37,9 +47,10 @@ export async function submitBaiduPush(now = new Date()) {
     return { status: "baseline" as const, urls: 0, more: false };
   }
   const known = new Set(row.value.known);
-  const fresh = entries.filter((e) => !known.has(e.loc))
-    .sort((a, b) => rank(a.loc) - rank(b.loc) || digested(b) - digested(a) || time(b) - time(a));
+  const fresh = entries.filter((e) => !known.has(e.loc));
   if (!fresh.length) return { status: "empty" as const, urls: 0, more: false };
+  const digested = await standingDigests(fresh, now);
+  fresh.sort((a, b) => rank(a.loc) - rank(b.loc) || Number(digested.has(b.loc)) - Number(digested.has(a.loc)) || time(b) - time(a));
   const token = config.baiduPushToken;
   if (!config.baiduPushEnabled || !token) return { status: "disabled" as const, urls: 0, more: true };
 

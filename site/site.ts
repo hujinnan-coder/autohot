@@ -125,10 +125,10 @@ export const POLICY = {
 /** 导航（电脑侧栏、手机底栏、“我的”页）。 */
 export const NAV = {
   /**
-   * 不放进导航的引擎入口，支持热点榜（"/hot"）、主题（"/topics"）和 Agent 接入（"/agent"）。页面照样能打开；原来回到它的返回按钮和链接改回精选，
+   * 不放进导航的引擎入口，支持热点榜（"/hot"）、主题（"/topics"）、事件档案（"/stories"）和 Agent 接入（"/agent"）。页面照样能打开；原来回到它的返回按钮和链接改回精选，
    * 写 "/hot" 时首页也不放当前热点。
    */
-  hidden: ["/agent"] as Array<"/hot" | "/topics" | "/agent">,
+  hidden: ["/agent"] as Array<"/hot" | "/topics" | "/stories" | "/agent">,
 };
 
 /**

@@ -1,5 +1,6 @@
 // The events of a list (a day of the story archive, a topic's events): each a link to its page, with when it
-// was first reported, how many reports it has and the start of its digest.
+// was first reported and how many reports it has. The event's digest is read on its own page only, where
+// whether it still stands is checked.
 import type { StoryListEntry } from "@aihot/contracts/site";
 import { IntentLink } from "../../components/ui/IntentLink";
 import { monthDayTime } from "../../lib/format";
@@ -16,7 +17,6 @@ export function EventList({ items }: { items: StoryListEntry[] }) {
               {` · `}
               <span className="num">{e.reportCount}</span> 篇报道
             </span>
-            {e.digest && <span className="mt-1.5 block text-[13.5px] leading-relaxed text-ink-3">{e.digest}</span>}
           </IntentLink>
         </li>
       ))}

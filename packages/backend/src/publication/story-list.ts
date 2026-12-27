@@ -1,7 +1,8 @@
 // Event pages as lists: the story archive, every event by the day it was first reported, and a topic's
-// events. Both list the events the sitemap does, a story with STORY_INDEX_MIN_REPORTS public reports as its
-// page counts them. Until 2026-12-27 an event page was reached from the home page only through /all's fifty
-// pages, the selected set and the few links between events: under a third of them were (站长 2026-12-27).
+// events. Both list the events the sitemap does: a story with STORY_INDEX_MIN_REPORTS public reports and listed
+// evidence of its own, as its page answers. Until 2026-12-27 an event page was reached from the home page only
+// through /all's fifty pages, the selected set and the few links between events: under a third of them were
+// (站长 2026-12-27).
 import { beijingDate, isValidDate } from "@aihot/contracts/time";
 import {
   STORY_INDEX_MIN_REPORTS,
@@ -10,38 +11,47 @@ import {
 import { TOPIC_EVENTS } from "@aihot/site";
 import { sql } from "../db.ts";
 import { cached, cachedByKey } from "../lib/cache.ts";
-import { storyReportCondition, storyReportThresholdCondition } from "./scope.ts";
+import { evidenceCondition, listedCondition, storyReportCondition } from "./scope.ts";
 import { findTopic, inTopic } from "./topics.ts";
 
 export const ARCHIVE_PAGE_SIZE = 200;
 export const TOPIC_EVENTS_PAGE_SIZE = 100;
-/** How much of an event's digest a list shows; a longer one ends in an ellipsis. */
-const DIGEST_CHARS = 120;
 
-interface Row { public_id: string; title: string; first_report_at: Date | null; reports: number; digest: string | null }
+interface Row { public_id: string; title: string; first_at: Date | null; reports: number }
 
-const entry = (r: Row): StoryListEntry | null =>
-  r.first_report_at ? { publicId: r.public_id, title: r.title, firstReportAt: r.first_report_at.toISOString(), reportCount: r.reports, digest: r.digest } : null;
+const toEntry = (r: Row): StoryListEntry | null =>
+  r.first_at ? { publicId: r.public_id, title: r.title, firstReportAt: r.first_at.toISOString(), reportCount: r.reports } : null;
+const entries = (rows: Row[]) => rows.map(toEntry).filter((e): e is StoryListEntry => e !== null);
 
-const dayOf = (e: StoryListEntry) => beijingDate(e.firstReportAt);
-
-/** The whole inventory, newest first: one read a minute serves every archive page. */
-async function readEvents(at: Date): Promise<StoryListEntry[]> {
-  const rows = await sql<Row[]>`
-    SELECT st.public_id::text AS public_id, st.title, st.first_report_at,
-      count(DISTINCT p.article_id) FILTER (WHERE ${storyReportCondition(at)})::int AS reports,
-      CASE WHEN st.digest IS NULL OR st.digest = '' THEN NULL WHEN length(st.digest) > ${DIGEST_CHARS} THEN left(st.digest, ${DIGEST_CHARS - 1}) || '…' ELSE st.digest END AS digest
-    FROM stories st JOIN facts f ON f.story_id = st.id JOIN fact_articles fa ON fa.fact_id = f.id
+/**
+ * The event pages among `candidates` (id, public_id, title), newest first: those with STORY_INDEX_MIN_REPORTS
+ * public reports and listed evidence of their own, counted as the sitemap and the event page count them, so no
+ * list names a page that answers 404 or asks not to be indexed. An event is dated by its first report that is
+ * evidence, as its page dates it.
+ */
+function eventPages(candidates: ReturnType<typeof sql>, at: Date) {
+  return sql<Row[]>`
+    WITH c AS (${candidates})
+    SELECT c.public_id::text AS public_id, c.title,
+      min(coalesce(p.published_at, p.discovered_at)) FILTER (WHERE ${evidenceCondition()}) AS first_at,
+      count(DISTINCT p.article_id) FILTER (WHERE ${storyReportCondition(at)})::int AS reports
+    FROM c JOIN facts f ON f.story_id = c.id JOIN fact_articles fa ON fa.fact_id = f.id
     JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
-    WHERE st.merged_into IS NULL
-    GROUP BY st.id
+    GROUP BY c.id, c.public_id, c.title
     HAVING count(DISTINCT p.article_id) FILTER (WHERE ${storyReportCondition(at)}) >= ${STORY_INDEX_MIN_REPORTS}
-    ORDER BY st.first_report_at DESC NULLS LAST, st.id DESC`;
-  return rows.map(entry).filter((e): e is StoryListEntry => e !== null);
+      AND count(p.article_id) FILTER (WHERE ${evidenceCondition()} AND ${listedCondition(at)}) > 0
+    ORDER BY first_at DESC NULLS LAST, c.id DESC`;
+}
+
+/** The whole inventory: one read a minute serves every archive page. */
+async function readEvents(at: Date): Promise<StoryListEntry[]> {
+  return entries(await eventPages(sql`SELECT st.id, st.public_id::text, st.title FROM stories st WHERE st.merged_into IS NULL`, at));
 }
 
 const eventsCache = cached(() => readEvents(new Date()), { freshMs: 60_000, maxStaleMs: 60_000 });
 const events = (now?: Date) => (now ? readEvents(now) : eventsCache.get());
+
+const dayOf = (e: StoryListEntry) => beijingDate(e.firstReportAt);
 
 export async function loadStoryArchive(now?: Date): Promise<StoryArchiveIndex> {
   const days = new Map<string, number>();
@@ -68,30 +78,19 @@ export function topicHasEvents(slug: string): boolean {
   return TOPIC_EVENTS.companies.includes(slug) || TOPIC_EVENTS.models.includes(slug);
 }
 
-/** The events of a topic: those with a report in it, as the topic page takes reports. */
+/** A topic's events: those with a report of their own in the topic, as the topic page takes reports. */
 async function readTopicEvents(slug: string, at: Date): Promise<StoryListEntry[]> {
   const topic = findTopic(slug);
   if (!topic || !topicHasEvents(slug)) return [];
-  const rows = await sql<Row[]>`
-    WITH st AS (
-      SELECT s0.id, s0.public_id::text AS public_id, s0.title, s0.first_report_at,
-        CASE WHEN s0.digest IS NULL OR s0.digest = '' THEN NULL WHEN length(s0.digest) > ${DIGEST_CHARS} THEN left(s0.digest, ${DIGEST_CHARS - 1}) || '…' ELSE s0.digest END AS digest
-      FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id
-      JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
-      JOIN stories s0 ON s0.id = f.story_id AND s0.merged_into IS NULL
-      WHERE ${storyReportCondition(at)} AND ${inTopic(topic)}
-      GROUP BY s0.id)
-    SELECT st.public_id, st.title, st.first_report_at, st.digest,
-      (SELECT count(DISTINCT p.article_id)::int FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id
-        JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
-        WHERE f.story_id = st.id AND ${storyReportCondition(at)}) AS reports
-    FROM st
-    WHERE ${storyReportThresholdCondition(at, STORY_INDEX_MIN_REPORTS)}
-    ORDER BY st.first_report_at DESC NULLS LAST, st.id DESC`;
-  return rows.map(entry).filter((e): e is StoryListEntry => e !== null);
+  return entries(await eventPages(sql`
+    SELECT DISTINCT s0.id, s0.public_id::text, s0.title
+    FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id
+    JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
+    JOIN stories s0 ON s0.id = f.story_id AND s0.merged_into IS NULL
+    WHERE ${storyReportCondition(at)} AND ${evidenceCondition()} AND ${inTopic(topic)}`, at));
 }
 
-const topicEventsCache = cachedByKey((slug: string) => `topic-events:${slug}`, (slug: string) => readTopicEvents(slug, new Date()), { freshMs: 5 * 60_000, maxStaleMs: 60_000, maxKeys: 64 });
+const topicEventsCache = cachedByKey((slug: string) => `topic-events:${slug}`, (slug: string) => readTopicEvents(slug, new Date()), { freshMs: 60_000, maxStaleMs: 60_000, maxKeys: 64 });
 const topicEvents = (slug: string, now?: Date) => (now ? readTopicEvents(slug, now) : topicEventsCache(slug));
 
 /** How many event pages a topic's page offers, for its link to them; null where it has none. */

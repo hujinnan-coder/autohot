@@ -344,7 +344,7 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
     if (!data) return sendProblem(req, reply, { status: 404, code: "not_found", detail: "topic page not found", cacheControl: "public, max-age=60" });
     // The topics the site names (TOPIC_EVENTS) link from their page to all their events.
     const events = await topicEventsCount(slug);
-    if (events !== null) data.events = { total: events };
+    if (events) data.events = { total: events };
     return sendJsonWithEtag(req, reply, data, { etagPrefix: "topic", cacheControl: "public, max-age=60, s-maxage=60" });
   }));
 

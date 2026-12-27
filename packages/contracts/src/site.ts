@@ -328,8 +328,6 @@ export interface StoryListEntry {
   firstReportAt: string;
   /** Its public reports, as its page counts them. */
   reportCount: number;
-  /** The start of its digest, when it has one. */
-  digest: string | null;
 }
 
 /** The story archive (/stories): every event page, reached from the day it was first reported. */

@@ -38,7 +38,7 @@ export default function Stories() {
     <div className="pb-10">
       <PhoneBar title="事件档案" large sub={`共 ${index.total.toLocaleString("zh-CN")} 个事件 · 按首次报道的日期`} />
       <header className="hidden pb-5 pt-1 lg:block">
-        <h1 data-page-title="" className="text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">事件档案</h1>
+        <h1 className="text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">事件档案</h1>
         <p className="mt-1.5 text-[13.5px] text-ink-3">每个事件一页，汇聚同一件事的多篇报道。按首次报道的日期排列，共 {index.total.toLocaleString("zh-CN")} 个。</p>
       </header>
       <ul>

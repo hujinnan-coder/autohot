@@ -34,7 +34,7 @@ interface SitemapDocument { files: Record<string, string>; expiresAt: number }
 let lastGood: SitemapDocument | null = null;
 
 /** `newsAt`: the page's own date, which puts it in the news section while recent (and dates it there only). */
-type Entry = SitemapEntry & { section?: string; newsAt?: Date | null; /** An event with a digest, for the push to spend Baidu's few URLs on first. */ digested?: boolean };
+type Entry = SitemapEntry & { section?: string; newsAt?: Date | null };
 
 /**
  * One inventory for XML discovery and change notifications. A sitemap bounds what it advertises;
@@ -69,7 +69,9 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
     // /daily, /weekly and /monthly send readers on to the newest issue, listed below at its own address.
     { loc: "/hot", revision: limits ? undefined : sha256(stableJson((await latestHotRanking())?.entries ?? [])), changefreq: "hourly", priority: 0.9 },
     { loc: "/daily/archive", revision: limits ? undefined : reportRevision("daily"), changefreq: "daily", priority: 0.7 },
-    { loc: "/topics", revision: limits ? undefined : sha256(stableJson(topics)), changefreq: "daily", priority: 0.7 },
+    // The directory's identity leaves each topic's date out: a new report already changes it, and the date
+    // alone would have every site tell IndexNow the directory changed once it first read dates.
+    { loc: "/topics", revision: limits ? undefined : sha256(stableJson(topics.map(({ latest, ...t }) => t))), changefreq: "daily", priority: 0.7 },
     // /agent 只给管理员（站长 2026-12-12），sitemap 不再列出它。
     { loc: "/about", revision: limits ? undefined : sha256(stableJson(ABOUT)), changefreq: "monthly", priority: 0.5 },
     { loc: "/terms", revision: limits ? undefined : sha256(stableJson([POLICY.terms, await readFile(path.join(REPO_ROOT, "site/pages/terms.md"), "utf8")])), changefreq: "monthly", priority: 0.4 },
@@ -91,7 +93,7 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
   // noindex everywhere, so neither the sitemap nor notifications list it. Its identity follows current
   // readable reports as well as the digest, so a correction or regrouping is visible even when latest_at
   // does not advance.
-  type Story = { id: number; public_id: string; revision?: string; latest?: Date | null; digest_updated_at?: Date | null; digested?: boolean };
+  type Story = { id: number; public_id: string; revision?: string; latest?: Date | null; digest_updated_at?: Date | null };
   const stories = limits ? await sql<Story[]>`
     SELECT st.id, st.public_id::text, st.digest_updated_at,
       max(coalesce(p.published_at, p.discovered_at)) FILTER (WHERE ${evidenceCondition()} AND ${listedCondition(at)}) AS latest
@@ -102,8 +104,7 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
     HAVING count(DISTINCT p.article_id) FILTER (WHERE ${storyReportCondition(at)}) >= ${STORY_INDEX_MIN_REPORTS}
     ORDER BY st.latest_at DESC NULLS LAST, st.id DESC`
     : await sql<Story[]>`
-    SELECT st.id, st.public_id::text, (st.digest IS NOT NULL AND st.digest <> '') AS digested,
-      md5(concat_ws('|', st.title, st.summary, st.digest, st.digest_updated_at::text,
+    SELECT st.id, st.public_id::text, md5(concat_ws('|', st.title, st.summary, st.digest, st.digest_updated_at::text,
       st.version::text, members.revision)) AS revision
     FROM stories st JOIN LATERAL (
       SELECT md5(string_agg(concat_ws(':', p.article_id, p.revision::text, fa.role, f.updated_at::text, s.name),
@@ -127,7 +128,7 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
     const text = texts?.get(s.id);
     const latest = text ? text.latest?.at : s.latest;
     const lastmod = text?.digestUpdatedAt && (!latest || text.digestUpdatedAt > latest) ? text.digestUpdatedAt : latest ?? null;
-    entries.push({ loc: `/story/${s.public_id}`, lastmod, newsAt: lastmod, revision: s.revision, changefreq: "daily", priority: 0.5, digested: s.digested });
+    entries.push({ loc: `/story/${s.public_id}`, lastmod, newsAt: lastmod, revision: s.revision, changefreq: "daily", priority: 0.5 });
   }
   for (const m of serverModules()) if (m.sitemap?.entries) entries.push(...(await m.sitemap.entries()).map((e) => ({ ...e, section: m.name })));
   // Material/translation timestamps can also record a retry or a state repair. Hash the content;

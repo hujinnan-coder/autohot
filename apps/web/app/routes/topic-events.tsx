@@ -21,12 +21,18 @@ export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 const topicPath = (slug: string) => `/topics/${slug}`;
 const pagePath = (slug: string, page: number) => (page > 1 ? `${topicPath(slug)}/events/page/${page}` : `${topicPath(slug)}/events`);
 
+/** The page a path names; 1 when it names none, null for anything but a plain positive number. */
+function pageNumber(param?: string): number | null {
+  if (param === undefined) return 1;
+  return /^[1-9]\d*$/.test(param) ? Number(param) : null;
+}
+
 export async function loader({ params, request }: { params: { slug: string; page?: string }; request: Request }) {
   if (/[\u0000-\u001f\u007f]/.test(params.slug)) throw new Response("Not found", { status: 404 });
-  if (params.page !== undefined && (!/^\d+$/.test(params.page) || Number(params.page) < 1)) throw new Response("Not found", { status: 404 });
+  const page = pageNumber(params.page);
+  if (page === null) throw new Response("Not found", { status: 404 });
   // Page 1 lives at the events' own address.
-  if (params.page === "1") throw redirect(pagePath(params.slug, 1), 308);
-  const page = params.page ? Number(params.page) : 1;
+  if (params.page !== undefined && page === 1) throw redirect(pagePath(params.slug, 1), 308);
   const data = await loadOr404<TopicEventsPage>(`/api/site/topics/${encodeURIComponent(params.slug)}/events?page=${page}`, { signal: request.signal });
   return cachedPage(60, { data });
 }
@@ -53,7 +59,7 @@ export default function TopicEvents() {
         <IconArrowLeft size={14} /> 返回{topic.name}
       </Link>
       <header className="hidden pb-4 pt-1 lg:block">
-        <h1 data-page-title="" className="text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">{topic.name}的全部事件</h1>
+        <h1 className="text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">{topic.name}的全部事件</h1>
         <p className="mt-1.5 text-[13.5px] text-ink-3">报道过{topic.name}的事件，按首次报道的时间排列，共 {data.total.toLocaleString("zh-CN")} 个。</p>
       </header>
       <EventList items={data.items} />

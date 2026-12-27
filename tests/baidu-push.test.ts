@@ -18,6 +18,7 @@ import { sql, closeDb } from '@aihot/backend/db';
 import { config } from '@aihot/backend/config';
 import { installModules, type SitemapEntry } from '@aihot/backend/modules';
 import { submitBaiduPush } from '@aihot/backend/operations/baidu-push';
+import { digestInputsHash, digestReports } from '@aihot/backend/publication/story-evidence';
 
 const originalFetch = globalThis.fetch;
 after(closeDb);
@@ -190,17 +191,23 @@ test('the report goes first, then pages that answer lasting searches, then stori
   const story = async (publicId: string, articles: string[], latest: string) => {
     const [row] = await sql<{ id: number }[]>`INSERT INTO stories (public_id,title,latest_at,created_at,updated_at)
       VALUES (${publicId},'事件',${latest},${latest},${latest}) RETURNING id`;
+    const storyId = row!.id;
     const [fact] = await sql<{ id: number }[]>`INSERT INTO facts (public_id,story_id,title) VALUES (${randomUUID()},${row!.id},'事实') RETURNING id`;
     for (const article of articles) await sql`INSERT INTO fact_articles (fact_id,article_id,role) VALUES (${fact!.id},${article},'primary')`;
     // As publishing does for a report's primary event: the reports name the story as theirs.
-    await sql`UPDATE publications SET story_id = ${row!.id} WHERE article_id = ANY(${articles})`;
+    await sql`UPDATE publications SET story_id = ${storyId} WHERE article_id = ANY(${articles})`;
+    return storyId;
   };
   const olderStory = '00000000-0000-4000-8000-000000000000';
   const publicId = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
-  await story(olderStory, ['baidu-older', 'baidu-older-also'], '2026-10-09T02:10:00Z');
+  const olderId = await story(olderStory, ['baidu-older', 'baidu-older-also'], '2026-10-09T02:10:00Z');
   await story(publicId, ['baidu-newer', 'baidu-newer-also'], '2026-10-09T02:20:00Z');
-  // The older one has a digest, the newer one none: the page with its own text goes first.
-  await sql`UPDATE stories SET digest = '事件综述' WHERE public_id = ${olderStory}`;
+  // The older one has a digest that stands, saved with the reports it was written from; the newer one has none.
+  // The page with its own text goes first.
+  const reports = await digestReports(sql, [olderId]);
+  await sql`INSERT INTO story_digests (story_id, version, digest, article_ids, inputs_hash)
+    VALUES (${olderId}, 1, '事件综述', ${reports.map((r) => r.id)}, ${digestInputsHash(reports)})`;
+  await sql`UPDATE stories SET digest = '事件综述' WHERE id = ${olderId}`;
   await sql`INSERT INTO reports (kind,key,window_start,window_end,content,generated_at,updated_at)
     VALUES ('daily','2026-10-09','2026-10-08','2026-10-09','{}','2026-10-09T02:30:00Z','2026-10-09T02:30:00Z')`;
   await submitBaiduPush(DAY1_LATER);
@@ -210,7 +217,8 @@ test('the report goes first, then pages that answer lasting searches, then stori
   assert.ok(at('/leaderboard/prices') > 0 && at('/leaderboard/prices') < at('/topics/baidu-topic'));
   assert.ok(at('/topics/baidu-topic') < at(`/story/${publicId}`), 'pages for lasting searches before the day\'s news');
   assert.ok(at(`/story/${publicId}`) > 0);
-  assert.ok(at(`/story/${olderStory}`) < at(`/story/${publicId}`), 'a story with a digest before a newer one without');
+  assert.ok(at(`/story/${olderStory}`) > -1 && at(`/story/${publicId}`) > -1, 'both stories are pushed');
+  assert.ok(at(`/story/${olderStory}`) < at(`/story/${publicId}`), 'a story with a standing digest before a newer one without');
   assert.ok(at(`/story/${publicId}`) > 0);
   assert.ok(at(`/story/${olderStory}`) < at('/items/baidu-lone-newer'));
   assert.ok(at('/items/baidu-lone-newer') < at('/items/baidu-lone-older'));

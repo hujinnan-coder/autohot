@@ -73,10 +73,12 @@ const api = createServer((req, res) => {
     if (match[2] === r.key) return send(r);
     if (match[1] === "daily" && match[2] === leadless().key) return send(leadless());
   }
-  // The story archive and a topic's events: one event, on one day.
-  const event = { publicId: story.publicId, title: story.title, firstReportAt: at, reportCount: 2, digest: story.digest };
-  if (path === "/api/site/story-archive") return send({ total: 1, days: [{ date: "2026-10-04", count: 1, pages: 1 }] });
-  if (path === "/api/site/story-archive/2026-10-04") return send({ date: "2026-10-04", page: 1, pages: 1, pageSize: 200, total: 1, items: [event] });
+  // The story archive and a topic's events: one event, on one day, over two pages.
+  const event = { publicId: "archive-event", title: "归档里的测试事件", firstReportAt: at, reportCount: 2 };
+  if (path === "/api/site/story-archive") return send({ total: 1, days: [{ date: "2026-10-04", count: 1, pages: 2 }] });
+  const paged = (page: number, pages: number) => ({ date: "2026-10-04", page, pages, pageSize: 200, total: 1, items: page === 1 ? [event] : [] });
+  if (path === "/api/site/story-archive/2026-10-04") return send(paged(1, 2));
+  if (path === "/api/site/story-archive/2026-10-04?page=2") return send(paged(2, 2));
   if (path === "/api/site/topics/tesla/events") return send({ topic: { slug: "tesla", name: "特斯拉" }, page: 1, pages: 1, pageSize: 100, total: 1, items: [event] });
   res.statusCode = 404;
   send({ code: "not_found" });
@@ -213,16 +215,22 @@ test("the story archive and a topic's events are ways to the event pages: kept o
     const $ = await page(path);
     assert.equal($("meta[name=robots]").attr("content"), "noindex, follow", path);
     assert.ok($("title").text().startsWith(`${title} · `), path);
-    assert.equal($(`a[href="/story/${story.publicId}"]`).length, 1, `${path} links the event`);
-    assert.equal($(`a[href="/story/${story.publicId}"] time`).attr("datetime"), at, "the event's first report, as a time");
+    assert.equal($(`a[href="/story/archive-event"]`).length, 1, `${path} links the event`);
+    assert.equal($(`a[href="/story/archive-event"] time`).attr("datetime"), at, "the event's first report, as a time");
   }
-  // An impossible day is not a page.
-  const missing = await fetch(`${web.origin}/stories/day/2026-02-30`);
-  assert.equal(missing.status, 404);
+  // Later pages are a plain link away, on the page that has them.
+  const day = await page("/stories/day/2026-10-04");
+  assert.ok(day('a[href="/stories/day/2026-10-04/page/2"]').length >= 1, "the next page of the day");
+  assert.ok((await page("/stories/day/2026-10-04/page/2"))('a[href="/stories/day/2026-10-04"]').length >= 1, "and back");
+  // An impossible day, a day with something after it, or a page number written another way is not a page.
+  for (const path of ["/stories/day/2026-02-30", "/stories/day/2026-10-04%3Fextra", "/stories/day/2026-10-04/page/01", "/topics/tesla/events/page/0"]) {
+    assert.equal((await fetch(`${web.origin}${path}`)).status, 404, path);
+  }
   // Page 1 lives at the day's own address.
-  const redirect = await fetch(`${web.origin}/stories/day/2026-10-04/page/1`, { redirect: "manual" });
-  assert.equal(redirect.status, 308);
-  assert.equal(redirect.headers.get("location"), "/stories/day/2026-10-04");
+  for (const path of ["/stories/day/2026-10-04/page/1", "/topics/tesla/events/page/1"]) {
+    const redirect = await fetch(`${web.origin}${path}`, { redirect: "manual" });
+    assert.equal(redirect.status, 308, path);
+  }
 });
 test("article metadata names its publisher, has a representative image and a date, and does not invent an update timestamp", async () => {
   const $ = await page(`/items/${item.id}`);

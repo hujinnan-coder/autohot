@@ -361,7 +361,7 @@ export async function topicPageCounts(now?: Date, revisions = false): Promise<To
       slug: t.slug,
       pages: Math.max(1, Math.ceil(seats.length / TOPIC_PAGE_SIZE)),
       indexable: isIndexable(seats.length, recentCount(seats, index.at)),
-      latest: seats[0]?.at ?? null,
+      ...(seats[0] ? { latest: seats[0].at } : {}),
       ...(revision ? { revision } : {}),
     };
   });

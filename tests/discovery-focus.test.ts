@@ -201,7 +201,9 @@ test("the news section lists the last 48 hours of events, selections and reports
 
 test("an article has no modification clock of its own; a report and a topic are dated as their pages date themselves", async () => {
   const inventory = await loadDiscoveryEntries(new Date());
-  assert.equal(inventory.find((e) => e.loc === `/items/${ids.long}`)?.lastmod, undefined, "an article has no modification clock of its own");
+  const article = inventory.find((e) => e.loc === `/items/${ids.long}`);
+  assert.ok(article, "the article is in the inventory");
+  assert.equal(article.lastmod, undefined, "an article has no modification clock of its own");
   // Even a report that cites articles, which can change it later unannounced: Baidu reads a sitemap entry's
   // date to tell a new page from an old one (站长 2026-12-27).
   const report = inventory.find((e) => e.loc === "/daily/2099-01-02");
