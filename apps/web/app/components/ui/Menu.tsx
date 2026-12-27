@@ -59,7 +59,7 @@ export function Menu({ trigger, label, showLabel = false, children }: { trigger:
         {showLabel && label}
       </button>
       <div inert={!open} aria-hidden={!open || undefined}>
-        <Presence show={open} enter="anim-drop-in" exit="anim-drop-out" duration={140}>
+        <Presence show={open} kind="menu">
           <div
             ref={menuRef}
             role="menu"

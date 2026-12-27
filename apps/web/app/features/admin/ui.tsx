@@ -1,7 +1,9 @@
 // Shared admin building blocks: page frame, cards, stats, badges, tables, buttons, fields and a
 // reason dialog (manual changes always carry a reason for the audit log).
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
+import { useModal } from "../../components/ui/modal";
+import { useChangedValue } from "../../lib/motion";
 import { Presence } from "../../components/ui/Presence";
 import { ago, bj } from "./format";
 
@@ -40,11 +42,12 @@ export function Card({ title, right, children, className = "", pad = true, scrol
 }
 
 export function Stat({ label, value, hint, tone }: { label: ReactNode; value: ReactNode; hint?: ReactNode; tone?: "ok" | "warn" | "bad" }) {
+  const number = useChangedValue<HTMLDivElement>(typeof value === "number" || typeof value === "string" ? value : null);
   const color = tone === "bad" ? "text-hot" : tone === "warn" ? "text-amber-ink" : tone === "ok" ? "text-ok" : "text-ink";
   return (
     <div className="rounded-panel bg-surface px-4 py-3.5 ring-1 ring-line">
       <div className="text-[12.5px] text-ink-3">{label}</div>
-      <div className={`num mt-1 text-[22px] font-semibold tracking-tight ${color}`}>{value}</div>
+      <div ref={number} className={`num mt-1 text-[22px] font-semibold tracking-tight ${color}`}>{value}</div>
       {hint && <div className="mt-0.5 text-[12px] text-ink-4">{hint}</div>}
     </div>
   );
@@ -72,7 +75,6 @@ export function Dot({ tone }: { tone: Tone }) {
   const c = tone === "ok" ? "bg-ok" : tone === "warn" ? "bg-amber" : tone === "bad" ? "bg-hot" : tone === "accent" ? "bg-accent" : "bg-ink-4";
   return (
     <span className="relative inline-flex size-2">
-      {tone === "bad" && <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-50 ${c}`} />}
       <span className={`relative inline-flex size-2 rounded-full ${c}`} />
     </span>
   );
@@ -160,12 +162,13 @@ export function Button({
       type="button"
       {...rest}
       disabled={rest.disabled || busy}
-      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-[opacity,background-color,transform] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45 ${
+      aria-busy={busy || undefined}
+      className={`inline-flex items-center justify-center gap-1.5 relative whitespace-nowrap rounded-control font-medium pressable disabled:pointer-events-none disabled:opacity-45 ${
         size === "sm" ? "h-7 px-2.5 text-[12.5px]" : "h-9 px-3.5 text-[13.5px]"
       } ${BTN[tone]} ${className}`}
     >
-      {busy && <span className="size-3 animate-spin rounded-full border-[1.5px] border-current border-r-transparent" />}
-      {children}
+      <span className={`inline-flex items-center gap-1.5 transition-opacity ${busy ? "opacity-0" : ""}`}>{children}</span>
+      {busy && <span aria-hidden="true" className="absolute size-3.5 animate-spin rounded-full border-[1.5px] border-current border-r-transparent" />}
     </button>
   );
 }
@@ -309,26 +312,23 @@ export function ReasonDialog({
 }) {
   const [reason, setReason] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    setReason("");
-    const t = setTimeout(() => ref.current?.focus(), 60);
-    return () => clearTimeout(t);
+  const panel = useRef<HTMLFormElement>(null);
+  const heading = useId();
+  useModal({ open, panel, onClose, initialFocus: ref });
+  useLayoutEffect(() => {
+    if (open) setReason("");
   }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
   return (
-    <Presence show={open} enter="anim-fade-in" exit="anim-fade-out" duration={220}>
+    <Presence show={open} kind="layer">
       <div className="fixed inset-0 z-[75] flex items-end justify-center p-3 sm:items-center">
         <div className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={onClose} />
         <form
+          ref={panel}
+          tabIndex={-1}
+          aria-labelledby={heading}
           role="dialog"
           aria-modal="true"
-          className="sheet-panel anim-sheet-in relative w-full max-w-lg rounded-sheet bg-raised p-5 shadow-2xl ring-1 ring-line-strong"
+          className="sheet-panel centered relative max-h-[calc(100dvh-24px)] w-full max-w-lg overflow-y-auto overscroll-contain outline-none rounded-sheet bg-raised p-5 shadow-2xl ring-1 ring-line-strong"
           onSubmit={async (e) => {
             e.preventDefault();
             if (requireReason && !reason.trim()) return;
@@ -336,7 +336,7 @@ export function ReasonDialog({
             if (closed !== false) onClose();
           }}
         >
-          <h2 className="text-[16px] font-semibold text-ink">{title}</h2>
+          <h2 id={heading} className="text-[16px] font-semibold text-ink">{title}</h2>
           {description && <div className="mt-1.5 text-[13px] leading-relaxed text-ink-3">{description}</div>}
           {children && <div className="mt-4 space-y-3">{children}</div>}
           {requireReason && (

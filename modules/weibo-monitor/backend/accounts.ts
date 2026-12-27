@@ -6,11 +6,14 @@ interface Account {
   uid: string;
   name: string;
   tier: Tier;
+  /** Editorial metadata for a page without a matching Sina stream. */
+  source?: { tier: string; tags: string[] };
+  profile?: "sina";
   priority?: boolean;
   publishedAfter?: string;
 }
 
-const INTERVAL_MINUTES: Record<Tier, number> = { fast: 120, mid: 240, eightHour: 480, rest: 720 };
+const INTERVAL_MINUTES: Record<Tier, number> = { fast: 120, mid: 240, eightHour: 480, rest: 1440 };
 export const TICK_MINUTES = 10;
 
 export const accounts = new Map((accountList as Account[]).map(account => [`weibopage-${account.uid}`, account]));

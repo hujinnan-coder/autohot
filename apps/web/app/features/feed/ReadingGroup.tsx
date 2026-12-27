@@ -5,6 +5,7 @@ import { Collapse } from "../../components/ui/Presence";
 import { Sheet } from "../../components/ui/Sheet";
 import type { GroupInfo, GroupReport, GroupReportsResponse, TimelineFilters } from "@aihot/contracts/site";
 import { IconArrowUpRight, IconChevronDown, IconChevronRight } from "../../components/icons";
+import { useChangedValue } from "../../lib/motion";
 import { monthDayTime } from "../../lib/format";
 import { useReadSet } from "../../lib/local-state";
 import { readTone } from "./parts";
@@ -72,7 +73,7 @@ function Toggle({ open, onToggle, children }: { open: boolean; onToggle: () => v
       className="relative z-10 inline-flex items-center gap-0.5 text-ink-4 transition-colors hover:text-accent text-[12.5px]"
     >
       {children}
-      <IconChevronDown size={13} className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+      <IconChevronDown size={13} className={`transition-transform duration-(--motion-change) ${open ? "rotate-180" : ""}`} />
     </button>
   );
 }
@@ -118,10 +119,11 @@ function ReportList({ state, parentId, phone = false }: {
   const read = useReadSet();
   const Row = phone ? PhoneRow : DesktopRow;
   const others = state.reports?.filter((r) => r.id !== parentId) ?? [];
+  const rows = useChangedValue<HTMLUListElement>(others.length, "results");
   const status = <LoadState loading={state.loading} error={state.error} empty={!others.length} onRetry={() => state.load()} />;
   return (
     <div className={phone ? "px-5" : "mt-2 rounded-control bg-well px-3 py-2"}>
-      <ul className="divide-y divide-line-soft">
+      <ul ref={rows} className="divide-y divide-line-soft">
         {others.map((r) => <Row key={r.id} report={r} read={read.has(r.id)} />)}
       </ul>
       {phone ? <div className="py-2">{status}</div> : status}
@@ -131,7 +133,7 @@ function ReportList({ state, parentId, phone = false }: {
 
 function LoadState({ loading, error, onRetry, empty }: { loading: boolean; error: boolean; onRetry: () => void; empty: boolean }) {
   if (loading && empty) return <div className="space-y-2 py-1">{[0, 1].map((i) => <div key={i} className="skeleton h-4" />)}</div>;
-  if (error) return <button type="button" onClick={onRetry} className="min-h-11 py-1 text-[12.5px] text-hot lg:min-h-0">暂时无法加载，点此重试</button>;
+  if (error) return <button type="button" onClick={onRetry} className="anim-swap-in min-h-11 py-1 text-[12.5px] text-hot lg:min-h-0">暂时无法加载，点此重试</button>;
   return null;
 }
 

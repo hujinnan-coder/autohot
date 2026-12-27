@@ -9,6 +9,7 @@ import { PhoneBar } from "@aihot/web/components/shell/PhoneBar";
 import type { Screen } from "@aihot/web/components/shell/screens";
 import { EmptyState } from "@aihot/web/components/ui/Page";
 import { DayList } from "@aihot/web/features/feed/DayList";
+import { useChangedValue } from "@aihot/web/lib/motion";
 import { pageMeta } from "@aihot/web/lib/seo";
 import type { FollowingFeed } from "../feed.ts";
 import { FOLLOW_LIMIT, toggleFollow, useFollowing } from "./store.ts";
@@ -19,7 +20,7 @@ export function meta() {
   return pageMeta({ title: "我的关注", description: `关注几个品牌，把它们在 ${SITE.name} 上的最新动态合成一条信息流。`, path: "/following", noindex: true });
 }
 
-const chip = "inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-[12.5px] ring-1 transition-colors";
+const chip = "inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-[12.5px] ring-1 pressable";
 /** 搜索为空时先给读者看的备选个数。 */
 const SUGGEST = 24;
 /** 聚合接口每个主题最多读取 10 页。 */
@@ -58,6 +59,7 @@ export default function FollowingPage() {
     return pool.filter((t) => t.name.toLowerCase().includes(q) || t.slug.includes(q)).slice(0, SUGGEST);
   }, [topics, following, query]);
 
+  const count = useChangedValue<HTMLSpanElement>(followed.length);
   const onToggle = (slug: string) => {
     const ok = toggleFollow(slug);
     setFull(!ok && !following.includes(slug) && following.length >= FOLLOW_LIMIT);
@@ -68,20 +70,20 @@ export default function FollowingPage() {
       <PhoneBar back={{ to: "/more", label: "我的" }} title="我的关注" />
       <header className="pb-4 pt-3 lg:pt-1">
         <h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">我的关注</h1>
-        <p className="mt-1.5 text-[13px] text-ink-3">选几个你关心的品牌，把它们的最新动态合成一条信息流。不用登录，关注的品牌只存在这个浏览器里。</p>
+        <p className="mt-1.5 text-[13px] text-ink-3">把关注品牌的全部动态按时间排在一起，同一篇报道只显示一次。不用登录，关注的品牌只存在这个浏览器里。</p>
       </header>
 
       {mounted && (
         <section aria-label="已关注的品牌" className="rounded-card border border-line bg-surface px-4 py-3.5">
           <h2 className="text-[13px] font-semibold text-ink-2">
-            已关注 <span className="num font-normal text-ink-4">{followed.length}/{FOLLOW_LIMIT}</span>
+            已关注 <span ref={count} className="num inline-block font-normal text-ink-4">{followed.length}/{FOLLOW_LIMIT}</span>
           </h2>
           {followed.length === 0 ? (
             <p className="mt-2 text-[13px] text-ink-4">还没有关注的品牌，从下面选几个。</p>
           ) : (
             <ul className="mt-2.5 flex flex-wrap gap-2">
               {followed.map((slug) => (
-                <li key={slug}>
+                <li key={slug} className="anim-swap-in">
                   <button type="button" onClick={() => onToggle(slug)} aria-label={`取消关注${bySlug.get(slug)?.name ?? slug}`} className={`${chip} bg-accent-soft text-accent-ink ring-accent/30 hover:ring-accent dark:text-accent`}>
                     {bySlug.get(slug)?.name ?? slug}
                     <IconClose size={12} />
@@ -124,33 +126,28 @@ export default function FollowingPage() {
         </section>
       )}
 
-      {mounted && <Feed slugs={followed} ready={topics !== null} />}
+      {mounted && !topicsFailed && <Feed key={followed.join(",")} slugs={followed} ready={topics !== null} />}
     </div>
   );
 }
 
 function Feed({ slugs, ready }: { slugs: string[]; ready: boolean }) {
-  const cache = useRef<{ key: string; pages: number; items: FollowingFeed["items"]; hasMore: boolean } | null>(null);
+  const cache = useRef<Pick<FollowingFeed, "items" | "hasMore"> | null>(null);
   const [request, setRequest] = useState({ pages: 1 });
   const [{ busy, requestFailed }, setStatus] = useState({ busy: false, requestFailed: false });
   const key = slugs.join(",");
   const { pages } = request;
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !key) return;
     const { pages } = request;
-    if (!key) cache.current = null;
-    if (!key || (cache.current?.key === key && cache.current.pages === pages)) {
-      setStatus({ busy: false, requestFailed: false });
-      return;
-    }
     const ctrl = new AbortController();
     setStatus({ busy: true, requestFailed: false });
     fetch(`/api/site/following/feed?slugs=${encodeURIComponent(key)}&pages=${pages}`, { signal: ctrl.signal })
       .then((r) => (r.ok ? (r.json() as Promise<FollowingFeed>) : Promise.reject(new Error(String(r.status)))))
       .then(({ items, hasMore }) => {
         if (ctrl.signal.aborted) return;
-        cache.current = { key, pages, items, hasMore };
+        cache.current = { items, hasMore };
         setStatus({ busy: false, requestFailed: false });
       })
       .catch(() => {
@@ -161,7 +158,7 @@ function Feed({ slugs, ready }: { slugs: string[]; ready: boolean }) {
 
   const items = cache.current?.items ?? [];
   const failed = requestFailed ? slugs.length : 0;
-  const hasMore = cache.current?.hasMore && (pages < MAX_FEED_PAGES || requestFailed || busy);
+  const hasMore = requestFailed || (cache.current?.hasMore && (pages < MAX_FEED_PAGES || busy));
 
   if (slugs.length === 0) {
     return (
@@ -172,24 +169,26 @@ function Feed({ slugs, ready }: { slugs: string[]; ready: boolean }) {
       </div>
     );
   }
-  if (busy && items.length === 0) return <p className="mt-6 text-center text-[13px] text-ink-4">加载关注的动态…</p>;
+  if (!requestFailed && (!ready || (items.length === 0 && (busy || !cache.current)))) return <p role="status" className="mt-6 text-center text-[13px] text-ink-4">加载关注的动态…</p>;
   if (items.length === 0) {
     return (
       <div className="mt-4 lg:card">
-        <EmptyState title={failed === slugs.length ? "动态暂时没读到" : "关注的品牌暂时还没有精选动态"}>
-          {failed === slugs.length ? "刷新页面再试一次。" : "它们有了精选内容就会出现在这里，也可以再多关注几个品牌。"}
+        <EmptyState title={failed === slugs.length ? "动态暂时没读到" : "关注的品牌暂时还没有新动态"}>
+          {requestFailed
+            ? <button type="button" onClick={() => setRequest({ pages })} className="pressable text-accent">重新加载</button>
+            : "有新报道时会显示在这里，也可以再关注几个品牌。"}
         </EmptyState>
       </div>
     );
   }
   return (
-    <div className="mt-5">
-      <DayList items={items} />
+    <div className="anim-swap-in mt-5" aria-busy={busy}>
+      <DayList items={items} foldSameEvent />
       {failed > 0 && <p className="mt-3 text-center text-[12.5px] text-ink-4">有 {failed} 个品牌的动态暂时没读到。</p>}
       {hasMore && (
         <div className="mt-5 flex justify-center">
           <button type="button" disabled={busy} onClick={() => setRequest({ pages: requestFailed ? pages : pages + 1 })} className="rounded-full px-5 py-2 text-[13px] font-medium text-ink-2 ring-1 ring-line hover:bg-bg-sunk disabled:opacity-50">
-            {busy ? "加载中…" : "加载更多"}
+            {busy ? "加载中…" : requestFailed ? "重新加载" : "加载更多"}
           </button>
         </div>
       )}

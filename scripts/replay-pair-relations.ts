@@ -9,7 +9,7 @@ import { chatJson } from "../packages/backend/src/providers/llm.ts";
 import { modelFor } from "../packages/backend/src/editorial/models.ts";
 import { PAIR_SYSTEM, PairSchema, pairUser, type ReportView } from "../packages/backend/src/events/relate.ts";
 
-installModules([...SERVER_MODULES]);
+installModules(SERVER_MODULES);
 
 type Sample = { label: string; aId: string; bId: string; expect: string };
 // 12-04 两案的真实文章 id（生产库定位）：

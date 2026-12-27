@@ -30,11 +30,13 @@ function LabelCard({ item, csrf }: { item: LabelingItem; csrf: string }) {
   const revalidator = useRevalidator();
   const [value, setValue] = useState<Value | null>(item.mark?.value ?? null);
   const [note, setNote] = useState(item.mark?.note ?? "");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<keyof typeof DECISION | "undo" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function send(method: "PUT" | "DELETE", body?: unknown) {
-    setBusy(true);
+  async function send(decision: keyof typeof DECISION | "undo") {
+    const method = decision === "undo" ? "DELETE" : "PUT";
+    const body = decision === "undo" ? undefined : { decision, value, note: note.trim() || null };
+    setBusy(decision);
     setError(null);
     try {
       const res = await fetch(`/api/admin/labeling/${encodeURIComponent(item.articleId)}`, {
@@ -48,11 +50,10 @@ function LabelCard({ item, csrf }: { item: LabelingItem; csrf: string }) {
     } catch (e) {
       setError(e instanceof Error ? e.message : "网络错误，请稍后再试");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  const mark = (decision: keyof typeof DECISION) => send("PUT", { decision, value, note: note.trim() || null });
   const toggle = (v: "decision" | "topic") => {
     const has = { decision: value === "decision" || value === "both", topic: value === "topic" || value === "both" };
     has[v] = !has[v];
@@ -84,9 +85,9 @@ function LabelCard({ item, csrf }: { item: LabelingItem; csrf: string }) {
       {item.originalTitle && <p className="mt-0.5 text-[12.5px] text-ink-4">{item.originalTitle}</p>}
       {item.summary && <p className="mt-2 text-[13.5px] leading-relaxed text-ink-2">{item.summary}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button tone="primary" busy={busy} onClick={() => mark("select")}>该选</Button>
-        <Button tone="danger" disabled={busy} onClick={() => mark("reject")}>不该选</Button>
-        <Button disabled={busy} onClick={() => mark("either")}>两可</Button>
+        <Button tone="primary" busy={busy === "select"} disabled={!!busy} onClick={() => send("select")}>该选</Button>
+        <Button tone="danger" busy={busy === "reject"} disabled={!!busy} onClick={() => send("reject")}>不该选</Button>
+        <Button busy={busy === "either"} disabled={!!busy} onClick={() => send("either")}>两可</Button>
         <span className="mx-1 hidden h-5 w-px bg-line sm:inline-block" />
         {(["decision", "topic"] as const).map((v) => (
           <button key={v} type="button" onClick={() => toggle(v)} aria-pressed={on(v)}
@@ -94,10 +95,10 @@ function LabelCard({ item, csrf }: { item: LabelingItem; csrf: string }) {
             {VALUE[v]}
           </button>
         ))}
-        {item.mark && <Button tone="ghost" size="sm" disabled={busy} onClick={() => send("DELETE")}>撤销标注</Button>}
+        {item.mark && <Button tone="ghost" size="sm" busy={busy === "undo"} disabled={!!busy} onClick={() => send("undo")}>撤销标注</Button>}
       </div>
       <Input className="mt-2" placeholder="备注（选填）：为什么该选或不该选" value={note} onChange={(e) => setNote(e.target.value)} />
-      {error && <p className="mt-2 text-[12.5px] text-hot">{error}</p>}
+      {error && <p role="alert" className="anim-swap-in mt-2 text-[12.5px] text-hot">{error}</p>}
     </article>
   );
 }

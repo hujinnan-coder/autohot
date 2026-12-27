@@ -15,7 +15,8 @@ export interface Bar {
 export function Bars({ bars, name }: { bars: Bar[]; name: string }) {
   const W = 720, H = 168, TOP = 8, BOTTOM = 28, SIDE = 6;
   // The bar last pointed at or touched, said in words under the chart.
-  const [said, setSaid] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const said = bars.find((bar) => bar.label === selected)?.hint;
   const most = Math.max(1, ...bars.map((b) => Math.max(b.value, b.readers ?? 0)));
   const step = (W - SIDE * 2) / Math.max(1, bars.length);
   const width = Math.max(1, Math.min(step * 0.64, 26));
@@ -34,13 +35,13 @@ export function Bars({ bars, name }: { bars: Bar[]; name: string }) {
           />
         )}
         {bars.map((b, i) => (
-          <rect key={i} x={x(i) - width / 2} y={y(b.value)} width={width} height={Math.max(0, y(0) - y(b.value))} rx={2} className="fill-accent/75">
+          <rect key={i} x={x(i) - width / 2} y={y(b.value)} width={width} height={Math.max(0, y(0) - y(b.value))} rx={2} className={`transition-colors ${selected === b.label ? "fill-accent" : "fill-accent/75"}`}>
             <title>{b.hint}</title>
           </rect>
         ))}
         {/* A column the full height of the chart behind each bar: a bar too short to touch still answers. */}
         {bars.map((b, i) => (
-          <rect key={`h${i}`} x={x(i) - step / 2} y={TOP} width={step} height={H - TOP - BOTTOM} fill="transparent" onPointerEnter={() => setSaid(b.hint)} onPointerDown={() => setSaid(b.hint)} />
+          <rect key={`h${i}`} x={x(i) - step / 2} y={TOP} width={step} height={H - TOP - BOTTOM} fill="transparent" onPointerEnter={() => setSelected(b.label)} onPointerDown={() => setSelected(b.label)} />
         ))}
         {bars.map((b, i) => ((i % every === 0 || i === bars.length - 1) && (
           // On a phone the letters are twice as large and every other one is left out: six fit where eleven do not.

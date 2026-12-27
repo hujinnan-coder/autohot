@@ -4,7 +4,7 @@
 import type { Finding } from "@aihot/backend/notify/feishu";
 import { addDays, beijingDate, beijingTime } from "@aihot/contracts/time";
 import { sql } from "@aihot/backend/db";
-import { rollupDay } from "./collect.ts";
+import { flushTraffic, KIND } from "./collect.ts";
 
 const median = (values: number[]) => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -17,26 +17,44 @@ const median = (values: number[]) => {
 export async function todayAgainstLastWeek(nowMs: number): Promise<{ today: number; usual: number; hour: number; days: number } | null> {
   const now = new Date(nowMs);
   const today = beijingDate(now);
-  // Today is counted first: this runs between the day's quarter-hour counts, and an hour that is over must be
-  // in them before it is held against a whole hour of the week before.
-  try { await rollupDay(today); } catch { return null; }
+  await flushTraffic();
   const hour = Number(beijingTime(now).slice(0, 2));
-  const [first] = await sql<{ first: string | null }[]>`SELECT to_char(min(day), 'YYYY-MM-DD') AS first FROM analytics_daily WHERE dim = 'total' AND pv > 0`;
-  if (!first?.first || addDays(first.first, 7) > today) return null;
-  const days = Array.from({ length: 7 }, (_, i) => addDays(today, -(i + 1)));
-  const rows = await sql<{ day: string; pv: number }[]>`
-    SELECT to_char(day, 'YYYY-MM-DD') AS day, sum(pv)::int AS pv FROM analytics_daily
-    WHERE dim = 'hour' AND day = ANY(${[...days, today]}) AND key::int < ${hour} GROUP BY day`;
+  if (hour === 0) return null;
+  const start = addDays(today, -7);
+  const hours = Array.from({ length: hour }, (_, i) => String(i));
+  // One snapshot across retention and rollups. Like rollupDay, keep the stored hours for a sealed day
+  // or one with no reports left. Otherwise count just the page views, even between scheduled rollups.
+  const [counts] = await sql<{ today: number; previous: number[] }[]>`
+    SELECT CASE
+      WHEN EXISTS (SELECT 1 FROM analytics_daily WHERE day = ${today} AND dim = 'sealed')
+        OR NOT EXISTS (SELECT 1 FROM analytics_events WHERE day = ${today})
+      THEN (SELECT coalesce(sum(pv), 0)::int FROM analytics_daily
+            WHERE day = ${today} AND dim = 'hour' AND key = ANY(${hours}))
+      ELSE (SELECT count(*)::int FROM analytics_events
+            WHERE day = ${today} AND kind = ${KIND.pageview} AND hour < ${hour})
+    END AS today, ARRAY(
+      SELECT sum(pv)::int FROM analytics_daily
+      WHERE day >= ${start} AND day < ${today} AND dim = 'hour' AND key = ANY(${hours})
+      GROUP BY day HAVING sum(pv) > 0
+    ) AS previous
+    WHERE EXISTS (SELECT 1 FROM analytics_daily WHERE dim = 'total' AND pv > 0 AND day <= ${start})`;
   // A day with nothing by this hour is a day the site was not counted, not a quiet one.
-  const counted = rows.filter((row) => row.pv > 0 && row.day !== today);
-  if (counted.length < 6) return null;
-  const mine = rows.find((row) => row.day === today)?.pv ?? 0;
-  return { today: mine, usual: median(counted.map((row) => row.pv)), hour, days: counted.length };
+  if (!counts || counts.previous.length < 6) return null;
+  return { today: counts.today, usual: median(counts.previous), hour, days: counts.previous.length };
+}
+
+// The alert pass runs module alerts and follow-ups back to back with the exact same timestamp. Share one
+// comparison between those two calls only; never across timestamps or in the
+// exported todayAgainstLastWeek itself, which callers expect to recount.
+let lastRound: { nowMs: number; value: ReturnType<typeof todayAgainstLastWeek> } | null = null;
+function roundComparison(nowMs: number) {
+  if (!lastRound || lastRound.nowMs !== nowMs) lastRound = { nowMs, value: todayAgainstLastWeek(nowMs) };
+  return lastRound.value;
 }
 
 /** Readers affected now. */
 export async function trafficAlerts(nowMs: number): Promise<Finding[]> {
-  const against = await todayAgainstLastWeek(nowMs);
+  const against = await roundComparison(nowMs);
   if (!against || against.hour < 9 || against.usual < 40) return [];
   if (against.today > against.usual * 0.2 || against.usual - against.today < 30) return [];
   return [{
@@ -51,7 +69,7 @@ export async function trafficAlerts(nowMs: number): Promise<Finding[]> {
 
 /** A follow-up: many more readers than usual, most often a link from somewhere big, or a program reading the site. */
 export async function trafficFollowUps(nowMs: number): Promise<Finding[]> {
-  const against = await todayAgainstLastWeek(nowMs);
+  const against = await roundComparison(nowMs);
   if (!against || against.usual < 20 || against.today < against.usual * 5 || against.today - against.usual < 200) return [];
   return [{
     key: "traffic.spike", level: "later",

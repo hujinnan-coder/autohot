@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { scrollBehavior } from "../lib/motion";
 import { IntentLink } from "../components/ui/IntentLink";
 import { data, redirectDocument, type ShouldRevalidateFunction, useLoaderData, useNavigate, useSearchParams } from "react-router";
 import type { Route } from "./+types/agent";
@@ -154,7 +155,7 @@ export default function AgentPage() {
                 onClick={(e) => {
                   e.preventDefault();
                   select(t.key);
-                  window.scrollTo({ top: 0, behavior: "smooth" });
+                  window.scrollTo({ top: 0, behavior: scrollBehavior() });
                 }}
                 aria-current={on ? "true" : undefined}
                 className={`flex items-center gap-2.5 rounded-control px-2 py-2 text-[13.5px] transition-colors ${on ? "bg-accent-soft font-medium text-accent" : "text-ink-2 hover:bg-bg-sunk hover:text-ink"}`}
@@ -233,7 +234,7 @@ export default function AgentPage() {
                 else if (e.key === "Home") { e.preventDefault(); step(at, -at); }
                 else if (e.key === "End") { e.preventDefault(); step(at, TRACKS.length - 1 - at); }
               }}
-              className={`group flex flex-col rounded-card border p-3.5 transition-[border-color,background-color,box-shadow] duration-200 sm:p-4 ${on ? "border-accent/50 bg-accent-softer shadow-[inset_0_0_0_1px_var(--accent)]" : "border-line bg-surface shadow-[var(--shadow-card)] hover:border-line-strong hover:shadow-[var(--shadow-card-hover)]"}`}
+              className={`group flex flex-col rounded-card border p-3.5 transition-[border-color,background-color,box-shadow] duration-(--motion-change) sm:p-4 ${on ? "border-accent/50 bg-accent-softer shadow-[inset_0_0_0_1px_var(--accent)]" : "border-line bg-surface shadow-[var(--shadow-card)] hover:border-line-strong hover:shadow-[var(--shadow-card-hover)]"}`}
             >
               <span className="flex items-center justify-between gap-2">
                 <span className={`grid size-9 place-items-center rounded-control transition-colors ${on ? "bg-accent text-accent-contrast" : "bg-bg-sunk text-ink-3 group-hover:text-ink"}`}>
@@ -250,7 +251,7 @@ export default function AgentPage() {
       </div>
       {TAG && <TAG.Note />}
 
-      <section id="agent-panel" role="tabpanel" aria-labelledby={`agent-tab-${tab}`} className="mt-9">
+      <section data-results="" id="agent-panel" role="tabpanel" aria-labelledby={`agent-tab-${tab}`} className="mt-9">
         {track && <track.Panel key={track.key} base={base} tag={tag} />}
         {BLOCKS.filter((b) => b.track === tab).map((b) => <b.Block key={b.anchor} base={base} tag={tag} />)}
       </section>

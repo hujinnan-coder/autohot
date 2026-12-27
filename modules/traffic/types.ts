@@ -118,13 +118,31 @@ export interface TrafficBrowsers {
   active: Array<{ key: string; label: string; uv: number }>;
 }
 
+export interface McpUsage {
+  accounted: number;
+  unclassified: number;
+  rows: Array<{ operation: string; outcome: string; tool: string; channel: string; signal: string; hits: number }>;
+  landings: Array<{ channel: string; signal: string; pv: number; first: number; engaged: number; outbound: number }>;
+  /** Executions at disconnect. No HTTP response delivered, never included in accounted. */
+  interrupted?: McpUsage["rows"];
+  /** Per landing, independent of the first reader-day attribution. Absent from older API builds. */
+  visits?: Array<{ channel: string; signal: string; filtered: boolean; arrivals: number; tenSeconds: number; continued: number; outbound: number }>;
+  landingDays: number;
+  days: number;
+}
+
 export interface TrafficApi {
+  mcp?: McpUsage;
   from: string;
   to: string;
   hits: number;
   exits: TrafficRow[];
   clients: TrafficRow[];
   statuses: TrafficRow[];
+  /** Beijing today, this API process only, independent of the range. */
+  mcpToday?: Array<{ operation: string; status: string; hits: number }>;
+  /** Image 502 and 503 counts already included in 5xx. Older hours only have the combined count. */
+  mediaErrors: { failed: number; busy: number };
   /** An exit's address: the API's `/api/v1/items/*`, one feed… */
   paths: Array<TrafficRow & { exit: string; exitLabel: string }>;
   /** What the programs, feed readers and AI products read, by exit: `client` is already what the back office shows. */

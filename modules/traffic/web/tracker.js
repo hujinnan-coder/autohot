@@ -35,8 +35,9 @@
     var body = JSON.stringify({ v: 1, s: visit(), e: queue });
     queue = [];
     var sent = false;
-    if (n.sendBeacon) { try { sent = n.sendBeacon(ENDPOINT, new Blob([body], { type: "application/json" })); } catch (e) {} }
-    if (!sent) { try { fetch(ENDPOINT, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: body }); } catch (e) {} }
+    // 同源 beacon 的 Referer 会带上当前页的查询串，有查询串时直接走可省略来源头的同一份上报。
+    if (!l.search && n.sendBeacon) { try { sent = n.sendBeacon(ENDPOINT, new Blob([body], { type: "application/json" })); } catch (e) {} }
+    if (!sent) { try { fetch(ENDPOINT, { method: "POST", keepalive: true, referrerPolicy: "no-referrer", headers: { "content-type": "application/json" }, body: body }); } catch (e) {} }
   }
   function visible() { return d.visibilityState === "visible"; }
   // 这一页看了多久：只在看得到的时候计时；离开或切到后台时报一次，回来看接着累计再报。
@@ -48,12 +49,25 @@
   function resume() { if (!since && visible()) since = Date.now(); }
   // 按字符截到 60 个：按码元截会把一个表情切成两半，服务器收不了。
   function searched() { var q = l.pathname === "/all" ? new URLSearchParams(l.search).get("q") : ""; return q ? Array.from(q.trim()).slice(0, 60).join("") : ""; }
+  // 一次落地只认一个固定标记。查询串和片段都写了来源、参数重复或片段夹带其他字段时不猜。
+  function landing(page) {
+    if (!l.search && !l.hash) return;
+    if (d.referrer) {
+      if (!page.r || new URL(page.r).hostname.replace(/^www\.|\.$/g, "") === l.hostname.replace(/^www\.|\.$/g, "")) return;
+    }
+    var sources = new URLSearchParams(l.search).getAll("utm_source");
+    if (!sources.length && /^#via=mcp(?:-(?:glama|mcptry|github|pages))?$/.test(l.hash)) page.via = l.hash.slice(5);
+    else if (sources.length === 1 && !/^#via=/.test(l.hash) && /^(?:glama|mcptry|github|pages)$/.test(sources[0])) page.via = sources[0];
+  }
   function view(kind) {
     var entry = w.performance && performance.getEntriesByType && performance.getEntriesByType("navigation")[0], q = searched();
     path = l.pathname; id = uid(); words = q; shown = 0; told = 0; resume();
     var page = { k: "pv", p: path, id: id, n: kind === 1 && entry && entry.type === "reload" ? 3 : kind, w: w.innerWidth, l: n.language };
     // 来源只在一份文档的第一页上有，而且只报是哪个网站：来源网页的路径和查询串不离开这个浏览器。
     if (kind !== 2 && d.referrer) { try { var ref = new URL(d.referrer); if (/^https?:$/.test(ref.protocol)) page.r = ref.origin; } catch (e) {} }
+    // 未命中往返缓存时浏览器重建文档，可能沿用原来的站外来源。这是一次浏览，但没有新引荐。
+    if (page.n === 1 && entry && entry.type === "back_forward") page.restored = true;
+    else if (page.n === 1) landing(page);
     // 搜索页另外报一次搜的是什么。
     queue.push(page);
     if (q) queue.push({ k: "q", id: id, q: q });

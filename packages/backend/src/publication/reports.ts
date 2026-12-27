@@ -6,9 +6,9 @@ import { sql } from "../db.ts";
 import { cached, type Cached } from "../lib/cache.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { isoWeekRange, monthRange } from "@aihot/contracts/time";
-import { dailyUrl, itemUrl, periodUrl } from "./links.ts";
+import { dailyUrl, itemUrl, periodUrl, readerWeiboLink } from "./links.ts";
 import { publicSourceName } from "./rules.ts";
-import { listedCondition } from "./scope.ts";
+import { listedCondition, ownFactEvidenceCondition } from "./scope.ts";
 import { mentionsIn } from "./mentions.ts";
 
 export type { ReportKind };
@@ -22,49 +22,73 @@ interface ReportRow {
   generated_at: Date;
 }
 
-interface Availability {
-  available: boolean;
-  /** The article's public summary, for issues saved before summaries were frozen into them. */
+interface CurrentCopy {
+  /** Set only when a frozen citation might reproduce a now-restricted original. */
+  restrictedTitle: string | null;
   summary: string | null;
+}
+
+interface Availability extends CurrentCopy {
+  available: boolean;
   firstParty: boolean;
   sourceId: string | null;
   sourceName: string | null;
+  original: string | null;
+  undated: boolean;
   sourceIcon: string | null;
   publishedAt: Date | null;
   storyId: string | null;
+  factId: string | null;
 }
 
-async function availability(ids: string[]): Promise<Map<string, Availability>> {
+async function availability(ids: string[], checkFacts = false): Promise<Map<string, Availability>> {
   const out = new Map<string, Availability>();
   if (ids.length === 0) return out;
-  const rows = await sql<{ id: string; available: boolean; summary: string | null; first_party: boolean; source_id: string; source_name: string | null; icon_url: string | null; story_id: string | null; at: Date | null }[]>`
+  const rows = await sql<Array<CurrentCopy & { id: string; available: boolean; first_party: boolean; source_id: string; source_name: string | null; original: string | null; undated: boolean; icon_url: string | null; story_id: string | null; fact_id: string | null; at: Date | null }>>`
     SELECT p.article_id AS id, (${listedCondition(new Date())}) AS available, p.summary, (s.tier = 'T1') AS first_party, p.source_id, s.name AS source_name, s.icon_url,
-      st.public_id::text AS story_id, coalesce(p.published_at, p.discovered_at) AS at
+      st.public_id::text AS story_id, coalesce(p.published_at, p.discovered_at) AS at,
+      CASE WHEN NOT p.suppress_original THEN p.url END AS original, p.published_at IS NULL AS undated,
+      CASE WHEN p.suppress_original THEN p.title END AS "restrictedTitle",
+      ${checkFacts ? sql`CASE WHEN st.merged_into IS NULL AND s.participation_mode = 'editorial'
+        AND EXISTS (SELECT 1 FROM facts f WHERE f.id = p.fact_id AND f.story_id = st.id)
+        AND ${ownFactEvidenceCondition()} THEN p.fact_id::text END` : sql`NULL`} AS fact_id
     FROM publications p LEFT JOIN sources s ON s.id = p.source_id LEFT JOIN stories st ON st.id = p.story_id
     WHERE p.article_id IN ${sql(ids)}`;
   for (const r of rows) {
     out.set(r.id, {
       available: r.available,
+      restrictedTitle: r.restrictedTitle,
       summary: r.summary,
       firstParty: r.first_party,
       sourceId: r.source_id,
       sourceName: r.source_name,
+      original: r.original,
+      undated: r.undated,
       sourceIcon: r.icon_url,
       publishedAt: r.at,
       storyId: r.story_id,
+      factId: r.fact_id,
     });
   }
   return out;
 }
 
 /** Ids among `ids` that are no longer public. Ids absent from this database stay cited as published. */
-async function unavailableIds(ids: string[]): Promise<Set<string>> {
+async function unavailableIds(ids: string[], copies: Map<string, CurrentCopy>): Promise<Set<string>> {
   const unique = [...new Set(ids.filter(Boolean))];
   if (!unique.length) return new Set();
-  const rows = await sql<{ id: string }[]>`
-    SELECT p.article_id AS id FROM publications p
-    WHERE p.article_id = ANY(${unique}::text[]) AND NOT (${listedCondition(new Date())})`;
-  return new Set(rows.map((r) => r.id));
+  const rows = await sql<Array<CurrentCopy & { id: string; available: boolean }>>`
+    SELECT id, available, CASE WHEN available THEN title END AS "restrictedTitle", CASE WHEN available THEN summary END AS summary FROM (
+      SELECT p.article_id AS id, (${listedCondition(new Date())}) AS available, p.suppress_original, p.title, p.summary
+      FROM publications p WHERE p.article_id = ANY(${unique}::text[])
+    ) checked WHERE NOT available OR suppress_original`;
+  const gone = new Set<string>();
+  for (const row of rows) {
+    // An empty paragraph is intentional. dailyLeads must not refill it from the restricted issue.
+    if (row.available) copies.set(row.id, { restrictedTitle: row.restrictedTitle, summary: row.summary ?? "" });
+    else gone.add(row.id);
+  }
+  return gone;
 }
 
 /**
@@ -187,12 +211,47 @@ export async function unavailableHeadlineIds(rows: Array<{ content: Record<strin
   const reports = rows.map((r) => leadCandidates(r.content, kind)).filter((items) => items.length > 0);
   const gone = new Set<string>();
   const checked = new Set<string>();
+  const copies = new Map<string, CurrentCopy>();
   while (true) {
     const candidates = reports.map((items) => items.find((i) => !i.itemId || !gone.has(i.itemId))?.itemId)
       .filter((id): id is string => !!id && !checked.has(id));
-    if (!candidates.length) return gone;
-    for (const id of await unavailableIds(candidates)) gone.add(id);
+    if (!candidates.length) {
+      if (copies.size) for (const r of rows) replaceRestrictedCopy(r.content, kind, copies);
+      return gone;
+    }
+    for (const id of await unavailableIds(candidates, copies)) gone.add(id);
     for (const id of candidates) checked.add(id);
+  }
+}
+
+// A short post's entire text can be a frozen title or summary. Replace only those citations on
+// the query's private JSON copy, before any reader picks a lead or a related headline.
+function replaceRestrictedCopy(content: Record<string, any>, kind: "daily" | "periodic", copies: ReadonlyMap<string, CurrentCopy>) {
+  let leadId = content.leadItemId;
+  function replace(entry: Record<string, any>) {
+    const current = copies.get(entry.itemId);
+    if (current?.restrictedTitle == null) return false;
+    leadId ??= writtenLeadId(content, kind);
+    if (entry.itemId === leadId) {
+      if (content.lead) content.lead = { title: current.restrictedTitle, leadParagraph: current.summary ?? "" };
+      if (content.title && (content.title === periodicHeadline(content) || content.title === entry.title)) content.title = current.restrictedTitle;
+      if (content.headline) content.headline = current.restrictedTitle;
+    }
+    entry.title = current.restrictedTitle;
+    entry.summary = current.summary;
+    return true;
+  }
+  if (kind === "daily") {
+    for (const item of [...entriesOf(content, kind), ...(content.flashes ?? []), ...(content.picks ?? [])]) {
+      replace(item);
+      for (const other of item.related ?? []) replace(other);
+    }
+  } else {
+    for (const theme of content.themes ?? []) {
+      for (const item of theme.storyRefs ?? []) {
+        if (replace(item)) theme.summary = content.overview = null;
+      }
+    }
   }
 }
 
@@ -207,7 +266,8 @@ function citationMetadata(raw: Record<string, any>, a: Availability | undefined)
   return {
     summary: raw.summary ?? a?.summary ?? null,
     sourceName: String(a?.sourceName ?? raw.sourceName ?? raw.source?.name ?? ""),
-    sourceUrl: String(raw.sourceUrl ?? raw.links?.original ?? ""),
+    // A frozen URL cannot override a correction or a later restriction on the original.
+    sourceUrl: readerWeiboLink(a ? a.original ?? "" : String(raw.sourceUrl ?? raw.links?.original ?? "")),
     publishedAt: a?.publishedAt?.toISOString() ?? (raw.publishedAt ? new Date(raw.publishedAt).toISOString() : null),
   };
 }
@@ -234,6 +294,8 @@ function citationFrom(raw: Record<string, any>, avail: Map<string, Availability>
     itemId: id,
     title: String(raw.title ?? ""),
     ...metadata,
+    ...(a?.undated ? { undated: true } : {}),
+    ...(!a && metadata.publishedAt ? { historicalTime: true } : {}),
     sourceName: publicSourceName(metadata.sourceName),
     sourceIconUrl: a?.sourceIcon ? proxiedImage(a.sourceIcon, "avatar") : null,
     ...(iconSrcSet ? { sourceIconSrcSet: iconSrcSet } : {}),
@@ -263,10 +325,22 @@ function entryCitation(raw: Record<string, any>, avail: Map<string, Availability
   const citation = citationFrom(raw, avail);
   if (!citation.available) return citation;
   const related: ReportCitation[] = (raw.related ?? []).slice(0, LISTED_DEVELOPMENTS).map((r: Record<string, any>) => ({ ...citationFrom(r, avail), summary: null }));
-  const storyId = raw.itemId ? avail.get(raw.itemId)?.storyId : null;
+  const main = raw.itemId ? avail.get(raw.itemId) : undefined;
+  const storyId = main?.storyId;
+  // A daily can group several reports of the very same development. Count only distinct
+  // facts still belonging to the linked event and supported by the citations shown here.
+  const facts = new Set<string>();
+  if (storyId && main.factId && Number(raw.sources) > 1 && related.length) {
+    facts.add(main.factId);
+    for (const other of related) {
+      const row = other.itemId ? avail.get(other.itemId) : null;
+      if (row?.available && row.storyId === storyId && row.factId) facts.add(row.factId);
+    }
+  }
   return {
     ...citation,
     ...(Number(raw.sources) > 1 ? { otherSources: Number(raw.sources) - 1, ...(storyId ? { storyId } : {}) } : {}),
+    ...(facts.size > 1 ? { citedDevelopments: facts.size } : {}),
     ...(related.length ? { related } : {}),
     ...(typeof raw.followUp === "string" ? { followUp: raw.followUp } : {}),
   };
@@ -343,7 +417,8 @@ function issueItemIds(c: Record<string, any>): string[] {
 }
 
 function issueAvailability(c: Record<string, any>): Promise<Map<string, Availability>> {
-  return availability([...new Set(issueItemIds(c))]);
+  const grouped = entriesOf(c, "daily").some(e => Number(e.sources) > 1 && e.related?.length);
+  return availability([...new Set(issueItemIds(c))], grouped);
 }
 
 /**
@@ -352,6 +427,7 @@ function issueAvailability(c: Record<string, any>): Promise<Map<string, Availabi
  * lead matched by title; without a lead of its own, its first highlight still public, else its first entry.
  */
 function issueAsShown(kind: ReportKind, c: Record<string, any>, avail: Map<string, Availability>) {
+  replaceRestrictedCopy(c, kind === "daily" ? "daily" : "periodic", avail);
   const cite = (raw: Record<string, any>) => entryCitation(raw, avail);
   const sections: ReportDetail["sections"] = kind === "daily"
     ? (c.sections ?? []).map((s: any) => ({ label: String(s.label), summary: null, items: (s.items ?? []).map(cite) }))
@@ -518,7 +594,8 @@ export async function dailyWithNotes(date: string | "latest") {
   const items = (c.sections ?? []).flatMap((s: any) => s.items ?? []);
   const raw = [...items, ...(c.flashes ?? [])];
   const picks = c.picks ?? [];
-  const avail = await availability([...new Set([...raw, ...raw.flatMap((i: any) => i.related ?? []), ...picks].map((i: any) => i.itemId).filter(Boolean))] as string[]);
+  const avail = await availability([...new Set(issueItemIds(c))]);
+  replaceRestrictedCopy(c, "daily", avail);
   const ok = (i: any) => !i.itemId || (avail.get(i.itemId)?.available ?? true);
   const metadata = (i: any) => citationMetadata(i, avail.get(i.itemId));
   const links = (i: any) => ({ aihot: i.itemId ? itemUrl(i.itemId) : null, original: metadata(i).sourceUrl });
@@ -611,7 +688,9 @@ export async function feedIssues(kind: ReportKind, limit: number): Promise<FeedI
           FROM jsonb_array_elements(coalesce(content->'themes', '[]'::jsonb)) WITH ORDINALITY AS x(t, tord))) AS content
       FROM reports WHERE kind = ${kind} ORDER BY key DESC LIMIT ${limit}`;
   const shape = kind === "daily" ? "daily" : "periodic";
-  const gone = await unavailableIds(rows.flatMap((r) => entriesOf(r.content, shape).map((i) => i.itemId)));
+  const copies = new Map<string, CurrentCopy>();
+  const gone = await unavailableIds(rows.flatMap((r) => entriesOf(r.content, shape).map((i) => i.itemId)), copies);
+  if (copies.size) for (const row of rows) replaceRestrictedCopy(row.content, shape, copies);
   const leads = kind === "daily" ? await dailyLeads(rows, gone) : null;
   return rows.map((r) => {
     const lead = leads ? leads.get(r.key) : issueLead(r.content, shape, gone);
@@ -674,6 +753,7 @@ export async function v1Period(kind: PeriodKind, key: string | "latest") {
   const c = r.content;
   const raw: Array<Record<string, any>> = (c.themes ?? []).flatMap((t: any) => t.storyRefs ?? []);
   const avail = await availability([...new Set(raw.map((i) => i.itemId).filter(Boolean))] as string[]);
+  replaceRestrictedCopy(c, "periodic", avail);
   const ok = (i: Record<string, any>) => !i.itemId || (avail.get(i.itemId)?.available ?? true);
   const gone = goneIn(avail);
   const url = periodUrl(kind, r.key);

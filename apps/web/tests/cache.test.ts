@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
 import { Agent, get, type IncomingMessage } from "node:http";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -360,7 +361,7 @@ httpTest("a page without a loader still answers navigation with an empty result"
 // sends nothing for the defaults, and the pager keeps the view while it moves a page.
 httpTest("story navigation only forwards recognized non-default timeline parameters", async () => {
   const from = storyRequests.length;
-  for (const query of ["?order=asc&filter=selected&page=2", "?order=sideways&filter=nope&page=abc", "", "?order=desc&filter=all&page=1"]) {
+  for (const query of ["?order=asc&filter=selected&page=2&utm_source=glama", "?order=sideways&filter=nope&page=abc", "", "?order=desc&filter=all&page=1"]) {
     const res = await fetch(`${origin}/story/fixture.data${query}`);
     assert.equal(res.status, 200, query);
     await res.text();
@@ -382,10 +383,37 @@ httpTest("story navigation only forwards recognized non-default timeline paramet
   }
 });
 
+httpTest("page redirects carry one recognized landing source without making it part of cached content", async () => {
+  for (const [path, location, status] of [
+    ["/story/merged?utm_source=glama&token=private", "/story/surviving-story?utm_source=glama", 308],
+    ["/story/merged?utm_source=pages&order=asc&filter=selected&page=2", "/story/surviving-story?order=asc&filter=selected&page=2&utm_source=pages", 308],
+    ["/story/merged?utm_source=github&utm_source=github&page=2", "/story/surviving-story?page=2", 308],
+    ["/topics/byd/page/1?utm_source=mcptry&token=private", "/topics/byd?utm_source=mcptry", 308],
+    ["/topics/byd/page/002?utm_source=github", "/topics/byd/page/2?utm_source=github", 308],
+    ["/topics/byd/page/01?utm_source=glama%26token%3Dprivate", "/topics/byd", 308],
+    ["/?q=BYD&utm_source=pages", "/all?q=BYD&utm_source=pages", 302],
+    ["/?q=BYD&utm_source=other&tag=EV", "/all?q=BYD&tag=EV", 302],
+    ["/all?page=1&category=new-car&utm_source=glama&utm_source=github", "/all?category=new-car", 302],
+  ] as const) {
+    const res = await fetch(origin + path, { redirect: "manual" });
+    assert.equal(res.status, status, path);
+    assert.equal(res.headers.get("location"), location, path);
+    assert.match(res.headers.get("cache-control") ?? "", /no-store/);
+    assert.equal(res.headers.get("x-accel-expires"), "0");
+    await res.text();
+  }
+  for (const header of ["DNT", "Sec-GPC"]) {
+    const res = await fetch(origin + "/story/merged?utm_source=glama&page=2", { redirect: "manual", headers: { [header]: "1" } });
+    assert.equal(res.headers.get("location"), "/story/surviving-story?page=2", header);
+    await res.text();
+  }
+});
+
 httpTest("the story pager links to adjacent report pages and keeps their order and filter", async () => {
-  const res = await fetch(`${origin}/story/fixture?order=asc&filter=selected&page=2`);
+  const res = await fetch(`${origin}/story/fixture?order=asc&filter=selected&page=2&utm_source=glama`);
   assert.equal(res.status, 200);
   const $ = cheerio.load(await res.text());
+  assert.equal($('link[rel="canonical"]').attr("href"), origin + "/story/fixture");
   const pager = $('nav[aria-label="报道翻页"]');
   assert.match(pager.text(), /第 2 \/ 3 页 · 共 201 篇精选报道/);
   const links = pager.find("a").toArray().map((link) => [$(link).text(), $(link).attr("href")]);
@@ -649,5 +677,92 @@ httpTest("immutable assets negotiate precompressed bytes without changing conten
     assert.equal(head.headers.get("Content-Length"), res.headers.get("Content-Length"));
     assert.equal(head.headers.get("Content-Encoding"), encoding);
     assert.equal(await head.text(), "");
+  }
+});
+
+function rawHttp(url: string, headers: Record<string, string> = {}, method = "GET"): Promise<{ status: number; headers: IncomingMessage["headers"]; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const req = get(url, { headers, method }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c) => chunks.push(Buffer.from(c)));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }));
+      res.on("error", reject);
+    });
+    req.on("error", reject);
+  });
+}
+
+test("public SSR HTML and .data compress identically, answer conditional 304 and never vary on cookie", async () => {
+  // expiresAt is serialized in both representations. All encodings must see the same upstream deadline.
+  const expires = `@${Math.floor(Date.now() / 1000) + 60}`;
+  const richApi = fakeApi((url, res) => {
+    if (url.pathname === "/api/site/timeline" || url.pathname === "/api/site/items/big-item") {
+      res.setHeader("X-Accel-Expires", expires);
+    }
+    if (url.pathname === "/api/site/timeline") {
+      res.setHeader("Cache-Control", "public, max-age=30, s-maxage=30");
+      return { filters: { channel: "all", category: null, tag: null }, cards: [], nextCursor: null, dayCounts: [], hot: null };
+    }
+    if (url.pathname === "/api/site/items/big-item") {
+      return itemDetail({ id: "big-item", title: `压缩测试长正文 ${"标题片段".repeat(30)}`, body: { zh: `<p>${"汽车行业的公开正文段落。".repeat(50)}</p>`.repeat(60), original: null, zhKind: "translation", complete: true } });
+    }
+  });
+  const server = await startWebServer(richApi);
+  try {
+    for (const path of ["/", "/items/big-item.data"]) {
+      const identity = await rawHttp(server.origin + path, { "Accept-Encoding": "identity" });
+      assert.equal(identity.status, 200, path);
+      assert.match(String(identity.headers["cache-control"]), /^public/);
+      assert.equal(identity.headers["content-encoding"], undefined);
+      assert.ok(identity.body.length > 1024, `${path}: expected a compressible document, got ${identity.body.length} bytes`);
+      assert.match(String(identity.headers.vary ?? ""), /accept-encoding/i);
+      assert.doesNotMatch(String(identity.headers.vary ?? ""), /cookie/i);
+      assert.match(String(identity.headers.etag), /^W\/"ssr-[a-f0-9]+"$/);
+      assert.equal(Number(identity.headers["content-length"]), identity.body.length);
+
+      const gzip = await rawHttp(server.origin + path, { "Accept-Encoding": "gzip" });
+      assert.equal(gzip.status, 200);
+      assert.equal(gzip.headers["content-encoding"], "gzip");
+      assert.equal(Number(gzip.headers["content-length"]), gzip.body.length);
+      assert.ok(gzip.body.length < identity.body.length / 2, `${path}: gzip did not shrink the document`);
+      assert.ok(gunzipSync(gzip.body).equals(identity.body), `${path}: gzip bytes differ`);
+      assert.equal(gzip.headers.etag, identity.headers.etag);
+
+      const br = await rawHttp(server.origin + path, { "Accept-Encoding": "br, gzip" });
+      assert.equal(br.headers["content-encoding"], "br");
+      assert.ok(brotliDecompressSync(br.body).equals(identity.body), `${path}: brotli bytes differ`);
+
+      const refused = await rawHttp(server.origin + path, { "Accept-Encoding": "gzip;q=0, br;q=0" });
+      assert.equal(refused.headers["content-encoding"], undefined);
+      assert.ok(refused.body.equals(identity.body), `${path}: refused compression changed bytes`);
+
+      const cookied = await rawHttp(server.origin + path, { "Accept-Encoding": "identity", cookie: "theme=dark; visitor=returning" });
+      assert.equal(cookied.status, 200);
+      assert.ok(cookied.body.equals(identity.body), `${path}: non-admin cookie changed public bytes`);
+      assert.doesNotMatch(String(cookied.headers.vary ?? ""), /cookie/i);
+      assert.match(String(cookied.headers["cache-control"]), /^public/);
+
+      const revalidated = await rawHttp(server.origin + path, { "If-None-Match": String(gzip.headers.etag), "Accept-Encoding": "gzip" });
+      assert.equal(revalidated.status, 304);
+      assert.equal(revalidated.headers.vary, identity.headers.vary);
+      assert.equal(revalidated.body.length, 0);
+      assert.equal(revalidated.headers["content-encoding"], undefined);
+      assert.equal(revalidated.headers.etag, identity.headers.etag);
+      assert.match(String(revalidated.headers["cache-control"]), /^public/);
+
+      const head = await rawHttp(server.origin + path, { "Accept-Encoding": "gzip" }, "HEAD");
+      assert.equal(head.status, 200);
+      assert.match(String(head.headers["cache-control"]), /^public/);
+      assert.match(String(head.headers.vary ?? ""), /accept-encoding/i);
+      assert.equal(head.body.length, 0);
+
+      const admin = await rawHttp(server.origin + path, { cookie: "aihot_admin=fixture", "Accept-Encoding": "gzip" });
+      assert.equal(admin.status, 200);
+      assert.equal(admin.headers["cache-control"], "private, no-store");
+      assert.equal(admin.headers.etag, undefined);
+      assert.equal(admin.headers["content-encoding"], undefined);
+    }
+  } finally {
+    await server.stop();
   }
 });

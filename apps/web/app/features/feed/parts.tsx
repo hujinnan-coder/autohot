@@ -100,23 +100,21 @@ export function MediaThumbs({ media, priority = false, className = "" }: { media
 
 type Starrable = Pick<FeedItemSummary, "id" | "title" | "summary" | "source" | "publishedAt" | "score" | "selected">;
 
-/** Whether an item is in this browser's 收藏, a toggle, and a counter that bumps when it is added. */
+/** Whether an item is in this browser's 收藏 and its toggle. */
 export function useStar(item: Starrable) {
   const on = useIsStarred(item.id);
-  const [pulse, setPulse] = useState(0);
   const toggle = () => {
-    const added = toggleStar({
+    toggleStar({
       id: item.id, title: item.title, summary: item.summary, sourceName: item.source.name,
       publishedAt: item.publishedAt, score: item.score, aiSelected: item.selected,
     });
-    if (added) setPulse((p) => p + 1);
   };
-  return { on, toggle, pulse };
+  return { on, toggle };
 }
 
 /** Bookmark toggle kept in this browser (收藏): 26px, or sized by `className`. */
 export function StarButton({ item, className = "size-[26px]" }: { item: Starrable; className?: string }) {
-  const { on, toggle, pulse } = useStar(item);
+  const { on, toggle } = useStar(item);
   return (
     <button
       type="button"
@@ -128,11 +126,9 @@ export function StarButton({ item, className = "size-[26px]" }: { item: Starrabl
         e.stopPropagation();
         toggle();
       }}
-      className={`relative z-10 inline-flex shrink-0 items-center justify-center rounded-control transition-colors duration-150 ${on ? "text-accent" : "text-ink-4 hover:bg-bg-sunk hover:text-ink-2"} ${className}`}
+      className={`relative z-10 inline-flex shrink-0 items-center justify-center rounded-control transition-colors ${on ? "text-accent" : "text-ink-4 hover:bg-bg-sunk hover:text-ink-2"} ${className}`}
     >
-      <span key={pulse} className={`flex ${pulse ? "anim-bump" : ""}`}>
-        <IconBookmark size={16} filled={on} />
-      </span>
+      <IconBookmark size={16} filled={on} />
     </button>
   );
 }

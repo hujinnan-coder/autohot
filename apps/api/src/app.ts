@@ -106,7 +106,7 @@ export async function buildApp(options?: { warmHome?: boolean; onRoute?: (route:
   registerAgent(app);
   registerMedia(app);
   registerFeeds(app);
-  registerStatic(app);
+  registerStatic(app, options?.warmHome);
   registerMcp(app);
   for (const m of serverModules()) m.http?.(app);
   registerV1Fallbacks(app);

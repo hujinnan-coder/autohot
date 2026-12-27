@@ -211,8 +211,9 @@ const ENGINE_API_PATHS: RegExp[] = [
   /^\/feed(\.xml|\/.*)?$/,
   /^\/(rss|rss\.xml|atom\.xml)$/,
   /^\/openapi-v1\.json$/,
-  /^\/(llms\.txt|robots\.txt|sitemap\.xml|manifest\.webmanifest)$/,
+  /^\/(llms\.txt|llms-full\.txt|robots\.txt|sitemap\.xml|manifest\.webmanifest)$/,
   /^\/sitemaps\//,
+  /^\/md\//,
   /^\/\.well-known\//,
   /^\/(favicon\.ico|icon\.png|icon-192\.png|apple-icon\.png|logo\.svg)$/,
   ...(SITE.rootIcons.length ? [new RegExp(`^\\/(${SITE.rootIcons.map(literal).join("|")})$`)] : []),
@@ -242,4 +243,16 @@ export function isApiOwned(pathname: string): boolean {
  */
 export function isPrivatePage(pathname: string): boolean {
   return /^\/(?:(?:admin|preview)(?:\/|$)|(?:agent|more)\/?$)/i.test(pathname);
+}
+
+// HTTP discovery and the machine catalog share the same set of guaranteed Markdown readers
+// under /md/. Paths are matched with strict ASCII patterns so /daily/archive or query/hash fragments
+// never point to a non-existent Markdown URL, and no arbitrary characters reach a header value.
+export function markdownAlternatePath(urlPathname: string): string | null {
+  if (urlPathname === "/hot") return "/md/hot";
+  if (/^\/story\/[A-Za-z0-9-]{1,80}$/.test(urlPathname)) return `/md${urlPathname}`;
+  if (/^\/daily\/\d{4}-\d{2}-\d{2}$/.test(urlPathname)) return `/md${urlPathname}`;
+  if (/^\/weekly\/\d{4}-W\d{2}$/.test(urlPathname)) return `/md${urlPathname}`;
+  if (/^\/monthly\/\d{4}-\d{2}$/.test(urlPathname)) return `/md${urlPathname}`;
+  return null;
 }

@@ -6,7 +6,7 @@ import type { FastifyInstance } from "fastify";
 import { createHash } from "node:crypto";
 import { enqueue, QUEUES } from "@aihot/backend/jobs/queue";
 import { ImageQueueFull } from "@aihot/backend/media/gate";
-import { failureSeconds, ImageBudgetExceeded, produceAvif, produceImage } from "@aihot/backend/media/images";
+import { ImageBudgetExceeded, produceAvif, produceImage, remainingFailureSeconds } from "@aihot/backend/media/images";
 import { AVIF_MODE_SUFFIX } from "@aihot/contracts/site";
 import { LONGEST_CACHE_SECONDS, X_VIDEO_MODE, verifyProxyRequest } from "@aihot/backend/media/imgproxy";
 import { etagMatches, looseQuery, QueryError } from "../http/respond.ts";
@@ -55,9 +55,11 @@ export function registerMedia(app: FastifyInstance) {
       // A validator describes the actual representation, including a GIF replaced by prepared WebP.
       // It is deliberately checked after signature verification and image preparation.
       const etag = `"${createHash("sha256").update(type).update("\0").update(body).digest("hex")}"`;
+      // A queued fallback is cached for 10 minutes rather than 1: hot covers otherwise send every edge
+      // back to the origin every minute. ETag still distinguishes it once the rendition is ready.
       reply
         .header("Content-Type", type)
-        .header("Cache-Control", pending && !queued ? "no-store" : imageCacheControl(q.exp!, pending ? 60 : LONGEST_CACHE_SECONDS))
+        .header("Cache-Control", pending && !queued ? "no-store" : imageCacheControl(q.exp!, pending ? 600 : LONGEST_CACHE_SECONDS))
         .header("ETag", etag)
         .header("X-Content-Type-Options", "nosniff")
         .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
@@ -77,11 +79,13 @@ export function registerMedia(app: FastifyInstance) {
       }
       return reply.send(body);
     } catch (error) {
+      const image = { host: new URL(verdict.url).hostname, imageKey: createHash("sha256").update(verdict.url).digest("hex"), mode: q.mode };
       if (error instanceof ImageBudgetExceeded || error instanceof ImageQueueFull) {
+        req.log.warn({ ...image, status: 503, reason: error instanceof ImageQueueFull ? "queue" : "budget", err: error }, "img-proxy busy");
         return reply.code(503).header("Retry-After", "60").header("Cache-Control", "no-store").type("text/plain; charset=utf-8").send("Image proxy is busy; try again later");
       }
-      req.log.warn({ err: error, host: new URL(verdict.url).hostname, imageKey: createHash("sha256").update(verdict.url).digest("hex"), mode: verdict.mode }, "img-proxy upstream failed");
-      return reply.code(502).header("Cache-Control", imageCacheControl(q.exp!, failureSeconds(error))).type("text/plain; charset=utf-8").send("Upstream image unavailable");
+      req.log.warn({ ...image, status: 502, err: error }, "img-proxy upstream failed");
+      return reply.code(502).header("Cache-Control", imageCacheControl(q.exp!, remainingFailureSeconds(verdict.url, error))).type("text/plain; charset=utf-8").send("Upstream image unavailable");
     }
   });
 }

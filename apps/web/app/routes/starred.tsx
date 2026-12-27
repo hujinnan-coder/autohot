@@ -5,6 +5,7 @@ import { shortAddresses } from "@aihot/contracts/addresses";
 import { SITE } from "@aihot/site";
 import { Presence } from "../components/ui/Presence";
 import { edgeTtl } from "../lib/api.server";
+import { animateFrom, reducedMotion } from "../lib/motion";
 import { pageMeta } from "../lib/seo";
 import { exportBundle, importBundle, removeStar, useStarred, type ImportReport } from "../lib/local-state";
 import { fullDateTime } from "../lib/format";
@@ -29,7 +30,7 @@ function reportText(r: ImportReport): string {
   if (r.starredSkipped || r.readSkipped) parts.push(`有 ${r.starredSkipped + r.readSkipped} 条没导入（超出数量上限或格式不对）`);
   if (r.themeApplied) parts.push("已沿用导入的深浅色设置");
   if (r.fontApplied) parts.push("已沿用导入的字体设置");
-  if (r.readFailed) parts.push("已读记录没能保存（浏览器存储已满或不可用）");
+  if (r.readFailed) parts.push("已读记录没能保存（原记录无法读取、浏览器存储已满或不可用）");
   return parts.join("，");
 }
 
@@ -70,6 +71,32 @@ export default function StarredPage() {
     if (snap) restoreAnchor(snap.anchor, snap.scrollY);
   }, [mounted, historyKey]);
   useSaveOnLeave(historyKey, () => null);
+
+  // Only the visible neighbours below the removed card move into its place. Read all positions
+  // before starting any transitions, including positions partway through an earlier removal.
+  const moving = useRef<Array<{ row: Element; top: number }>>([]);
+  const remove = (button: HTMLButtonElement, id: string) => {
+    moving.current = [];
+    if (!reducedMotion()) {
+      const card = button.closest("li")!;
+      const edge = innerHeight + card.offsetHeight;
+      let row = card.nextElementSibling;
+      while (row) {
+        const top = row.getBoundingClientRect().top;
+        if (top > edge) break;
+        moving.current.push({ row, top });
+        row = row.nextElementSibling;
+      }
+    }
+    removeStar(id);
+  };
+  useLayoutEffect(() => {
+    const rows = moving.current;
+    moving.current = [];
+    const moves = rows.map(({ row, top }) => ({ row, dy: top - row.getBoundingClientRect().top }));
+    const animations = moves.map(({ row, dy }) => dy > 0 ? animateFrom(row, { translate: `0 ${dy}px` }) : null);
+    return () => animations.forEach((animation) => animation?.cancel());
+  }, [starred]);
 
   const doExport = () => {
     const blob = new Blob([JSON.stringify(exportBundle(), null, 2)], { type: "application/json" });
@@ -130,7 +157,7 @@ export default function StarredPage() {
         </div>
       </header>
       {Account ? <Account place="starred" /> : localNote}
-      <Presence show={!!notice} enter="anim-notice-in" exit="anim-fade-out" duration={160}>
+      <Presence show={!!notice} kind="notice">
         <div
           role="status"
           className={`mt-3 flex items-start justify-between gap-3 rounded-tile px-4 py-2.5 text-[13px] ${notice?.kind === "ok" ? "bg-accent-soft text-accent-ink dark:text-accent" : "bg-hot-soft text-hot"}`}
@@ -142,7 +169,7 @@ export default function StarredPage() {
         </div>
       </Presence>
       {!mounted ? null : starred.length === 0 ? (
-        <div className="mt-3 flex flex-col items-center rounded-card border border-dashed border-line-strong px-6 py-12 text-center">
+        <div className="anim-swap-in mt-3 flex flex-col items-center rounded-card border border-dashed border-line-strong px-6 py-12 text-center">
           <IconBookmark size={20} className="text-ink-4" />
           <p className="mt-3 text-[13px] text-ink-3">还没有收藏内容。点开任意一条内容，在详情页点击收藏即可添加。</p>
           <Link to="/" className="mt-4 text-[12.5px] font-medium text-accent hover:text-accent-ink">
@@ -163,7 +190,7 @@ export default function StarredPage() {
                   <span className="ml-auto hidden shrink-0 sm:inline">
                     收藏于 <span className="num">{fullDateTime(s.savedAt)}</span>
                   </span>
-                  <button type="button" aria-label="取消收藏" title="取消收藏" onClick={() => removeStar(s.id)} className="relative z-10 -my-1 ml-auto grid size-7 shrink-0 place-items-center rounded-full text-ink-4 transition-colors hover:bg-bg-sunk hover:text-ink sm:ml-0">
+                  <button type="button" aria-label="取消收藏" title="取消收藏" onClick={(e) => remove(e.currentTarget, s.id)} className="relative z-10 -my-1 ml-auto grid size-7 shrink-0 place-items-center rounded-full text-ink-4 transition-colors hover:bg-bg-sunk hover:text-ink sm:ml-0">
                     <IconClose size={14} />
                   </button>
                 </div>

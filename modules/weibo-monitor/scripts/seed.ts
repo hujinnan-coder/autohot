@@ -2,17 +2,14 @@
 import { closeDb, sql } from "@aihot/backend/db";
 import { accounts, initialDueAccounts } from "../backend/accounts.ts";
 
-// A new row carries no role of its own: the account's Sina-stream source (industry/sources.json, the
-// account of record) says whether it is an executive, an official account or a reviewer, and the sync
-// below copies that over. Labelling every account 高管 (the first list was all executives) made the
-// content model read a reviewer's post as an executive's.
+// A standalone page keeps its own source metadata. A paired page follows its live stream below.
 const sources = [...accounts].map(([id, account]) => ({
   id,
   name: `${account.name}（微博）`,
   kind: "external",
-  tier: "T2",
+  tier: account.source?.tier ?? "T2",
   participation_mode: "editorial",
-  tags: ["微博"],
+  tags: account.source?.tags ?? ["微博"],
   site_fulltext: false,
 }));
 

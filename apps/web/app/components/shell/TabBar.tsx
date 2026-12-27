@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation, useRevalidator } from "react-router";
-import { IntentLink } from "../ui/IntentLink";
+import { IntentLink, usePendingPath } from "../ui/IntentLink";
 import { tabs, type TabKey } from "./nav";
 import { noteScreen, rememberedTab, useScreen } from "./screens";
 import { markBack } from "./transitions";
@@ -19,6 +19,7 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
  */
 export function TabBar({ changelogVersion, owner }: { changelogVersion: string | null; owner: boolean }) {
   const screen = useScreen();
+  const pending = usePendingPath();
   const { pathname, key } = useLocation();
   const revalidator = useRevalidator();
   const dot = useChangelogDot(changelogVersion);
@@ -37,7 +38,7 @@ export function TabBar({ changelogVersion, owner }: { changelogVersion: string |
   return (
     <nav
       aria-label="底部导航"
-      className="fixed inset-x-0 bottom-0 z-40 bg-surface/90 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] shadow-[0_-1px_0_var(--line)] backdrop-blur-xl backdrop-saturate-150 lg:hidden"
+      className="tool-bar fixed inset-x-0 bottom-0 z-40 bg-surface/90 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] shadow-[0_-1px_0_var(--line)] backdrop-blur-xl backdrop-saturate-150 lg:hidden"
     >
       <div className="mx-auto grid h-[50px] max-w-[640px]" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
         {items.map((t) => {
@@ -47,6 +48,7 @@ export function TabBar({ changelogVersion, owner }: { changelogVersion: string |
             <IntentLink
               key={t.key}
               to={t.to}
+              aria-busy={(!on && pending === t.to) || undefined}
               aria-current={on ? "page" : undefined}
               viewTransition={on && pathname !== t.to}
               onClick={(event) => {
@@ -56,7 +58,7 @@ export function TabBar({ changelogVersion, owner }: { changelogVersion: string |
                 if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: scrollBehavior() });
                 else if (revalidator.state === "idle") void revalidator.revalidate();
               }}
-              className={`relative flex flex-col items-center justify-center gap-[2px] text-[10.5px] transition-colors ${on ? "font-semibold text-accent" : "text-ink-3 active:text-ink"}`}
+              className={`relative flex flex-col items-center justify-center gap-[2px] text-[10.5px] transition-colors aria-busy:text-accent ${on ? "font-semibold text-accent" : "text-ink-3 active:text-ink"}`}
             >
               <Icon size={23} />
               <span>{t.label}</span>

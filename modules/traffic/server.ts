@@ -5,13 +5,19 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { adminHandler } from "@aihot/api/routes/admin-auth";
 import { defineServerModule } from "@aihot/backend/modules";
-import { beijingDate, isValidDate } from "@aihot/contracts/time";
+import { addDays, beijingDate, beijingMidnight, isValidDate } from "@aihot/contracts/time";
 import { geoReady } from "./backend/geo.ts";
-import { beaconRoute, flushTraffic, noteApiAnswer, pendingDays, rollupDay, trafficRetention } from "./backend/collect.ts";
+import { API_DAYS, beaconRoute, flushTraffic, noteApiAnswer, pendingDays, rollupDay, trafficRetention } from "./backend/collect.ts";
 import { trafficAlerts, trafficFollowUps } from "./backend/alerts.ts";
 import { apiUsage, audience, browsers, overview, pages, sources, status } from "./backend/read.ts";
 
 const range = z.object({ days: z.coerce.number().int().min(1).max(90).default(7) });
+// Historical exports must fit entirely within the retained HTTP window.
+const apiRange = range.extend({ to: z.string().refine(isValidDate).optional() }).refine(({ days, to }) => {
+  if (!to) return true;
+  const today = beijingDate(new Date());
+  return to <= today && to >= addDays(today, days - API_DAYS);
+});
 const day = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidDate).default(() => beijingDate(new Date())) });
 const one = day.extend({ page: z.string().min(1).max(200).optional() });
 
@@ -25,7 +31,10 @@ export default defineServerModule({
     app.get("/api/admin/traffic/sources", adminHandler(async (req) => sources(day.parse(req.query).date)));
     app.get("/api/admin/traffic/audience", adminHandler(async (req) => audience(day.parse(req.query).date)));
     app.get("/api/admin/traffic/browsers", adminHandler(async (req) => browsers(range.parse(req.query).days)));
-    app.get("/api/admin/traffic/api", adminHandler(async (req) => apiUsage(range.parse(req.query).days)));
+    app.get("/api/admin/traffic/api", adminHandler(async (req) => {
+      const { days, to } = apiRange.parse(req.query);
+      return apiUsage(days, to ? beijingMidnight(to) : new Date());
+    }));
     app.get("/api/admin/traffic/status", adminHandler(async () => status()));
     // What is waiting is written before the app goes; a failure here must not keep it from closing.
     app.addHook("onClose", async () => { await flushTraffic().catch(() => {}); });
@@ -33,10 +42,17 @@ export default defineServerModule({
   },
   on: {
     requestAnswered: (req, reply, path) => { noteApiAnswer(req, reply, path); },
+    exitServed: (exit, req, reply) => {
+      if (exit !== "mcp" || !reply) return;
+      // A close without finish may never reach Fastify's onResponse.
+      reply.raw.once("close", () => {
+        if (!reply.raw.writableFinished) noteApiAnswer(req, reply, "/api/mcp", new Date(), true);
+      });
+    },
   },
   schedules: [
-    // Every quarter of an hour the days whose reports are still arriving (today and the one before it) are counted
-    // again, so a day nobody looks at still ends counted; the page itself reads the day again as it is asked for.
+    // Every quarter of an hour the days whose reports are still arriving (today, plus yesterday in the half hour
+    // after midnight) are counted again, so a day nobody looks at still ends counted; the page reads the day afresh.
     { name: "traffic.rollup", cron: "*/15 * * * *", missed: "once", run: async () => { const days = await pendingDays(); for (const d of days) await rollupDay(d); return { days }; } },
   ],
   retention: trafficRetention,

@@ -1,10 +1,11 @@
 // Collection run for one source: fetch listing → filter → store material → enqueue processing.
 // A failed fetch never advances the success cursor; the source's health reflects consecutive failures.
+import { quietSources } from "@aihot/industry/quiet-sources";
 import { sql, type Db } from "../db.ts";
 import { credential } from "../config.ts";
 import { spendPace } from "../operations/spend-pace.ts";
 import { probeImageSize } from "../media/probe.ts";
-import { fillScheduledPublications, FUTURE_TOLERANCE_MS, identityKeyFor, materialIdentityForUrl, reuseExternalMaterialIdentities, STALE_ON_DISCOVERY_MS, upsertMaterial } from "../content/materials.ts";
+import { recentSourceOutput, fillScheduledPublications, FUTURE_TOLERANCE_MS, identityKeyFor, materialIdentityForUrl, reuseExternalMaterialIdentities, STALE_ON_DISCOVERY_MS, upsertMaterial } from "../content/materials.ts";
 import { PresentationMismatch } from "../content/presentation.ts";
 import { HttpStatusError } from "../lib/http-fetch.ts";
 import { identityKeyForUrl } from "../lib/url.ts";
@@ -13,6 +14,7 @@ import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { runOwner } from "../jobs/runs.ts";
 import { queueProcessing } from "../jobs/content.ts";
 import { BudgetExceededError, completeReceipt } from "../providers/receipts.ts";
+import { SocialDataPausedError, socialCircuitGate } from "../providers/socialdata-circuit.ts";
 import { refusalDelayMinutes, xAccountMinutes } from "@aihot/industry/collection";
 import { fetchRss } from "./rss.ts";
 import { fetchDetail, fetchWebList, isCallToActionTitle, needsTitle, type DetailNeed } from "./web-list.ts";
@@ -254,8 +256,8 @@ export async function enrichDetails(candidates: CollectionCandidate[], source: S
         reads.listed.set(c.identityKey!, [listed, c.publishedAt?.toISOString() ?? null, Date.now()]);
       } catch (error) {
         if (shutdownSignal.signal.aborted) throw error;
-        // A spent provider budget is not the source's failure.
-        const failed = !(error instanceof BudgetExceededError);
+        // A spent provider budget or a paused provider is not the source's failure.
+        const failed = !(error instanceof BudgetExceededError) && !(error instanceof SocialDataPausedError);
         // A page the site refuses (paywall, captcha, blocked address) is read under these rules once, like
         // a page without the fields: read again on every run it took the budget from the entries behind
         // it. A missing page, a timeout, rate limiting and server errors have recovered, so they are retried.
@@ -455,8 +457,9 @@ export async function collectSource(sourceId: string, opts: { force?: boolean; x
       throw error;
     }
     const message = String(error instanceof Error ? error.message : error).slice(0, 1000);
-    await sql.begin(tx => recordFetch(tx, sourceId, run!.id, { found, created, detail: null, error: message, budget: error instanceof BudgetExceededError }));
-    return { sourceId, status: error instanceof BudgetExceededError ? "skipped" : "failed", found, created, revised, error: message };
+    const paused = error instanceof SocialDataPausedError;
+    await sql.begin(tx => recordFetch(tx, sourceId, run!.id, { found, created, detail: null, error: message, budget: error instanceof BudgetExceededError || paused }));
+    return { sourceId, status: error instanceof BudgetExceededError || paused ? "skipped" : "failed", found, created, revised, error: message };
   }
 }
 
@@ -551,13 +554,13 @@ export async function collectXShard(key: string, sourceIds: string[]): Promise<{
       throw error;
     }
     const message = String(error instanceof Error ? error.message : error).slice(0, 1000);
-    const budget = error instanceof BudgetExceededError;
+    const paused = error instanceof BudgetExceededError || error instanceof SocialDataPausedError;
     await sql.begin(async tx => {
       for (const m of members) {
-        await recordFetch(tx, m.id, runs.get(m.id)!, { found: 0, created: 0, detail: { shard: key, accounts: members.length }, error: message, budget });
+        await recordFetch(tx, m.id, runs.get(m.id)!, { found: 0, created: 0, detail: { shard: key, accounts: members.length }, error: message, budget: paused });
       }
     });
-    return { key, status: budget ? "skipped" : "failed", accounts: members.length, found, created, error: message };
+    return { key, status: paused ? "skipped" : "failed", accounts: members.length, found, created, error: message };
   }
 }
 
@@ -566,6 +569,8 @@ const sharded = () => sql`kind = 'x_search' AND config->>'query' ~* ${SHARDABLE_
 
 /** Every minute: a shard is read when any of its accounts is due, all of them at once. */
 async function scheduleXShards(): Promise<number> {
+  const gate = await socialCircuitGate();
+  if (gate === "blocked") return 0;
   const rows = await sql<Array<Pick<SourceRow, "id" | "kind" | "config" | "cursor" | "participation_mode"> & { due: boolean }>>`
     SELECT id, kind, config, cursor, participation_mode, (next_fetch_at IS NULL OR next_fetch_at <= now()) AS due
     FROM sources WHERE enabled AND ${sharded()}`;
@@ -573,6 +578,8 @@ async function scheduleXShards(): Promise<number> {
   let enqueued = 0;
   for (const shard of planXShards(rows)) {
     if (!shard.sourceIds.some((id) => due.has(id))) continue;
+    // Half-open: one probe at a time until the circuit closes.
+    if (gate === "probe" && enqueued > 0) break;
     if (await enqueue(QUEUES.fetchXShard, { key: shard.key, sourceIds: shard.sourceIds }, { singletonKey: shard.key })) enqueued += 1;
     await sql`UPDATE sources SET next_fetch_at = now() + interval '10 minutes' WHERE id IN ${sql(shard.sourceIds)}`;
   }
@@ -582,19 +589,26 @@ async function scheduleXShards(): Promise<number> {
 /** Every minute: enqueue due sources (enabled, not WeChat/external), oldest due first; X accounts by shard. */
 export async function scheduleDueSources(): Promise<{ enqueued: number; shards: number }> {
   const { emergency } = await spendPace();
+  const gate = await socialCircuitGate();
   // Keep free feeds moving while paid sources wait with their due time and cursor intact.
   const eligible = emergency ? sql`NOT (${paidSource()})` : sql`true`;
-  const rows = await sql<{ id: string }[]>`
-    SELECT id FROM sources
+  const rows = await sql<{ id: string; kind: string }[]>`
+    SELECT id, kind FROM sources
     WHERE enabled AND kind IN ('rss', 'web_list', 'json_list', 'x_search') AND (next_fetch_at IS NULL OR next_fetch_at <= now()) AND NOT (${sharded()})
-      AND (${eligible})
+      AND (${eligible}) AND (${gate !== "blocked"} OR kind <> 'x_search')
     ORDER BY next_fetch_at NULLS FIRST LIMIT 40`;
   let enqueued = 0;
+  let probePicked = false;
   for (const r of rows) {
+    // Half-open: one probe at a time across single-account reads and shards.
+    if (r.kind === "x_search" && gate === "probe") {
+      if (probePicked) continue;
+      probePicked = true;
+    }
     if (await enqueue(QUEUES.fetchSource, { sourceId: r.id }, { singletonKey: r.id })) enqueued += 1;
     await sql`UPDATE sources SET next_fetch_at = now() + interval '10 minutes' WHERE id = ${r.id}`;
   }
-  return { enqueued, shards: emergency ? 0 : await scheduleXShards() };
+  return { enqueued, shards: emergency || probePicked ? 0 : await scheduleXShards() };
 }
 
 /** Minutes between reads of a shard: editorial accounts every half hour, hot-signal accounts hourly. */
@@ -617,25 +631,66 @@ const PAID_LISTING_FLOOR = 60;
  * Daily: adapt each source's interval to its recent output.
  * hot_signal sources are allowed to be slower; the source's other uses may ask for it sooner.
  */
-export async function adaptIntervals(): Promise<{ updated: number }> {
-  const rows = await sql<Array<Pick<SourceRow, "id" | "participation_mode" | "uses" | "kind" | "config" | "cursor"> & { paid_listing: boolean; per_day: number }>>`
-    SELECT s.id, s.participation_mode, s.uses, s.kind, s.config, s.cursor, ${paidListing} AS paid_listing,
+export async function plannedIntervals(db: Db = sql) {
+  const ids = [...quietSources.keys()];
+  const rows = await db<Array<Pick<SourceRow, "id" | "participation_mode" | "uses" | "kind" | "config" | "cursor" | "interval_minutes"> &
+    { paid_listing: boolean; per_day: number; recent: boolean }>>`
+    SELECT s.id, s.participation_mode, s.uses, s.kind, s.config, s.cursor, s.interval_minutes, ${paidListing} AS paid_listing,
+      CASE WHEN s.id = ANY(${ids}::text[]) THEN EXISTS (
+        SELECT 1 FROM articles a WHERE a.source_id = s.id AND ${recentSourceOutput}
+      ) ELSE false END AS recent,
       (SELECT count(*) FROM articles a WHERE a.source_id = s.id AND a.discovered_at > now() - interval '7 days' AND NOT a.backfill) / 7.0 AS per_day
-    FROM sources s WHERE s.enabled AND s.kind IN ('rss', 'web_list', 'json_list', 'x_search')`;
-  let updated = 0;
-  for (const r of rows) {
+    FROM sources s WHERE s.enabled AND (s.kind IN ('rss', 'web_list', 'json_list', 'x_search')
+      OR (s.kind = 'external' AND s.id = ANY(${ids}::text[])))`;
+  return rows.map(r => {
+    const tier = quietSources.get(r.id);
+    const managed = tier?.kind === r.kind;
+    const quiet = managed && !r.recent;
+    const plan = { id: r.id, kind: r.kind, current: r.interval_minutes, managed, quiet };
+    // Only the source metadata follows this policy. External collectors own their clocks.
+    if (r.kind === "external") {
+      const target = managed ? (quiet ? tier.quiet : tier.normal) : r.interval_minutes;
+      return { ...plan, target };
+    }
     const perDay = Number(r.per_day);
     // A slower ceiling for a quiet paid listing still lets a busy news week speed it up.
     const defaultMax = r.participation_mode === "hot_signal" ? 180 : r.kind === "x_search" || r.paid_listing ? 120 : 60;
     const max = r.paid_listing && r.kind === "web_list" ? r.config.maxListingIntervalMinutes ?? defaultMax : defaultMax;
-    const min = r.paid_listing ? PAID_LISTING_FLOOR : 15;
+    // A high-output listing can set a floor so daily adaptation does not pull it back to 15 minutes.
+    const min = Math.max(r.paid_listing ? PAID_LISTING_FLOOR : 15, Number(r.config.minListingIntervalMinutes ?? 0));
     // A configured X account may have no watermark yet after an empty first search.
     const pace = r.kind === "x_search" ? xAccountMinutes(r.id) : undefined;
     const own = pace ?? (shardHandle(r) ? shardMinutes(r.participation_mode, r.uses)
       : perDay <= 0.15 ? max : Math.round(Math.min(max, Math.max(min, (24 * 60) / (perDay * 3)))));
     // Another use may want the source sooner, never later, and a paid listing still waits its hour.
-    const target = Math.max(min, Math.min(own, usePace(r.uses)));
-    const res = await sql`UPDATE sources SET interval_minutes = ${target} WHERE id = ${r.id} AND interval_minutes <> ${target}`;
+    // A reviewed first-read ceiling also bounds a slower paid listing after it wakes.
+    const interval = quiet ? tier.quiet : managed ? Math.min(tier.quiet, own) : own;
+    return { ...plan, target: Math.max(min, Math.min(interval, usePace(r.uses))) };
+  });
+}
+
+export async function adaptIntervals(): Promise<{ updated: number }> {
+  let updated = 0;
+  for (const { id, kind, target, current, managed, quiet } of await plannedIntervals()) {
+    if (current === target) continue;
+    if (quiet && target > current) {
+      // A new article's foreign key holds a key-share lock until commit. Skip it
+      // while in flight, then check for fresh output in a new statement snapshot.
+      updated += await sql.begin(async tx => {
+        const [source] = await tx`SELECT id FROM sources WHERE id = ${id} AND enabled
+          AND kind = ${kind} AND interval_minutes = ${current} FOR UPDATE SKIP LOCKED`;
+        if (!source) return 0;
+        const result = await tx`UPDATE sources SET interval_minutes = ${target} WHERE id = ${id}
+          AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.source_id = ${id} AND ${recentSourceOutput})`;
+        return result.count;
+      });
+      continue;
+    }
+    const advance = managed && kind !== "external" && target < current;
+    const res = await sql`UPDATE sources SET interval_minutes = ${target},
+      next_fetch_at = CASE WHEN ${advance} AND next_fetch_at IS NOT NULL AND last_error IS NULL
+        THEN least(next_fetch_at, coalesce(last_ok_at, now()) + make_interval(mins => ${target})) ELSE next_fetch_at END
+      WHERE id = ${id} AND enabled AND kind = ${kind} AND interval_minutes = ${current}`;
     updated += res.count;
   }
   return { updated };

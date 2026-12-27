@@ -18,9 +18,9 @@ const { clientIp } = await import("@aihot/api/http/respond");
 const { ogEtag } = await import("@aihot/backend/media/og");
 const { installModules } = await import("@aihot/backend/modules");
 const { TOPICS } = await import("@aihot/backend/publication/topics");
-const { SERVER_MODULES } = await import("@aihot/site/modules/server");
+const { BASE_SERVER_MODULES } = await import("@aihot/site/modules/server");
 const { createReaderAccounts } = await import("../server.ts");
-const modules = SERVER_MODULES.filter(m => m.name !== "reader-accounts");
+const modules = BASE_SERVER_MODULES.filter(m => m.name !== "reader-accounts");
 const token = "wall-test-internal-token-32-characters";
 const policy = readerConfig({ READER_WALL_ENABLED: "true", READER_INTERNAL_TOKEN: token }, "wall-test-secret");
 

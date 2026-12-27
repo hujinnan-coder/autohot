@@ -1,5 +1,6 @@
 // The single entrance for new material from every channel (collectors, external reports, imports).
 // It owns identity, revisions and the timeline rule, so no entrance can bypass them.
+import { quietSources } from "@aihot/industry/quiet-sources";
 import { sql, type Db, type Tx } from "../db.ts";
 import { newArticleId, sha256, stableJson } from "../lib/ids.ts";
 import { identityKeyForUrl, normalizeUrl, wechatPostUrl } from "../lib/url.ts";
@@ -86,6 +87,10 @@ export interface TimelineDecision {
 
 const UNKNOWN_TIME = "unknown-publication-time";
 const STALE = "stale-on-discovery";
+
+// An undated new listing counts as output too. Historical imports and stale posts do not.
+export const recentSourceOutput = sql`a.discovered_at >= now() - interval '14 days'
+  AND (NOT a.backfill OR a.backfill_reason = ${UNKNOWN_TIME})`;
 
 /**
  * The site owner chose original publication time for day grouping and ordering over the upstream
@@ -316,6 +321,15 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
       await db`INSERT INTO article_discoveries (article_id, source_id, via, discovered_at)
                VALUES (${newId}, ${m.sourceId}, ${m.via}, ${discoveredAt}) ON CONFLICT DO NOTHING`;
       await reconcileMaterialSource(db, newId, { sourceId: m.sourceId, author: m.author });
+      // Restore on the first insert, before recordFetch plans the next read. External clocks are independent.
+      const tier = quietSources.get(m.sourceId);
+      if (tier && tier.normal < tier.quiet && (!t.backfill || t.backfillReason === UNKNOWN_TIME)) {
+        await db`UPDATE sources SET interval_minutes = ${tier.normal},
+          next_fetch_at = CASE WHEN kind = 'external' OR next_fetch_at IS NULL OR last_error IS NOT NULL THEN next_fetch_at
+            ELSE least(next_fetch_at, now() + make_interval(mins => ${tier.normal})) END
+          WHERE id = ${m.sourceId} AND enabled AND kind = ${tier.kind} AND interval_minutes = ${tier.quiet}
+            AND EXISTS (SELECT 1 FROM articles a WHERE a.id = ${newId} AND a.source_id = ${m.sourceId} AND ${recentSourceOutput})`;
+      }
       return { articleId: newId, created: true, revised: false, backfill: t.backfill };
     }
     existing = await lockMaterial(db, identityKey);

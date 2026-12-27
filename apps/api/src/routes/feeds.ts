@@ -1,6 +1,6 @@
 // RSS routes. Unknown query parameters are accepted and never change content.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { feedCacheControl, isFeedCategory, itemFeed, reportFeed, type ItemFeedKind } from "@aihot/backend/publication/feeds";
+import { feedCacheControl, isFeedCategory, itemFeed, reportFeed, topicItemFeed, type ItemFeedKind } from "@aihot/backend/publication/feeds";
 import { serverModules } from "@aihot/backend/modules";
 import { applyPublicHeaders, sendTextWithEtag } from "../http/respond.ts";
 
@@ -16,7 +16,7 @@ function feedError(reply: FastifyReply) {
 
 export function registerFeeds(app: FastifyInstance) {
   // A preflight gets 204 and the allowed methods; feeds send no CORS headers.
-  for (const url of ["/feed.xml", "/feed/full.xml", "/feed/all.xml", "/feed/daily.xml", "/feed/weekly.xml", "/feed/monthly.xml", "/feed/category/:file", "/feed/full/category/:file"]) {
+  for (const url of ["/feed.xml", "/feed/full.xml", "/feed/all.xml", "/feed/daily.xml", "/feed/weekly.xml", "/feed/monthly.xml", "/feed/category/:file", "/feed/full/category/:file", "/feed/topic/:file"]) {
     app.options(url, async (_req, reply) => reply.code(204).header("Allow", "GET, HEAD, OPTIONS").send());
   }
   const item = (kind: ItemFeedKind) => async (req: FastifyRequest, reply: FastifyReply) => {
@@ -54,4 +54,18 @@ export function registerFeeds(app: FastifyInstance) {
       }
     });
   }
+  app.get("/feed/topic/:file", async (req, reply) => {
+    const file = (req.params as { file: string }).file;
+    if (!file.endsWith(".xml")) return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
+    const slug = file.slice(0, -4);
+    if (!/^[a-z0-9-]{1,80}$/.test(slug)) return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
+    try {
+      const feed = await topicItemFeed(slug);
+      if (!feed) return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
+      return await sendFeed(req, reply, feed.xml, feedCacheControl("all"));
+    } catch (error) {
+      req.log.error({ err: error }, "topic feed error");
+      return feedError(reply);
+    }
+  });
 }

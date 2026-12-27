@@ -1,12 +1,12 @@
-import { REPORTS, SEO_TITLES, SITE } from "@aihot/site";
+import { SEO_TITLES, SITE } from "@aihot/site";
 import { Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/topic";
-import type { TopicPage } from "@aihot/contracts/site";
+import type { TopicHubStory, TopicPage } from "@aihot/contracts/site";
 import { shortAddresses } from "@aihot/contracts/addresses";
-import { cachedPage, loadOr404 } from "../lib/api.server";
+import { apiGet, cachedPage, loadOr404, withLandingSource } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { breadcrumbLd, pageMeta, titled, topicLd } from "../lib/seo";
-import { DayList, Pagination } from "../features/feed/DayList";
+import { DayList, Pagination, reportDays } from "../features/feed/DayList";
 import { BrandMark } from "../components/BrandMark";
 import { EmptyState } from "../components/ui/Page";
 import { IconArrowLeft } from "../components/icons";
@@ -24,15 +24,30 @@ export const handle: Screen = { home: UP.tab };
 export { pageHeaders as headers } from "../lib/api.server";
 export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 
-/** Selected items of a topic: shared caches keep the page as long as its api answer (one minute). */
+function topicPath(slug: string, page = 1): string {
+  return `/topics/${encodeURIComponent(slug)}${page > 1 ? `/page/${page}` : ""}`;
+}
+
+/** Browsable reports of a topic: shared caches keep the page as long as its api answer (one minute). */
 export async function loader({ params, request }: Route.LoaderArgs) {
   if (/[\u0000-\u001f\u007f]/.test(params.slug)) throw new Response("Not found", { status: 404 });
   const page = params.page ? Number(params.page) : 1;
-  if (params.page !== undefined && (!/^\d+$/.test(params.page) || page < 1)) throw new Response("Not found", { status: 404 });
-  // Page 1 lives at the topic's own address (308).
-  if (params.page === "1") throw redirect(`/topics/${encodeURIComponent(params.slug)}`, 308);
-  const data = await loadOr404<TopicPage>(`/api/site/topics/${encodeURIComponent(params.slug)}?page=${page}`, { signal: request.signal });
-  return cachedPage(60, { data });
+  if (params.page !== undefined && (!/^\d+$/.test(params.page) || !Number.isSafeInteger(page) || page < 1)) {
+    throw new Response("Not found", { status: 404 });
+  }
+  // Give page one and zero-padded page numbers a single address, without loading the feed twice.
+  if (params.page && (page === 1 || params.page !== String(page))) {
+    throw redirect(withLandingSource(topicPath(params.slug, page), request), 308);
+  }
+  const upstream = new Headers();
+  const [data, hubStories] = await Promise.all([
+    loadOr404<TopicPage>(`/api/site/topics/${encodeURIComponent(params.slug)}?page=${page}`, { signal: request.signal, responseHeaders: upstream }),
+    page === 1
+      ? apiGet<{ items: TopicHubStory[] }>(`/api/site/story-hubs/topic/${encodeURIComponent(params.slug)}`, { signal: request.signal, responseHeaders: upstream })
+        .then((r) => r.items).catch(() => [] as TopicHubStory[])
+      : Promise.resolve([] as TopicHubStory[]),
+  ]);
+  return cachedPage(60, { data, hubStories }, upstream);
 }
 
 const PARTS = await loadParts((m) => m.topicPage);
@@ -49,7 +64,8 @@ function partsOf(data: TopicPage): Part[] {
 
 /** FeedItem shows an X post's summary instead of its title. Use only the cards still visible on this page. */
 function cardTitles(items: TopicPage["items"]): string[] {
-  return items.map((item) => item.channel === "x" && item.x ? shortAddresses(item.summary ?? "") : item.title)
+  return reportDays(items, true).flatMap(({ entries }) => entries.map(({ lead }) => lead))
+    .map((item) => item.channel === "x" && item.x ? shortAddresses(item.summary ?? "") : item.title)
     .map((title) => title.trim().replace(/\s+/gu, " ")).filter(Boolean);
 }
 
@@ -62,54 +78,85 @@ function description(definition: string, updated: string | null, titles: string[
   return chars.length > 150 ? `${chars.slice(0, 149).join("")}…` : text;
 }
 
+/** Keep the visible event lists and their structured links in exactly the same order. */
+function storyGroups({ topic, brandTopic }: TopicPage, hubStories: TopicHubStory[]) {
+  const hubs = [{
+    label: `${topic.name}相关事件`, title: `${topic.name}相关事件追踪`,
+    stories: brandTopic ? hubStories.filter((s) => s.modelMatch) : hubStories,
+  }];
+  if (brandTopic) {
+    const label = `${brandTopic.name}其他进展`;
+    hubs.push({ label, title: label, stories: hubStories.filter((s) => !s.modelMatch) });
+  }
+  return hubs.filter((hub) => hub.stories.length > 0);
+}
+
+function archivePeriod(items: TopicPage["items"]): string {
+  if (!items.length) return "";
+  const start = beijingDate(items.at(-1)!.timelineAt);
+  const end = beijingDate(items[0]!.timelineAt);
+  return start === end ? start : `${start} 至 ${end}`;
+}
+
 export function meta({ loaderData }: Route.MetaArgs) {
   if (!loaderData) return [{ title: titled("主题不存在") }, { name: "robots", content: "noindex" }];
   const data = loaderData.data;
   const { topic, page } = data;
   const parts = partsOf(data);
-  const titles = page === 1 ? cardTitles(data.items) : [];
-  const latest = data.items[0]?.timelineAt ?? (parts.length ? topic.latest?.at : null);
+  const titles = cardTitles(data.items);
+  const latest = page === 1 ? data.items[0]?.timelineAt ?? (parts.length ? topic.latest?.at : null) : null;
   const updated = latest ? monthDay(beijingDate(latest)) : null;
-  const path = page > 1 ? `/topics/${topic.slug}/page/${page}` : `/topics/${topic.slug}`;
-  const text = page > 1 ? `${topic.name}的精选归档第 ${page} 页。${topic.definition}`
+  const path = topicPath(topic.slug, page);
+  const period = page > 1 ? archivePeriod(data.items) : "";
+  const text = page > 1 ? `${topic.name}的动态归档第 ${page} 页${period ? `（${period}）` : ""}。${topic.definition}`
     : description(topic.definition, updated, [...parts.flatMap((p) => p.news(p.data)), ...titles]);
   const brand = data.brandTopic;
   const crumbs = breadcrumbLd([
     { name: SITE.name, path: "/" }, ...UP.crumbs,
     ...(brand ? [{ name: brand.name, path: `/topics/${brand.slug}` }] : []),
-    { name: topic.name, path: `/topics/${topic.slug}` },
+    { name: topic.name, path: topicPath(topic.slug) },
+    ...(page > 1 ? [{ name: `动态归档 · 第 ${page} 页`, path }] : []),
   ]);
-  return pageMeta({
+  const tags = pageMeta({
     title: page > 1
-      ? `${topic.name} 精选 · 第 ${page} 页`
+      ? `${topic.name} 动态 · 第 ${page} 页`
       : SEO_TITLES.topic(topic.name, topic.group, updated),
     description: text,
     path,
     image: `/og/topics/${topic.slug}.png`,
     noindex: !topic.indexable,
-    jsonLd: page > 1
-      ? crumbs
-      : [
-          topicLd({
-            path,
-            name: `${topic.name} 最新动态`,
-            description: text,
-            dateModified: latest ?? null,
-            lists: [
-              ...parts.map((p) => ({ name: p.name, entries: p.entries(p.data) })),
-              { name: "精选", entries: titles.map((title) => ({ title, href: null })) },
-            ],
-          }),
-          crumbs,
+    prev: page > 1 ? topicPath(topic.slug, page - 1) : undefined,
+    next: page < data.pageCount ? topicPath(topic.slug, page + 1) : undefined,
+    jsonLd: [
+      topicLd({
+        path,
+        name: page === 1 ? `${topic.name} 最新动态` : `${topic.name} 动态归档 · 第 ${page} 页`,
+        description: text,
+        dateModified: latest ?? null,
+        lists: [
+          ...parts.map((p) => ({ name: p.name, entries: p.entries(p.data) })),
+          ...storyGroups(data, loaderData.hubStories).map((hub) => ({
+            name: hub.title,
+            entries: hub.stories.map((s) => ({ title: s.title, href: `/story/${s.publicId}` })),
+          })),
+          { name: "最新报道", entries: titles.map((title) => ({ title, href: null })) },
         ],
+      }),
+      crumbs,
+    ],
   });
+  if (page === 1) tags.push({ tagName: "link", rel: "alternate", type: "application/rss+xml", title: `${SITE.name} — ${topic.name} 最新动态`, href: `/feed/topic/${topic.slug}.xml` });
+  return tags;
 }
 
 export default function TopicRoute() {
-  const { data } = useLoaderData<typeof loader>();
+  const { data, hubStories } = useLoaderData<typeof loader>();
   const { topic, items, page, pageCount, pageSize } = data;
   const parts = partsOf(data);
-  const href = (p: number) => (p <= 1 ? `/topics/${topic.slug}` : `/topics/${topic.slug}/page/${p}`);
+  const href = (p: number) => topicPath(topic.slug, p);
+  const hubs = storyGroups(data, hubStories);
+  const period = page > 1 ? archivePeriod(items) : "";
+  const latestAt = items[0]?.timelineAt ?? topic.latest?.at;
   const first = (page - 1) * pageSize + 1;
   const last = first + items.length - 1;
   return (
@@ -125,7 +172,7 @@ export default function TopicRoute() {
             {topic.brand && <BrandMark brand={topic.brand} size={34} />}
             <span>
               {topic.name}{" "}
-              <span className="whitespace-nowrap font-semibold text-ink-4">最新动态</span>
+              <span className="font-semibold text-ink-4">{page === 1 ? "最新动态" : `动态归档 · 第 ${page} 页`}</span>
             </span>
           </h1>
           <p className="mt-1.5 text-pretty text-[13.5px] leading-relaxed text-ink-3">{topic.definition}</p>
@@ -141,22 +188,28 @@ export default function TopicRoute() {
           ) : null}
           <p className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-ink-4">
             <span>
-              <span className="num font-semibold text-ink-2">{topic.total.toLocaleString("zh-CN")}</span>{` ${REPORTS.metricUnits.selectedCount}`}
+              全部动态 <span className="num font-semibold text-ink-2">{topic.total.toLocaleString("zh-CN")}</span> 条
             </span>
             <span>
               近 30 天 <span className="num font-semibold text-ink-2">{topic.recent.toLocaleString("zh-CN")}</span> 条
             </span>
-            <span>
-              共收录 <span className="num font-semibold text-ink-2">{topic.poolTotal.toLocaleString("zh-CN")}</span> 条
-            </span>
           </p>
         </div>
-        <div className="flex items-center gap-4 text-[12px] text-ink-4">
-          {topic.latest && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-ink-4">
+          {page > 1 ? (
+            <>
+              {period && <span className="num">{period}</span>}
+              <Link to={href(1)} className="text-accent hover:underline">查看{topic.name}最新动态</Link>
+            </>
+          ) : latestAt && (
             <span>
-              <time dateTime={topic.latest.at} className="num">{monthDayTime(topic.latest.at)}</time> 更新
+              <time dateTime={latestAt} className="num">{monthDayTime(latestAt)}</time> 更新
             </span>
           )}
+          {hubs.length > 0 && items.length > 0 && (
+            <a href="#selected" className="text-accent hover:underline">跳到最新报道</a>
+          )}
+          <a href={`/feed/topic/${topic.slug}.xml`} target="_blank" rel="noopener noreferrer" className="hover:text-accent hover:underline">RSS 订阅</a>
         </div>
       </header>
 
@@ -166,13 +219,33 @@ export default function TopicRoute() {
         </div>
       ))}
 
-      <h2 className="sr-only">{page === 1 ? `${topic.name}的精选` : `精选归档 · 第 ${page} 页`}</h2>
+      {hubs.map(({ label, title, stories }) => (
+        <details key={label} aria-label={label} className="card mb-4 px-4 lg:px-5">
+          <summary className="cursor-pointer py-3 text-[14px] font-semibold text-ink-2 hover:text-accent">
+            {title}
+            <span className="ml-2 text-[12px] font-normal text-ink-4">查看 {stories.length} 个事件的进展</span>
+          </summary>
+          <ul className="grid border-t border-line-soft pb-2 grid-cols-1 gap-x-6 divide-y divide-line-soft sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-2">
+            {stories.map((s) => (
+              <li key={s.publicId} className="min-w-0 border-b border-line-soft py-2.5 last:border-b-0 sm:border-b sm:[&:nth-last-child(2)]:border-b-0">
+                <Link viewTransition to={`/story/${s.publicId}`} className="line-clamp-2 break-words text-[14px] font-medium text-ink-2 transition-colors hover:text-accent">
+                  {s.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+
+      <h2 id="selected" className={hubs.length && items.length ? "mb-2 scroll-mt-20 text-[16px] font-semibold text-ink" : "sr-only"}>
+        {page === 1 ? `${topic.name}的全部动态` : `动态归档 · 第 ${page} 页`}
+      </h2>
       {items.length === 0 ? (
         <div className="lg:card">
-          <EmptyState title="这个主题暂时还没有精选内容" />
+          <EmptyState title="这个主题暂时还没有相关动态" />
         </div>
       ) : (
-        <DayList items={items} headerAside={<span className="num whitespace-nowrap">第 {first}–{last} 条<span className="hidden sm:inline"> · 共 {topic.total.toLocaleString("zh-CN")} 条</span></span>} />
+        <DayList items={items} foldSameEvent headerAside={<span className="num whitespace-nowrap">第 {first}–{last} 条</span>} />
       )}
       <Pagination page={page} pageCount={pageCount} href={href} />
     </div>

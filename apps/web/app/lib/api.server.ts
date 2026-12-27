@@ -56,9 +56,13 @@ export async function apiGet<T>(path: string, init?: { signal?: AbortSignal; hea
       if (!target) return;
       const prior = target.get(name);
       // A page backed by multiple responses can only be cached until the earliest deadline.
-      if (name.toLowerCase() === "x-accel-expires" && prior?.startsWith("@") && value.startsWith("@")) {
+      if (name.toLowerCase() === "x-accel-expires" && (prior === "0" || value === "0")) {
+        target.set(name, "0");
+      } else if (name.toLowerCase() === "x-accel-expires" && prior?.startsWith("@") && value.startsWith("@")) {
         target.set(name, `@${Math.min(Number(prior.slice(1)), Number(value.slice(1)))}`);
-      } else target.set(name, value);
+      } else if (name.toLowerCase() !== "cache-control" || !/(?:no-cache|no-store)/i.test(prior ?? "")) {
+        target.set(name, value);
+      }
     });
     const value = (await res.json()) as T;
     consecutiveFailures = 0;
@@ -82,6 +86,23 @@ export async function apiGet<T>(path: string, init?: { signal?: AbortSignal; hea
     }
     throw error;
   }
+}
+
+/** Feed redirects keep the existing query. Only a single source recognized by tracker.js may travel with it. */
+export function redirectUrl(request: Request): URL {
+  const url = new URL(request.url);
+  const sources = url.searchParams.getAll("utm_source");
+  if (sources.length && (sources.length !== 1 || !["glama", "github", "mcptry", "pages"].includes(sources[0]!)
+    || request.headers.get("DNT") === "1" || request.headers.get("Sec-GPC") === "1")) {
+    url.searchParams.delete("utm_source");
+  }
+  return url;
+}
+
+/** Only for the redirect Location. The page's own URL, API request and canonical links stay clean. */
+export function withLandingSource(path: string, request: Request): string {
+  const source = redirectUrl(request).searchParams.get("utm_source");
+  return source ? `${path}${path.includes("?") ? "&" : "?"}utm_source=${source}` : path;
 }
 
 /**

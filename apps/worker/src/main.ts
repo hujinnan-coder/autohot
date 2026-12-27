@@ -4,7 +4,7 @@ import { assertProductionSecrets } from "@aihot/backend/config";
 import { closeDb } from "@aihot/backend/db";
 import { getBoss, LOCK_LOSS_STOP_TIMEOUT_MS, refuseNewJobs, STOP_TIMEOUT_MS, stopBoss, workModuleQueues } from "@aihot/backend/jobs/queue";
 import { installModules } from "@aihot/backend/modules";
-import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
+import { SERVER_MODULES } from "@aihot/site/modules/server";
 import { registerContentJobs } from "@aihot/backend/jobs/content";
 import { registerSourceJobs } from "@aihot/backend/jobs/sources";
 import { registerEventJobs } from "@aihot/backend/jobs/events";
@@ -18,7 +18,7 @@ import { acquireWorkerInstance, LOCK_LOST_EXIT } from "@aihot/backend/operations
 import { closeInterruptedRuns } from "@aihot/backend/jobs/runs";
 import { logError } from "@aihot/backend/lib/log-error";
 
-installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
+installModules(SERVER_MODULES);
 assertProductionSecrets([["auth", "IMG_PROXY_SIGN_SECRET"]]);
 
 const instance = await acquireWorkerInstance();

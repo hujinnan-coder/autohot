@@ -1,10 +1,10 @@
 // Google News also returns general business news and dealer inventory.
-const chinaBrand = /\b(?:BYD|Geely|Chery|GWM|Haval|Changan|SAIC|GAC|Wuling|Chirey|Omoda|Jaecoo|Leapmotor|Zeekr|Denza|Jetour|XPeng|Nio|Lynk & Co|Great Wall Motors?|CATL|EVE Energy|Gotion|Ebro|Lepas|Yangwang|Hongqi|Dongfeng|BAIC|JAC Motors|Foton|Maxus|Zhongtong)\b|比亚迪|吉利|奇瑞|จีลี่|บีวายดี|เชอรี่|ฉางอัน|Джили|Хавейл|Чери|Чанган/iu;
-const chinaMarket = /\bchin[aeoê]|pekin|beijing|tiongkok|kína|китай|จีน|中国/iu;
-const mobility = /\b(?:cars?|automakers?|autos?|vehicles?|trucks?|EVs?|SUVs?|battery|batteries|motor|coches?|carros?|mobil|baterai|montadoras?|NEVs?)\b|autom[oó]|ve[ií]cul|eléctric|elétric|bater[ií]a|autó|akkumulátor|jármű|fahrzeug|wagen|batterie|autobauer|elektroauto|авто|машин|утильсбор|электромоб|รถ|ยานยนต์/iu;
+const chinaBrand = /\b(?:BYD|Geely|Chery|GWM|Haval|Changan|SAIC|GAC|Wuling|Chirey|Omoda|Jaecoo|Leapmotor|Zeekr|Denza|Jetour|XPeng|Nio|Lynk & Co|Great Wall Motors?|CATL|EVE Energy|Gotion|Ebro|Lepas|Yangwang|Hongqi|Dongfeng|BAIC|JAC Motors|Foton|Maxus|Zhongtong)\b|比亚迪|吉利|奇瑞|จีลี่|บีวายดี|เชอรี่|ฉางอัน|Джили|Хавейл|Чери|Чанган|شيري|جيلي|شانجان|هافال|زيكر|أومودا|اومودا|جايكو|إكس بينغ|اكس بينغ|بي واي دي|هونغتشي|دونغ فينغ|دينزا|وولينغ|جريت وول|لياب موتور|ليب موتور/iu;
+const chinaMarket = /\bchin[aeoê]|pekin|beijing|tiongkok|kína|китай|จีน|中国|\bcina\b|\bcines[ei]\b|\bpechino\b|الصين/iu;
+const mobility = /\b(?:cars?|automakers?|autos?|vehicles?|trucks?|EVs?|SUVs?|battery|batteries|motor|coches?|carros?|mobil|baterai|montadoras?|NEVs?)\b|autom[oó]|ve[ií]cul|eléctric|elétric|bater[ií]a|autó|akkumulátor|jármű|fahrzeug|wagen|batterie|autobauer|elektroauto|авто|машин|утильсбор|электромоб|รถ|ยานยนต์|vettur|elettric|سيار|مركب|كهربائ/iu;
 
 export function overseasHeadline(feedUrl: string, publisher: string, title: string, sourceName: string): string | null {
-  const domain = URL.parse(feedUrl)?.searchParams.get("q")?.match(/^site:([\w.-]+)\s/)?.[1];
+  const domain = URL.parse(feedUrl)?.searchParams.get("q")?.match(/^site:([\w.-]+)(?:[/?#]\S*)?\s/)?.[1];
   const origin = URL.parse(publisher);
   if (!origin || !["https:", "http:"].includes(origin.protocol)) return null;
   const host = origin.hostname;
@@ -16,7 +16,7 @@ export function overseasHeadline(feedUrl: string, publisher: string, title: stri
   // A safety recall of used vehicles is news even when the first word looks like a listing.
   if (/^used /i.test(headline) && (/\bfor sale\b/i.test(headline)
     || !/\b(?:recalled|safety recall|recall over|recall for)\b/i.test(headline))) return null;
-  if (/^(?:demo |weekend drive:|\d+ stories )|\b(?:roundup|week in review|weekly digest|promo code|gift guide|used cars for sale|price and specs)\b/i.test(headline)) return null;
+  if (/^(?:demo |weekend drive:|photo \d+\s*[-–—:]?|foto'?s?\s|\d+ stories )|\b(?:roundup|week in review|weekly digest|promo code|gift guide|used cars for sale|price and specs)\b/i.test(headline)) return null;
   // MG is also a dosage unit. Keep the car maker, but do not admit medicine by its weight.
   const brands = headline.replace(/\d\s*mg\b/gi, "");
   return chinaBrand.test(brands) || /\bMG\b/i.test(brands)

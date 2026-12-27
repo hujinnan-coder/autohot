@@ -275,7 +275,7 @@ export default function FeedbackPage() {
               截图 <span className="font-normal text-ink-4">（选填）</span>
             </span>
             {shot ? (
-              <div className="flex items-center gap-4 well rounded-card p-3">
+              <div className="anim-swap-in flex min-h-[88px] items-center gap-4 well rounded-card p-3">
                 <img src={shot.url} alt="截图预览" className="h-16 w-24 shrink-0 rounded-control border border-line bg-surface object-cover" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-medium text-ink-2">{shot.file.name}</div>
@@ -289,7 +289,7 @@ export default function FeedbackPage() {
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className={`group flex w-full items-center gap-3.5 rounded-card border border-dashed px-4 py-3.5 text-left transition-colors ${dragging ? "border-accent bg-accent-softer" : "border-line-strong hover:border-ink-4 hover:bg-bg-sunk/60"}`}
+                className={`group flex min-h-[88px] w-full items-center gap-3.5 rounded-card border border-dashed px-4 py-3.5 text-left transition-colors ${dragging ? "border-accent bg-accent-softer" : "border-line-strong hover:border-ink-4 hover:bg-bg-sunk/60"}`}
               >
                 <span className="grid size-10 shrink-0 place-items-center well rounded-tile text-ink-3 transition-colors group-hover:text-accent">
                   <IconImage size={19} />
@@ -304,7 +304,7 @@ export default function FeedbackPage() {
             <input ref={fileRef} type="file" tabIndex={-1} accept="image/png,image/jpeg,image/webp" aria-label="添加截图" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
           </div>
 
-          <Presence show={state.kind === "error"} enter="anim-notice-in" exit="anim-fade-out" duration={160}>
+          <Presence show={state.kind === "error"} kind="notice">
             <p role="alert" className="rounded-tile bg-hot-soft px-3.5 py-2.5 text-[13px] text-hot">
               {state.kind === "error" ? state.message : ""}
             </p>
@@ -321,11 +321,12 @@ export default function FeedbackPage() {
           </p>
           <button
             type="submit"
+            aria-busy={state.kind === "sending"}
             disabled={!canSend}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 self-start rounded-full bg-accent px-6 text-[14px] font-medium text-accent-contrast transition-[background-color,opacity] hover:bg-accent-ink disabled:bg-line-strong disabled:text-ink-4 sm:self-auto"
+            className="pressable relative inline-flex h-10 shrink-0 items-center justify-center gap-2 self-start rounded-full bg-accent px-6 text-[14px] font-medium text-accent-contrast transition-[background-color,opacity] hover:bg-accent-ink disabled:bg-line-strong disabled:text-ink-4 sm:self-auto"
           >
-            {state.kind === "sending" && <RingMark className="size-4" spinning />}
-            发送反馈
+            {state.kind === "sending" && <RingMark className="absolute size-4" spinning />}
+            <span className={`transition-opacity ${state.kind === "sending" ? "opacity-0" : ""}`}>发送反馈</span>
           </button>
         </div>
       </form>

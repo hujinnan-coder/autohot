@@ -4,7 +4,7 @@ set -e
 DIR="$HOME/Backups/autohot"
 mkdir -p "$DIR"
 /Applications/Postgres.app/Contents/Versions/latest/bin/pg_dump \
-  --exclude-table-data=analytics_events --format=custom --compress=6 --no-owner \
+  --exclude-table-data=analytics_events --exclude-table-data=receipt_cost_cache --format=custom --compress=6 --no-owner \
   --file "$DIR/autohot-$(date +%Y%m%d).dump" \
   "postgres://huxiaohu@127.0.0.1:5432/autohot"
 find "$DIR" -name "autohot-*.dump" -mtime +14 -delete

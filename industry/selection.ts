@@ -51,6 +51,12 @@ export const SELECTION = {
    */
   browseFloor: 22,
   /**
+   * 投诉源（sources.tags 带「投诉」）在「全部动态」里的独立浏览门槛。
+   * 车质网投诉等海量个案投诉的典型打分恰好卡在 22 分，成簇霸占列表首页；
+   * 35 分只挡普通个案，重大安全事件仍可进全部动态或精选。详情页与搜索不受影响。
+   */
+  complaintBrowseFloor: 35,
+  /**
    * 权威媒体：同一事实多源报道时，精选席位和卡片代表优先给这些源（站长 2026-11-29 定的占位三标准：
    * 当事人/源发者 > 权威媒体 > 发布早）。名单按站内编辑原创/一手采编的中文头部媒体和站长确认的
    * 重点媒体维护；只有非转述稿享受这一档，信息更全的其他来源仍然优先。
@@ -67,6 +73,9 @@ export const SELECTION = {
     "weibopage-7942993129", // 智驭车联·微博主页
   ],
 } as const;
+
+/** sources.json 里标记投诉类信源的标签，用来给浏览池套独立门槛。 */
+export const COMPLAINT_SOURCE_TAG = "投诉";
 
 interface SelectionSource {
   kind: string;
@@ -88,9 +97,10 @@ export function authorityClass(source: SelectionSource): string {
   return personal ? "自媒体（个人博主）" : "媒体";
 }
 
-/** 带「外文」标签的 X 账号照常评分，国内和海外事项都不自动入选。首页和热点另判展示范围。 */
+/** 带「外文」标签的 X 账号照常评分；未标「媒体」「记者」「高管」「政策」的自媒体等个人账号不自动入选，标这四类身份的按分数正常竞争精选。首页和热点另判展示范围。 */
 export function excludeAutoSelection(source: SelectionSource): boolean {
-  return source.kind === "x_search" && !!source.tags?.includes(FOREIGN_SOURCE_TAG);
+  const tags = source.tags ?? [];
+  return source.kind === "x_search" && tags.includes(FOREIGN_SOURCE_TAG) && !tags.some((t) => t === "媒体" || t === "记者" || t === "高管" || t === "政策");
 }
 
 /** 评分保留原始五轴结果，另记本行业有明确排除要求的事实类型。 */

@@ -11,7 +11,7 @@ import { modelRoute } from "../packages/backend/src/editorial/models.ts";
 import { BATCH_SYSTEM, batchSchemaFor, batchUser, type CandidateView, type ReportView } from "../packages/backend/src/events/relate.ts";
 
 const limit = Number(process.argv[2] ?? 40);
-installModules([...SERVER_MODULES]);
+installModules(SERVER_MODULES);
 
 type Sample = {
   article_id: string; title: string; source_name: string; tier: string; published_at: Date | null;

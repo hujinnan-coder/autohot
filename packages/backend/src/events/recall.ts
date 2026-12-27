@@ -95,35 +95,37 @@ async function selectedReadingPool(candidateFacts: number[]): Promise<ReadingRow
       AND (p.fact_id IS NULL OR (p.discovered_at <= now() - make_interval(days => ${RECALL_DAYS}) AND NOT p.fact_id = ANY(${candidateFacts}::bigint[])))`;
 }
 
-/** The public title and summary of reports (the analysis when a report has no publication yet). */
-async function reportTexts(ids: string[]): Promise<Map<string, string>> {
+type VectorRevision = number | `post:${number}`;
+type VectorItem = { id: string; text: string; revision?: VectorRevision };
+
+/** A fallback analysis can change without a publication revision. Mark its text for a hash check. */
+async function reportTexts(ids: string[]): Promise<Map<string, VectorItem>> {
   if (ids.length === 0) return new Map();
-  const rows = await sql<{ id: string; title: string; summary: string | null }[]>`
-    SELECT a.id, coalesce(p.title, an.title_zh, a.title) AS title, coalesce(p.summary, an.summary_zh, '') AS summary
+  const rows = await sql<{ id: string; title: string; summary: string; revision: number }[]>`
+    SELECT a.id, coalesce(p.title, an.title_zh, a.title) AS title, coalesce(p.summary, an.summary_zh, '') AS summary,
+           CASE WHEN p.summary IS NULL THEN 0 ELSE p.revision END AS revision
     FROM articles a
     LEFT JOIN publications p ON p.article_id = a.id
     LEFT JOIN LATERAL (SELECT title_zh, summary_zh FROM analyses x WHERE x.article_id = a.id ORDER BY input_revision DESC, id DESC LIMIT 1) an ON true
     WHERE a.id = ANY(${ids})`;
-  return new Map(rows.map((r) => [r.id, reportText(r.title, r.summary)]));
+  return new Map(rows.map((r) => [r.id, { id: r.id, text: reportText(r.title, r.summary), revision: r.revision }]));
 }
 
 /** The texts of discussion posts (signalText). */
-async function postTexts(ids: string[]): Promise<Map<string, string>> {
+async function postTexts(ids: string[]): Promise<Map<string, VectorItem>> {
   if (ids.length === 0) return new Map();
-  const rows = await sql<{ id: string; title: string; body_text: string | null }[]>`
-    SELECT id, title, left(body_text, 300) AS body_text FROM articles WHERE id = ANY(${ids})`;
-  return new Map(rows.map((r) => [r.id, signalText(r)]));
+  const rows = await sql<{ id: string; title: string; body_text: string | null; revision: number }[]>`
+    SELECT id, title, left(body_text, 300) AS body_text, revision FROM articles WHERE id = ANY(${ids})`;
+  return new Map(rows.map((r) => [r.id, { id: r.id, text: signalText(r), revision: `post:${r.revision}` }]));
 }
 
-// Vectors of the recall window stay in the worker process; only new or changed texts are embedded
-// (and stored) again. Grouping is serial, so one process holds the whole window. They are kept as
-// Float32Array, the precision the embeddings table stores (real[]), so a vector straight from the
-// provider and the same vector read back later give the same cosine.
-const vectorCache = new Map<string, { hash: string; vector: Float32Array; revision?: number }>();
+// Keep the database's real[] precision so fresh and stored vectors give the same cosine.
+const VECTOR_CACHE_LIMIT = 30_000;
+const vectorCache = new Map<string, { hash: string; vector: Float32Array; revision?: VectorRevision }>();
 
-export async function vectorsFor(items: Array<{ id: string; text: string; revision?: number }>): Promise<Map<string, Float32Array>> {
+export async function vectorsFor(items: VectorItem[]): Promise<Map<string, Float32Array>> {
   const out = new Map<string, Float32Array>();
-  const missing: Array<{ id: string; text: string; hash: string; revision?: number }> = [];
+  const missing: Array<VectorItem & { hash: string }> = [];
   for (const it of items) {
     const hash = sha256(it.text);
     const cached = vectorCache.get(it.id);
@@ -134,15 +136,18 @@ export async function vectorsFor(items: Array<{ id: string; text: string; revisi
   }
   if (missing.length) {
     const got = await ensureEmbeddings(missing.map((m) => ({ id: m.id, text: m.text })));
+    // The report and reading pools together can exceed the budget on every query. Keep batch
+    // hits in out and evict only one oldest entry per new id, without reordering hits on a scan.
+    const oldest = vectorCache.keys();
     for (const m of missing) {
       const v = got.get(m.id);
       if (!v) continue;
       const vector = Float32Array.from(v);
+      if (vectorCache.size >= VECTOR_CACHE_LIMIT && !vectorCache.has(m.id)) vectorCache.delete(oldest.next().value!);
       vectorCache.set(m.id, { hash: m.hash, vector, revision: m.revision });
       out.set(m.id, vector);
     }
   }
-  if (vectorCache.size > 30_000) vectorCache.clear();
   return out;
 }
 
@@ -163,38 +168,45 @@ const LEXICAL_MIN = 0.25;
 
 /** Both identity candidates and reading context use the same stored vectors (or the lexical fallback). */
 async function similarReports(queryId: string, queryText: string, pool: Array<{ article_id: string; revision?: number }>, minScore: number,
-  texts: (ids: string[]) => Promise<Map<string, string>> = reportTexts): Promise<Map<string, number>> {
+  texts: (ids: string[]) => Promise<Map<string, VectorItem>> = reportTexts): Promise<Map<string, number>> {
   const scores = new Map<string, number>();
   if (!pool.length) return scores;
 
   // One report can support several facts. Score it once, then let each fact use that score.
-  const revisions = new Map<string, number | undefined>();
-  for (const row of pool) revisions.set(row.article_id, row.revision);
+  // Post texts use article revisions, report texts use publication revisions. Equal numbers
+  // across those two sources do not identify the same text.
+  const revisions = new Map<string, VectorRevision | undefined>();
+  for (const row of pool) revisions.set(row.article_id, texts === postTexts && row.revision ? `post:${row.revision}` : row.revision);
   const ids = [...revisions.keys()];
   if (!embeddingsAvailable()) {
     const similarity = lexicalSimilarityTo(queryText);
-    for (const [id, text] of await texts(ids)) {
+    for (const [id, { text }] of await texts(ids)) {
       const s = similarity(text);
       if (s >= LEXICAL_MIN) scores.set(id, s);
     }
     return scores;
   }
 
-  // Fetch texts only for changed revisions. Keep hits even if loading new vectors clears the cache.
-  const cached = new Map<string, Float32Array>();
-  const uncached = ids.filter((id) => {
+  // Keep this batch's hits even if loading misses evicts them. Revision zero requires a hash check.
+  const hits = new Array<Float32Array | undefined>(ids.length);
+  const uncached = ids.filter((id, i) => {
     const hit = vectorCache.get(id);
-    if (!hit || hit.revision !== revisions.get(id)) return true;
-    cached.set(id, hit.vector);
+    if (!hit?.revision || hit.revision !== revisions.get(id)) return true;
+    hits[i] = hit.vector;
     return false;
   });
   const uncachedTexts = await texts(uncached);
-  const missing = uncached.map(id => ({ id, text: uncachedTexts.get(id) ?? "", revision: revisions.get(id) }));
-  const fresh = await vectorsFor([{ id: queryId, text: queryText }, ...missing.filter(item => item.text)]);
+  const inputs: VectorItem[] = [{ id: queryId, text: queryText }];
+  for (const id of uncached) {
+    const item = uncachedTexts.get(id);
+    if (item?.text) inputs.push(item);
+  }
+  const fresh = await vectorsFor(inputs);
   const mine = fresh.get(queryId);
   if (!mine) return scores;
-  for (const id of ids) {
-    const v = fresh.get(id) ?? cached.get(id);
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i]!;
+    const v = hits[i] ?? fresh.get(id);
     if (!v) continue;
     const s = cosine32(mine, v);
     if (s >= minScore) scores.set(id, s);

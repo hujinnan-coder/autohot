@@ -7,15 +7,16 @@ import { useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import type { ReportNavigationEntry, ReportKind } from "@aihot/contracts/site";
 import { watchAppearance } from "../../lib/local-state";
-import { reducedMotion } from "../../lib/motion";
+import { useReducedMotion } from "../../lib/motion";
 import { KIND_PATH, periodGrid } from "./format";
 
 const ROW = 20;
 const TAU = Math.PI * 2;
-const INTRO_MS = 700;
+const INTRO_MS = 240;
 const easeOutBack = (p: number) => 1 + 2.2 * (p - 1) ** 3 + 1.2 * (p - 1) ** 2;
 
 export function IssueDots({ kind, reportKey, issueNumber, index, className = "" }: { kind: ReportKind; reportKey: string; issueNumber: number; index: ReportNavigationEntry[]; className?: string }) {
+  const still = useReducedMotion();
   const grid = useMemo(() => periodGrid(kind, reportKey, index, issueNumber), [kind, reportKey, index, issueNumber]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const navigate = useNavigate();
@@ -26,7 +27,6 @@ export function IssueDots({ kind, reportKey, issueNumber, index, className = "" 
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
     const { cells, columns } = grid;
-    const still = reducedMotion();
     let width = 0;
     let cw = 0;
     let hovered = -1;
@@ -125,7 +125,8 @@ export function IssueDots({ kind, reportKey, issueNumber, index, className = "" 
 
     const resize = new ResizeObserver(() => {
       size();
-      redraw();
+      cancelAnimationFrame(frame);
+      draw(performance.now());
     });
     const recolour = () => {
       readColors();
@@ -135,7 +136,7 @@ export function IssueDots({ kind, reportKey, issueNumber, index, className = "" 
     readColors();
     size();
     started = performance.now();
-    redraw();
+    draw(started);
     resize.observe(canvas);
     const unwatch = watchAppearance((change) => change === "theme" && recolour());
     canvas.addEventListener("pointermove", onMove);
@@ -150,7 +151,7 @@ export function IssueDots({ kind, reportKey, issueNumber, index, className = "" 
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("click", onClick);
     };
-  }, [grid, rows, kind, navigate]);
+  }, [grid, rows, kind, navigate, still]);
 
   return (
     <div className={className}>

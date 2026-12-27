@@ -17,6 +17,7 @@ import { deepSeekOffPeak } from "../providers/deepseek-pricing.ts";
 import { shortHash } from "../lib/ids.ts";
 import { editorialPolicy } from "../modules.ts";
 import { readsWhole } from "../sources/uses.ts";
+import { groupingPriority, PRIORITY } from "./priority.ts";
 import { enqueue, QUEUES, shutdownSignal, work } from "./queue.ts";
 
 /** Minutes to wait after the n-th failed attempt; one more failure after the last ends in "failed". */
@@ -58,18 +59,6 @@ async function route(articleId: string, db: Db): Promise<Route | null> {
   const needsPage = whole && pageFetchable(row.url, row.kind) && (wantsBody || row.bare);
   const needsXArticle = row.kind === "x_search" && (whole || (row.participation_mode === "hot_signal" && !historical));
   return { step: pending && (needsPage || needsXArticle) ? "extract" : "analyze", signal, historical };
-}
-
-/**
- * Queue order (pg-boss serves higher priority first): live work before history, so a new source's
- * first import or a backfill never holds up today's news; discussion evidence waits behind reports
- * in the serial grouping queue, history behind both.
- */
-const PRIORITY = { live: 0, liveSignal: -1, history: -2 } as const;
-
-/** A grouping job's place in that order, for repairs and regroups as for the first queueing. */
-export function groupingPriority(a: { signal: boolean; historical: boolean }): number {
-  return a.historical ? PRIORITY.history : a.signal ? PRIORITY.liveSignal : PRIORITY.live;
 }
 
 /** Only defer when the next window actually has a discount. Use the caller's connection: a batch
@@ -222,8 +211,14 @@ export async function processArticle(articleId: string, opts: { attemptTag?: str
     return await (row.backfill || opts.attemptTag ? asAuxiliary(run) : run());
   } catch (error) {
     if (opts.resumeRevision !== undefined && (await processingInput(articleId, opts.resumeRevision, opts.attemptTag))?.committed) throw error;
-    return afterFailure(articleId, row.revision, error);
+    return afterFailure(articleId, row.revision, error, opts.attemptTag);
   }
+}
+
+// Two evaluations can share the article revision. An older one cannot consume
+// the newer one's queue marker or reschedule it when its own response arrives.
+function evaluation(articleId: string, revision: number, attemptTag?: string) {
+  return sql`id = ${articleId} AND revision = ${revision} AND processing_attempt_tag IS NOT DISTINCT FROM ${attemptTag ?? null}`;
 }
 
 async function processRevision(articleId: string, row: NonNullable<Awaited<ReturnType<typeof processingInput>>>, opts: { attemptTag?: string; resumeRevision?: number }): Promise<{ state: string }> {
@@ -234,31 +229,36 @@ async function processRevision(articleId: string, row: NonNullable<Awaited<Retur
     return { state: "skipped" };
   }
   try {
-    const result = await analyzeArticle(articleId, { attemptTag: opts.attemptTag });
+    const result = await analyzeArticle(articleId, { attemptTag: opts.attemptTag, expectedRevision: row.revision });
     if (!result) return { state: "missing" };
+    if (result.stale) return { state: "stale" };
     // Only a title or a feed summary: the article page first; extraction queues the analysis again.
     if (result.needsBody || !result.output) {
       const [ready] = await sql`UPDATE articles SET processing_wait = NULL, processing_retry_at = NULL
-        WHERE id = ${articleId} AND revision = ${row.revision} AND processing_state = 'new'
-          AND processing_attempt_tag IS NOT DISTINCT FROM ${opts.attemptTag ?? null} RETURNING id`;
+        WHERE ${evaluation(articleId, row.revision, opts.attemptTag)} AND processing_state = 'new' RETURNING id`;
       if (!ready) return { state: "stale" };
       await queueProcessing(articleId, { step: "extract" });
       return { state: "fetching-body" };
     }
-    if (result.stale) return { state: "stale" }; // the newer revision has its own job
     if (opts.resumeRevision !== undefined) return publishCommitted(articleId, row.revision, opts.attemptTag);
-    await publishArticle(articleId);
-    if (needsGrouping({ participationMode: row.participation_mode, historical: row.historical, relevance: result.output.relevance })) await enqueue(QUEUES.group, { articleId }, { singletonKey: articleId, priority: groupingPriority({ signal: false, historical: row.historical }) });
-    await sql`UPDATE articles SET processing_attempts = 0, processing_retry_at = NULL, processing_queued_at = NULL, processing_wait = NULL
-              WHERE id = ${articleId} AND revision = ${row.revision}`;
-    return { state: result.output.relevance };
+    const { relevance } = result.output;
+    return await sql.begin(async tx => {
+      const [current] = await tx`UPDATE articles SET processing_attempts = 0, processing_retry_at = NULL, processing_queued_at = NULL, processing_wait = NULL
+        WHERE ${evaluation(articleId, row.revision, opts.attemptTag)} RETURNING id`;
+      if (!current) return { state: "stale" };
+      await republishTx(tx, articleId);
+      if (needsGrouping({ participationMode: row.participation_mode, historical: row.historical, relevance })) {
+        await enqueue(QUEUES.group, { articleId }, { singletonKey: articleId, priority: groupingPriority({ signal: false, historical: row.historical }) }, tx);
+      }
+      return { state: relevance };
+    });
   } catch (error) {
     if (shutdownSignal.signal.aborted) throw error;
     if (failureKind(error) === "unknown") {
       // The provider may have billed this request: stop; ops.recover releases it once and requeues the article.
-      await sql`UPDATE articles SET processing_state = 'failed', processing_wait = NULL, processing_error = ${`receipt ${failedReceiptId(error)} outcome unknown`}
-                WHERE id = ${articleId} AND revision = ${row.revision}`;
-      return { state: "unknown-receipt" };
+      const [failed] = await sql`UPDATE articles SET processing_state = 'failed', processing_wait = NULL, processing_error = ${`receipt ${failedReceiptId(error)} outcome unknown`}
+                WHERE ${evaluation(articleId, row.revision, opts.attemptTag)} RETURNING id`;
+      return { state: failed ? "unknown-receipt" : "stale" };
     }
     throw error;
   }
@@ -266,7 +266,7 @@ async function processRevision(articleId: string, row: NonNullable<Awaited<Retur
 
 // Waiting for capacity is independent of the technical retry ladder. Preserve the first refusal
 // across sweeps so a long wait is visible.
-async function waitForCapacity(articleId: string, revision: number, step: Step, error: unknown) {
+async function waitForCapacity(articleId: string, revision: number, step: Step, error: unknown, attemptTag?: string) {
   const budget = error instanceof BudgetExceededError ? error : null;
   const window = budget?.window ?? failureKind(error);
   const retryAt = new Date(Date.now() + 1000 * (budget?.retryAfterSeconds ?? (window === "busy" ? 60 : 600)));
@@ -274,33 +274,34 @@ async function waitForCapacity(articleId: string, revision: number, step: Step, 
       processing_retry_at = ${retryAt}, processing_queued_at = NULL,
       processing_wait = ${sql.json({ step, revision, window, service: budget?.service ?? null })}
         || jsonb_build_object('since', coalesce(processing_wait->'since', to_jsonb(now())))
-    WHERE id = ${articleId} AND revision = ${revision} AND processing_state = 'new'
-      AND (${step !== "extract"} OR body_status = 'pending') RETURNING id`;
+    WHERE processing_state = 'new' AND ${step === "analyze" ? evaluation(articleId, revision, attemptTag)
+      : sql`id = ${articleId} AND revision = ${revision} AND body_status = 'pending'`} RETURNING id`;
   return row ? { state: "waiting", retryAt } : { state: "stale" };
 }
 
 /** Waits and retries for passing trouble; marks "failed" for refusals and exhausted retries. */
-async function afterFailure(articleId: string, revision: number, error: unknown): Promise<{ state: string; retryAt?: Date }> {
+async function afterFailure(articleId: string, revision: number, error: unknown, attemptTag?: string): Promise<{ state: string; retryAt?: Date }> {
   // Let pg-boss retry this job after restart, reusing settled receipts. A deploy is not an article
   // failure and must neither consume processing_attempts nor turn an incomplete chain terminal.
   if (shutdownSignal.signal.aborted) throw error;
   const message = String(error instanceof Error ? error.message : error).slice(0, 500);
   const kind = failureKind(error);
-  if (kind === "busy" || kind === "budget") return waitForCapacity(articleId, revision, "analyze", error);
-  const [a] = await sql<{ processing_attempts: number }[]>`SELECT processing_attempts FROM articles WHERE id = ${articleId} AND revision = ${revision}`;
+  if (kind === "busy" || kind === "budget") return waitForCapacity(articleId, revision, "analyze", error, attemptTag);
+  const current = evaluation(articleId, revision, attemptTag);
+  const [a] = await sql<{ processing_attempts: number }[]>`SELECT processing_attempts FROM articles WHERE ${current}`;
   if (!a) return { state: "stale" };
   const attempts = a.processing_attempts + 1;
   const refused = kind === "refused";
   const exhausted = attempts > RETRY_MINUTES.length || (kind === "unusable" && attempts >= MAX_OUTPUT_FAILURES);
   if (refused || exhausted) {
-    await sql`UPDATE articles SET processing_state = 'failed', processing_wait = NULL, processing_error = ${message}, processing_attempts = ${attempts},
-                processing_retry_at = NULL, processing_queued_at = NULL WHERE id = ${articleId} AND revision = ${revision}`;
-    return { state: "failed" };
+    const [failed] = await sql`UPDATE articles SET processing_state = 'failed', processing_wait = NULL, processing_error = ${message}, processing_attempts = ${attempts},
+                processing_retry_at = NULL, processing_queued_at = NULL WHERE ${current} RETURNING id`;
+    return { state: failed ? "failed" : "stale" };
   }
   const retryAt = new Date(Date.now() + RETRY_MINUTES[attempts - 1]! * 60_000);
-  await sql`UPDATE articles SET processing_state = 'new', processing_wait = NULL, processing_error = ${message}, processing_attempts = ${attempts},
-              processing_retry_at = ${retryAt}, processing_queued_at = NULL WHERE id = ${articleId} AND revision = ${revision}`;
-  return { state: "retrying", retryAt };
+  const [retry] = await sql`UPDATE articles SET processing_state = 'new', processing_wait = NULL, processing_error = ${message}, processing_attempts = ${attempts},
+              processing_retry_at = ${retryAt}, processing_queued_at = NULL WHERE ${current} RETURNING id`;
+  return retry ? { state: "retrying", retryAt } : { state: "stale" };
 }
 
 export async function registerContentJobs(boss: PgBoss) {

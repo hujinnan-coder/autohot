@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { migrationPlan } from "../../../scripts/migration-safety.ts";
 import { agentOf, aiProduct, classifyAgent, classifyApi, classifyPath, classifyReferrer, clientClass, languageLabel, refHostLabel, statusClass } from "../backend/classify.ts";
 import { geoReady, isVisitor, networkAddress, networkOf, placeOf, publicIPv4, publicIPv6 } from "../backend/geo.ts";
-import { KIND, MAX_MS, NAV_KIND, outboundTarget, screenBucket, languageTag } from "../backend/collect.ts";
+import { KIND, MAX_MS, NAV_KIND, landingTag, outboundTarget, screenBucket, languageTag } from "../backend/collect.ts";
 
 const CHROME_WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const SAFARI_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 (KHTML, like Gecko) Safari/605.1.15";
@@ -54,6 +54,13 @@ test("a person's browser, a feed reader, a crawler, an AI product and a script a
   assert.equal(who("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot"), "ai");
   assert.equal(who("Mozilla/5.0 (Linux; Android 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36 (compatible; Bytespider; spider-feedback@bytedance.com)"), "ai");
   assert.equal(who("Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)"), "ai");
+  for (const [token, product] of Object.entries({
+    "Claude-SearchBot": "claude-search", "Claude-User": "claude", ClaudeBot: "anthropic", "Claude-Web": "anthropic",
+    "OAI-SearchBot": "chatgpt-search", "ChatGPT-User": "chatgpt", GPTBot: "openai",
+  })) {
+    const ua = `Mozilla/5.0 (compatible; ${token}/1.0)`;
+    assert.deepEqual([who(ua), aiProduct(ua)], ["ai", product], token);
+  }
   assert.equal(aiProduct("Mozilla/5.0 (compatible; Bytespider; spider-feedback@bytedance.com)"), "doubao");
 
   const program = (userAgent: string) => assert.equal(who(userAgent), "program", userAgent);
@@ -88,7 +95,7 @@ test("only an address the site serves is a page, and a content page only by a we
   for (const notAPage of [
     "", "all", "/topics/\uD83D", "/\uD83D\uDE00/x", "/wp-admin/setup.php", "/items/not-an-id", "/items/" + "a".repeat(33), "/items/../etc", "//evil.example/all", "/items/a%2Fb",
     "/all?x=1", "/all#top", "/story/not-a-uuid", "/daily/archive/2026", "/daily/2026-13-40", "/weekly/2026-w50", "/weekly/2026-W1", "/topics/a/b", "/admin", "/admin/traffic", "/preview/labeling",
-    "/items/" + "a".repeat(300), "/all\n", "/favicon.ico", "/api/v1/items",
+    "/items/" + "a".repeat(300), "/all\n", "/favicon.ico", "/api/v1/items", "/tools/123",
   ]) assert.equal(classifyPath(notAPage), null, notAPage);
   assert.deepEqual(classifyPath("/hot/"), { path: "/hot", type: "hot" }, "one trailing slash is the router's own address");
 });
@@ -107,14 +114,20 @@ test("an api answer is counted by its exit with the address taken out; what the 
   assert.deepEqual(api("/api/site/hot/markdown"), { exit: "markdown", path: "/api/site/hot/markdown" });
   assert.deepEqual(api("/api/site/stories/3f2a9c1e-8b7d-4e6f-9a0b-1c2d3e4f5a6b/markdown"), { exit: "markdown", path: "/api/site/stories/*/markdown" });
   assert.deepEqual(api("/api/site/reports/daily/2026-12-10/markdown"), { exit: "markdown", path: "/api/site/reports/daily/*/markdown" });
+  assert.deepEqual(api("/md/hot"), { exit: "markdown", path: "/md/hot" });
+  for (const kind of ["story", "items", "daily", "weekly", "monthly"])
+    assert.deepEqual(api(`/md/${kind}/some-key`), { exit: "markdown", path: `/md/${kind}` });
+  assert.deepEqual(api("/md/unknown/some-key"), { exit: "static", path: "/md" });
   assert.deepEqual(api("/feed.xml"), { exit: "rss", path: "/feed.xml" });
   assert.deepEqual(api("/feed/full.xml"), { exit: "rss", path: "/feed/full.xml" });
   assert.deepEqual(api("/feed/category/byd.xml"), { exit: "rss", path: "/feed/category/*" });
+  assert.deepEqual(api("/feed/topic/byd.xml"), { exit: "rss", path: "/feed/topic/*" });
   assert.deepEqual(api("/rss"), { exit: "rss", path: "/feed.xml" });
   assert.deepEqual(api("/feed/daily.xml"), { exit: "rss", path: "/feed/daily.xml" });
   assert.deepEqual(api("/feed/full/category/byd.xml"), { exit: "rss", path: "/feed/category/*" });
   assert.deepEqual([api("/feed"), api("/feed/" + "x".repeat(90)), api("/feed/old-cars.xml")], [{ exit: "rss", path: "/feed/*" }, { exit: "rss", path: "/feed/*" }, { exit: "rss", path: "/feed/*" }], "an address that is not a feed the site serves is any other");
   assert.deepEqual(api("/llms.txt"), { exit: "llms", path: "/llms.txt" });
+  assert.deepEqual(api("/llms-full.txt"), { exit: "llms", path: "/llms-full.txt" });
   assert.deepEqual(api("/sitemaps/topics-1.xml"), { exit: "sitemap", path: "/sitemap.xml" });
   assert.deepEqual(api("/api/img-proxy"), { exit: "media", path: "/api/img-proxy" });
   assert.deepEqual(api("/og/items/ava3fkvunfb8qso052mri4345.png"), { exit: "og", path: "/og/items" });
@@ -221,7 +234,20 @@ test("what a report says is folded to what is counted", () => {
     outboundTarget("mailto:a@b.cn"), outboundTarget("javascript:alert(1)"), outboundTarget("https://x.cn/a%20b")],
   ["https://www.dongchedi.com/article/1", "http://example.com/a/b", "https://x.cn", "https://x.cn/" + "p".repeat(199), null, null, "https://x.cn/a%20b"]);
   assert.equal(MAX_MS, 4 * 3600_000);
-  assert.deepEqual([KIND, NAV_KIND], [{ pageview: 1, engage: 2, outbound: 3, search: 4 }, { load: 1, spa: 2, reload: 3 }]);
+  assert.deepEqual([KIND, NAV_KIND], [{ pageview: 1, engage: 2, outbound: 3, search: 4, filteredLanding: 5 }, { load: 1, spa: 2, reload: 3 }]);
+});
+
+test("only a fixed distribution tag on an external document opening can belong to a page view", () => {
+  for (const tag of ["glama", "github", "mcptry", "pages", "mcp", "mcp-glama", "mcp-mcptry", "mcp-github", "mcp-pages"]) {
+    assert.equal(landingTag(NAV_KIND.load, "direct", tag), tag);
+    assert.equal(landingTag(NAV_KIND.load, "link", tag), tag);
+    assert.equal(landingTag(NAV_KIND.load, "internal", tag), null);
+    assert.equal(landingTag(NAV_KIND.reload, "link", tag), null);
+    assert.equal(landingTag(NAV_KIND.spa, "direct", tag), null);
+  }
+  for (const tag of [undefined, null, "", 1, ["github"], { via: "glama" }, "GITHUB", "glama\n", "mcp-mcp", "mcp-unknown", "github?user=1", "#via=mcp"]) {
+    assert.equal(landingTag(NAV_KIND.load, "direct", tag), null);
+  }
 });
 
 test("each migration is one statement a live site may run, and the raw reports are never backed up", async () => {
@@ -230,7 +256,7 @@ test("each migration is one statement a live site may run, and the raw reports a
   assert.deepEqual(files, [
     "0213_analytics_events.sql", "0214_analytics_events_day_kind_idx.sql", "0215_analytics_events_at_idx.sql", "0216_analytics_events_pageview_nav_idx.sql",
     "0217_analytics_daily.sql", "0218_analytics_api_hourly.sql", "0219_analytics_events_vacuum.sql",
-    "0224_analytics_daily_search_expiry_idx.sql",
+    "0224_analytics_daily_search_expiry_idx.sql", "0236_analytics_api_mcp_counts.sql",
   ]);
   for (const file of files) {
     const plan = migrationPlan(readFileSync(new URL(file, dir), "utf8"));

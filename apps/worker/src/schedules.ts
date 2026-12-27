@@ -16,6 +16,7 @@ import { sweepCards } from "@aihot/backend/events/cardSweep";
 import { composeDueReports } from "@aihot/backend/reports/compose";
 import { dailyRetention } from "@aihot/backend/operations/retention";
 import { submitIndexNow } from "@aihot/backend/operations/indexnow";
+import { refreshSitemapNow } from "@aihot/backend/publication/sitemap";
 import { submitBaiduPush } from "@aihot/backend/operations/baidu-push";
 import { balancesEnabled, fetchProviderBalances } from "@aihot/backend/operations/balances";
 import { checkAlerts, sendDigest } from "@aihot/backend/operations/alerts";
@@ -53,6 +54,8 @@ export const ENGINE_SCHEDULES: Scheduled[] = [
   // IndexNow for added, changed and removed discovery URLs, hourly so a new story or report reaches Bing,
   // and the AI answers that search it, within the hour (off unless INDEXNOW_SUBMIT_ENABLED).
   { name: "seo.indexnow", cron: "50 * * * *", missed: "once", run: () => submitIndexNow() },
+  // Sitemap snapshot on the shared data volume every 2 minutes (TTL 5 minutes), so API requests read a file.
+  { name: "seo.sitemap", cron: "*/2 * * * *", missed: "once", run: () => refreshSitemapNow() },
   // Baidu's push for URLs new since the last run, within its daily quota (off unless BAIDU_PUSH_ENABLED).
   { name: "seo.baidu-push", cron: "55 * * * *", missed: "once", run: () => submitBaiduPush() },
   // Read provider balances for cost reconciliation (off unless PROVIDER_BALANCE_ENABLED).
@@ -61,7 +64,8 @@ export const ENGINE_SCHEDULES: Scheduled[] = [
   // Work a stopped process left half way becomes visible, and unknown paid requests get their one
   // automatic release; ops.alerts runs in parallel and sees the result by its next run at the latest.
   { name: "ops.recover", cron: "*/10 * * * *", run: () => recoverStaleWork() },
-  { name: "ops.alerts", cron: "*/10 * * * *", run: () => checkAlerts() },
+  // State checks every half hour: alerts changed little between ten-minute runs and the scan kept a worker busy.
+  { name: "ops.alerts", cron: "*/30 * * * *", run: () => checkAlerts() },
   // One message with other follow-ups and their actual impact (nothing when there are none).
   { name: "ops.digest", cron: "0 9 * * *", missed: "once", run: () => sendDigest() },
   // The day's selection check, kept with the runs: 2026-12-07 to 12-11 went without one because the machine

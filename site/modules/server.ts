@@ -13,7 +13,7 @@ const selectionPolicy = defineServerModule({
   independentSelectedSources: INDEPENDENT_SELECTED_SOURCES,
 });
 
-export const SERVER_MODULES: readonly ServerModule[] = [following, labeling, weiboMonitor, readerAccounts, traffic];
-
-/** 由需要站点精选规则的入口单独安装，避免通用模块测试受当事人清单影响。 */
-export const SELECTION_POLICY_MODULE: readonly ServerModule[] = [selectionPolicy];
+/** 通用模块测试可单独安装基础组，避免测试结果依赖本站的信源清单。 */
+export const BASE_SERVER_MODULES: readonly ServerModule[] = [following, labeling, weiboMonitor, readerAccounts, traffic];
+/** API、worker 和运维脚本共用同一组规则，包括高管及官方账号的精选席位策略。 */
+export const SERVER_MODULES: readonly ServerModule[] = [...BASE_SERVER_MODULES, selectionPolicy];

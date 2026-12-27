@@ -1,6 +1,6 @@
 // Names, dates and grouping for daily, weekly and monthly reports.
 import { REPORT_NAMES, type ReportNavigationEntry, type ReportKind } from "@aihot/contracts/site";
-import { beijingDate, beijingWeekday, isoWeekLabel, isoWeekRange, monthDay as engineMonthDay } from "@aihot/contracts/time";
+import { beijingDate, beijingWeekday, isoWeekLabel, isoWeekRange, monthDay as engineMonthDay, monthRange } from "@aihot/contracts/time";
 import { EDITION_WHEN, REPORTS, SITE, subjectAfter } from "@aihot/site";
 import { RELEASE } from "@aihot/industry/taxonomy";
 import { monthDay, weekdayShort } from "../../lib/format.ts";
@@ -184,8 +184,10 @@ export function periodGrid(kind: ReportKind, key: string, index: ReportNavigatio
   const year = key.slice(0, 4);
   if (kind === "daily") {
     const m = Number(key.slice(5, 7));
-    const days = new Date(Date.UTC(Number(year), m, 0)).getUTCDate();
-    const lead = (new Date(Date.UTC(Number(year), m - 1, 1)).getUTCDay() + 6) % 7;
+    // Date.UTC treats years 0–99 as 1900–1999. Keep the four-digit calendar year.
+    const range = monthRange(key.slice(0, 7));
+    const days = range ? Number(range.end.slice(8)) : 0;
+    const lead = range ? (new Date(`${range.start}T00:00:00Z`).getUTCDay() + 6) % 7 : 0;
     const cells: PeriodCell[] = [
       ...Array.from({ length: lead }, (): PeriodCell => ({ key: null, label: "", state: "pad" })),
       ...Array.from({ length: days }, (_, i) => {
@@ -198,9 +200,11 @@ export function periodGrid(kind: ReportKind, key: string, index: ReportNavigatio
   if (kind === "weekly") {
     // 28 December always falls in its year's last ISO week.
     const weeks = Number(isoWeekLabel(`${year}-12-28`).slice(6));
-    const cells = Array.from({ length: weeks }, (_, i) => {
+    const cells = Array.from({ length: weeks }, (_, i): PeriodCell => {
       const k = `${year}-W${pad(i + 1)}`;
-      const { start, end } = isoWeekRange(k)!;
+      const range = isoWeekRange(k);
+      if (!range) return { key: null, label: "", state: "pad" };
+      const { start, end } = range;
       return cell(k, `第 ${i + 1} 周（${start.slice(5).replace("-", ".")}—${end.slice(5).replace("-", ".")}）`);
     });
     return { title: `${year} 年`, note: `全年 ${count(cells)} 期`, columns: 13, heads: null, cells };

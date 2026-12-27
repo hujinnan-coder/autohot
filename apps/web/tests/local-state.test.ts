@@ -21,7 +21,7 @@ async function reader(starred: unknown[] = []) {
   });
   Object.defineProperty(globalThis, "window", {
     configurable: true,
-    value: { localStorage: makeStore(values), sessionStorage: makeStore(session) },
+    value: Object.assign(new EventTarget(), { localStorage: makeStore(values), sessionStorage: makeStore(session) }),
   });
   // Reopening the page starts with an empty snapshot cache.
   const state: typeof import("../app/lib/local-state.ts") = await import(`../app/lib/local-state.ts?test=${instance++}`);
@@ -91,8 +91,94 @@ test("failed bookmark writes and damaged existing data do not report a successfu
   values.set(state.KEYS.starred, "damaged original data");
   assert.equal(state.toggleStar(item), false);
   assert.equal(values.get(state.KEYS.starred), "damaged original data");
+  values.set(state.KEYS.starred, "[]");
   window.localStorage.setItem = () => { throw new Error("quota"); };
   assert.equal(state.toggleStar(item), false);
+});
+
+test("a failed read cannot turn an edit or import into a replacement of existing data", async () => {
+  const { state, values } = await reader([{ id: "old", title: "Old" }]);
+  values.set(state.KEYS.read, JSON.stringify(["read-before"]));
+  const before = new Map(values);
+  window.localStorage.getItem = () => { throw new Error("unavailable"); };
+  const item = { id: "new", title: "New", summary: null, sourceName: "", publishedAt: null, score: null, aiSelected: false };
+  assert.equal(state.toggleStar(item), false);
+  state.removeStar("old");
+  state.markRead("new");
+  assert.throws(() => state.importBundle(JSON.stringify({ version: 1, starred: [item] })));
+  assert.deepEqual(values, before);
+});
+
+test("unreadable read marks survive opening an article and merging a backup", async () => {
+  const { state, values } = await reader();
+  values.set(state.KEYS.read, "corrupted");
+  state.markRead("new");
+  assert.equal(values.get(state.KEYS.read), "corrupted");
+  const report = state.importBundle(JSON.stringify({ version: 1, starred: [{ id: "new", title: "New" }], read: ["old"] }));
+  assert.equal(report.starredAdded, 1);
+  assert.equal(report.readFailed, true);
+  assert.equal(report.readAdded, 0);
+  assert.equal(values.get(state.KEYS.read), "corrupted");
+});
+
+test("new read marks stay usable in this tab until valid stored marks return", async () => {
+  const { state, values } = await reader();
+  const stop = state.watchStarred(() => {});
+  try {
+    values.set(state.KEYS.read, "corrupted");
+    for (const id of ["a", "b", "a"]) state.markRead(id);
+    const snapshot = state.getReadIds();
+    assert.deepEqual(snapshot, ["a", "b"]);
+    assert.strictEqual(state.getReadIds(), snapshot);
+    assert.equal(values.get(state.KEYS.read), "corrupted");
+
+    values.set(state.KEYS.read, JSON.stringify(["other-tab"]));
+    window.dispatchEvent(Object.assign(new Event("storage"), { key: state.KEYS.read }));
+    assert.deepEqual(state.getReadIds(), ["other-tab"]);
+    values.set(state.KEYS.read, "broken again");
+    state.markRead("c");
+    assert.deepEqual(state.getReadIds(), ["c"]);
+    values.set(state.KEYS.read, JSON.stringify(["recovered"]));
+    state.markRead("d");
+    assert.deepEqual(JSON.parse(values.get(state.KEYS.read)!), ["d", "recovered"]);
+  } finally { stop(); }
+});
+
+test("imports without new valid read marks neither write nor report failed read marks", async () => {
+  const { state, values } = await reader();
+  values.set(state.KEYS.read, "corrupted");
+  const report = state.importBundle(JSON.stringify({ version: 1, theme: "light", read: [null, ""] }));
+  assert.equal(report.readFailed, false);
+  assert.equal(report.readSkipped, 2);
+  assert.equal(values.get(state.KEYS.read), "corrupted");
+
+  values.set(state.KEYS.read, '[ "seen" ]');
+  const duplicate = state.importBundle(JSON.stringify({ version: 1, read: ["seen"] }));
+  assert.equal(duplicate.readAdded, 0);
+  assert.equal(duplicate.readFailed, false);
+  assert.equal(values.get(state.KEYS.read), '[ "seen" ]');
+});
+
+test("a settings import leaves old bookmarks untouched and adding a bookmark preserves unrecognized entries", async () => {
+  const existing = { id: "old", title: "Keep" };
+  const partial = { id: "missing-title", summary: "Still recoverable" };
+  const { state, values } = await reader([existing, partial]);
+  const before = values.get(state.KEYS.starred);
+  for (const starred of [[], [existing], [null]]) {
+    state.importBundle(JSON.stringify({ version: 1, theme: "dark", starred }));
+    assert.equal(values.get(state.KEYS.starred), before);
+  }
+  const report = state.importBundle(JSON.stringify({ version: 1, starred: [{ id: "new", title: "New" }] }));
+  assert.equal(report.starredAdded, 1);
+  assert.deepEqual(state.exportBundle().starred.map(s => s.id).sort(), ["new", "old"]);
+  assert.deepEqual(JSON.parse(values.get(state.KEYS.starred)!).find((s: { id: string }) => s.id === partial.id), partial);
+  state.removeStar("old");
+  state.toggleStar({ id: "next", title: "Next", summary: null, sourceName: "", publishedAt: null, score: null, aiSelected: false });
+  assert.deepEqual(JSON.parse(values.get(state.KEYS.starred)!).find((s: { id: string }) => s.id === partial.id), partial);
+
+  values.set(state.KEYS.starred, "corrupted");
+  assert.throws(() => state.importBundle(JSON.stringify({ version: 1, starred: [existing] })));
+  assert.equal(values.get(state.KEYS.starred), "corrupted");
 });
 
 // Readers' browsers already keep their stars, read marks and settings under these names; a renamed key
@@ -143,6 +229,24 @@ test("font choices survive version-1 backups and denied writes without touching 
   state.setFontPreference(null);
   assert.equal(state.getFontPreference(), null);
   setDenied(false);
+  assert.equal(state.importBundle(JSON.stringify(backup)).fontApplied, true);
+  assert.equal(state.getFontPreference(), "browser");
+});
+
+test("theme changes and restoring the system setting remain effective in a tab when writes fail", async () => {
+  const { state, setDenied, values } = await reader();
+  state.setThemePreference("light");
+  setDenied(true);
+  state.setThemePreference("dark");
+  assert.equal(state.getThemePreference(), "dark");
+  assert.equal(state.exportBundle().theme, "dark");
+  state.setThemePreference(null);
+  assert.equal(state.getThemePreference(), null);
+  assert.equal(values.get(state.KEYS.theme), "light");
+  setDenied(false);
+  const report = state.importBundle(JSON.stringify({ version: 1, theme: "dark" }));
+  assert.equal(report.themeApplied, true);
+  assert.equal(state.getThemePreference(), "dark");
 });
 
 test("event visits keep only the prior reading time and clear independently of bookmarks", async () => {

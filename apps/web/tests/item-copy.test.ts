@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { PAGE_TRIAL, SHARE_TRIAL } from "@aihot/site";
 import { chromium, expect, webkit } from "@playwright/test";
 import { fakeApi, FIXTURE_AT, itemDetail, startWebServer, visit, type WebServer } from "./web-server.ts";
 
@@ -101,6 +102,21 @@ test("on a phone the article header and reading toolbar offer the same share act
       await page.keyboard.press("Escape");
       await expect(sheet).toHaveCount(0);
     }
+    // Reopening during dismissal must restore the dialog's keyboard handling. With motion
+    // reduced, closing should release the actual layer as soon as focus returns.
+    const trigger = page.getByRole("navigation", { name: "阅读工具" }).getByRole("button", { name: "分享", exact: true });
+    await trigger.press("Enter");
+    await expect(sheet).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(sheet).toBeFocused();
+    const layer = await sheet.elementHandle();
+    assert.ok(layer);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    assert.equal(await layer.evaluate((element) => element.isConnected), false);
   } finally {
     await browser.close();
     await web?.stop();
@@ -224,7 +240,7 @@ test("the board, event and dated daily share their own URLs, posters and Markdow
   const issues = ["2026-10-04", "2026-10-03"].map((key, i) => ({ key, issueNumber: 2 - i, title: key }));
   const story = { publicId: "launch", title: "新车发布" };
   const api = fakeApi(({ pathname }, res) => {
-    if (pathname === "/api/site/hot") return { computedAt: FIXTURE_AT, windowHours: 48, entries: [
+    if (pathname === "/api/site/hot") return { computedAt: FIXTURE_AT, windowHours: 24, entries: [
       { rank: 1, story, heat: 42, trend: "flat", badges: [], participants: [], participantCount: 2, sourceNames: [], sourceCount: 2, spark: [] },
     ] };
     if (pathname === "/api/site/stories/launch") return {
@@ -342,7 +358,7 @@ test("copied briefs use the displayed ranking or issue, skipping duplicates and 
       return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
     }
     if (pathname === "/api/site/hot") return {
-      computedAt: FIXTURE_AT, windowHours: 48,
+      computedAt: FIXTURE_AT, windowHours: 24,
       entries: ["首个热点", " 首个热点 ", "快充合作", "整车出口", "第四条"].map((title, i) => ({
         rank: i + 1, story: { title, publicId: `event-${i}` }, heat: 50 - i, trend: "flat", badges: [],
         participants: [], participantCount: 2, sourceNames: [], sourceCount: 2, spark: [],
@@ -409,6 +425,57 @@ test("copied briefs use the displayed ranking or issue, skipping duplicates and 
   }
 });
 
+test("event trials show the same sources across views, with separate page and sharing groups", async (t) => {
+  const first = "2026-10-04T02:00:00Z";
+  const last = "2026-10-05T06:30:00Z";
+  const developments = [last, first].map((at, i) => ({
+    factId: "f" + i, firstReportId: "i" + i, firstReportAt: at, firstSeenAt: at, latestSeenAt: at,
+    title: ["第二次发布", "首次发布"][i], reportCount: 1, chain: [], track: "first",
+    representative: { id: "i" + i, source: { name: ["后续报道方", "最初报道方"][i], firstParty: false },
+      title: ["交付日期仍待核实", "公布首批车型"][i], publishedAt: at, undated: i === 1 },
+  }));
+  const api = fakeApi(({ pathname }) => {
+    const id = pathname.split("/").pop()!;
+    if (pathname.startsWith("/api/site/stories/")) return {
+      publicId: id, title: "车型交付", status: "settled", reportCount: 2, selectedReportCount: 1, sourceCount: 2,
+      firstReportAt: first, latestAt: last, latest: "交付日期仍待核实", latestReport: { id: "i0" }, summary: "已公布车型。",
+      developments, whyHot: { rank: null, participants24h: 0 }, heat: [], related: [], topics: [{ name: "测试主题", slug: "demo" }],
+      mentions: [], officialReports: [], timeline: [], timelinePage: { order: "desc", filter: "all", page: 1, pageCount: 1, total: 2 },
+    };
+  });
+  const web = await startWebServer(api);
+  t.after(() => web.stop());
+  const browser = await chromium.launch({ channel: "chromium" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 }, userAgent: "Mozilla/5.0 MicroMessenger/8" });
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: (text: string) => {
+    (window as { copied?: string }).copied = text;
+  } } }));
+  for (const id of [PAGE_TRIAL[0]!, SHARE_TRIAL[0]!, "untreated"]) {
+    const url = web.origin + "/story/" + id;
+    await visit(page, url + "?filter=selected&order=asc");
+    const sourcePanel = page.getByRole("region", { name: "进展与出处" });
+    assert.equal(await page.locator("link[rel=canonical]").getAttribute("href"), url);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (id === PAGE_TRIAL[0]) {
+      await expect(sourcePanel).toContainText("最早收录");
+      await expect(sourcePanel.getByRole("link").first()).toHaveAttribute("href", "/items/i1");
+      await expect(sourcePanel.getByRole("link").last()).toHaveAttribute("href", "/items/i0");
+      await expect(page.getByText(/打开主题页可查看后续精选/)).toBeVisible();
+    } else await expect(sourcePanel).toHaveCount(0);
+    await page.getByRole("button", { name: "分享", exact: true }).filter({ visible: true }).first().click();
+    const sheet = page.getByRole("dialog", { name: "分享", exact: true });
+    await expect(sheet.getByText("复制摘要")).toBeVisible();
+    await expect(sheet.getByText("复制 Markdown")).toBeVisible();
+    if (id === SHARE_TRIAL[0]) {
+      await sheet.getByText("复制进展").click();
+      const text = await page.evaluate(() => (window as { copied?: string }).copied);
+      assert.match(text!, /10:00 收录 · 最初报道方[\s\S]*14:30 · 后续报道方\n交付日期仍待核实/);
+      assert.ok(text!.endsWith(url));
+    } else await expect(sheet.getByText("复制进展")).toHaveCount(0);
+  }
+});
+
 test("the mobile hot board switches between the same snapshot's heat, comparable rises and first reports", async () => {
   const event = (rank: number, title: string) => ({
     rank, story: { title, publicId: `board-${rank}` }, heat: 50 - rank, trend: "up", trendPct: 20, badges: [],
@@ -419,7 +486,7 @@ test("the mobile hot board switches between the same snapshot's heat, comparable
     if (pathname !== "/api/site/hot" || searchParams.get("view") !== "board") return;
     reads++;
     return {
-      computedAt: FIXTURE_AT, windowHours: 48,
+      computedAt: FIXTURE_AT, windowHours: 24,
       entries: [{ ...event(1, "总榜首位"), participants: [], sourceNames: [], spark: [] }],
       more: [
         { ...event(11, "新车首发"), trend: "new", trendPct: null, badges: ["new"] },

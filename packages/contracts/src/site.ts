@@ -4,6 +4,9 @@ import type { MentionTarget } from "./mentions.ts";
 import type { CategoryKey, ChannelKey } from "./taxonomy.ts";
 import { isoWeekRange, monthDay } from "./time.ts";
 
+// A Weibo placeholder leads to the account, not to a citable post.
+export const WEIBO_PROFILE = /^https:\/\/m\.weibo\.cn\/u\/\d+$/;
+
 export interface SourceRef {
   /** The name readers see (publication/rules.ts publicSourceName), as is every source name here. */
   name: string;
@@ -174,6 +177,8 @@ export interface PublicCorrection { at: string; note: string }
  * unless …/original asks for the original. Only the body shown is sent, with its outline.
  */
 export interface SiteItemDetail extends ItemSummary {
+  /** Do not reproduce the original as a source citation in machine-readable output. */
+  originalSuppressed?: true;
   corrections?: PublicCorrection[];
   /** The post with all its media; its text is the body, and the post it quotes is set as that body is. */
   x: (Omit<XPostView, "text" | "translation" | "quoted"> & { quoted: QuotedPostView | null }) | null;
@@ -194,8 +199,7 @@ export interface SiteItemDetail extends ItemSummary {
   /** The first daily that carries it, while that issue lists it: the issue's key, and whether the issue leads with it. */
   daily: { key: string; lead: boolean } | null;
   indexable: boolean;
-  /** Indexable, but its own text says no more than its summary, or its event page stands for it: the page asks
-   *  every engine not to index it (named for the one that alone was asked until 2026-12-26). */
+  /** Legacy field name. A short article or one represented by its event asks all engines not to index it. */
   googleNoindex: boolean;
   markdownAvailable: boolean;
   group: GroupInfo | null;
@@ -399,14 +403,18 @@ export interface ReportCitation {
   sourceIconUrl: string | null;
   sourceIconSrcSet?: string;
   firstParty: boolean;
-  /** When the cited report was published, if it is still in the database. */
+  /** When undated this is collection time. An imported historical timestamp can represent either. */
   publishedAt: string | null;
+  undated?: boolean;
+  historicalTime?: true;
   /** False once the item was withdrawn; the citation then shows as removed. */
   available: boolean;
   /** A daily entry: other sources that reported the event by the issue's cutoff. */
   otherSources?: number;
   /** That event's page (publicId). */
   storyId?: string;
+  /** Distinct, still supported developments among this daily entry and its visible citations. */
+  citedDevelopments?: number;
   /** A daily entry's other developments of the event, or reports of the launch merged into it: the first few it lists (titles only). */
   related?: ReportCitation[];
   /** A daily entry whose event an earlier daily covered: that issue's date. */
@@ -585,6 +593,12 @@ export interface SearchSuggestions {
   daily?: Array<Pick<ReportIndexEntry, "key" | "title">>;
   topics: Array<TopicLink & { group: TopicGroupKey }>;
   hot: Array<{ rank: number; title: string; to: string }>;
+}
+
+export interface TopicHubStory extends StoryRef {
+  latestAt: string | null;
+  /** On a model page, both the event title and a public report name this model. */
+  modelMatch?: boolean;
 }
 
 export interface TopicPage {

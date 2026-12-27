@@ -19,7 +19,7 @@ const { installModules } = await import("@aihot/backend/modules");
 const { buildApp } = await import("@aihot/api/app");
 const { upsertMaterial } = await import("@aihot/backend/content/materials");
 const { ogEtag } = await import("@aihot/backend/media/og");
-const { SERVER_MODULES } = await import("@aihot/site/modules/server");
+const { BASE_SERVER_MODULES } = await import("@aihot/site/modules/server");
 const { createReaderAccounts } = await import("../server.ts");
 const { issueOtp, verifyOtp } = await import("../backend/otp.ts");
 const { approveReader } = await import("../backend/accounts.ts");
@@ -60,7 +60,7 @@ async function open(t: TestContext, env: NodeJS.ProcessEnv = {}) {
   const mailer = new TestMailer();
   const readerModule = createReaderAccounts({ policy, mailer, siteUrl: "https://reader.test" });
   const routes: RouteOptions[] = [];
-  installModules([...SERVER_MODULES.filter(m => m.name !== "reader-accounts"), readerModule]);
+  installModules([...BASE_SERVER_MODULES.filter(m => m.name !== "reader-accounts"), readerModule]);
   const app = await buildApp({ onRoute: route => { routes.push(route); } });
   t.after(() => app.close());
   const ip = uniqueIp();

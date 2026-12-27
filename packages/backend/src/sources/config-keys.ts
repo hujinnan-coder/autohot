@@ -5,14 +5,14 @@ import type { SourceRow } from "./types.ts";
 
 // Rules applied in collect.ts to every kind read through collectSource.
 const PUBLISHER = ["publisherRole", "publisherUrlPrefixes", "publisherRequiresDiscovery"];
-const COLLECTED = [...PUBLISHER, "_aihot", "titleIncludes", "allowUrlPrefixes", "denyUrlPrefixes", "ingestNoiseFilter", "itemUrlPrefixRewrite", "sortByPublishedAt", "detail", "fetchPublicContent", "publishedAfter", "acceptLanguage", "browserUa", "accept"];
+const COLLECTED = [...PUBLISHER, "_aihot", "titleIncludes", "allowUrlPrefixes", "denyUrlPrefixes", "ingestNoiseFilter", "itemUrlPrefixRewrite", "sortByPublishedAt", "detail", "fetchPublicContent", "publishedAfter", "acceptLanguage", "browserUa"];
 
 const KEYS: Record<SourceRow["kind"], string[]> = {
   rss: [...COLLECTED, "feedUrl", "summaryIsBody", "preserveUrlFragment", "allowCategories", "denyCategories", "publishedAtUtcOffset"],
   web_list: [
     ...COLLECTED, "url", "baseUrl", "parseMode", "htmlPath", "unwrapCdata", "uncompressedListing", "adapter", "cacheToleranceSeconds", "linksStartLine", "preserveUrlFragment",
     "itemSelector", "linkSelector", "titleSelector", "publishedAtSelector", "publishedAtRegex", "publishedAtUtcOffset", "publishedAtDayFirst", "publishedAtPageData",
-    "itemFilterSelector", "listSummarySelector", "listSummaryDropSelector", "maxListingIntervalMinutes",
+    "itemFilterSelector", "listSummarySelector", "listSummaryDropSelector", "maxListingIntervalMinutes", "minListingIntervalMinutes",
   ],
   json_list: [
     ...COLLECTED, "url", "sectionIds", "jsonpCallback", "mode", "method", "headers", "bodyJson", "bodyForm", "jsonKey", "windowVar", "itemsPath", "itemsObjectValues",
@@ -87,13 +87,14 @@ export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string
       || !String(config.url).includes("{section}") || config.mode || config.bodyJson || config.bodyForm || config.method && config.method !== "GET")) out.push(key);
     else if (key === "maxListingIntervalMinutes" && (typeof value !== "number" || !Number.isInteger(value)
       || value < 60 || value > 1440 || !String(config.url).startsWith("https://r.jina.ai/"))) out.push(key);
+    else if (key === "minListingIntervalMinutes" && (typeof value !== "number" || !Number.isInteger(value)
+      || value < 15 || value > 1440)) out.push(key);
     else if (key === "htmlPath" && (typeof value !== "string" || !value.trim())) out.push(key);
     else if (key === "authorFollowersPath" && (typeof value !== "string" || !value.trim())) out.push(key);
     else if (key === "unwrapCdata" && typeof value !== "boolean") out.push(key);
     else if (key === "publishedAtForFallbackUrl" && (typeof value !== "boolean"
       || value && (!config.urlTemplate || !config.urlTemplateFallback || !config.publishedAtPath))) out.push(key);
     else if (key === "acceptLanguage" && (typeof value !== "string" || !ACCEPT_LANGUAGE.test(value))) out.push(key);
-    else if (key === "accept" && (typeof value !== "string" || !value.includes("text/html"))) out.push(key);
     else if (key === "publisherUrlPrefixes" && (!Array.isArray(value) || !value.every((v) => {
       if (typeof v !== "string") return false;
       try { const u = new URL(v); return /^https?:$/.test(u.protocol) && !u.username && !u.password && !u.search && !u.hash; } catch { return false; }

@@ -27,9 +27,9 @@ import { asAuxiliary, completeReceipt, failedReceiptId, failureKind } from "../p
 import { embeddingsAvailable } from "../providers/embeddings.ts";
 import { isHistorical, newsCondition } from "../content/materials.ts";
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
-import { groupingPriority } from "../jobs/content.ts";
+import { groupingPriority } from "../jobs/priority.ts";
 import { editorialPolicy } from "../modules.ts";
-import { publishArticleTx, republishTx, settleDeferredSeats } from "../publication/publish.ts";
+import { publishArticleTx, republishTx, DeferredSeats } from "../publication/publish.ts";
 import { isIndependentSelectedSource } from "../publication/rules.ts";
 import { CANDIDATE_COLUMNS, cardHolder, type SeatRow } from "../publication/seats.ts";
 import { groupingEvidenceCondition, latestCompositeCondition } from "../publication/scope.ts";
@@ -471,15 +471,17 @@ async function publishGroupingTx(tx: Tx, articleId: string, replaces?: CardRepla
   // a stage of a 225-report line (ET5T, 2026-12-26) settled them once per retired report and ran for
   // ten minutes on every attempt, past its job's lease, while fetching waited on the rows. The seats are
   // deferred to one pass per fact at the end, and past its budget the commit gives up whole.
-  const deferred = new Set<number>();
+  const deferred = new DeferredSeats();
   const deadline = Date.now() + SHOW_COMMIT_BUDGET_MS;
+  const checkBudget = () => {
+    if (Date.now() > deadline) throw new ShowBudgetExceeded(articleId, SHOW_COMMIT_BUDGET_MS);
+  };
   const shown = await republishTx(tx, articleId, { deferSeats: deferred });
-  const settle = () => settleDeferredSeats(tx, deferred);
   // A report retires earlier cards only in the commit that shows it.
-  if (!shown?.selected || shown.visibility !== "public") { await settle(); return; }
+  if (!shown?.selected || shown.visibility !== "public") { await deferred.settle(tx, checkBudget); return; }
   const retired = [...(replaces?.ids ?? [])];
   const retire = async (id: string, reason: string) => {
-    if (Date.now() > deadline) throw new ShowBudgetExceeded(articleId, SHOW_COMMIT_BUDGET_MS);
+    checkBudget();
     await retireCardTx(tx, id, reason, { deferSeats: deferred });
   };
   if (replaces) for (const id of replaces.ids) await retire(id, alreadyOnCard(replaces.title));
@@ -491,7 +493,7 @@ async function publishGroupingTx(tx: Tx, articleId: string, replaces?: CardRepla
     await audit("grouping", "content.expire-card", `fact:${stage.fact}`, reason, null, { card: stage.title, retired: ids }, { db: tx });
     retired.push(...ids);
   }
-  await settle();
+  await deferred.settle(tx, checkBudget);
   return retired.length ? retired : undefined;
 }
 
@@ -571,9 +573,9 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
   }
   // publishArticleTx has projected the current material, including an editor's choices and original
   // post copy. Never fill a deliberately empty card summary from the analysis or the body.
-  const [an] = await sql<{ input_revision: number; relevance: string | null; title: string; summary: string | null; category: string | null; output: Record<string, any> | null; composite: boolean; selected: boolean; edited_title: boolean; suppress_original: boolean }[]>`
+  const [an] = await sql<{ input_revision: number; relevance: string | null; title: string; summary: string | null; category: string | null; output: Record<string, any> | null; composite: boolean; selection_candidate: boolean; edited_title: boolean; suppress_original: boolean }[]>`
     SELECT an.input_revision, coalesce(o.fields->>'relevance', an.relevance) AS relevance,
-      p.title, p.summary, p.category, p.suppress_original, an.output, p.selection_candidate AS selected,
+      p.title, p.summary, p.category, p.suppress_original, an.output, p.selection_candidate,
       (o.fields->>'title') IS NOT NULL AS edited_title, ${latestCompositeCondition(sql`${articleId}`)} AS composite
     FROM analyses an JOIN publications p ON p.article_id = an.article_id
     LEFT JOIN editorial_overrides o ON o.article_id = an.article_id
@@ -725,11 +727,9 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
   const always = [...(kept ? [kept.factId] : []), ...[...referenced, ...(sameUrl ? [sameUrl] : [])].map((r) => r.fact_id)];
   const judged = judgedCandidates(views, CANDIDATE_MIN_COSINE, always);
   // A report outside the selection only counts toward an event, so it is asked about the most similar of these.
-  // What is selected is what the publication shows: an editor's choice comes before the analysis
-  // (publication/publish.ts). A composite is asked about all of them: the events it mentions are all it
-  // contributes, and a quarter of those mentions lie beyond the fifth.
-  const selected = an.selected;
-  const cands = composite || selected ? judged : leadingCandidates(judged, UNSELECTED_TOP_CANDIDATES, always);
+  // Candidate status includes editorial overrides. Admission and the seat are settled after grouping.
+  // A composite needs all candidates because the mentions are its entire contribution.
+  const cands = composite || an.selection_candidate ? judged : leadingCandidates(judged, UNSELECTED_TOP_CANDIDATES, always);
   const reading = selectedSameUrl ? [] : await recallSelectedBackground(articleId, text, RECALL_MIN_COSINE, views.map((c) => c.factId));
   let verdicts = new Map<number, Verdict>();
   let selection = NO_SELECTED_COVERAGE;

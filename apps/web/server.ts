@@ -8,10 +8,11 @@ import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import { pathToFileURL } from "node:url";
 import { createRequestListener } from "@react-router/node";
 import { RouterContextProvider, type ServerBuild } from "react-router";
-import { isApiOwned, isPrivatePage, resolveHostRedirect, resolveRedirect, type RedirectDecision } from "@aihot/contracts/http-policy";
+import { isApiOwned, isPrivatePage, markdownAlternatePath, resolveHostRedirect, resolveRedirect, type RedirectDecision } from "@aihot/contracts/http-policy";
 import { READER_PAGE_HEADERS, READER_PRIVATE_HEADERS } from "@aihot/contracts/reader";
 import { BROWSER_MAX_SECONDS, READER_WALL_ENABLED } from "./app/lib/api.server.ts";
 import { proxyToApi } from "./app/lib/api-proxy.server.ts";
@@ -19,6 +20,8 @@ import { responseEncoding } from "./app/lib/encoding.server.ts";
 import { logError } from "./app/lib/errors.server.ts";
 import { isTrustedProxy, normalizeAddress, parseTrustedProxies } from "./app/lib/proxy-trust.server.ts";
 import { checkReaderPage, READER_ACCESS } from "./app/lib/reader-wall.server.ts";
+import { trackBotRequest } from "./app/lib/bot-stats.server.ts";
+import { SITE } from "@aihot/site";
 import type { ReaderPageAccess } from "./app/lib/reader-wall.ts";
 
 const PORT = Number(process.env.WEB_PORT || 3000);
@@ -164,14 +167,48 @@ function redirectResponse(res: import("node:http").ServerResponse, decision: Red
   return res.end(decision.location ? undefined : decision.status === 410 ? "Gone" : "Not found");
 }
 
+function mergeVary(current: unknown, token: string): string {
+  const parts = (Array.isArray(current) ? current.join(",") : String(current ?? "")).split(",").map((s) => s.trim()).filter(Boolean);
+  if (!parts.some((p) => p.toLowerCase() === token.toLowerCase())) parts.push(token);
+  return parts.join(", ");
+}
+
+function ifNoneMatchMatches(header: string | string[] | undefined, etag: string): boolean {
+  if (!header) return false;
+  const bare = etag.replace(/^W\//, "");
+  return (Array.isArray(header) ? header.join(",") : header).split(",").some((tag) => tag.trim() === "*" || tag.trim().replace(/^W\//, "") === bare);
+}
+
+function bodyBuffer(chunk: unknown, encoding: unknown): Buffer {
+  if (Buffer.isBuffer(chunk)) return chunk;
+  if (typeof chunk === "string") return Buffer.from(chunk, typeof encoding === "string" ? (encoding as BufferEncoding) : undefined);
+  return Buffer.from(chunk as Uint8Array);
+}
+
+// Encoded bodies of unchanged public pages are reused across CDN edge refills instead of compressed per request.
+const encodedBodies = new Map<string, Buffer>();
+function encodedBody(etag: string, kind: "br" | "gzip", body: Buffer): Buffer {
+  const key = `${etag}:${kind}`;
+  const hit = encodedBodies.get(key);
+  if (hit) return hit;
+  const out = kind === "br" ? brotliCompressSync(body, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } }) : gzipSync(body, { level: 6 });
+  if (encodedBodies.size >= 64) encodedBodies.delete(encodedBodies.keys().next().value!);
+  encodedBodies.set(key, out);
+  return out;
+}
+
 /**
  * The one writer of page response headers: a route only says how long shared caches may keep it (cachedPage, edgeTtl).
  * Public navigation returns all matched loaders, so `_routes` never changes a cached answer.
+ * A public 200 body is buffered so unchanged refills answer 304 and encoded pulls cross the origin link compressed.
  */
 function pageResponse(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
   const url = pageUrl(req.url ?? "/");
   const pathname = decodeURIComponent(url.pathname).replace(/\.data$/, "");
-  const publicRead = !READER_WALL_ENABLED && (req.method === "GET" || req.method === "HEAD") && !isPrivatePage(pathname);
+  // navigationMiddleware skips .data requests, yet loaders such as /more render admin-specific data when
+  // a session cookie is present: never let an admin-cookie read be shared-cached or given a public ETag.
+  const adminCookie = /(?:^|;\s*)aihot_admin=/.test(String(req.headers.cookie ?? ""));
+  const publicRead = !READER_WALL_ENABLED && !adminCookie && (req.method === "GET" || req.method === "HEAD") && !isPrivatePage(pathname);
   if (publicRead && url.pathname.endsWith(".data")) {
     url.searchParams.delete("_routes");
     req.url = url.pathname + url.search;
@@ -179,15 +216,32 @@ function pageResponse(req: import("node:http").IncomingMessage, res: import("nod
 
   // React Router uses the same route headers for HTML and single-fetch data. Apply the final
   // status here: a route's successful cache policy must never cache its error or action result.
-  const writeHead = res.writeHead.bind(res);
+  const realWriteHead = res.writeHead.bind(res);
+  const realWrite = res.write.bind(res);
+  const realEnd = res.end.bind(res);
+  let headStatus = res.statusCode;
+  let headMessage: string | undefined;
+  const chunks: Buffer[] = [];
+  const restore = () => {
+    res.writeHead = realWriteHead;
+    res.write = realWrite;
+    res.end = realEnd;
+  };
+  res.once("close", restore);
+
   res.writeHead = ((status: number, messageOrHeaders?: string | import("node:http").OutgoingHttpHeaders, headers?: import("node:http").OutgoingHttpHeaders) => {
     const outgoing = typeof messageOrHeaders === "string" ? headers : messageOrHeaders;
     for (const [name, value] of Object.entries(outgoing ?? {})) if (value !== undefined) res.setHeader(name, value);
+    headStatus = status;
+    res.statusCode = status;
+    headMessage = typeof messageOrHeaders === "string" ? messageOrHeaders : undefined;
     // Download managers can treat prefetched .data with the unknown text/x-script type as a file.
     // Turbo-stream is text decoded from the response body; its client does not depend on the MIME.
     if (url.pathname.endsWith(".data") && res.getHeader("Content-Type") === "text/x-script") {
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
     }
+    // Loader data can be requested directly. Preserve stricter robots directives from private routes.
+    if (url.pathname.endsWith(".data") && !res.hasHeader("X-Robots-Tag")) res.setHeader("X-Robots-Tag", "noindex");
     const cc = String(res.getHeader("Cache-Control") ?? "");
     if (!publicRead || status !== 200 || res.hasHeader("Set-Cookie") || !cc || /(?:private|no-store)/i.test(cc)) {
       res.removeHeader("Expires");
@@ -209,8 +263,80 @@ function pageResponse(req: import("node:http").IncomingMessage, res: import("nod
         ? `public, max-age=${Math.min(seconds, BROWSER_MAX_SECONDS)}, s-maxage=${seconds}, must-revalidate`
         : "no-cache");
     }
-    return typeof messageOrHeaders === "string" ? writeHead(status, messageOrHeaders) : writeHead(status);
+    // Standard RFC 8288 alternate link for agent fetchers that read headers without parsing a large HTML document.
+    // Only HTML 200 pages (never .data payloads or admin/private pages, which fail publicRead above).
+    if (status === 200 && publicRead && !url.pathname.endsWith(".data")) {
+      const mdPath = markdownAlternatePath(url.pathname);
+      if (mdPath) {
+        const base = (process.env.SITE_URL || SITE.defaultUrl).replace(/\/+$/, "");
+        const link = `<${base}${mdPath}>; rel="alternate"; type="text/markdown"`;
+        const prev = res.getHeader("Link");
+        res.setHeader("Link", [...(prev === undefined ? [] : (Array.isArray(prev) ? prev : [prev]).map(String)), link]);
+      }
+    }
+    return res;
   }) as typeof res.writeHead;
+
+  res.write = ((chunk: unknown, encodingOrCallback?: unknown, callback?: unknown) => {
+    if (chunk != null) chunks.push(bodyBuffer(chunk, encodingOrCallback));
+    const cb = typeof encodingOrCallback === "function" ? encodingOrCallback : typeof callback === "function" ? callback : undefined;
+    (cb as (() => void) | undefined)?.();
+    // Buffered: never report backpressure without emitting a later drain.
+    return true;
+  }) as typeof res.write;
+
+  res.end = ((chunk?: unknown, encodingOrCallback?: unknown, callback?: unknown) => {
+    if (chunk != null) chunks.push(bodyBuffer(chunk, encodingOrCallback));
+    const cb = typeof encodingOrCallback === "function" ? encodingOrCallback : typeof callback === "function" ? callback : undefined;
+    restore();
+    const body = Buffer.concat(chunks);
+    const status = headStatus;
+    const writeHeaders = () => (headMessage ? realWriteHead(status, headMessage) : realWriteHead(status));
+    const isPublicOk = status === 200 && publicRead && String(res.getHeader("Cache-Control") ?? "").startsWith("public") && !res.hasHeader("Set-Cookie");
+    if (req.method === "HEAD") {
+      // sendResponse sends no body for HEAD and entry.server omits Content-Type: never stamp an ETag
+      // or length from an empty buffer, and keep the same Vary as the GET document.
+      if (isPublicOk) res.setHeader("Vary", mergeVary(res.getHeader("Vary"), "Accept-Encoding"));
+      res.removeHeader("Content-Length");
+      writeHeaders();
+      const done = realEnd();
+      (cb as (() => void) | undefined)?.();
+      return done;
+    }
+
+    if (status === 200 || status === 304) res.removeHeader("Content-Length");
+    if (isPublicOk) {
+      const etag = `W/"ssr-${createHash("sha256").update(body).digest("hex")}"`;
+      const type = String(res.getHeader("Content-Type") ?? "");
+      const compressible = /^(?:text\/html|text\/plain|application\/json|text\/x-script)/i.test(type);
+      if (compressible) res.setHeader("Vary", mergeVary(res.getHeader("Vary"), "Accept-Encoding"));
+      res.setHeader("ETag", etag);
+      if (ifNoneMatchMatches(req.headers["if-none-match"], etag)) {
+        res.removeHeader("Content-Encoding");
+        realWriteHead(304);
+        const done = realEnd();
+        (cb as (() => void) | undefined)?.();
+        return done;
+      }
+      if (compressible) {
+        const kind = body.length >= 1024 ? responseEncoding(Array.isArray(req.headers["accept-encoding"]) ? req.headers["accept-encoding"].join(",") : req.headers["accept-encoding"]) : null;
+        if (kind) {
+          const compressed = encodedBody(etag, kind, body);
+          res.setHeader("Content-Encoding", kind);
+          res.setHeader("Content-Length", compressed.length);
+          writeHeaders();
+          const done = realEnd(compressed);
+          (cb as (() => void) | undefined)?.();
+          return done;
+        }
+      }
+    }
+    res.setHeader("Content-Length", body.length);
+    writeHeaders();
+    const done = realEnd(status === 204 || status === 304 ? undefined : body);
+    (cb as (() => void) | undefined)?.();
+    return done;
+  }) as typeof res.end;
 }
 
 async function handle(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
@@ -229,6 +355,8 @@ async function handle(req: import("node:http").IncomingMessage, res: import("nod
     res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Expires": "0" });
     return res.end("Forbidden");
   }
+
+  trackBotRequest(req.method, pathname, req.headers["user-agent"]);
 
   const decision = resolveRedirect(pathname, search);
   const apiOwned = isApiOwned(pathname);

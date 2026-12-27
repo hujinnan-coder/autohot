@@ -2,6 +2,7 @@
 import { credential } from "../config.ts";
 import { guardedFetch } from "../lib/http-fetch.ts";
 import { assertAccepted, paidRequest, PER_REQUEST, ProviderRejectedError, type CallOutcome, type ReceiptRequest, type ReceiptResult } from "./receipts.ts";
+import { enterSocialCircuit, recordSocialHealth, type SocialPermit } from "./socialdata-circuit.ts";
 
 export interface SdUser {
   name: string;
@@ -66,18 +67,27 @@ async function get<T>(path: string, request: Omit<ReceiptRequest, "service">,
   read: { timeoutMs: number; maxBytes: number; missing?: Record<string, unknown>; settle: (json: T) => CallOutcome }): Promise<ReceiptResult> {
   const key = credential("collectors", "SOCIALDATA_API_KEY");
   if (!key) throw new Error("SOCIALDATA_API_KEY is not configured");
+  let permit: SocialPermit | undefined;
   return paidRequest({ service: "socialdata", ...request, costBound: PER_REQUEST }, async () => {
-    const res = await guardedFetch(`${apiBase()}${path}`, {
-      headers: { authorization: `Bearer ${key}`, accept: "application/json" },
-      timeoutMs: read.timeoutMs,
-      maxBytes: read.maxBytes,
-      route: "direct",
-    });
+    let res;
+    try {
+      res = await guardedFetch(`${apiBase()}${path}`, {
+        headers: { authorization: `Bearer ${key}`, accept: "application/json" },
+        timeoutMs: read.timeoutMs,
+        maxBytes: read.maxBytes,
+        route: "direct",
+      });
+    } catch (error) {
+      await recordSocialHealth(permit!, true);
+      throw error;
+    }
+    // Only the provider failing says the channel is unhealthy; a 4xx refusal answers this request alone.
+    await recordSocialHealth(permit!, res.status >= 500);
     if (res.status === 404 && read.missing) return { response: null, usage: read.missing, cost: objectsCost(0) };
     const text = res.text();
     assertAccepted("socialdata", res.status, text);
     return read.settle(JSON.parse(text) as T);
-  });
+  }, async tx => { permit = await enterSocialCircuit(tx); });
 }
 
 /** Lookups of one post or article. */

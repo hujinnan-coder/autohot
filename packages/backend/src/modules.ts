@@ -106,6 +106,8 @@ export interface SitemapEntry {
   lastmod?: Date | null;
   changefreq?: string;
   priority?: number;
+  /** Headline for news sitemaps; only populated for indexable news pages. */
+  title?: string;
 }
 
 /**
@@ -128,7 +130,7 @@ export interface EngineHooks {
    * A public exit took a client's request: "rss" (routes/feeds.ts, a feed is sent), "mcp" (routes/mcp.ts,
    * past its host and origin checks) or a module's own. Never awaited and must not throw.
    */
-  exitServed: (exit: string, req: FastifyRequest) => void;
+  exitServed: (exit: string, req: FastifyRequest, reply?: FastifyReply) => void;
 }
 
 /** A use of sources a module declares (ServerModule.sourceUses). */

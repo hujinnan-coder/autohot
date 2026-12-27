@@ -1,11 +1,12 @@
 import { describePublicationTime } from "../sources/dates.ts";
+import { priceCopy } from "@aihot/industry/price-copy";
 // analyzeArticle: the judging and writing steps, each with its own prompt from the industry pack
 // (industry/prompts/):
 // Without material (only a title) or a displayable original post, the item waits for a new material
 // revision before any step.
 //   1. prefilter: does the material belong to this industry at all (wide recall). Only BLOCK stops an
 //      item; a BLOCK on an original post without text counts as UNKNOWN;
-//   2. score: two independent scores against the source's threshold (tier and class, industry/selection.ts) decide 精选;
+//   2. score: two independent scores against the source's threshold (tier and class, industry/selection.ts) nominate a candidate;
 //   3. structure: category, tags, subjects and the current news fact, beside scoring;
 //   4. writing, once the structure is in: the Chinese title, summary and reason by the content
 //      understanding for selected and near-selected items, by the cheaper title/summary prompts for the rest;
@@ -546,7 +547,7 @@ export function normalizeAnalysis(run: AnalysisRun) {
   const values = run.scores && !run.scores.refused ? run.scores.values : null;
   const score = shownScore(run.scores);
   const threshold = run.scores?.threshold ?? null;
-  const selected = relevance === "pass" && scoresSelect(run.scores);
+  const analysisRecommended = relevance === "pass" && scoresSelect(run.scores);
   const subjects = run.structure?.subjects ?? [];
   const tags = [...(run.structure?.tags ?? [])];
   for (const s of subjects) {
@@ -555,7 +556,7 @@ export function normalizeAnalysis(run: AnalysisRun) {
   }
   return {
     relevance,
-    selected,
+    selected: analysisRecommended,
     score,
     scores: values,
     scoreModel: run.scores?.model ?? null,
@@ -589,9 +590,12 @@ export interface AnalyzeResult {
  * Analyses the current revision and commits the judgement. A result computed for an older revision
  * is kept for traceability but never overwrites a newer input (stale = true).
  */
-export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Promise<AnalyzeResult | null> {
+export async function analyzeArticle(articleId: string, opts: StepOpts & { expectedRevision?: number } = {}): Promise<AnalyzeResult | null> {
   const input = await loadAnalyzeInput(articleId);
   if (!input) return null;
+  if (opts.expectedRevision !== undefined && input.revision !== opts.expectedRevision) {
+    return { analysisId: null, stale: true, output: null, receiptIds: [], reused: true };
+  }
   // Its page first; extraction queues the analysis again (normally the queue already routed it there).
   if (waitsForPage(input)) return { analysisId: null, stale: false, needsBody: true, output: null, receiptIds: [], reused: true };
   const reviewer = editorialPolicy().reviewAnalysis;
@@ -655,7 +659,16 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
     ...(run.structure ? [run.structure.receiptId] : []), ...reviewReceipts,
   ];
   const w = run.writing;
+  const price = w?.kind === "understand" && !out.suppressOriginal && !out.withdrawn && !reviewMeta
+    ? priceCopy(input.title + " " + (input.bodyText ?? input.excerpt ?? "").slice(0, 480),
+      out.titleZh, out.summaryZh, w.authorRole, w.itemType, input.source.tags)
+    : undefined;
+  if (price) {
+    out.titleZh = price.title;
+    out.summaryZh = price.summary;
+  }
   const detail = {
+    ...(price ? { priceKind: price.kind } : {}),
     prefilter: run.prefilter && { label: run.prefilter.label, reason: run.prefilter.reason },
     ...(run.scores?.exclusion && { scoreExclusion: run.scores.exclusion }),
     scores: out.scores, scoreModel: out.scoreModel, threshold: out.threshold, ...(out.scoreRefused ? { scoreRefused: true } : {}),
@@ -669,8 +682,15 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
     ...(reviewMeta ? { review: reviewMeta } : {}),
   };
   const committed = await sql.begin(async (tx) => {
-    const [current] = await tx<{ revision: number }[]>`SELECT revision FROM articles WHERE id = ${articleId} FOR UPDATE`;
-    const stale = !current || current.revision !== input.revision;
+    const [current] = await tx<{ revision: number; processing_attempt_tag: string | null }[]>`
+      SELECT revision, processing_attempt_tag FROM articles WHERE id = ${articleId} FOR UPDATE`;
+    // Readers may still use the last verdict while the next revision is pending.
+    // Settle superseded calls without installing their verdict over a re-evaluation.
+    for (const id of receiptIds) await completeReceipt(tx, id);
+    if (!current || current.processing_attempt_tag !== (opts.attemptTag ?? null)) {
+      return { analysisId: null, stale: true };
+    }
+    const stale = current.revision !== input.revision;
     const [row] = await tx<{ id: number }[]>`
       INSERT INTO analyses (article_id, input_revision, origin, model, prompt_version, receipt_ids, relevance, category, tags,
         subjects, title_zh, summary_zh, reason_zh, score, selected, output)
@@ -678,7 +698,6 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
         ${out.relevance}, ${out.category}, ${out.tags}, ${out.subjects}, ${out.titleZh}, ${out.summaryZh}, ${out.reasonZh},
         ${out.score}, ${out.selected}, ${tx.json(detail as never)})
       RETURNING id`;
-    for (const id of receiptIds) await completeReceipt(tx, id);
     if (!stale) {
       // A resumed job may stop after committing the score and before updating the public projection.
       // Save the exact decision in the same transaction so the next attempt needs no model calls.

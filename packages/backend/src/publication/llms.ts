@@ -8,23 +8,33 @@ import { sql } from "../db.ts";
 import { serverModules, type LlmsLines } from "../modules.ts";
 import { feedMeta } from "./feeds.ts";
 import { TOPIC_GROUPS, TOPICS, topicPageCounts } from "./topics.ts";
+import { recentIndexableStories, type HubStory } from "./link-hubs.ts";
+import { markdownText } from "./markdown.ts";
 
 /**
  * Discovery only needs to know whether an entry exists, not count its entire history, and which topics are
  * indexed; and what the site's modules add.
  */
 export async function loadLlmsAvailability() {
-  const [[row], counts, extra] = await Promise.all([
-    sql<{ hasDailies: boolean; hasWeekly: boolean; hasMonthly: boolean }[]>`
-      SELECT EXISTS (SELECT 1 FROM reports WHERE kind = 'daily') AS "hasDailies",
-             EXISTS (SELECT 1 FROM reports WHERE kind = 'weekly') AS "hasWeekly",
-             EXISTS (SELECT 1 FROM reports WHERE kind = 'monthly') AS "hasMonthly"`,
+  const [[row], counts, extra, recentStories] = await Promise.all([
+    sql<{ daily: string | null; weekly: string | null; monthly: string | null }[]>`
+      SELECT (SELECT key FROM reports WHERE kind = 'daily' ORDER BY key DESC LIMIT 1) AS daily,
+             (SELECT key FROM reports WHERE kind = 'weekly' ORDER BY key DESC LIMIT 1) AS weekly,
+             (SELECT key FROM reports WHERE kind = 'monthly' ORDER BY key DESC LIMIT 1) AS monthly`,
     topicPageCounts(new Date()),
     Promise.all(serverModules().map(async (m) => (await m.llms?.()) ?? {})),
+    recentIndexableStories(20),
   ]);
   const indexed = new Set(counts.filter((c) => c.indexable).map((c) => c.slug));
   return {
-    ...row!,
+    hasDailies: !!row!.daily,
+    hasWeekly: !!row!.weekly,
+    hasMonthly: !!row!.monthly,
+    recentStories: recentStories.value,
+    expiresAt: recentStories.expiresAt,
+    latestDailyKey: row!.daily,
+    latestWeeklyKey: row!.weekly,
+    latestMonthlyKey: row!.monthly,
     topics: TOPICS.filter((t) => indexed.has(t.slug)).map((t) => ({ slug: t.slug, name: t.name, definition: t.definition })),
     tools: [...MCP_TOOLS.map((t) => t.name), ...serverModules().flatMap((m) => m.agent?.abilities ?? []).map((a) => mcpToolName(a.mcp.tool))],
     modules: {
@@ -45,6 +55,11 @@ export function llmsTxt(opts: {
   /** Every MCP tool, the engine's and the modules'. */
   tools: string[];
   modules: Required<LlmsLines>;
+  /** Recent indexable events as directly readable Markdown pages (optional for pure unit fixtures). */
+  recentStories?: HubStory[];
+  latestDailyKey?: string | null;
+  latestWeeklyKey?: string | null;
+  latestMonthlyKey?: string | null;
 }): string {
   const u = siteUrl;
   const v = PUBLIC_INTERFACE_VERSION;
@@ -52,6 +67,7 @@ export function llmsTxt(opts: {
   const page = (name: string, path: string, covers: string | null) => `- [${name}](${u(path)})${covers ? `: ${covers}` : ""}`;
   // Examples use a real category: the second-to-last (papers in the AI pack).
   const sample = PUBLIC_API_CATEGORY_KEYS.at(-2) ?? PUBLIC_API_CATEGORY_KEYS[0];
+  const sampleTopic = (TOPICS.find((t) => t.tags.length > 0) ?? TOPICS[0])?.slug;
   const field = TOPIC_GROUPS.find((g) => g.key === "field")?.name ?? "方向";
   const lines: string[] = [];
   lines.push(`# ${SITE.name}`, "");
@@ -68,12 +84,15 @@ export function llmsTxt(opts: {
     + (clients ? `不装 ${clients} 的 Agent 读它就能查，${clients} 用的也是这些地址` : "Agent 读它就能查"),
   );
   lines.push(...opts.modules.ways);
+  lines.push(`- [近期内容全文合集 llms-full.txt](${u("/llms-full.txt")}): 最新一期日报全文与近期重点事件摘要，纯文本单文件，适合一次读入上下文`);
+  lines.push(`- [Markdown 全文站点地图](${u("/sitemaps/markdown.xml")}): 全部可索引事件、日报、周报、月报与热点榜的 Markdown 镜像地址清单，正文为纯文本，适合批量抓取与引用`);
   lines.push(`- [MCP Server](${u("/api/mcp")}): 远程 Streamable HTTP，版本 ${v}；提供 ${opts.tools.join("、")} ${opts.tools.length} 个只读工具，和给 Agent 的使用说明里的能力一一对应、回答同源`);
   lines.push(rss("精选摘要 RSS（推荐）", "selected"), rss("精选全文 RSS（按需）", "selected-full"), rss("全部动态 RSS", "all"));
   if (opts.hasDailies) lines.push(rss("日报 RSS", "daily"));
   if (opts.hasWeekly) lines.push(`- [周报 RSS](${u("/feed/weekly.xml")}): ${EDITION_WHEN.weekly}（北京时间）发布的周报，每期附总述和按栏目分好的${REPORTS.entry.noun}目录，保留最近 12 期。`);
   if (opts.hasMonthly) lines.push(`- [月报 RSS](${u("/feed/monthly.xml")}): ${EDITION_WHEN.monthly}（北京时间）发布的月报，每期附总述和按栏目分好的${REPORTS.entry.noun}目录，保留最近 12 期。`);
   lines.push(`- [分类 RSS](${u(`/feed/category/${sample}.xml`)}): 按分类订阅精选，slug 支持 ${PUBLIC_API_CATEGORY_KEYS.join(" / ")}`);
+  if (sampleTopic) lines.push(`- [主题 RSS](${u(`/feed/topic/${sampleTopic}.xml`)}): 按主题订阅最近 50 条动态的摘要，把地址中的 slug 换成 ${u("/topics")} 下任一主题 slug`);
   lines.push(`- [OpenAPI 规范](${u("/openapi-v1.json")}): REST API 的机器可读定义（版本 ${v}，路径是 /api/v1）`);
   lines.push(`- [公开 API · 最近资讯](${u("/api/v1/items")}): JSON，支持 mode=selected/all、window=24h/7d、by=timeline/published（时间口径：默认与网页一致的时间轴，对账原文发布时间用 published）、category、q、limit 与 cursor`);
   lines.push(`- [公开 API · 当前热点](${u("/api/v1/hot-topics")}): 热点榜 Top 10；每条含从 1 开始的 rank，不返回热度值，links.story 指向事件页`);
@@ -118,9 +137,20 @@ export function llmsTxt(opts: {
   if (opts.hasMonthly) lines.push(`- [${withSubject("月报")}](${u("/monthly")}): ${REPORTS.descriptions.monthly}（含往期）；也可用 /api/v1/monthlies、给 Agent 的 /api/v1/agent/monthly、MCP 工具 ${T.monthly} 读取，或用 /feed/monthly.xml 订阅`);
   lines.push(`- [主题](${u("/topics")}): 按${TOPIC_GROUPS.map((g) => g.name).join("、")}${subjectAfter("追踪", "最新动态")}${opts.topics.length ? `（${opts.topics.length} 个主题，下一节逐个列出）` : ""}`);
   lines.push(...opts.modules.pages);
+  if ((opts.recentStories && opts.recentStories.length) || opts.latestDailyKey || opts.latestWeeklyKey || opts.latestMonthlyKey) {
+    lines.push("", "## 最新内容与引用出处", "",
+      "用 Markdown 读取内容，引用时使用响应 Link 中的规范网页地址。核对具体事实时查看对应报道的原文和事实更正。收录时间仅表示本站收到报道的时间。", "");
+    if (opts.latestDailyKey) lines.push(`- [最新日报 Markdown](${u(`/md/daily/${opts.latestDailyKey}`)}): ${opts.latestDailyKey} 日报导读与栏目摘要正文`);
+    if (opts.latestWeeklyKey) lines.push(`- [最新周报 Markdown](${u(`/md/weekly/${opts.latestWeeklyKey}`)}): ${opts.latestWeeklyKey} 一周总述、头条与主题精选综述正文`);
+    if (opts.latestMonthlyKey) lines.push(`- [最新月报 Markdown](${u(`/md/monthly/${opts.latestMonthlyKey}`)}): ${opts.latestMonthlyKey} 月度总述、头条与主题精选综述正文`);
+    lines.push(`- [热点榜 Markdown](${u("/md/hot")}): 热点榜摘要`);
+    for (const s of (opts.recentStories ?? []).slice(0, 20)) {
+      lines.push(`- [${markdownText(s.title)}](${u(`/md/story/${s.publicId}`)}): 事件进展与报道时间线，网页版 ${u(`/story/${s.publicId}`)}`);
+    }
+  }
   if (opts.topics.length) {
     lines.push("", `## 主题：各公司与${field}的最新动态`, "");
-    lines.push(`每个主题页持续更新最新精选${opts.modules.topics.map((clause) => `；${clause}`).join("")}。`);
+    lines.push(`每个主题页按时间倒序列出全部动态中与该主题相关的报道${opts.modules.topics.map((clause) => `；${clause}`).join("")}。`);
     lines.push("");
     for (const t of opts.topics) lines.push(`- [${t.name}](${u(`/topics/${t.slug}`)}): ${t.definition}`);
   }

@@ -9,7 +9,7 @@ import { FOREIGN_SOURCE_TAG } from "@aihot/industry/home";
 import { sql, type Db } from "../db.ts";
 import { dedupByProduct } from "../publication/product.ts";
 import { holdSeatRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "../publication/representative.ts";
-import { compositeCondition, evidenceCondition, homeRelevantCondition, listedCondition } from "../publication/scope.ts";
+import { compositeCondition, evidenceCondition, homeRelevantCondition, listedCondition, releasedCondition } from "../publication/scope.ts";
 
 /** One entry of a stored ranking; the public read layer (publication/hot.ts) re-checks it before showing it. */
 export interface HotEntry {
@@ -186,7 +186,10 @@ export const newsCtes = (facts: ReturnType<typeof sql>, at: Date) => sql`fact_re
     FROM (${facts}) want JOIN facts f ON f.id = want.fact_id
     JOIN fact_articles member ON member.fact_id = f.id AND member.role <> 'mention'
     JOIN publications p ON p.article_id = member.article_id
-    WHERE NOT ${compositeCondition()} AND ${listedCondition(at)}
+    -- Heat counts reports in their current role, including former editorial voices now used only as signals.
+    -- Reader-facing links below still require an editorial source.
+    WHERE NOT ${compositeCondition()} AND p.visibility = 'public' AND p.eligible AND ${releasedCondition(at)}
+      AND p.source_id NOT IN (SELECT id FROM sources WHERE participation_mode = 'isolated')
   ), first_reported AS MATERIALIZED (
     SELECT fact_id, min(at) AS first_at FROM fact_reports GROUP BY fact_id
   ), news_voices AS MATERIALIZED (

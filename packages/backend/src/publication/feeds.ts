@@ -15,6 +15,7 @@ import { xArticleBody } from "../content/posts.ts";
 import { publicCategoryCondition, exportTranslation, xView, type ItemRow } from "./items.ts";
 import { publicSourceName } from "./rules.ts";
 import { SELECTION } from "@aihot/industry/selection";
+import { findTopic, inTopic, topicReports } from "./topics.ts";
 import { browsedCondition, seatedCondition } from "./scope.ts";
 import { dailyUrl, itemUrl, periodUrl, readerWeiboLink, siteUrl } from "./links.ts";
 
@@ -31,7 +32,7 @@ interface FeedMeta {
 const CACHE = { edgeCacheSeconds: 300 };
 
 /** What the all feed leaves out: what the site names (FEED_COPY), then what the engine always leaves out. */
-const LEFT_OUT = [...FEED_COPY.allLeavesOut, "未审内容", "低相关条目", `${SELECTION.browseFloor} 分以下条目`, "已合并重复条目"];
+const LEFT_OUT = [...FEED_COPY.allLeavesOut, "未审内容", "低相关条目", `低分条目（投诉源 ${SELECTION.complaintBrowseFloor} 分以下，其余 ${SELECTION.browseFloor} 分以下）`, "已合并重复条目"];
 
 const FEEDS: FeedMeta[] = [
   { id: "selected", path: "/feed.xml", title: `${SITE.name} — 精选`, description: `最新 50 条 ${SITE.name} 精选摘要，保留标题、站内阅读与原文入口；需要阅读器内全文可改订 /feed/full.xml。`, homePath: "/", pollHintMinutes: 30, ...CACHE },
@@ -218,4 +219,27 @@ export async function reportFeed(kind: ReportKind): Promise<string> {
 
 export function isFeedCategory(v: string): v is PublicApiCategoryKey {
   return (PUBLIC_API_CATEGORY_KEYS as readonly string[]).includes(v);
+}
+
+/**
+ * A topic's latest 50 reports in page order, including non-selected reports. Summaries only — never content:encoded — so third-party
+ * full-text redistribution rules stay untouched. Unknown topic slugs return null (route answers 404).
+ */
+export async function topicItemFeed(slug: string, now = new Date()): Promise<{ xml: string; title: string } | null> {
+  const topic = findTopic(slug);
+  if (!topic) return null;
+  const rows = await sql<FeedRow[]>`
+    WITH page AS MATERIALIZED (${topicReports(now, inTopic(topic), 50)})
+    SELECT p.article_id AS id, p.title, p.summary, p.url, p.category, p.published_at, s.name AS source_name
+    FROM page JOIN publications p ON p.article_id = page.article_id JOIN sources s ON s.id = p.source_id
+    ORDER BY p.timeline_at DESC, p.article_id DESC`;
+  const title = `${SITE.name} — ${topic.name}`;
+  const xml = channel({
+    title,
+    description: `${SITE.name}「${topic.name}」最近 50 条动态，提供标题、摘要、站内阅读和原文链接。`,
+    homePath: `/topics/${topic.slug}`,
+    selfPath: `/feed/topic/${topic.slug}.xml`,
+    ttl: feedMeta("all").pollHintMinutes,
+  }, rows.map((r) => itemXml(r, false)));
+  return { xml, title };
 }

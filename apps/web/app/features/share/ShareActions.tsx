@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { SITE } from "@aihot/site";
 import { IconCopy, IconDownload, IconImage, IconList, IconShare } from "../../components/icons";
 import { Menu, MenuItem } from "../../components/ui/Menu";
+import { Presence } from "../../components/ui/Presence";
 import { Sheet } from "../../components/ui/Sheet";
 import { copyText } from "../../lib/clipboard";
 import { siteUrl } from "../../lib/seo";
@@ -29,7 +30,7 @@ export function DailyPosterButton({ issue, title }: { issue: string; title: stri
   );
 }
 
-type Target = { title: string; brief?: string } & (
+type Target = { title: string; brief?: string; progress?: string } & (
   | { kind: "item"; id: string; markdownAvailable: boolean }
   | { kind: "story" | "daily" | "weekly" | "monthly"; id: string }
   | { kind: "hot" }
@@ -75,10 +76,12 @@ function useShareLink(title: string, path: string) {
     return () => clearTimeout(timer);
   }, [message]);
   // A phone bar's backdrop filter would anchor a fixed notification to the bar.
-  const toast = message && createPortal(
-    <div role="status" className="fixed bottom-[calc(80px+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-[13px] text-bg shadow-[var(--shadow-pop)] lg:bottom-8">
-      {message}
-    </div>,
+  const toast = typeof document !== "undefined" && createPortal(
+    <Presence show={!!message} kind="notice">
+      <div role="status" className="fixed bottom-[calc(80px+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-[13px] text-bg shadow-[var(--shadow-pop)] lg:bottom-8">
+        {message}
+      </div>
+    </Presence>,
     document.body,
   );
   const copyLink = async (withTitle = false) => {
@@ -114,11 +117,12 @@ function useShareActions(target: Target, size: number) {
   const [posterOpen, setPosterOpen] = useState<boolean | null>(null);
   const actions: Action[] = [{ label: "分享链接", icon: <IconShare size={size} />, onSelect: share }];
   if (poster) actions.push({ label: "生成分享海报", icon: <IconImage size={size} />, onSelect: () => setPosterOpen(true) });
-  if (target.brief) {
-    const label = target.kind === "item" || target.kind === "story" ? "摘要" : "要点";
+  const briefLabel = target.kind === "item" || target.kind === "story" ? "摘要" : "要点";
+  for (const [label, text] of [["进展", target.progress], [briefLabel, target.brief]] as const) {
+    if (!text) continue;
     const copyBrief = async () => {
       try {
-        await copyText(`${target.brief}\n${siteUrl()}${path}`);
+        await copyText(`${text}\n${siteUrl()}${path}`);
         notify(`${label}和链接已复制`);
       } catch {
         notify("复制失败，请尝试分享链接");

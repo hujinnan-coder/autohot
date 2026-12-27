@@ -399,12 +399,14 @@ async function capMonth(db: Db, now?: Date) {
   // adjustment, never a rewrite of usage, opening spend or reservations with an unknown outcome.
   const credit = rows.find(r => r.key === "cost.hardCap.reconciliation")?.value;
   const through = credit?.through && new Date(credit.through);
-  const discount = through && through > start && through <= now &&
+  const adjustment = through && through > start && through <= now &&
     typeof credit?.cny === "number" && credit.cny > 0 &&
     typeof credit.grossCNY === "number" && credit.grossCNY >= 2 * credit.cny
-    ? sql`CASE WHEN sum(a.settled_cny) FILTER (WHERE a.started_at < ${through}) >= ${credit.grossCNY}::numeric
-          THEN ${credit.cny.toFixed(6)}::numeric ELSE 0 END` : sql`0::numeric`;
-  return { start, end, openingCNY, discount };
+    ? { through, gross: credit.grossCNY, amount: credit.cny.toFixed(6) } : null;
+  const discount = (gross: ReturnType<typeof sql>) => adjustment
+    ? sql`CASE WHEN ${gross} >= ${adjustment.gross}::numeric THEN ${adjustment.amount}::numeric ELSE 0 END`
+    : sql`0::numeric`;
+  return { start, end, openingCNY, cutoff: adjustment?.through ?? start, discount };
 }
 
 /**
@@ -412,10 +414,10 @@ async function capMonth(db: Db, now?: Date) {
  * switched on, and the rest (in flight, or of unknown outcome) at what they reserved.
  */
 export async function costCapMonthSpend(db: Db = sql, now?: Date) {
-  const { start, end, openingCNY, discount } = await capMonth(db, now);
+  const { start, end, openingCNY, cutoff, discount } = await capMonth(db, now);
   const [row] = await db<{ settled: number; reserved: number; credit: number }[]>`
     SELECT coalesce(sum(settled_cny), 0)::float8 AS settled,
-           (${discount})::float8 AS credit,
+           (${discount(sql`sum(a.settled_cny) FILTER (WHERE a.started_at < ${cutoff})`)})::float8 AS credit,
            coalesce(sum(reserved_cny) FILTER (WHERE settled_cny IS NULL), 0)::float8 AS reserved
     FROM receipt_attempts a
     WHERE origin = 'live' AND reserved_cny IS NOT NULL AND started_at >= ${start} AND started_at < ${end}`;
@@ -514,21 +516,51 @@ async function mostCny(tx: Db, req: Pick<ReceiptRequest, "service" | "model" | "
  * like a spent day: what is in flight may settle below its reservation, and the operator may raise the
  * cap. A request nothing is charged for is not compared at all: the cap does not stop what is free.
  */
-async function reserveForCap(tx: Db, req: ReceiptRequest, cap: CostHardCap): Promise<number> {
+async function reserveForCap(tx: Db, req: ReceiptRequest, cap: CostHardCap): Promise<number | BudgetExceededError> {
   const reserved = await mostCny(tx, req, cap);
   if (reserved === 0) return 0;
-  const { start, end, openingCNY, discount } = await capMonth(tx);
+  const { start, end, openingCNY, cutoff, discount } = await capMonth(tx);
   // Keep the last part of the month available to finish reports already in the pipeline.
   const ceiling = admissionCeiling(req, cap.monthlyCNY);
+  // Only claimants holding HARD_CAP_LOCK fold the cache. Writers append changes in their
+  // own transaction (record_receipt_cost_change). Consume exactly the rows visible to
+  // this statement: a concurrent commit missed here is still there for the next claim.
+  // Loss of the unlogged cache, a different month or a changed cutoff requires the ledger
+  // from the very same snapshot. The opening, credit terms and limits are always live.
   const [row] = await tx<{ over: boolean; deferred: boolean }[]>`
+    WITH tracking AS (
+      SELECT count(*) = 2 AS enabled FROM pg_trigger
+      WHERE tgrelid = 'receipt_attempts'::regclass AND tgenabled IN ('O', 'A')
+        AND tgname IN ('receipt_cost_changes', 'receipt_cost_reset')
+    ), entries AS (
+      DELETE FROM receipt_cost_cache RETURNING started_at, amount, settled, cutoff
+    ), folded AS (
+      SELECT sum(amount) AS amount,
+             sum(settled) FILTER (WHERE cutoff IS NOT NULL OR started_at < ${cutoff}) AS gross
+      FROM entries WHERE started_at >= ${start} AND started_at < ${end}
+      HAVING (SELECT enabled FROM tracking) AND count(cutoff) = 1 AND max(cutoff) = ${cutoff}
+         AND max(started_at) FILTER (WHERE cutoff IS NOT NULL) = ${start}
+         AND sum(amount) <> 'NaN'::numeric
+    ), totals AS (
+      SELECT amount, gross FROM folded
+      UNION ALL
+      SELECT amount, gross
+      FROM (
+        SELECT coalesce(sum(coalesce(settled_cny, reserved_cny)), 0) AS amount,
+               coalesce(sum(settled_cny) FILTER (WHERE started_at < ${cutoff}), 0) AS gross
+        FROM receipt_attempts
+        WHERE origin = 'live' AND reserved_cny IS NOT NULL AND started_at >= ${start} AND started_at < ${end}
+      ) ledger WHERE NOT EXISTS (SELECT FROM folded)
+    ), saved AS (
+      INSERT INTO receipt_cost_cache (started_at, amount, settled, cutoff)
+      SELECT ${start}, amount, gross, ${cutoff} FROM totals WHERE (SELECT enabled FROM tracking)
+    )
     SELECT total > ${String(cap.monthlyCNY)}::numeric AS over, total > ${String(ceiling)}::numeric AS deferred
-    FROM (SELECT coalesce(sum(a.settled_cny), 0) - (${discount})
-            + coalesce(sum(a.reserved_cny) FILTER (WHERE a.settled_cny IS NULL), 0)
+    FROM (SELECT amount - (${discount(sql`gross`)})
             + ${openingCNY.toFixed(6)}::numeric + ${reserved.toFixed(6)}::numeric AS total
-          FROM receipt_attempts a
-          WHERE a.origin = 'live' AND a.reserved_cny IS NOT NULL AND a.started_at >= ${start} AND a.started_at < ${end}) spending`;
-  if (row!.over) throw new BudgetExceededError(req.service, "month", 3600);
-  if (row!.deferred) throw new BudgetExceededError(req.service, "priority", 3600);
+          FROM totals) spending`;
+  if (row!.over) return new BudgetExceededError(req.service, "month", 3600);
+  if (row!.deferred) return new BudgetExceededError(req.service, "priority", 3600);
   return reserved;
 }
 
@@ -710,9 +742,14 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
       }
       if (existing.status === "unknown") return { kind: "unknown" as const, row: existing };
       // failed, or received/completed whose bodies retention pruned (bodies_pruned): a fresh paid attempt on this receipt is allowed.
-      await checkBudget(tx, req.service, req.model);
-      const reserved = cap ? await reserveForCap(tx, req, cap) : null;
-      await beforeRequest?.(tx);
+    }
+    await checkBudget(tx, req.service, req.model);
+    const reserved = cap ? await reserveForCap(tx, req, cap) : null;
+    // Commit a rebuilt total even if the very first comparison refused. No request,
+    // attempt or hook has been written at this point.
+    if (reserved instanceof BudgetExceededError) return { kind: "refused" as const, error: reserved };
+    await beforeRequest?.(tx);
+    if (existing) {
       // The fresh answer ends the pruned state (the next request of this key reuses), and the
       // request summary returns so a cap switched on mid-flight can bound this attempt. A takeover
       // marker from an older attempt would outlive its meaning — a request whose primary attempt
@@ -730,9 +767,6 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
         WHERE logical_key = ${req.fallbackFor}`;
       return { kind: "call" as const, id: existing.id, attemptId, reserved };
     }
-    await checkBudget(tx, req.service, req.model);
-    const reserved = cap ? await reserveForCap(tx, req, cap) : null;
-    await beforeRequest?.(tx);
     const [row] = await tx<{ id: number }[]>`
       INSERT INTO receipts (logical_key, service, model, purpose, subject, status, request, attempts)
       VALUES (${logicalKey}, ${req.service}, ${req.model ?? null}, ${req.purpose}, ${req.subject ?? null}, 'pending',
@@ -748,8 +782,9 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
   let claimed: Awaited<ReturnType<typeof claim>>;
   try {
     claimed = await claim();
+    if (claimed.kind === "refused") throw claimed.error;
   } catch (error) {
-    // The refusal rolled back with the claim; it is noted apart, so the alert layer can tell the operator.
+    // Refusals are noted separately so the alert layer can tell the operator.
     if (error instanceof BudgetExceededError && CAP_WINDOWS.has(error.window)) await noteCapRefusal(req, error);
     throw error;
   }

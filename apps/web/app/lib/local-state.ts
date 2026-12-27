@@ -95,6 +95,7 @@ function emit(key?: string) {
 }
 function onStorage(event: StorageEvent) {
   if (event.storageArea && event.storageArea !== storage("local")) return;
+  if (event.key === null || event.key === KEYS.theme) unsavedTheme = undefined;
   if (event.key === null || event.key === KEYS.font) unsavedFont = undefined;
   if (event.key === null || event.key === KEYS.unreadOnly) unsavedUnreadOnly = undefined;
   if (event.key === null) cache.clear();
@@ -141,6 +142,18 @@ function editLocalData<T>(change: () => T): T {
   return change();
 }
 
+// Only a missing key is an empty list. Edits must leave an unreadable original untouched.
+function localList(key: string): unknown[] | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return [];
+    const items: unknown = JSON.parse(raw);
+    return Array.isArray(items) ? items : null;
+  } catch {
+    return null;
+  }
+}
+
 // starred
 function isStarredItem(v: unknown): v is LocalStarredItem {
   if (!v || typeof v !== "object") return false;
@@ -172,11 +185,23 @@ function normalizeStarred(v: Record<string, unknown>): LocalStarredItem {
   };
 }
 
-export function getStarred(): LocalStarredItem[] {
+function storedStarred() {
   return cached(KEYS.starred, () => {
-    const parsed = readJson(KEYS.starred);
-    return Array.isArray(parsed) ? parsed.filter(isStarredItem).map((v) => normalizeStarred(v as unknown as Record<string, unknown>)) : [];
+    const raw = localList(KEYS.starred);
+    if (!raw) return null;
+    // Display only usable entries. An unrelated edit must preserve the rest on this device.
+    const items: LocalStarredItem[] = [];
+    const unrecognized: unknown[] = [];
+    for (const v of raw) {
+      if (isStarredItem(v)) items.push(normalizeStarred(v as unknown as Record<string, unknown>));
+      else unrecognized.push(v);
+    }
+    return { items, unrecognized };
   });
+}
+
+export function getStarred(): LocalStarredItem[] {
+  return storedStarred()?.items ?? EMPTY_STARRED;
 }
 
 const starredSetCache = { items: null as LocalStarredItem[] | null, ids: new Set<string>() };
@@ -191,11 +216,12 @@ function isStarred(id: string): boolean {
 
 export function toggleStar(item: Omit<LocalStarredItem, "savedAt">): boolean {
   return editLocalData(() => {
-    if (starredUnreadable()) return false;
-    const list = getStarred();
+    const stored = storedStarred();
+    if (!stored) return false;
+    const list = stored.items;
     const exists = list.some((s) => s.id === item.id);
     const next = exists ? list.filter((s) => s.id !== item.id) : [{ ...item, savedAt: new Date().toISOString() }, ...list].slice(0, (list.length > STARRED_LIMIT ? list.length + 1 : STARRED_LIMIT));
-    const saved = writeRaw(KEYS.starred, JSON.stringify(next));
+    const saved = writeRaw(KEYS.starred, JSON.stringify([...next, ...stored.unrecognized]));
     invalidate(KEYS.starred);
     return saved && !exists;
   });
@@ -206,18 +232,28 @@ export const watchStarred = (listener: () => void) => subscribeStarred(listener)
 
 export function removeStar(id: string) {
   editLocalData(() => {
-    if (starredUnreadable()) return;
-    writeRaw(KEYS.starred, JSON.stringify(getStarred().filter((s) => s.id !== id)));
+    const stored = storedStarred();
+    if (!stored) return;
+    writeRaw(KEYS.starred, JSON.stringify([...stored.items.filter((s) => s.id !== id), ...stored.unrecognized]));
     invalidate(KEYS.starred);
   });
 }
 
 // read items (LRU, newest first)
-export function getReadIds(): string[] {
+// While the stored record is unreadable, keep new marks in this tab only. A readable
+// record (including a clear from another tab) takes precedence as soon as it returns.
+let unsavedReadIds: string[] = [];
+function storedReadIds() {
   return cached(KEYS.read, () => {
-    const parsed = readJson(KEYS.read);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string" && ID_PATTERN.test(v)).slice(0, READ_LIMIT) : [];
+    const ids = localList(KEYS.read);
+    if (!ids) return null;
+    if (unsavedReadIds.length) unsavedReadIds = [];
+    return ids.filter((v): v is string => typeof v === "string" && ID_PATTERN.test(v)).slice(0, READ_LIMIT);
   });
+}
+
+export function getReadIds(): string[] {
+  return storedReadIds() ?? unsavedReadIds;
 }
 
 const readSetCache = { ids: null as string[] | null, set: new Set<string>() };
@@ -233,10 +269,12 @@ function getReadSet(): Set<string> {
 export function markRead(id: string) {
   editLocalData(() => {
     if (!ID_PATTERN.test(id)) return;
-    const ids = getReadIds();
+    const stored = storedReadIds();
+    const ids = stored ?? unsavedReadIds;
     if (ids[0] === id) return;
     const next = [id, ...ids.filter((v) => v !== id)].slice(0, READ_LIMIT);
-    writeRaw(KEYS.read, JSON.stringify(next));
+    if (stored) writeRaw(KEYS.read, JSON.stringify(next));
+    else unsavedReadIds = next;
     invalidate(KEYS.read);
   });
 }
@@ -269,15 +307,17 @@ export function setFontPreference(pref: FontPreference) {
 }
 
 export type ThemePreference = "light" | "dark" | null;
+let unsavedTheme: ThemePreference | undefined;
 
 export function getThemePreference(): ThemePreference {
+  if (unsavedTheme !== undefined) return unsavedTheme;
   const v = readRaw(KEYS.theme);
   return v === "light" || v === "dark" ? v : null;
 }
 
 export function setThemePreference(pref: ThemePreference) {
-  writeRaw(KEYS.theme, pref);
-  invalidate(KEYS.theme);
+  unsavedTheme = writeRaw(KEYS.theme, pref) ? undefined : pref;
+  emit(KEYS.theme);
 }
 
 export function resolvedTheme(pref: ThemePreference = getThemePreference()): "light" | "dark" {
@@ -293,7 +333,13 @@ const THEME_COLOR = { light: "#faf9f6", dark: "#13191c" } as const;
 
 /** Puts a theme on the page: the document's data-theme and the browser's theme colour. */
 export function applyTheme(theme: "light" | "dark", followsSystem: boolean) {
-  document.documentElement.setAttribute("data-theme", theme);
+  const root = document.documentElement;
+  if (root.dataset.theme !== theme) {
+    // The document cross-fades once. Don't also transition every colour on every offscreen card.
+    root.dataset.paletteChange = "";
+    root.dataset.theme = theme;
+    requestAnimationFrame(() => requestAnimationFrame(() => { delete root.dataset.paletteChange; }));
+  }
   // The two theme-color tags answer the system scheme; a chosen theme sets both to its own colour.
   for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
     const scheme = meta.media.includes("dark") ? "dark" : "light";
@@ -454,22 +500,12 @@ export function importBundle(text: string): ImportReport {
   });
 }
 
-/** Stored stars that cannot be read (not JSON, not a list): an import must not write over them. */
-function starredUnreadable(): boolean {
-  const raw = readRaw(KEYS.starred);
-  if (!raw) return false;
-  try {
-    return !Array.isArray(JSON.parse(raw));
-  } catch {
-    return true;
-  }
-}
-
 function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: unknown; font?: unknown }): ImportReport {
   return editLocalData(() => {
     // The reader's own data stays recoverable (export it, or fix it) rather than replaced by the import.
-    if (starredUnreadable()) throw new Error("这台设备上已有的收藏数据无法读取，为避免覆盖，这次没有导入。");
-    const current = getStarred();
+    const stored = storedStarred();
+    if (!stored) throw new Error("这台设备上已有的收藏数据无法读取，为避免覆盖，这次没有导入。");
+    const current = stored.items;
     const have = new Set(current.map((s) => s.id));
     const additions: LocalStarredItem[] = [];
     let starredSkipped = 0;
@@ -482,11 +518,12 @@ function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: 
     const room = Math.max(0, STARRED_LIMIT - current.length);
     const accepted = additions.slice(0, room);
     starredSkipped += additions.length - accepted.length;
-    const mergedStarred = [...current, ...accepted].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
-    // An import is reported only after it was written; a failure here leaves the browser as it was.
-    if (!writeRaw(KEYS.starred, JSON.stringify(mergedStarred))) throw new Error("浏览器存储已满或不可用，这次没有导入任何内容。");
+    if (accepted.length) {
+      const merged = [...current, ...accepted].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
+      if (!writeRaw(KEYS.starred, JSON.stringify([...merged, ...stored.unrecognized]))) throw new Error("浏览器存储已满或不可用，这次没有导入任何内容。");
+    }
 
-    const readIds = getReadIds();
+    const readIds = storedReadIds();
     const readHave = new Set(readIds);
     const readAdditions: string[] = [];
     let readSkipped = 0;
@@ -496,18 +533,21 @@ function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: 
       readHave.add(id);
       readAdditions.push(id);
     }
-    const readRoom = Math.max(0, READ_LIMIT - readIds.length);
+    const readRoom = Math.max(0, READ_LIMIT - (readIds?.length ?? 0));
     readSkipped += Math.max(0, readAdditions.length - readRoom);
-    const readFailed = !writeRaw(KEYS.read, JSON.stringify([...readIds, ...readAdditions.slice(0, readRoom)]));
+    const readAdded = Math.min(readAdditions.length, readRoom);
+    const readFailed = readAdded > 0 && (!readIds || !writeRaw(KEYS.read, JSON.stringify([...readIds, ...readAdditions.slice(0, readAdded)])));
 
     let themeApplied = false;
     if (!getThemePreference() && (incoming.theme === "light" || incoming.theme === "dark")) {
       themeApplied = writeRaw(KEYS.theme, incoming.theme);
+      if (themeApplied) unsavedTheme = undefined;
     }
     const fontApplied = !getFontPreference() && incoming.font === "browser" && writeRaw(KEYS.font, "browser");
+    if (fontApplied) unsavedFont = undefined;
     cache.clear();
     emit();
-    return { starredAdded: accepted.length, starredSkipped, readAdded: readFailed ? 0 : Math.min(readAdditions.length, readRoom), readSkipped, themeApplied, fontApplied, readFailed };
+    return { starredAdded: accepted.length, starredSkipped, readAdded: readFailed ? 0 : readAdded, readSkipped, themeApplied, fontApplied, readFailed };
   });
 }
 

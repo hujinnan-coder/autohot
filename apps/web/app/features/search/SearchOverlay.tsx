@@ -1,13 +1,14 @@
 // Phone search: opens over the page from the bars' magnifier with the keyboard
 // already up — the field is focused inside the same tap, which iOS requires — and searches 全部动态
 // (/all?q=…). Below the field: this browser's recent searches, topics to browse and what is hot now.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Form, Link, useLocation, useNavigation } from "react-router";
 import type { SearchSuggestions } from "@aihot/contracts/site";
 import { IconClose, IconSearch } from "../../components/icons";
 import { filterParams, listPath, readFilters } from "../../lib/seo";
 import { inNav, sidebar } from "../../components/shell/nav";
 import { addRecentSearch, clearRecentSearches, useRecentSearches } from "../../lib/local-state";
+import { Presence } from "../../components/ui/Presence";
 import { useModal } from "../../components/ui/modal";
 
 // One overlay for the whole site, opened from any bar.
@@ -93,7 +94,7 @@ export function SearchOverlay() {
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!shown) return;
     let active = true;
     setQuery(input.current?.value ?? "");
@@ -135,7 +136,7 @@ export function SearchOverlay() {
       aria-label="搜索"
       tabIndex={-1}
       inert={!shown}
-      className={`fixed inset-0 z-[75] flex flex-col bg-bg pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] transition-[opacity,transform] duration-200 ease-[var(--ease-out-quart)] lg:hidden ${shown ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-1 opacity-0"}`}
+      className={`fixed inset-0 z-[75] flex flex-col bg-bg pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] transition-[opacity,translate] lg:hidden ${shown ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-1 opacity-0"}`}
     >
       <Form
         method="get"
@@ -180,7 +181,7 @@ export function SearchOverlay() {
               }}
               className="absolute right-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full text-ink-4"
             >
-              <IconClose size={15} />
+              <IconClose className="anim-pop-in" size={15} />
             </button>
           )}
         </label>
@@ -189,7 +190,7 @@ export function SearchOverlay() {
         </button>
       </Form>
 
-      {shown && (
+      <Presence show={shown} kind="search">
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(24px,env(safe-area-inset-bottom))]">
           {!term && (
             <nav aria-label="常用入口" className="flex flex-wrap gap-2 pt-3">
@@ -217,9 +218,9 @@ export function SearchOverlay() {
             </section>
           )}
 
-          {failed && <p role="status" className="mt-4 text-sm text-ink-2">暂时无法加载建议，仍可输入关键词搜索。</p>}
+          {failed && <p role="status" className="anim-swap-in mt-4 text-sm text-ink-2">暂时无法加载建议，仍可输入关键词搜索。</p>}
           {suggested.length > 0 && (
-            <section className="pt-6">
+            <section className="anim-swap-in pt-6">
               <h2 className="text-[13px] font-semibold text-ink-3">按主题找</h2>
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {suggested.map((t) => (
@@ -237,7 +238,7 @@ export function SearchOverlay() {
           )}
 
           {(more?.hot.length ?? 0) > 0 && (
-            <section className="pt-6">
+            <section className="anim-swap-in pt-6">
               <h2 className="text-[13px] font-semibold text-ink-3">正在热议</h2>
               <ol className="mt-1 divide-y divide-line-soft">
                 {more!.hot.map((h, i) => (
@@ -252,7 +253,7 @@ export function SearchOverlay() {
             </section>
           )}
         </div>
-      )}
+      </Presence>
     </div>
   );
 }

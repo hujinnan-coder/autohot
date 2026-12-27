@@ -2,10 +2,11 @@ import { Fragment, useCallback, useMemo, useRef, useState, type ReactNode } from
 import { IntentLink } from "../components/ui/IntentLink";
 import { Link, useLoaderData } from "react-router";
 import type { SiteContact, SiteStats } from "@aihot/contracts/site";
-import { ABOUT, POLICY, REPORTS, SEO_TITLES, SITE } from "@aihot/site";
+import { ABOUT, AGENT, POLICY, REPORTS, SEO_TITLES, SITE } from "@aihot/site";
 import { apiGet, cachedPage } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
-import { organizationLd, pageMeta } from "../lib/seo";
+import { MCP_TOOL_NAMES } from "@aihot/contracts/mcp";
+import { organizationLd, pageMeta, siteUrl } from "../lib/seo";
 import { Kicker } from "../components/ui/Kicker";
 import { buttonClass } from "../components/ui/Controls";
 import { IconArrowRight } from "../components/icons";
@@ -31,6 +32,27 @@ export function meta() {
 }
 
 const NO_SOURCES: RiverSource[] = [];
+
+const PARTNER_LINKS = [
+  ["汽车之家", "https://www.autohome.com.cn/"],
+  ["第一电动", "https://www.d1ev.com/"],
+  ["盖世汽车", "https://auto.gasgoo.com/"],
+  ["太平洋汽车", "https://www.pcauto.com.cn/"],
+  ["新浪汽车", "https://auto.sina.com.cn/"],
+  ["网易汽车", "https://auto.163.com/"],
+  ["央视网汽车", "https://auto.cctv.com/"],
+  ["新华网汽车", "https://auto.news.cn/"],
+  ["中国网汽车", "https://auto.china.com.cn/"],
+  ["每日经济新闻汽车", "https://auto.nbd.com.cn/"],
+  ["澎湃新闻", "https://www.thepaper.cn/"],
+  ["网通社", "https://auto.news18a.com/"],
+  ["车质网", "https://www.12365auto.com/"],
+  ["第一商用车网", "https://www.cvworld.cn/"],
+  ["中国电动汽车百人会", "https://www.chinaev100.com/"],
+  ["易车", "https://www.yiche.com/"],
+  ["无敌汽车网", "https://www.modiauto.com.cn/"],
+  ["CnEVPost", "https://cnevpost.com/"],
+] as const;
 
 /** 3.6 万 from ten thousand up, digits with separators below. */
 function figure(n: number): { value: string; unit: string } {
@@ -238,6 +260,22 @@ export default function AboutPage() {
         </div>
       </header>
 
+      <section id="mcp" aria-labelledby="mcp-title" className="card mt-8 scroll-mt-24 p-5">
+        <h2 id="mcp-title" className="text-[18px] font-bold text-ink">用 MCP 追踪车企动态</h2>
+        <p className="mt-2 text-[14px] leading-6 text-ink-2">
+          在支持 Streamable HTTP 的客户端添加以下地址，无需密钥。试问“{AGENT.example}最近 7 天有哪些新消息？请列出日期和原文出处。”
+        </p>
+        <code className="mt-3 block select-all break-all text-[14px] text-ink">{siteUrl()}/api/mcp</code>
+        <p className="mt-2 break-words text-[13px] leading-6 text-ink-3">
+          按品牌查报道用 <code>{MCP_TOOL_NAMES.search}</code>，读最新日报用 <code>{MCP_TOOL_NAMES.daily}</code>。
+        </p>
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[14px] font-medium text-accent">
+          <Link to="/daily">读最新汽车日报 →</Link>
+          <a href="/api/v1/agent/daily">预览日报 Markdown</a>
+          <a href="/api/v1/agent">查看查询示例</a>
+        </div>
+      </section>
+
       <section aria-labelledby="how" className="mt-10 xl:mt-14">
         <h2 id="how" className="sr-only">
           {`${SITE.name} 怎么工作`}
@@ -271,6 +309,28 @@ export default function AboutPage() {
       </section>
 
       {ABOUT.maker && <Maker maker={ABOUT.maker} contact={contact} />}
+
+      <section id="sources" aria-labelledby="sources-title" className="mt-16 border-t border-line pt-10">
+        <h2 id="sources-title" className="text-[20px] font-bold tracking-[-0.01em] text-ink">部分监测信源与行业网站</h2>
+        <p className="mt-2 text-[13.5px] leading-[1.8] text-ink-3">
+          以下为本站持续监测的部分汽车媒体与行业机构官网（排名不分先后），点击可前往对方官网阅读原始报道。内容版权归各来源所有。
+        </p>
+        <ul className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {PARTNER_LINKS.map(([name, url]) => (
+            <li key={url}>
+              <a href={url} target="_blank" rel="noopener noreferrer" className="card flex items-center justify-between rounded-control px-4 py-3 text-[14px] font-medium text-ink transition-colors hover:text-accent">
+                <span>{name}</span>
+                <span className="text-ink-4" aria-hidden="true">↗</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-4 text-[12.5px] text-ink-3">
+          媒体/机构内容合作或友情链接互挂，欢迎通过
+          <Link viewTransition to="/feedback" className="ml-1 text-accent underline decoration-accent/35 underline-offset-2 hover:decoration-accent">反馈页</Link>
+          与我们联系。
+        </p>
+      </section>
 
       <p className="mt-16 well rounded-card px-5 py-4 text-[13px] leading-[1.85] text-ink-3">
         {ABOUT.copyright[0]}

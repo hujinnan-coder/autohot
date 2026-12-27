@@ -125,7 +125,7 @@ function Openings({ live }: { live: TrafficOverview }) {
               <span className="num text-ink-3">{all ? pct(value / all) : "—"}<span className="ml-2 font-medium text-ink">{num(value)}</span></span>
             </div>
             <span className="mt-1.5 block h-1 rounded-full bg-bg-sunk">
-              <span className="block h-1 rounded-full bg-accent/70" style={{ width: `${all ? (value / all) * 100 : 0}%` }} />
+              <span className="block h-1 rounded-full bg-accent/70 origin-left transition-transform duration-(--motion-change)" style={{ transform: `scaleX(${all ? value / all : 0})` }} />
             </span>
           </li>
         ))}
@@ -179,7 +179,7 @@ export default function Traffic({ loaderData }: { loaderData: Data }) {
     </div>
   );
   return (
-    <AdminPage title="流量" subtitle="读者从哪里来、读了什么、用什么读。只算浏览器里的阅读，程序和爬虫不计。" actions={ranges}>
+    <AdminPage title="流量" subtitle={tab === "api" ? "接口应答包含程序和爬虫。站内落地与阅读只统计浏览器上报。" : "读者从哪里来、读了什么、用什么读。只算浏览器里的阅读，程序和爬虫不计。"} actions={ranges}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <FilterChips param="tab" options={TABS.map(([key, label]) => ({ value: key === "overview" ? "" : key, label }))} />
         {live && <span className="num text-[12.5px] text-ink-3">

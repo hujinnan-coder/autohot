@@ -7,10 +7,10 @@ import { beijingStamp } from "@aihot/contracts/time";
 import { closeDb } from "../packages/backend/src/db.ts";
 import { installModules } from "../packages/backend/src/modules.ts";
 import { selectionHealth } from "../packages/backend/src/operations/selection-health.ts";
-import { SERVER_MODULES, SELECTION_POLICY_MODULE } from "@aihot/site/modules/server";
+import { SERVER_MODULES } from "@aihot/site/modules/server";
 
 // 与 api 进程同一组模块：代表稿规则读的当事人微博清单来自这里。
-installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
+installModules(SERVER_MODULES);
 
 const nowArg = process.argv.find((arg) => arg.startsWith("--now="))?.slice("--now=".length);
 const now = nowArg ? new Date(nowArg) : new Date();

@@ -26,8 +26,10 @@ after(async () => { for (const web of servers) await web.stop(); });
 /** The site with its policy enforced, in front of an api that keeps what is reported to it. */
 async function counted() {
   const reports: Report[] = [];
+  const referrers: string[] = [];
   const api = fakeApi(async (url, res, req) => {
     if (url.pathname === "/api/site/track") {
+      referrers.push(req.headers.referer ?? "");
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk);
       // A report whose body never arrived (its page was closed as it was sent) is not one.
@@ -49,17 +51,19 @@ async function counted() {
     for (let i = 0; i < 200 && events(k).length < count; i++) await sleep(50);
     assert.ok(events(k).length >= count, `${count} "${k}" events did not arrive: ${JSON.stringify(reports)}`);
   };
-  return { web, reports, events, until };
+  return { web, reports, referrers, events, until };
 }
 
 /** A browser driven by automation says so and is not counted; this one stands in for a reader's. */
 function READS_AS_A_READER() {
   Object.defineProperty(navigator, "webdriver", { get: () => false });
 }
-/** A reader's browser that asked not to be tracked (Global Privacy Control). */
-function ASKS_NOT_TO_BE_TRACKED() {
+/** A reader can opt out through their browser or through the site itself. */
+function ASKS_NOT_TO_BE_TRACKED(how: string) {
   Object.defineProperty(navigator, "webdriver", { get: () => false });
-  Object.defineProperty(navigator, "globalPrivacyControl", { get: () => true });
+  if (how === "GPC") Object.defineProperty(navigator, "globalPrivacyControl", { get: () => true });
+  if (how === "DNT") Object.defineProperty(navigator, "doNotTrack", { get: () => "1" });
+  if (how === "opted out") localStorage.setItem("autohot:traffic-off", "1");
 }
 
 const ENGINES: Array<[name: string, launch: (t: TestContext) => Promise<Browser | undefined>]> = [
@@ -127,15 +131,62 @@ for (const [name, launch] of ENGINES) {
   });
 }
 
+test("distribution attribution is a single tag on the landing view, with no raw query or fragment in the report", async () => {
+  const { web, reports, referrers, events, until } = await counted();
+  const browser = await chromium.launch({ channel: "chromium", args: ["--disable-back-forward-cache"] });
+  try {
+    const context = await browser.newContext({ userAgent: READER_UA });
+    await context.addInitScript(READS_AS_A_READER);
+    const tab = await context.newPage();
+    let views = 0;
+    const next = async () => {
+      await until("pv", ++views);
+      return events("pv")[views - 1]!;
+    };
+    await tab.goto(web.origin + "/?utm_source=github&token=not-the-counts#section", { referer: "https://glama.ai/private?token=not-the-counts" });
+    const first = await next();
+    assert.deepEqual([first.p, first.r, first.via, first.restored], ["/", "https://glama.ai", "github", undefined]);
+    // Without the back/forward cache a new document may or may not retain its referrer.
+    await tab.goto(web.origin + "/hot");
+    assert.equal((await next()).p, "/hot");
+    await tab.goBack();
+    const restored = await next();
+    const ref = await tab.evaluate(() => document.referrer ? new URL(document.referrer).origin : undefined);
+    assert.deepEqual([restored.p, restored.n, restored.r, restored.via, restored.restored], ["/", 1, ref, undefined, true]);
+    assert.notEqual(restored.id, first.id);
+    await tab.reload();
+    const reload = await next();
+    assert.deepEqual([reload.n, reload.via], [3, undefined]);
+    await tab.evaluate(() => history.pushState({}, "", "/hot#via=mcp-glama"));
+    const spa = await next();
+    assert.deepEqual([spa.n, spa.via], [2, undefined]);
+    await tab.goto(web.origin + "/#via=mcp-mcptry");
+    assert.equal((await next()).via, "mcp-mcptry");
+    await tab.goto(web.origin + "/hot#via=mcp");
+    assert.equal((await next()).via, "mcp");
+    await tab.goto(web.origin + "/?utm_source=glama", { referer: web.origin + "/hot" });
+    assert.equal((await next()).via, undefined);
+    for (const params of ["utm_source=pages&utm_source=pages", "utm_source=github#via=mcp", "utm_source=not-the-counts", "a=1#via=mcp-glama&private=not-the-counts"]) {
+      await tab.goto(web.origin + "/?" + params);
+      assert.equal((await next()).via, undefined, params);
+    }
+    assert.equal(events("pv").length, views);
+    assert.ok(events("pv").every((event) => !event.via || event.n === 1));
+    assert.doesNotMatch(JSON.stringify([reports, referrers]), /not-the-counts|utm_source|#via=|#section/);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a browser driven by automation, and one that says not to be tracked, report nothing", async () => {
   const { web, reports } = await counted();
   const browser = await chromium.launch({ channel: "chromium" });
   try {
-    for (const [how, init] of [["driven by automation", undefined], ["saying not to be tracked", ASKS_NOT_TO_BE_TRACKED]] as const) {
+    for (const how of ["driven by automation", "GPC", "DNT", "opted out"]) {
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, userAgent: READER_UA });
-      if (init) await context.addInitScript(init);
+      if (how !== "driven by automation") await context.addInitScript(ASKS_NOT_TO_BE_TRACKED, how);
       const tab = await context.newPage();
-      await visit(tab, `${web.origin}/`);
+      await visit(tab, `${web.origin}/#via=mcp-glama`);
       await tab.locator('a[href="/hot"]:visible').first().click();
       await tab.waitForFunction(() => location.pathname === "/hot");
       await sleep(500);
@@ -183,6 +234,85 @@ test("on a phone the admin can filter browser versions and change the reporting 
     await page.getByRole("button", { name: "近 30 天", exact: true }).click();
     await expect(page.getByText("所选时段暂无浏览器数据")).toBeVisible();
     await expect(page.getByText("Chrome 131", { exact: true })).toHaveCount(0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("MCP execution, QA, probes and browser landings stay distinct, including on older reporting ranges", { skip: !ADMIN }, async () => {
+  const day = "2026-10-07";
+  const api = fakeApi(({ pathname, searchParams }) => {
+    if (pathname === "/api/admin/me" || pathname === "/api/admin/page-access") return { name: "站长", csrf: "fixture", dev: false };
+    if (pathname === "/api/admin/nav-counts") return {};
+    if (pathname === "/api/admin/traffic/status") return { firstDay: day, accepted: 8, waiting: 0, refused: {}, strangers: [], rawDays: 30, geo: true };
+    if (pathname !== "/api/admin/traffic/api") return;
+    const days = searchParams.get("days");
+    const base = {
+      from: "2026-10-01", to: day, hits: 39, series: [{ at: day, hits: 39 }], exits: [], clients: [], statuses: [],
+      byExit: [], paths: [], mediaErrors: { failed: 0, busy: 0 }, mcpToday: [{ operation: "POST 调用工具", status: "2xx", hits: 17 }],
+    };
+    if (days === "30") return base;
+    if (days === "90") return { ...base, mcp: { days: 90, accounted: 0, unclassified: 39, rows: [], landings: [], landingDays: 0 } };
+    const request = (operation: string, outcome: string, hits: number, signal = "tag") => ({
+      operation, outcome, hits, signal, channel: "mcptry", tool: operation === "call" && outcome !== "rejected" ? "search" : "none",
+    });
+    return { ...base, mcp: {
+      days: 7, accounted: 34, unclassified: 5, landingDays: 3, interrupted: [request("call", "unfinished", 2)],
+      rows: [
+        request("ping", "answered", 2), request("discover", "answered", 3), request("call", "success", 4),
+        request("call", "tool_error", 2), request("call", "exception", 1), request("call", "unfinished", 1),
+        request("call", "rejected", 5), request("call", "success", 7, "qa"), request("discover", "answered", 9, "probe"),
+      ],
+      visits: [
+        { channel: "pages", signal: "tag", filtered: true, arrivals: 8, tenSeconds: 2, continued: 1, outbound: 0 },
+        { channel: "mcp", signal: "mcp", filtered: false, arrivals: 6, tenSeconds: 5, continued: 2, outbound: 1 },
+      ],
+      landings: [
+        { channel: "github", signal: "referrer", pv: 23, first: 9, engaged: 6, outbound: 2 },
+        { channel: "glama", signal: "conflict", pv: 1, first: 1, engaged: 0, outbound: 0 },
+        { channel: "mcptry", signal: "mcp", pv: 2, first: 1, engaged: 1, outbound: 0 },
+      ],
+    } };
+  });
+  const web = await startWebServer(api);
+  servers.push(web);
+  const browser = await chromium.launch({ channel: "chromium" });
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
+    await visit(page, web.origin + "/admin/traffic?tab=api");
+    const heading = page.getByRole("heading", { name: "MCP 请求与站内引荐" });
+    await expect(heading).toBeVisible();
+    const exportLink = page.getByRole("link", { name: "14 天", exact: true });
+    await expect(exportLink).toHaveAttribute("href", "/api/admin/traffic/api?days=14&to=2026-10-06");
+    const [file] = await Promise.all([page.waitForEvent("download"), exportLink.click()]);
+    assert.equal(file.suggestedFilename(), "traffic-2026-10-06-14d.json");
+    assert.equal(await file.failure(), null);
+    for (const [label, value] of Object.entries({ 心跳请求: 2, 工具发现请求: 3, 调用请求: 13, 进入工具执行: 8, 执行成功: 4, 执行出错: 3 })) {
+      await expect(page.locator("dt").filter({ hasText: label }).locator("+ dd")).toHaveText(String(value));
+    }
+    await expect(page.getByRole("row").filter({ hasText: "已过滤" }).locator("td")).toHaveText(["8", "2", "1", "0"]);
+    const behavior = page.getByRole("table").filter({ hasText: "续读" });
+    await expect(behavior.getByRole("row").filter({ hasText: "MCP 链接" }).locator("td")).toHaveText(["6", "5", "2", "1"]);
+    await expect(page.getByRole("row").filter({ hasText: "引荐域名" }).locator("td")).toHaveText(["23", "9", "6", "2"]);
+    await expect(page.getByRole("row").filter({ hasText: "Glama" })).toContainText("来源冲突");
+    await expect(page.getByRole("row").filter({ hasText: "MCPtry" })).toContainText("MCP 链接");
+    await page.getByText(/^应答前断连/).click();
+    await expect(page.getByRole("row").filter({ hasText: "结果未确认" })).toContainText("2");
+    await page.getByText(/^请求明细/).click();
+    await expect(page.getByRole("row").filter({ hasText: "调用被拒" })).toContainText("渠道标记");
+    await page.getByText(/^质检明细/).click();
+    await expect(page.getByRole("row").filter({ hasText: "质检" })).toContainText("7");
+    await page.getByText(/^显式探测明细/).click();
+    await expect(page.getByRole("row").filter({ hasText: "显式探测" })).toContainText("9");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+    await page.getByRole("button", { name: "近 30 天", exact: true }).click();
+    await expect(heading).toHaveCount(0);
+    await expect(page.getByRole("row").filter({ hasText: "POST 调用工具" })).toContainText("17");
+    await page.getByRole("button", { name: "近 90 天", exact: true }).click();
+    await expect(page.getByText("暂无可细分的 MCP 应答")).toBeVisible();
+    await expect(page.getByText("暂无站内归因汇总")).toBeVisible();
+    await expect(page.getByText("执行成功", { exact: true })).toHaveCount(0);
   } finally {
     await browser.close();
   }

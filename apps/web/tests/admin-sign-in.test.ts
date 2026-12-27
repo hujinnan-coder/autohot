@@ -149,7 +149,7 @@ test("public tools are reachable without a session check on phones and narrow de
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
     const response = await page.goto(web.origin + "/starred", { waitUntil: "networkidle" });
     assert.match(response!.headers()["cache-control"]!, /^public/);
-    assert.match(response!.headers().vary!, /cookie/i);
+    assert.doesNotMatch(response!.headers().vary ?? "", /cookie/i);
     const nav = page.getByRole("navigation", { name: "底部导航" });
     await expect(nav.locator('a[href="/more"]')).toHaveCount(0);
     await nav.getByRole("link", { name: "更多" }).tap();
