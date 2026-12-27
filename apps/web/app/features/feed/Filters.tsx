@@ -121,7 +121,7 @@ export function ActiveFilters({ base, category, channel, tag }: { base: string; 
   if (!label && !tag && !channelLabel) return null;
   const chip = "inline-flex min-h-11 max-w-full items-center gap-1 rounded-full bg-accent-soft pl-3 pr-2 text-[13px] font-medium text-accent transition-opacity active:opacity-60";
   return (
-    <div className="flex flex-wrap gap-2 pb-3 pt-1">
+    <div className={`flex flex-wrap gap-2 pb-3 pt-1 ${tag || channelLabel ? "" : "lg:hidden"}`}>
       {channelLabel && <Link to={hrefWith(base, params, { channel: null })} className={chip} aria-label={`取消筛选：${channelLabel}`}>
         只看{channelLabel}<IconClose size={14} strokeWidth={2} />
       </Link>}

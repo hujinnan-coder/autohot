@@ -14,7 +14,6 @@
 // The shared hub owns serial execution and retry; accepted events are never dispatched again here.
 // Delivery goes through sendAlert (alert webhook or ops chat, internal-chat fallback; off unless FEISHU_INTERNAL_ENABLED).
 import { randomUUID } from "node:crypto";
-import { statfs } from "node:fs/promises";
 import type { AdminCosts } from "@aihot/contracts/admin";
 import { addDays, beijingAt, beijingDate, beijingDay, beijingMidnight, beijingStamp, isValidDate, isoWeekLabel, isoWeekRange, monthRange, nightQuiet } from "@aihot/contracts/time";
 import { ALERTS, EDITION_TIMES } from "@aihot/site";
@@ -25,6 +24,7 @@ import { agentConfigured, agentTransportFindings, flushAgentEvents, handoffs, wa
 import { adminAlertLink, duration, formatAlert, formatRecovery, formatReturn, sendAlert, type Finding, type Level } from "../notify/feishu.ts";
 import { stepsOnService } from "../editorial/models.ts";
 import { backupConfigured, KEEP_LOCAL } from "./backup.ts";
+import { DISK_USED_ALERT, diskUse } from "./disk.ts";
 import { balanceRunway, balancesEnabled, dailyAttemptCosts, latestProviderBalances } from "./balances.ts";
 import { staleEdge } from "./edge-cache.ts";
 import { GROUPING_WARN_AFTER_MS, waitingSelectedNews } from "./grouping.ts";
@@ -411,21 +411,6 @@ async function sourceDrift(now: number): Promise<Finding[]> {
     detail: `${stale ? `${stale}。` : ""}${all.join("；")}`,
     since: run!.started_at,
   }];
-}
-
-export const DISK_USED_ALERT = 0.85;
-
-/** How much of the disk holding `dir` is in use, in bytes; null where it cannot be read, or reads nonsense. */
-export async function diskUse(dir: string, read: (dir: string) => Promise<{ blocks: number; bsize: number; bavail: number }> = statfs): Promise<{ used: number; total: number } | null> {
-  try {
-    const s = await read(dir);
-    const block = Number(s.bsize), blocks = Number(s.blocks), avail = Number(s.bavail);
-    if (!(Number.isFinite(block) && Number.isFinite(blocks) && Number.isFinite(avail) && block > 0 && blocks > 0 && avail >= 0 && avail <= blocks)) return null;
-    // Space reserved for root is nobody's to write with: what is left for the site is bavail.
-    return { used: (blocks - avail) * block, total: blocks * block };
-  } catch {
-    return null;
-  }
 }
 
 const gigabytes = (bytes: number) => `${Math.round(bytes / 1024 ** 3)} GB`;
@@ -1328,3 +1313,6 @@ export async function sendDigest(now = Date.now()) {
   await flushAgentEvents();
   return { items: lines.length, toldOwner };
 }
+
+// The back office shows the same reading without loading the whole round.
+export { DISK_USED_ALERT, diskUse } from "./disk.ts";

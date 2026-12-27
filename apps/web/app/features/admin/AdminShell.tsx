@@ -41,7 +41,7 @@ const groups: Array<{ group: string; items: AdminNavEntry[] }> = [
       { to: "/admin/audit", label: "审计记录" },
     ],
   },
-  ...(moduleItems.length ? [{ group: "模块", items: moduleItems }] : []),
+  ...(moduleItems.length ? [{ group: "读者与数据", items: moduleItems }] : []),
 ];
 const flat = groups.flatMap((group) => group.items);
 

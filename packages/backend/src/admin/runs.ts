@@ -17,7 +17,7 @@ import { dueDaily } from "../reports/compose.ts";
 import { addDays, beijingAt } from "@aihot/contracts/time";
 import { EDITION_TIMES } from "@aihot/site";
 import { config, isProduction } from "../config.ts";
-import { DISK_USED_ALERT, diskUse } from "../operations/alerts.ts";
+import { DISK_USED_ALERT, diskUse } from "../operations/disk.ts";
 
 const STALE_HEARTBEAT_MS = 3 * 60_000;
 
