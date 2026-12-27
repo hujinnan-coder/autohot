@@ -7,6 +7,7 @@ import type { AdminSelectBenchCases, AdminSelectBenchDecision } from "@aihot/con
 import { adminGet } from "../../lib/admin.server";
 import { bj, num, pct } from "../../features/admin/format";
 import { AdminPage, Badge, Card, Empty, FilterChips, Select } from "../../features/admin/ui";
+import { useFadeIn } from "../../features/admin/fade-in";
 
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -33,6 +34,8 @@ export default function SelectBenchRun({ loaderData: d }: Route.ComponentProps) 
   const [sp] = useSearchParams();
   const navigate = useNavigate();
   const [open, setOpen] = useState<string | null>(null);
+  // The detail row that is open fades in, each time another one is opened.
+  const detail = useFadeIn<HTMLDivElement>(open);
   const model = sp.get("model") ?? d.run.models[0]!;
   const set = (k: string, v: string | null) => {
     const next = new URLSearchParams(sp);
@@ -107,7 +110,7 @@ export default function SelectBenchRun({ loaderData: d }: Route.ComponentProps) 
                     {open === r.case_id && (
                       <tr className="border-b border-line/70 bg-bg-sunk/40">
                         <td colSpan={2 + d.run.models.length} className="px-3 py-3">
-                          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                          <div ref={detail} className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                             {d.run.models.map((m) => {
                               const x = r.by_model[m];
                               return (

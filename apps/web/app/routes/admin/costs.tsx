@@ -397,7 +397,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                       <span className={`num ${overBudget ? "text-hot" : "text-ink-3"}`}>{`预计月底 ${money(forecast, cur)}（${overBudget ? "超" : "未超"}）`}</span>
                     </div>
                     <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface ring-1 ring-line">
-                      <span className={`block h-full ${overBudget ? "bg-hot" : "bg-accent"}`} style={{ width: `${budget ? Math.min(100, Math.round((forecast / budget) * 100)) : 0}%` }} />
+                      <span className={`block h-full transition-[width] duration-300 ${overBudget ? "bg-hot" : "bg-accent"}`} style={{ width: `${budget ? Math.min(100, Math.round((forecast / budget) * 100)) : 0}%` }} />
                     </div>
                     <div className="mt-1 text-[11px] text-ink-4">浅色进度条按月底预测画（本月日均 × 当月天数）；花费占比 {pct}%。</div>
                   </div>
@@ -428,7 +428,7 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
                 <span className={`num ml-2 ${capSpentUp ? "font-semibold text-hot" : "text-ink-3"}`}>{capLeft! > 0 ? `还剩 ${limitMoney(capLeft!)}` : capLeft === 0 ? "已用完" : `已超 ${limitMoney(-capLeft!)}`}</span>
               </div>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface ring-1 ring-line">
-                <span className={`block h-full ${capSpentUp ? "bg-hot" : "bg-accent"}`} style={{ width: `${Math.min(100, (capUsed / c.hardCap.monthlyCNY) * 100)}%` }} />
+                <span className={`block h-full transition-[width] duration-300 ${capSpentUp ? "bg-hot" : "bg-accent"}`} style={{ width: `${Math.min(100, (capUsed / c.hardCap.monthlyCNY) * 100)}%` }} />
               </div>
               {c.hardCap.pace && (
                 <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">

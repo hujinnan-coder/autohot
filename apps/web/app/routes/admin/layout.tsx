@@ -57,12 +57,21 @@ const nav = (): Array<{ group: string; items: AdminNavEntry[] }> => [
 
 type Counts = Pick<Route.ComponentProps["loaderData"], "counts" | "countsKey">;
 
+// The counts the last navigation resolved. While the next ones load, a badge keeps showing them
+// instead of blinking out and back on every page change.
+let lastCounts: AdminNavCounts | null = null;
+
 function NavCount({ counts, countsKey, name, className }: Counts & { name: keyof AdminNavCounts | undefined; className: string }) {
   if (!name) return null;
+  const last = lastCounts?.[name];
+  const keep = last ? <span className={className}>{last}</span> : null;
   return (
-    <Suspense key={countsKey} fallback={null}>
-      <Await resolve={counts} errorElement={null}>
-        {(resolved: AdminNavCounts) => resolved[name] ? <span className={className}>{resolved[name]}</span> : null}
+    <Suspense key={countsKey} fallback={keep}>
+      <Await resolve={counts} errorElement={keep}>
+        {(resolved: AdminNavCounts) => {
+          lastCounts = resolved;
+          return resolved[name] ? <span className={className}>{resolved[name]}</span> : null;
+        }}
       </Await>
     </Suspense>
   );
@@ -73,7 +82,7 @@ function NavItem({ to, label, count, counts, countsKey, tone }: AdminNavEntry & 
     <NavLink
       to={to}
       className={({ isActive }) =>
-        `flex items-center justify-between rounded-control px-3 py-[7px] text-[13.5px] transition-colors ${isActive ? "bg-surface font-medium text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink"}`
+        `flex items-center justify-between rounded-control px-3 py-[7px] text-[13.5px] transition-colors active:bg-bg-sunk ${isActive ? "bg-surface font-medium text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink"}`
       }
     >
       <span>{label}</span>
@@ -132,7 +141,7 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
             {flat.map((i) => {
               const active = location.pathname === i.to || location.pathname.startsWith(`${i.to}/`);
               return (
-                <NavLink key={i.to} to={i.to} className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[13px] ${active ? "bg-ink text-bg" : "text-ink-3"}`}>
+                <NavLink key={i.to} to={i.to} className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[13px] transition-colors duration-150 active:opacity-70 ${active ? "bg-ink text-bg" : "text-ink-3"}`}>
                   {i.label}
                   <NavCount counts={counts} countsKey={countsKey} name={i.count} className="num ml-1 text-[11px] opacity-70" />
                 </NavLink>

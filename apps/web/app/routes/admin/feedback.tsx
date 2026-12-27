@@ -1,5 +1,5 @@
 import { ADMIN, SITE } from "@aihot/site";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Form, useSearchParams } from "react-router";
 import type { Route } from "./+types/feedback";
 import type { AdminFeedback, AdminFeedbackRow } from "@aihot/contracts/admin";
@@ -8,8 +8,16 @@ import { useAdminAction } from "../../features/admin/action";
 import { bj } from "../../features/admin/format";
 import { FEEDBACK_KIND, FEEDBACK_STATUS } from "../../features/admin/labels";
 import { AdminPage, Badge, Button, Card, Empty, FilterChips, Input, Pager, ReasonDialog, Select, Textarea, Time } from "../../features/admin/ui";
+import { useFadeIn } from "../../features/admin/fade-in";
 
-
+/** What a select was just set to, kept on screen until the server's copy catches up (or the save fails). */
+function usePicked<T extends string>(server: T) {
+  const [picked, setPicked] = useState<T | null>(null);
+  useEffect(() => {
+    if (picked !== null && picked === server) setPicked(null);
+  }, [server, picked]);
+  return [picked ?? server, setPicked] as const;
+}
 
 export async function loader({ request }: Route.LoaderArgs) {
   return adminGet<AdminFeedback>(request, `/api/admin/feedback${new URL(request.url).search}`);
@@ -29,8 +37,19 @@ function FeedbackCard({ f }: { f: AdminFeedbackRow }) {
   const base = `/api/admin/feedback/${f.id}`;
   const version = new Date(f.updated_at).toISOString();
   const edited = note !== (f.note ?? "") || idea !== (f.idea ?? "");
+  // A chosen status or kind is shown at once and saved in the background; it goes back if the save fails.
+  const [status, pickStatus] = usePicked(f.status);
+  const [kind, pickKind] = usePicked(f.kind ?? "");
+  const choose = (patch: Record<string, unknown>, success: string, unpick: () => void) => {
+    void run("PATCH", base, { ...patch, version }, { label: "field", success }).then((saved) => {
+      if (saved === null) unpick();
+    });
+  };
+  // The card is mounted anew after each save (its key holds the update time): the new one fades in,
+  // so that reads as a refresh rather than a flicker.
+  const card = useFadeIn<HTMLElement>();
   return (
-    <article className="rounded-panel bg-surface p-4 ring-1 ring-line">
+    <article ref={card} className="rounded-panel bg-surface p-4 ring-1 ring-line">
       <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3">
         <span className="num font-medium text-ink-2">#{f.id}</span>
         <Badge tone={TONE[f.status] ?? "muted"}>{FEEDBACK_STATUS[f.status] ?? f.status}</Badge>
@@ -59,17 +78,17 @@ function FeedbackCard({ f }: { f: AdminFeedbackRow }) {
         <div className="grid gap-2">
           <Select
             aria-label="处理状态"
-            value={f.status}
+            value={status}
             disabled={!!pending}
-            onChange={(e) => run("PATCH", base, { status: e.target.value, version }, { label: "status", success: "状态已更新" })}
+            onChange={(e) => { const v = e.target.value; pickStatus(v); choose({ status: v }, "状态已更新", () => pickStatus(null)); }}
           >
             {Object.entries(FEEDBACK_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
           <Select
             aria-label="类型"
-            value={f.kind ?? ""}
+            value={kind}
             disabled={!!pending}
-            onChange={(e) => run("PATCH", base, { kind: e.target.value || null, version }, { label: "kind", success: "类型已更新" })}
+            onChange={(e) => { const v = e.target.value; pickKind(v); choose({ kind: v || null }, "类型已更新", () => pickKind(null)); }}
           >
             <option value="">未分类</option>
             {Object.entries(FEEDBACK_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
