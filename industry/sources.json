@@ -2606,7 +2606,8 @@
         },
         "_aihot": {
           "initialBackfillLimit": 10
-        }
+        },
+        "publishedAfter": "2026-12-27T07:40:00Z"
       },
       "tier": "EXCLUDE_MP",
       "participation_mode": "editorial",
@@ -41556,7 +41557,8 @@
         },
         "_aihot": {
           "initialBackfillLimit": 5
-        }
+        },
+        "publishedAfter": "2026-12-27T07:40:00Z"
       },
       "tier": "EXCLUDE_MP",
       "interval_minutes": 120,
