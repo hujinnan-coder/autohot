@@ -35,7 +35,7 @@ test("recall preserves window, live-story, membership and latest-analysis eviden
   const [merged] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title, first_report_at, latest_at, merged_into)
     VALUES (${randomUUID()}, ${title}, now(), now(), ${live!.id}) RETURNING id`;
   const expected: number[] = [];
-  for (const [index, scenario] of ["single", "missing-analysis", "unknown-scope", "composite", "latest-single", "latest-composite", "higher-revision", "old-discovery", "boundary", "recent-discovery", "mention", "merged", "shared"].entries()) {
+  for (const [index, scenario] of ["single", "missing-analysis", "unknown-scope", "composite", "latest-single", "latest-composite", "higher-revision", "newer-composite", "old-discovery", "boundary", "recent-discovery", "mention", "merged", "shared"].entries()) {
     const id = `${T}-${scenario}`;
     await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at, published_at)
       VALUES (${id}, ${T}, ${id}, ${`https://example.org/${id}`}, ${title},
@@ -51,15 +51,15 @@ test("recall preserves window, live-story, membership and latest-analysis eviden
       await sql`INSERT INTO analyses (article_id, input_revision, origin, title_zh, output)
         VALUES (${id}, ${scenario === "higher-revision" ? 2 : 1}, 'rule', ${title},
           ${sql.json(scenario === "unknown-scope" ? {} : { scope: ["composite", "latest-single"].includes(scenario) ? "composite" : "single" })})`;
-      if (["latest-single", "latest-composite", "higher-revision"].includes(scenario)) {
+      if (["latest-single", "latest-composite", "higher-revision", "newer-composite"].includes(scenario)) {
         await sql`INSERT INTO analyses (article_id, input_revision, origin, title_zh, output)
-          VALUES (${id}, 1, 'rule', ${title}, ${sql.json({ scope: scenario === "latest-single" ? "single" : "composite" })})`;
+          VALUES (${id}, ${scenario === "newer-composite" ? 2 : 1}, 'rule', ${title}, ${sql.json({ scope: scenario === "latest-single" ? "single" : "composite" })})`;
         await sql`INSERT INTO publications (article_id, analysis_id, title, source_id, channel, url, discovered_at, timeline_at, sort_at)
           SELECT a.id, (SELECT min(id) FROM analyses WHERE article_id = a.id), a.title, a.source_id, 'news', a.url,
             a.discovered_at, a.timeline_at, a.timeline_at FROM articles a WHERE a.id = ${id}`;
       }
     }
-    if (!["composite", "latest-composite", "old-discovery", "boundary", "mention", "merged"].includes(scenario)) expected.push(fact!.id);
+    if (!["composite", "latest-composite", "newer-composite", "old-discovery", "boundary", "mention", "merged"].includes(scenario)) expected.push(fact!.id);
     if (scenario === "shared") {
       const [second] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title)
         VALUES (${`${T}-shared-fact`}, ${live!.id}, ${title}) RETURNING id`;
