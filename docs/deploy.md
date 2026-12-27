@@ -138,13 +138,16 @@ MCP 默认接受 `SITE_URL` 的主机以及 `localhost`、`127.0.0.1`、`[::1]`�
 
 ### 更新
 
-#### 2026 年 12 月 27 日归组召回池整批算证据、回执尝试表的覆盖索引
+#### 2026 年 12 月 27 日给归组证据判定与费用求和配的索引（归组召回池的整批写法试过、已撤回）
 
-两条迁移（`0236`、`0237`，都在线执行、各一条语句），没有新的环境变量。代码的回滚只需回退 worker 的镜像；索引的撤销写在下面。
+五条迁移（`0236`–`0240`，都在线执行、各一条语句），没有改代码，没有新的环境变量；撤销办法写在下面。
 
-- **归组召回池**（`events/recall.ts` 的 `recallPool`，20:52 起在线上的 worker 上）：证据规则（不是综述、没被撤下、以最新一次分析为准）对整个 14 天窗口一次算完（`publication/scope.ts` 新增的 `latestScopes` 与 `groupingEvidenceConditionOf`，规则仍只在这一处拼写），不再每篇报道各查一次。规则本身没变：生产库同一个只读快照里新旧两种写法的结果逐行一致（28,306 行）。此前这条语句是数据库里最贵的一条（统计重置以来 341 次、平均 2.24 秒、最慢 33.5 秒、每次访问约 68 万个页）；同一时段单独跑，旧写法 1.1 秒、新写法 0.7 秒（应用的连接关着 JIT）。新写法走的是整表顺序扫描，每次过约 820MB 的页，对数据库缓存的压力要看上线后统计里的真实均值再定去留。
-- **回执尝试表的覆盖索引**（`0236`、`0237`）：「本月已花多少」的求和（`costCapMonthSpend`：费用告警每半小时一次、花费节奏、后台费用页）本月要读 67.6 万行，原来的时间索引不带要加的列，每次回表 21.6 秒、读 252MB——数据库缓存的四分之一，每半小时冲一次。新索引 `(started_at) INCLUDE (origin, reserved_cny, settled_cny) WHERE reserved_cny IS NOT NULL` 让它只读索引；旧的时间索引（`0230`，键与条件相同）随之删掉，磁盘净增约 17MB。上线后用 `EXPLAIN` 核对这条求和走的是仅索引扫描。
-- **撤销索引**：`DROP INDEX CONCURRENTLY receipt_attempts_cost_cover_idx;`，再把 `0230` 的语句执行一遍（`CREATE INDEX CONCURRENTLY IF NOT EXISTS receipt_attempts_cost_time_idx ON receipt_attempts (started_at) WHERE reserved_cny IS NOT NULL;`），并从 `schema_migrations` 删掉 `0236`、`0237` 两行，之后的部署才会重做它们。
+- **归组召回池没有改查询**。这条语句（`events/recall.ts` 的 `recallPool`，归组每次判定前把近 14 天的候选整个取一遍）是数据库里最贵的一条：统计重置以来 341 次、平均 2.24 秒、最慢 33.5 秒、每次访问约 68 万个页。先试过把证据规则（不是综述、没被撤下、以最新一次分析为准）改成对整个窗口一次算完（`de145f45`，20:52–21:07 在线上）：结果逐行一致，单独跑更快（0.7 秒对 1.1 秒），但线上 9 次平均 4.5 秒、每次读盘 1.9 万个页（原写法 5 千）——整表顺序扫描每次过约 820MB，1GB 的数据库缓存留不住。已回滚 worker 并撤回代码。改为给两条逐行探查各配一个索引，13 处逐行调用方（召回池、候选视图、事件线的根报道、并线）一起受益：
+  - `0238`：`analyses (article_id, input_revision DESC, id DESC, (output->>'scope'))`。「这篇稿最新一次分析是不是综述」每次要读出行再解压它的 JSON（约 12 个页）；scope 进了索引（`INCLUDE` 列不允许表达式，所以放在键列末尾）后只读索引，顺序也正是它要的。
+  - `0239`：`analyses` 的 `autovacuum_vacuum_insert_scale_factor = 0.005`。仅索引扫描遇到还不可见的页仍要回表，而一篇稿被查得最多的是头几个小时；这张表上一次自动清理停在 12-24（默认要新增 20% 才清理），改后约每 1000 行清理一次。
+  - `0240`：`publications (article_id) WHERE visibility = 'withdrawn'`。「有没有被撤下」原来每次整表读 18 万个页、哈希出 7 万条撤下行；部分索引只含撤下的行。
+- **回执尝试表的覆盖索引**（`0236`、`0237`）：「本月已花多少」的求和（`costCapMonthSpend`：费用告警每半小时一次、花费节奏、后台费用页）本月要读 67.6 万行，原来的时间索引不带要加的列，每次回表 21.6 秒、读 252MB——数据库缓存的四分之一，每半小时冲一次。新索引 `(started_at) INCLUDE (origin, reserved_cny, settled_cny) WHERE reserved_cny IS NOT NULL` 让它只读索引；旧的时间索引（`0230`，键与条件相同）随之删掉。
+- **撤销**：逐个 `DROP INDEX CONCURRENTLY`（`analyses_newest_scope_idx`、`publications_withdrawn_idx`、`receipt_attempts_cost_cover_idx`），把 `0230` 的语句执行一遍重建 `receipt_attempts_cost_time_idx`，`ALTER TABLE analyses SET (autovacuum_vacuum_insert_scale_factor = 0.2)`，再从 `schema_migrations` 删掉这五行的名字，之后的部署才会重做它们。
 
 #### 2026 年 12 月 27 日评分先打一次，数据库打开慢查询日志、统计与更大的缓存（站长确认按方案执行）
 
