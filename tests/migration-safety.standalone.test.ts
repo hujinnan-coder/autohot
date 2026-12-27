@@ -1,5 +1,6 @@
 // Failure cases for online migrations: table scans under strong locks, unsafe retries, and hidden SQL.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { migrationPlan } from "../scripts/migration-safety.ts";
 
@@ -105,6 +106,14 @@ test("comments and string literals cannot disguise dangerous statements or split
   assert.throws(() => migrationPlan("CREATE /* misleading */ INDEX article_idx ON articles (id);"));
   assert.throws(() => migrationPlan("ALTER TABLE articles ADD COLUMN note text DEFAULT 'safe'; UPDATE articles SET note = 'all';"));
   assert.throws(() => migrationPlan("ALTER TABLE articles ADD COLUMN note text /* unfinished"));
+});
+
+test("the one routine an online migration may define is the published receipt cost trigger, by its exact text", () => {
+  const published = readFileSync(new URL("../database/migrations/0233_receipt_cost_change.sql", import.meta.url), "utf8");
+  assert.equal(migrationPlan(published).kind, "transaction");
+  // The same name with a body of its own is not admitted, whatever it would do.
+  assert.throws(() => migrationPlan(published.replace("DELETE FROM receipt_cost_cache;", "DELETE FROM receipt_attempts;")), /not safe for an online migration/);
+  assert.throws(() => migrationPlan(published.replace("CREATE FUNCTION record_receipt_cost_change()", "CREATE OR REPLACE FUNCTION record_receipt_cost_change()")), /not safe for an online migration/);
 });
 
 test("online DDL cannot accumulate strong table locks across several otherwise safe statements", () => {

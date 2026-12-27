@@ -1,9 +1,16 @@
 // A deliberately small online-migration vocabulary. Unknown SQL needs an explicit safety design, not an opt-out.
 // Production, 2026-10-02: a strong lock, a whole-table backfill and a plain index build inside one migration
 // transaction blocked public reads and writes for two minutes.
+import { createHash } from "node:crypto";
+
 export const FIRST_ONLINE_MIGRATION = 55;
 export type MigrationPlan = { kind: "transaction" | "validation" | "statistics" } | { kind: "index"; index: string; table: string }
   | { kind: "dropIndex"; index: string };
+
+// The one routine an online migration may define is the receipt cost cache's trigger, exactly as published
+// in 0233 (a published migration never changes): admitted by the digest of its lower-cased tokens, not by
+// its name, so a later migration cannot borrow the name to store a body of its own.
+const RECEIPT_COST_TRIGGER_SHA256 = "a90c3740323561d6a43b33c8bfad2a46c7643c083f7133661d39f65c7ce0b080";
 
 // Keep quoted values opaque, including their semicolons and comment markers.
 // The only routine allowed below is a trigger definition, never a call or DO block.
@@ -83,12 +90,14 @@ export function migrationPlan(text: string): MigrationPlan {
   }
   const dropIndex = /^drop index concurrently if exists ([a-z_][a-z0-9_]*)$/i.exec(sql);
   if (dropIndex) return { kind: "dropIndex", index: dropIndex[1]!.toLowerCase() };
-  // Defining a trigger function stores its body without running it. No replacement,
-  // arguments, elevated privileges, calls, or extra statements. Installing an AFTER
+  // Defining a trigger function stores its body without running it, so only the published text of that
+  // one function is admitted (see RECEIPT_COST_TRIGGER_SHA256), with the two triggers that install it.
+  // No replacement, arguments, elevated privileges, calls, or extra statements. Installing an AFTER
   // trigger is catalog-only under the runner's short lock and statement timeouts.
-  if (/^create function record_receipt_cost_change \( \) returns trigger language plpgsql as '(?:[^']|'')*'$/i.test(sql)
-    || sql.toLowerCase() === "create trigger receipt_cost_changes after insert or update of started_at , origin , reserved_cny , settled_cny or delete on receipt_attempts for each row execute function record_receipt_cost_change ( )"
-    || sql.toLowerCase() === "create trigger receipt_cost_reset after truncate on receipt_attempts for each statement execute function record_receipt_cost_change ( )")
+  const lower = sql.toLowerCase();
+  if (createHash("sha256").update(lower).digest("hex") === RECEIPT_COST_TRIGGER_SHA256
+    || lower === "create trigger receipt_cost_changes after insert or update of started_at , origin , reserved_cny , settled_cny or delete on receipt_attempts for each row execute function record_receipt_cost_change ( )"
+    || lower === "create trigger receipt_cost_reset after truncate on receipt_attempts for each statement execute function record_receipt_cost_change ( )")
     return { kind: "transaction" };
   if (new RegExp(`^alter table ${RELATION} validate constraint ${IDENT}$`, "i").test(sql)) return { kind: "validation" };
   // These take SHARE UPDATE EXCLUSIVE, which permits ordinary reads and writes. Keep ANALYZE
