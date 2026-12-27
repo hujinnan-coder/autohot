@@ -6079,9 +6079,7 @@
         "中国车市"
       ],
       "site_fulltext": true,
-      "syndicate_fulltext": false,
-      "enabled": false,
-      "disabled_reason": "走付费网页渲染却零产出（12-27 站长定停用）"
+      "syndicate_fulltext": false
     },
     {
       "id": "web-gwm-official-news",
@@ -6115,9 +6113,7 @@
         "中国车市"
       ],
       "site_fulltext": true,
-      "syndicate_fulltext": false,
-      "enabled": false,
-      "disabled_reason": "走付费网页渲染却零产出（12-27 站长定停用）"
+      "syndicate_fulltext": false
     },
     {
       "id": "web-baic-official-news",
