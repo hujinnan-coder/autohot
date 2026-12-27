@@ -75,7 +75,39 @@ function NavItem({ to, label, count, counts, countsKey, tone }: AdminNavEntry & 
 export function AdminShell({ me, counts, countsKey, children }: Counts & { me: { name: string; dev?: boolean }; children: ReactNode }) {
   const navigation = useNavigation();
   const { pathname } = useLocation();
+  const shell = useRef<HTMLDivElement>(null);
+  const mobileHeader = useRef<HTMLElement>(null);
   const mobileNav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const root = shell.current;
+    const header = mobileHeader.current;
+    if (!root || !header) return;
+    const measureHeader = () => {
+      root.style.setProperty("--admin-anchor-offset", `${header.offsetHeight + 12}px`);
+    };
+    measureHeader();
+    const observer = new ResizeObserver(measureHeader);
+    observer.observe(header);
+
+    // A phone's keyboard can resize just the visual viewport, leaving 100dvh unchanged.
+    const viewport = window.visualViewport;
+    const measureViewport = () => {
+      if (!viewport || viewport.scale !== 1) return;
+      const { height, offsetTop } = viewport;
+      const covered = document.documentElement.clientHeight - height - offsetTop;
+      root.style.setProperty("--admin-viewport-height", `${height}px`);
+      root.style.setProperty("--admin-viewport-top", `${offsetTop}px`);
+      root.style.setProperty("--admin-keyboard-inset", `${Math.max(0, covered)}px`);
+    };
+    measureViewport();
+    viewport?.addEventListener("resize", measureViewport);
+    viewport?.addEventListener("scroll", measureViewport);
+    return () => {
+      observer.disconnect();
+      viewport?.removeEventListener("resize", measureViewport);
+      viewport?.removeEventListener("scroll", measureViewport);
+    };
+  }, []);
   useEffect(() => {
     const nav = mobileNav.current;
     const active = nav?.querySelector('[aria-current="page"]');
@@ -86,7 +118,7 @@ export function AdminShell({ me, counts, countsKey, children }: Counts & { me: {
     if (item.left < strip.left) nav.scrollLeft += item.left - strip.left - 12;
   }, [pathname]);
   return (
-    <div className="flex min-h-dvh bg-bg">
+    <div ref={shell} className="flex min-h-dvh bg-bg">
       <NavigationProgress active={navigation.state === "loading"} />
       <aside className="sticky top-0 hidden h-dvh w-[216px] shrink-0 flex-col border-r border-line bg-bg-sunk/50 px-3 py-4 lg:flex">
         <a href="/" className="mb-5 flex items-center gap-2 px-2">
@@ -115,11 +147,11 @@ export function AdminShell({ me, counts, countsKey, children }: Counts & { me: {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         {/* The bar is the page's banner: on a phone, where the sidebar is hidden, it is a landmark of its own. */}
-        <header className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur lg:hidden">
-          <div className="flex min-h-11 items-center gap-2 px-4">
-            <a href="/" title={`回到 ${SITE.name}`} className="flex items-center gap-2">
-              <RingMark className="size-5 text-accent" />
-              <span className="text-[14px] font-semibold text-ink">{`${SITE.name} 后台`}</span>
+        <header ref={mobileHeader} className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur lg:hidden">
+          <div className="flex min-h-11 items-center gap-2 px-4 [&_button]:min-h-9">
+            <a href="/" title={`回到 ${SITE.name}`} className="flex min-h-9 min-w-0 items-center gap-2">
+              <RingMark className="size-5 shrink-0 text-accent" />
+              <span className="truncate text-[14px] font-semibold text-ink">{`${SITE.name} 后台`}</span>
             </a>
             {me.dev && <span className="rounded-mark bg-amber/15 px-1.5 text-[11px] font-medium text-amber">开发</span>}
             {/* Phones have no sidebar: who is signed in, and the way out, sit at the end of the bar. */}
@@ -136,7 +168,12 @@ export function AdminShell({ me, counts, countsKey, children }: Counts & { me: {
             ))}
           </nav>
         </header>
-        <main className="min-w-0 flex-1">
+        <main className="min-w-0 flex-1 max-lg:overflow-x-clip max-lg:[overflow-wrap:anywhere]
+          max-lg:[&_[id]]:scroll-mt-[var(--admin-anchor-offset,7rem)]
+          max-lg:[&_a]:min-h-9 max-lg:[&_a]:max-w-full max-lg:[&_a]:content-center
+          max-lg:[&_a:not(:where(.block,.inline-block,.inline-flex,.line-clamp-2))]:inline-block
+          max-lg:[&_button]:min-h-9 max-lg:[&_summary]:min-h-9 max-lg:[&_summary]:content-center
+          max-lg:[&_label:has(>input:is([type=checkbox],[type=radio]))]:min-h-9">
           {children}
         </main>
       </div>

@@ -2,7 +2,7 @@ import type { FormEvent } from "react";
 import { Form, Link } from "react-router";
 import type { AdminMe } from "@aihot/contracts/admin";
 import { bj } from "@aihot/web/features/admin/format";
-import { Badge, Button, Card, DataTable, Field, Input, Pager, Textarea } from "@aihot/web/features/admin/ui";
+import { Badge, Button, Card, DataTable, Field, FormActions, Input, Pager, Textarea } from "@aihot/web/features/admin/ui";
 import { adminPageGet, GRAY_HEADERS } from "@aihot/web/lib/admin.server";
 import { READER_INVITE_BATCH_LIMIT, type IssuedInvite, type ReaderInvite, type ReaderInviteBatch } from "../types.ts";
 import { adminMeta, copyNow, detailLinkClass, InviteCodes, ReaderAdminPage, readerLink, ResultCard, useActionResults, useReaderAdminAction } from "./admin.tsx";
@@ -77,9 +77,9 @@ function IssueForm({ batch = false, busy, submitting, onSubmit }: {
         <Field label="备注（选填）">
           <Textarea aria-label="备注" name="note" maxLength={500} rows={2} />
         </Field>
-        <div className="flex justify-end">
+        <FormActions className="flex justify-end">
           <Button type="submit" tone="primary" busy={submitting} disabled={busy}>{batch ? "批量生成" : "生成邀请码"}</Button>
-        </div>
+        </FormActions>
       </form>
     </Card>
   );
@@ -138,7 +138,7 @@ export default function ReaderInvites({ loaderData }: { loaderData: LoaderData }
         ]} />
       </Card>
       <Form key={batchTag} method="get" className="mb-4 flex max-w-md flex-wrap items-center gap-2">
-        <Input className="min-w-36 flex-1" name="batch_tag" defaultValue={batchTag} maxLength={100} placeholder="筛选渠道标签" aria-label="筛选渠道标签" />
+        <Input className="flex-1 lg:min-w-36" name="batch_tag" defaultValue={batchTag} maxLength={100} placeholder="筛选渠道标签" aria-label="筛选渠道标签" />
         <Button type="submit">筛选</Button>
         {batchTag && <Link to="?" className={detailLinkClass}>清除筛选</Link>}
       </Form>

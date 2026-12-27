@@ -6,7 +6,7 @@ import type { AdminSourceCreated, AdminSourcePreview } from "@aihot/contracts/ad
 import { useAdminAction } from "../../features/admin/action";
 import { bj } from "../../features/admin/format";
 import { KIND_LABEL, MODE_LABEL, SELECTION_CLASS_LABEL, TIER_LABEL } from "../../features/admin/labels";
-import { AdminPage, Button, Card, Empty, Field, Input, Select, Textarea } from "../../features/admin/ui";
+import { AdminPage, Button, Card, Empty, Field, FormActions, Input, Select, Textarea } from "../../features/admin/ui";
 
 export const meta: Route.MetaFunction = () => [{ title: `新建信源 · ${SITE.name} 后台` }];
 
@@ -98,7 +98,7 @@ export default function NewSource() {
           </div>
           <div className="mt-4">
             <Field label="采集配置（JSON）">
-              <Textarea className="font-mono !text-[12px]" rows={10} value={config} onChange={(e) => setConfig(e.target.value)} spellCheck={false} />
+              <Textarea className="font-mono lg:!text-[12px]" rows={10} value={config} onChange={(e) => setConfig(e.target.value)} spellCheck={false} />
             </Field>
             {error && <div className="mt-1 text-[12.5px] text-hot">{error}</div>}
           </div>
@@ -107,7 +107,7 @@ export default function NewSource() {
               这个地址已经在监控：<Link className="font-medium text-accent" to={`/admin/sources/${encodeURIComponent(duplicate.id)}`}>{duplicate.name}</Link>（{duplicate.id}）。没有新建。
             </div>
           )}
-          <div className="mt-5 flex justify-end gap-2">
+          <FormActions className="mt-5 flex justify-end gap-2">
             <Button
               busy={pending === "preview"}
               onClick={async () => {
@@ -139,7 +139,7 @@ export default function NewSource() {
             >
               创建
             </Button>
-          </div>
+          </FormActions>
         </Card>
         <Card title={preview ? `预览：${preview.count} 条（${preview.ms}ms）` : "预览"}>
           {!preview ? (

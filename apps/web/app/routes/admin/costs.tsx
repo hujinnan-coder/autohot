@@ -8,7 +8,7 @@ import { PURPOSE_LABEL } from "../../features/admin/labels";
 import { useAdminAction } from "../../features/admin/action";
 import { balanceMoney, bj, money, num } from "../../features/admin/format";
 import { toast } from "../../features/admin/toast";
-import { AdminPage, Badge, Button, Card, DataTable, Empty, FilterChips, Input, Select, Stat } from "../../features/admin/ui";
+import { AdminPage, Badge, Button, Card, DataTable, Empty, Field, FilterChips, FormActions, Input, ReasonDialog, Select, Stat, TableKey, TableScroll } from "../../features/admin/ui";
 import { useEffect, useState } from "react";
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -107,20 +107,22 @@ function BudgetEditor({ initial }: { initial: AdminCosts["budget"] }) {
     await run("PUT", "/api/admin/costs/budget", amounts, { label: "budget", success: "预算已保存" });
   };
   return (
-    <div className="flex flex-wrap items-end gap-3">
+    <div className="flex flex-wrap items-end gap-3 max-lg:flex-col max-lg:items-stretch">
       <label className="text-[12px] text-ink-3">
         月预算 ¥
-        <Input className="mt-1 w-28" inputMode="decimal" value={v.monthlyCNY} onChange={(e) => setV({ ...v, monthlyCNY: e.target.value })} placeholder="不设" />
+        <Input className="mt-1 w-28 max-lg:w-full" inputMode="decimal" value={v.monthlyCNY} onChange={(e) => setV({ ...v, monthlyCNY: e.target.value })} placeholder="不设" />
       </label>
       <label className="text-[12px] text-ink-3">
         月预算 $
-        <Input className="mt-1 w-28" inputMode="decimal" value={v.monthlyUSD} onChange={(e) => setV({ ...v, monthlyUSD: e.target.value })} placeholder="不设" />
+        <Input className="mt-1 w-28 max-lg:w-full" inputMode="decimal" value={v.monthlyUSD} onChange={(e) => setV({ ...v, monthlyUSD: e.target.value })} placeholder="不设" />
       </label>
       <label className="text-[12px] text-ink-3">
         余额告警阈值
-        <Input className="mt-1 w-28" inputMode="decimal" value={v.alertBalance} onChange={(e) => setV({ ...v, alertBalance: e.target.value })} placeholder="不告警" />
+        <Input className="mt-1 w-28 max-lg:w-full" inputMode="decimal" value={v.alertBalance} onChange={(e) => setV({ ...v, alertBalance: e.target.value })} placeholder="不告警" />
       </label>
-      <Button size="sm" busy={pending === "budget"} disabled={!changed} onClick={save}>保存</Button>
+      <FormActions className="justify-end lg:contents">
+        <Button size="sm" busy={pending === "budget"} disabled={!changed} onClick={save}>保存</Button>
+      </FormActions>
     </div>
   );
 }
@@ -145,16 +147,18 @@ function HardCapEditor({ initial, used }: { initial: AdminCosts["hardCap"]; used
     await run("PUT", "/api/admin/costs/hard-cap", amounts, { label: "hardCap", success: "硬上限已保存" });
   };
   return (
-    <div className="flex flex-wrap items-end gap-3">
+    <div className="flex flex-wrap items-end gap-3 max-lg:flex-col max-lg:items-stretch">
       <label className="text-[12px] text-ink-3">
         月度硬上限 ¥
-        <Input className="mt-1 w-28" inputMode="decimal" value={v.monthlyCNY} onChange={(e) => setV({ ...v, monthlyCNY: e.target.value })} placeholder="不拦" />
+        <Input className="mt-1 w-28 max-lg:w-full" inputMode="decimal" value={v.monthlyCNY} onChange={(e) => setV({ ...v, monthlyCNY: e.target.value })} placeholder="不拦" />
       </label>
       <label className="text-[12px] text-ink-3">
         美元兑人民币汇率{initial.usdCny === null && "（未设置）"}
-        <Input className="mt-1 w-28" inputMode="decimal" value={v.usdCny} onChange={(e) => setV({ ...v, usdCny: e.target.value })} placeholder="每美元折合人民币" />
+        <Input className="mt-1 w-28 max-lg:w-full" inputMode="decimal" value={v.usdCny} onChange={(e) => setV({ ...v, usdCny: e.target.value })} placeholder="每美元折合人民币" />
       </label>
-      <Button size="sm" busy={pending === "hardCap"} disabled={!changed} onClick={save}>保存</Button>
+      <FormActions className="justify-end lg:contents">
+        <Button size="sm" busy={pending === "hardCap"} disabled={!changed} onClick={save}>保存</Button>
+      </FormActions>
       <div aria-live="polite" className="basis-full text-[12px] leading-5 text-ink-3">
         {limits && cap ? <>
           辅助处理上限 {limitMoney(limits.auxiliary)} · 付费查新上限 {limitMoney(limits.collection)} · 核心独享区间 {limitMoney(limits.coreReserve)}
@@ -171,10 +175,17 @@ function HardCapEditor({ initial, used }: { initial: AdminCosts["hardCap"]; used
 
 const capReason = (reason: string) => (({ month: "额度用完", unpriced: "算不出费用上界", rate: "缺美元汇率" }) as Record<string, string>)[reason] ?? reason;
 
+const PRICE_FIELDS = {
+  inputPerMtok: "输入 / 百万 token",
+  cachedPerMtok: "缓存 / 百万 token",
+  outputPerMtok: "输出 / 百万 token",
+  perRequest: "单次上界",
+} as const;
+
 // One editable service_prices row: prices the estimates and the hard cap rely on, editable without touching SQL.
 function PriceRow({ p }: { p: AdminCosts["prices"][number] }) {
   const { run, pending } = useAdminAction();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<"inline" | "dialog" | null>(null);
   const [v, setV] = useState({
     inputPerMtok: p.inputPerMtok?.toString() ?? "",
     cachedPerMtok: p.cachedPerMtok?.toString() ?? "",
@@ -186,37 +197,45 @@ function PriceRow({ p }: { p: AdminCosts["prices"][number] }) {
     const bad = Object.values(rates).some((r) => r === undefined || r! < 0);
     // Checked here: a value the request cannot carry would go out as null and wipe the rate.
     if (bad || (rates.perRequest != null && rates.perRequest <= 0)) {
-      return toast("单价要填 0 或更大的数，不带逗号；单次上界要大于 0；留空表示没有", "error");
+      toast("单价要填 0 或更大的数，不带逗号；单次上界要大于 0；留空表示没有", "error");
+      return false;
     }
-    if ((await run("PUT", "/api/admin/costs/prices", { service: p.service, model: p.model, currency: p.currency, ...rates }, { label: `price-${p.service}-${p.model}`, success: "单价已更新，新的估算立即生效" })) !== null) setEditing(false);
+    const ok = (await run("PUT", "/api/admin/costs/prices", { service: p.service, model: p.model, currency: p.currency, ...rates }, { label: `price-${p.service}-${p.model}`, success: "单价已更新，新的估算立即生效" })) !== null;
+    if (ok && editing === "inline") setEditing(null);
+    return ok;
   };
-  if (!editing) {
-    return (
-      <tr className="border-b border-line/70 last:border-0">
-        <td className="px-3 py-2 font-mono text-[12px]">{p.service}</td>
-        <td className="px-3 py-2 font-mono text-[12px]">{p.model || "（全服务通用价）"}</td>
-        <td className="px-3 py-2 text-right">{p.currency}</td>
-        <td className="px-3 py-2 text-right font-mono text-[12px]">{p.inputPerMtok ?? "—"}</td>
-        <td className="px-3 py-2 text-right font-mono text-[12px]">{p.cachedPerMtok ?? "—"}</td>
-        <td className="px-3 py-2 text-right font-mono text-[12px]">{p.outputPerMtok ?? "—"}</td>
-        <td className="px-3 py-2 text-right font-mono text-[12px]">{p.perRequest ?? "—"}</td>
-        <td className="px-3 py-2 text-right"><Button size="sm" onClick={() => setEditing(true)}>改价</Button></td>
-      </tr>
-    );
-  }
+  const priceInput = (key: keyof typeof PRICE_FIELDS, className?: string) => (
+    <Input className={className} inputMode="decimal" value={v[key]} onChange={(e) => setV({ ...v, [key]: e.target.value })} />
+  );
+  const fields = Object.keys(PRICE_FIELDS) as Array<keyof typeof PRICE_FIELDS>;
   return (
-    <tr className="border-b border-line/70 last:border-0 bg-bg-sunk">
-      <td className="px-3 py-2 font-mono text-[12px]">{p.service}</td>
+    <tr className={`border-b border-line/70 last:border-0 ${editing === "inline" ? "lg:bg-bg-sunk" : ""}`}>
+      <td className="px-3 py-2 font-mono text-[12px]">
+        <TableKey>
+          {p.service}
+          <div className="mt-1 font-sans lg:hidden"><Button size="sm" onClick={() => setEditing("dialog")}>改价</Button></div>
+        </TableKey>
+      </td>
       <td className="px-3 py-2 font-mono text-[12px]">{p.model || "（全服务通用价）"}</td>
       <td className="px-3 py-2 text-right">{p.currency}</td>
-      {(["inputPerMtok", "cachedPerMtok", "outputPerMtok", "perRequest"] as const).map((k) => (
-        <td key={k} className="px-2 py-2 text-right"><Input className="w-24" inputMode="decimal" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></td>
+      {fields.map((k) => (
+        <td key={k} className={`py-2 text-right ${editing === "inline" ? "px-2" : "px-3 font-mono text-[12px]"}`}>
+          {editing === "inline" ? priceInput(k, "w-24") : p[k] ?? "—"}
+        </td>
       ))}
-      <td className="px-3 py-2 text-right">
-        <span className="inline-flex gap-1.5">
-          <Button size="sm" busy={pending === `price-${p.service}-${p.model}`} onClick={save}>保存</Button>
-          <Button size="sm" onClick={() => setEditing(false)}>取消</Button>
-        </span>
+      <td className="px-3 py-2 text-right max-lg:p-0">
+        {editing === "inline" ? (
+          <span className="inline-flex gap-1.5 max-lg:hidden">
+            <Button size="sm" busy={pending === `price-${p.service}-${p.model}`} onClick={save}>保存</Button>
+            <Button size="sm" onClick={() => setEditing(null)}>取消</Button>
+          </span>
+        ) : <Button size="sm" className="max-lg:hidden" onClick={() => setEditing("inline")}>改价</Button>}
+        <ReasonDialog open={editing === "dialog"} title={`调整单价 · ${p.service}`}
+          description={`${p.model || "全服务通用价"} · ${p.currency}`}
+          confirmLabel="保存" requireReason={false} busy={pending === `price-${p.service}-${p.model}`}
+          onClose={() => setEditing(null)} onSubmit={save}>
+          {fields.map((k) => <Field key={k} label={PRICE_FIELDS[k]}>{priceInput(k)}</Field>)}
+        </ReasonDialog>
       </td>
     </tr>
   );
@@ -234,23 +253,25 @@ function PriceRowAdd({ prices }: { prices: AdminCosts["prices"] }) {
     if ((await run("PUT", "/api/admin/costs/prices", { ...row, createOnly: true, inputPerMtok: null, cachedPerMtok: null, outputPerMtok: null, perRequest: null }, { label: "price-new", success: "已新增一行，点「改价」填上单价" })) !== null) setV({ service: "", model: "", currency: "CNY" });
   };
   return (
-    <div className="flex flex-wrap items-end gap-3 border-t border-line/70 px-4 py-3">
+    <div className="flex flex-wrap items-end gap-3 border-t border-line/70 px-4 py-3 max-lg:flex-col max-lg:items-stretch">
       <label className="min-w-0 max-w-full text-[12px] text-ink-3">
         服务（如 jina、deepseek）
-        <Input className="mt-1 w-44 max-w-full font-mono" value={v.service} onChange={(e) => setV({ ...v, service: e.target.value })} placeholder="service_prices 的 service" />
+        <Input className="mt-1 max-w-full font-mono w-44 max-lg:w-full" value={v.service} onChange={(e) => setV({ ...v, service: e.target.value })} placeholder="service_prices 的 service" />
       </label>
       <label className="min-w-0 max-w-full text-[12px] text-ink-3">
         模型（按次计费的服务留空）
-        <Input className="mt-1 w-44 max-w-full font-mono" value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} placeholder="留空 = 全服务通用价" />
+        <Input className="mt-1 max-w-full font-mono w-44 max-lg:w-full" value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} placeholder="留空 = 全服务通用价" />
       </label>
       <label className="text-[12px] text-ink-3">
         币种
-        <Select className="mt-1 w-24" value={v.currency} onChange={(e) => setV({ ...v, currency: e.target.value })}>
+        <Select className="mt-1 w-24 max-lg:w-full" value={v.currency} onChange={(e) => setV({ ...v, currency: e.target.value })}>
           <option value="CNY">CNY</option>
           <option value="USD">USD</option>
         </Select>
       </label>
-      <Button size="sm" busy={pending === "price-new"} onClick={save}>新增一行</Button>
+      <FormActions className="justify-end lg:contents">
+        <Button size="sm" busy={pending === "price-new"} onClick={save}>新增一行</Button>
+      </FormActions>
     </div>
   );
 }
@@ -694,25 +715,25 @@ export default function CostsAdmin({ loaderData: c }: Route.ComponentProps) {
 
         <Card title="单价表（估算与硬上限的依据，改价立即生效且记入审计）" pad={false}>
           {c.prices.length ? (
-            <div className="overflow-x-auto" tabIndex={0}>
-              <table className="w-full text-[13px]">
+            <TableScroll>
+              <table className="w-full text-[13px] max-lg:min-w-[640px]">
                 <thead>
                   <tr className="border-b border-line text-left text-[12px] text-ink-3">
-                    <th className="px-3 py-2 font-medium">服务</th>
+                    <th className="px-3 py-2 font-medium"><TableKey>服务</TableKey></th>
                     <th className="px-3 py-2 font-medium">模型</th>
                     <th className="px-3 py-2 text-right font-medium">币种</th>
                     <th className="px-3 py-2 text-right font-medium">输入 ¥/Mtok</th>
                     <th className="px-3 py-2 text-right font-medium">缓存 ¥/Mtok</th>
                     <th className="px-3 py-2 text-right font-medium">输出 ¥/Mtok</th>
                     <th className="px-3 py-2 text-right font-medium" title="按次计费的服务一次调用最多花多少，硬上限按它预留；按 token 计费的模型留空">单次上界</th>
-                    <th className="px-3"><span className="sr-only">操作</span></th>
+                    <th className="px-3 max-lg:p-0"><span className="sr-only">操作</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {c.prices.map((p) => <PriceRow key={`${p.service}|${p.model}`} p={p} />)}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
           ) : (
             <Empty>service_prices 表为空：没有单价的服务显示"未定价"。DeepSeek 与 MiMo 的官方价可从各自价格页抄入。</Empty>
           )}

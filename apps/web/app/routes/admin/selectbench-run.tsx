@@ -6,7 +6,7 @@ import type { Route } from "./+types/selectbench-run";
 import type { AdminSelectBenchCases, AdminSelectBenchDecision } from "@aihot/contracts/admin";
 import { adminGet } from "../../lib/admin.server";
 import { bj, num, pct } from "../../features/admin/format";
-import { AdminPage, Badge, Card, Empty, FilterChips, Select } from "../../features/admin/ui";
+import { AdminPage, Badge, Card, Empty, FilterChips, Select, TableKey, TableScroll } from "../../features/admin/ui";
 import { useFadeIn } from "../../features/admin/fade-in";
 
 
@@ -87,11 +87,11 @@ export default function SelectBenchRun({ loaderData: d }: Route.ComponentProps) 
       </div>
       <Card pad={false}>
         {d.rows.length ? (
-          <div className="overflow-x-auto">
+          <TableScroll>
             <table className="w-full min-w-[760px] text-[13px]">
               <thead>
                 <tr className="border-b border-line text-left text-[12px] text-ink-3">
-                  <th className="px-3 py-2 font-medium">样本</th>
+                  <th className="px-3 py-2 font-medium"><TableKey>样本</TableKey></th>
                   <th className="px-3 py-2 font-medium">金标</th>
                   {d.run.models.map((m) => <th key={m} className="px-3 py-2 font-medium">{m}</th>)}
                 </tr>
@@ -101,8 +101,10 @@ export default function SelectBenchRun({ loaderData: d }: Route.ComponentProps) 
                   <Fragment key={r.case_id}>
                     <tr className="cursor-pointer border-b border-line/70 hover:bg-bg-sunk/50" onClick={() => setOpen(open === r.case_id ? null : r.case_id)}>
                       <td className="max-w-[420px] px-3 py-2.5">
-                        <div className="line-clamp-2 text-ink">{r.title}</div>
-                        <div className="mt-0.5 text-[11.5px] text-ink-4">{r.stratum ?? "—"} · {r.case_id}</div>
+                        <TableKey>
+                          <div className="line-clamp-2 text-ink">{r.title}</div>
+                          <div className="mt-0.5 text-[11.5px] text-ink-4">{r.stratum ?? "—"} · {r.case_id}</div>
+                        </TableKey>
                       </td>
                       <td className="px-3 py-2.5"><Badge tone={GOLD[r.gold]?.[1] ?? "muted"}>{GOLD[r.gold]?.[0] ?? r.gold}</Badge></td>
                       {d.run.models.map((m) => <td key={m} className="px-3 py-2.5">{verdict(r.by_model[m], r.gold)}</td>)}
@@ -110,7 +112,7 @@ export default function SelectBenchRun({ loaderData: d }: Route.ComponentProps) 
                     {open === r.case_id && (
                       <tr className="border-b border-line/70 bg-bg-sunk/40">
                         <td colSpan={2 + d.run.models.length} className="px-3 py-3">
-                          <div ref={detail} className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                          <div ref={detail} className="grid gap-3 max-lg:sticky max-lg:left-3 max-lg:max-w-[calc(100vw-3.5rem)] md:grid-cols-2 xl:grid-cols-3">
                             {d.run.models.map((m) => {
                               const x = r.by_model[m];
                               return (
@@ -129,7 +131,7 @@ export default function SelectBenchRun({ loaderData: d }: Route.ComponentProps) 
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         ) : (
           <Empty>没有符合条件的样本</Empty>
         )}

@@ -7,7 +7,7 @@ import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
 import { bj, duration, num } from "../../features/admin/format";
 import { HEALTH_LABEL, KIND_LABEL, MODE_LABEL, PROCESSING_LABEL, RUN_STATUS_LABEL, SELECTION_CLASS_LABEL, sourceErrorLabel, TIER_LABEL, VISIBILITY_LABEL } from "../../features/admin/labels";
-import { AdminPage, AuditAction, AuditActor, Badge, Button, Card, DataTable, Dot, Empty, Field, healthTone, Input, Json, KV, ReasonDialog, Select, Stat, Textarea, Time } from "../../features/admin/ui";
+import { AdminPage, AuditAction, AuditActor, Badge, Button, Card, DataTable, Dot, Empty, Field, FormActions, healthTone, Input, Json, KV, ReasonDialog, Select, Stat, Textarea, Time } from "../../features/admin/ui";
 
 
 /** X runs: pages read, and older stretches still to read (backlog) or given up (dropped). */
@@ -100,7 +100,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
   const rssConfig = draft.kind === "rss" ? configObject(draft.config) : null;
   const configField = (
     <Field label="采集配置（JSON）">
-      <Textarea aria-label="采集配置（JSON）" className="font-mono !text-[12px]" rows={Math.min(18, draft.config.split("\n").length + 1)} value={draft.config} onChange={(e) => setDraft({ ...draft, config: e.target.value })} spellCheck={false} />
+      <Textarea aria-label="采集配置（JSON）" className="font-mono lg:!text-[12px]" rows={Math.min(18, draft.config.split("\n").length + 1)} value={draft.config} onChange={(e) => setDraft({ ...draft, config: e.target.value })} spellCheck={false} />
     </Field>
   );
   const errorLabel = s.last_error ? sourceErrorLabel(s.last_error) : undefined;
@@ -198,7 +198,8 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
                 </Select>
               </Field>
               {Object.keys(useLabels).length > 0 && (
-                <Field label="其他用途">
+                <fieldset className="min-w-0">
+                  <legend className="mb-1 text-[12.5px] font-medium text-ink-2">其他用途</legend>
                   <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1.5 text-[13px] text-ink-2">
                     {Object.entries(useLabels).map(([u, label]) => (
                       <label key={u} className="inline-flex items-center gap-2">
@@ -212,7 +213,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
                       </label>
                     ))}
                   </div>
-                </Field>
+                </fieldset>
               )}
               <Field label="等级" hint="仅 T1 为一手信源">
                 <Select value={draft.tier} onChange={(e) => setDraft({ ...draft, tier: e.target.value })}>
@@ -259,11 +260,11 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
               </> : configField}
               {configError && <div className="mt-1 text-[12.5px] text-hot">{configError}</div>}
             </div>
-            <div className="mt-4 flex items-center justify-end gap-2">
+            <FormActions className="mt-4 flex items-center justify-end gap-2">
               {changes > 0 && <span className="text-[12.5px] text-ink-3">{changes} 项改动未保存</span>}
               <Button tone="ghost" disabled={!changes} onClick={() => setDraft(draftOf(s))}>还原</Button>
               <Button tone="primary" disabled={!changes} onClick={() => patch() && setDialog("save")}>保存</Button>
-            </div>
+            </FormActions>
           </Card>
 
           <Card title="最近条目" pad={false}>
@@ -276,7 +277,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
                   key: "t",
                   label: "标题",
                   render: (r) => (
-                    <Link to={`/admin/content/${r.id}`} className="line-clamp-2 min-w-[260px] text-ink hover:text-accent">{r.title_zh || r.title}</Link>
+                    <Link to={`/admin/content/${r.id}`} className="line-clamp-2 lg:min-w-[260px] text-ink hover:text-accent">{r.title_zh || r.title}</Link>
                   ),
                 },
                 { key: "s", label: "状态", render: (r) => <span className="flex gap-1">{r.selected && <Badge tone="accent">精选</Badge>}{r.visibility && r.visibility !== "public" && <Badge tone="warn">{VISIBILITY_LABEL[r.visibility]}</Badge>}<Badge>{PROCESSING_LABEL[r.processing_state] ?? r.processing_state}</Badge></span> },

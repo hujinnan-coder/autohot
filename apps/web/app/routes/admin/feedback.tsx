@@ -7,7 +7,7 @@ import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
 import { bj } from "../../features/admin/format";
 import { FEEDBACK_KIND, FEEDBACK_STATUS } from "../../features/admin/labels";
-import { AdminPage, Badge, Button, Card, Empty, FilterChips, Input, Pager, ReasonDialog, Select, Textarea, Time } from "../../features/admin/ui";
+import { AdminPage, Badge, Button, Card, Empty, FilterChips, FormActions, Input, Pager, ReasonDialog, Select, Textarea, Time } from "../../features/admin/ui";
 import { useFadeIn } from "../../features/admin/fade-in";
 
 /** What a select was just set to, kept on screen until the server's copy catches up (or the save fails). */
@@ -100,14 +100,14 @@ function FeedbackCard({ f }: { f: AdminFeedbackRow }) {
             <Input list={IDEAS_LIST} aria-label="归入的建议" placeholder="归入的建议（同一需求用同一个名字）" value={idea} onChange={(e) => setIdea(e.target.value)} />
           )}
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <FormActions className="flex flex-wrap gap-1.5">
           <Button size="md" disabled={!edited} busy={pending === "note"} onClick={() => run("PATCH", base, { note: note || null, ...(f.kind === "suggestion" ? { idea: idea || null } : {}), version }, { label: "note", success: "已保存" })}>
             保存
           </Button>
           <Button tone="ghost" onClick={() => setDialog(f.banned ? null : "ban")} disabled={f.banned} title="拒绝这个来源的后续反馈">封禁来源</Button>
           {f.email && <Button tone="ghost" onClick={() => setDialog("email-ban")} disabled={f.email_banned} title="拒绝填写这个邮箱的反馈，48 小时后自动解除">临时封禁邮箱</Button>}
           <Button tone="ghost" onClick={() => setDialog("erase")} title="按隐私说明删除提交者的资料">删除资料</Button>
-        </div>
+        </FormActions>
       </div>
       <ReasonDialog
         open={dialog === "ban"}

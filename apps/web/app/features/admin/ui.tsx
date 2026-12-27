@@ -26,11 +26,11 @@ const InScrollCard = createContext(false);
 
 export function Card({ id, title, right, children, className = "", pad = true, scrollable = false }: { id?: string; title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; pad?: boolean; scrollable?: boolean }) {
   return (
-    <section id={id} className={`scroll-mt-28 lg:scroll-mt-5 rounded-panel bg-surface ring-1 ring-line ${scrollable ? "flex max-h-120 min-h-0 min-w-0 flex-col" : ""} ${className}`}>
+    <section id={id} className={`scroll-mt-28 lg:scroll-mt-5 rounded-panel bg-surface ring-1 ring-line max-lg:min-w-0 ${scrollable ? "flex max-h-120 min-h-0 min-w-0 flex-col" : ""} ${className}`}>
       {(title || right) && (
-        <div className={`flex items-center justify-between gap-3 border-b border-line px-4 py-3 ${scrollable ? "shrink-0" : ""}`}>
-          <h2 className="text-[14px] font-semibold text-ink">{title}</h2>
-          {right && <div className="flex items-center gap-2 text-[12.5px] text-ink-3">{right}</div>}
+        <div className={`flex items-center justify-between gap-3 border-b border-line px-4 py-3 max-lg:flex-wrap max-lg:gap-y-1 ${scrollable ? "shrink-0" : ""}`}>
+          <h2 className="text-[14px] font-semibold text-ink max-lg:min-w-0">{title}</h2>
+          {right && <div className="flex items-center gap-2 text-[12.5px] text-ink-3 max-lg:min-w-0 max-lg:max-w-full max-lg:flex-wrap">{right}</div>}
         </div>
       )}
       <div className={`${pad ? "p-4" : ""} ${scrollable ? "flex min-h-0 flex-1 flex-col" : ""}`}>
@@ -108,18 +108,67 @@ export interface Column<T> {
   align?: "right";
 }
 
+export function TableScroll({ children }: { children: ReactNode }) {
+  const scrollable = useContext(InScrollCard);
+  const scroller = useRef<HTMLDivElement>(null);
+  const fade = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const region = scroller.current;
+    const edge = fade.current;
+    const table = region?.firstElementChild;
+    if (!region || !edge || !table) return;
+    const update = () => {
+      edge.hidden = region.scrollWidth - region.clientWidth - region.scrollLeft <= 1;
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(region);
+    observer.observe(table);
+    region.addEventListener("scroll", update, { passive: true });
+    return () => {
+      observer.disconnect();
+      region.removeEventListener("scroll", update);
+    };
+  }, []);
+  return (
+    <div className={`relative min-w-0 max-lg:[contain:inline-size] lg:contents ${scrollable ? "flex min-h-0 flex-1 flex-col" : ""}`}>
+      <div
+        ref={scroller}
+        tabIndex={0}
+        className={`${scrollable ? "min-h-0 flex-1 overflow-auto" : "overflow-x-auto"} max-lg:overscroll-x-contain
+          max-lg:[&_:is(th,td):first-child:not([colspan])]:sticky
+          max-lg:[&_:is(th,td):first-child:not([colspan])]:left-0
+          max-lg:[&_:is(th,td):first-child:not([colspan])]:w-px
+          max-lg:[&_:is(th,td):first-child:not([colspan])]:bg-[var(--admin-table-key-bg,var(--surface))]
+          max-lg:[&_:is(th,td):first-child:not([colspan])]:shadow-[inset_-1px_0_var(--line)]
+          max-lg:[&_:is(th,td):first-child:not([colspan])]:whitespace-normal
+          max-lg:[&_:is(th,td):first-child:not([colspan])_.whitespace-nowrap]:whitespace-normal
+          max-lg:[&_thead_th:first-child]:z-20 max-lg:[&_tbody_:is(th,td):first-child:not([colspan])]:z-1
+          max-lg:[&_td_a]:py-0`}
+      >
+        {children}
+      </div>
+      <div ref={fade} hidden aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 z-30 w-5 bg-linear-to-l from-surface via-surface/60 to-transparent lg:hidden" />
+    </div>
+  );
+}
+
+export function TableKey({ children }: { children: ReactNode }) {
+  return <div className="w-max max-w-32 lg:contents">{children}</div>;
+}
+
 export function DataTable<T>({ rows, columns, rowKey, empty = "暂无数据", onRowClick, dense }: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string | number; empty?: ReactNode; onRowClick?: (r: T) => void; dense?: boolean }) {
   const scrollable = useContext(InScrollCard);
   if (!rows.length) return <Empty>{empty}</Empty>;
   // Focusable either way: a table wider than its card is scrolled from the keyboard too.
   return (
-    <div className={scrollable ? "min-h-0 flex-1 overflow-auto" : "overflow-x-auto"} tabIndex={0}>
+    <TableScroll>
       <table className="w-full min-w-[640px] border-collapse text-left text-[13px]">
         <thead>
           <tr className="border-b border-line text-[12px] text-ink-3">
-            {columns.map((c) => (
+            {columns.map((c, i) => (
               <th key={c.key} className={`whitespace-nowrap px-3 py-2 font-medium ${scrollable ? "sticky top-0 z-10 bg-surface" : ""} ${c.align === "right" ? "text-right" : ""} ${c.className ?? ""}`}>
-                {c.label || <span className="sr-only">操作</span>}
+                {c.label ? (i === 0 ? <TableKey>{c.label}</TableKey> : c.label) : <span className="sr-only">操作</span>}
               </th>
             ))}
           </tr>
@@ -131,16 +180,16 @@ export function DataTable<T>({ rows, columns, rowKey, empty = "暂无数据", on
               onClick={onRowClick ? () => onRowClick(r) : undefined}
               className={`border-b border-line/70 last:border-0 ${onRowClick ? "cursor-pointer transition-colors hover:bg-bg-sunk/60" : ""}`}
             >
-              {columns.map((c) => (
+              {columns.map((c, i) => (
                 <td key={c.key} className={`${dense ? "py-1.5" : "py-2.5"} px-3 align-top text-ink-2 [&_a]:py-1 ${c.align === "right" ? "num text-right" : ""} ${c.className ?? ""}`}>
-                  {c.render(r)}
+                  {i === 0 ? <TableKey>{c.render(r)}</TableKey> : c.render(r)}
                 </td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 
@@ -155,6 +204,7 @@ const BTN: Record<ButtonTone, string> = {
   danger: "bg-hot text-hot-contrast hover:opacity-90",
   ghost: "text-ink-2 hover:bg-bg-sunk",
 };
+const SMALL_BUTTON = "h-9 px-2.5 text-[12.5px] lg:h-7";
 
 export function Button({
   tone = "secondary",
@@ -170,7 +220,7 @@ export function Button({
       {...rest}
       disabled={rest.disabled || busy}
       className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-[opacity,background-color,transform] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45 ${
-        size === "sm" ? "h-7 px-2.5 text-[12.5px]" : "h-9 px-3.5 text-[13.5px]"
+        size === "sm" ? SMALL_BUTTON : "h-9 px-3.5 text-[13.5px]"
       } ${BTN[tone]} ${className}`}
     >
       {busy && <span className="size-3 animate-spin rounded-full border-[1.5px] border-current border-r-transparent" />}
@@ -184,7 +234,7 @@ export function ButtonLink({ to, children, tone = "secondary", size = "md" }: { 
     <Link
       to={to}
       className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-[opacity,background-color] ${
-        size === "sm" ? "h-7 px-2.5 text-[12.5px]" : "h-9 px-3.5 text-[13.5px]"
+        size === "sm" ? SMALL_BUTTON : "h-9 px-3.5 text-[13.5px]"
       } ${BTN[tone]}`}
     >
       {children}
@@ -192,16 +242,23 @@ export function ButtonLink({ to, children, tone = "secondary", size = "md" }: { 
   );
 }
 
-const INPUT = "w-full rounded-control bg-surface px-3 py-2 text-[13.5px] text-ink ring-1 ring-line-strong outline-none transition-shadow placeholder:text-ink-4 focus:ring-2 focus:ring-accent";
+const INPUT = "w-full rounded-control bg-surface px-3 py-2 text-base text-ink ring-1 ring-line-strong outline-none transition-shadow placeholder:text-ink-4 focus:ring-2 focus:ring-accent lg:text-[13.5px] max-lg:min-h-9 max-lg:min-w-0 max-lg:max-w-full max-lg:scroll-mb-16 max-lg:scroll-mt-[var(--admin-anchor-offset,7rem)]";
 
 export function Field({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
-  const id = useId();
   return (
-    <label htmlFor={id} className="block">
+    <label className="block max-lg:min-w-0">
       <span className="mb-1 block text-[12.5px] font-medium text-ink-2">{label}</span>
-      <span className="[&>*]:w-full" id={id}>{children}</span>
+      <span className="[&>*]:w-full">{children}</span>
       {hint && <span className="mt-1 block text-[12px] text-ink-4">{hint}</span>}
     </label>
+  );
+}
+
+export function FormActions({ className = "", children }: { className?: string; children: ReactNode }) {
+  return (
+    <div className={`max-lg:[*:focus-within>&]:sticky max-lg:bottom-[var(--admin-keyboard-inset,0px)] max-lg:z-10 max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-2 max-lg:bg-surface max-lg:pt-2 max-lg:pb-[max(8px,env(safe-area-inset-bottom))] ${className}`}>
+      {children}
+    </div>
   );
 }
 
@@ -238,7 +295,7 @@ export function FilterChips({ param, options, resets = [] }: { param: string; op
             key={o.value || "all"}
             to={`?${next}`}
             preventScrollReset
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] transition-colors ${active ? "bg-ink text-bg" : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"}`}
+            className={`inline-flex max-lg:min-h-9 max-lg:min-w-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] transition-colors ${active ? "bg-ink text-bg" : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"}`}
           >
             {o.label}
             {o.count !== undefined && <span className={`num text-[11.5px] ${active ? "text-bg/70" : "text-ink-4"}`}>{o.count}</span>}
@@ -270,7 +327,7 @@ export function Pager({ page, hasMore, totalPages }: { page: number; hasMore: bo
         ? numbers.map((p, i) => p === "…"
           ? <span key={`gap${i}`} className="px-1 text-ink-4">…</span>
           : p === page
-            ? <span key={p} className="num inline-flex h-7 min-w-7 items-center justify-center rounded-control bg-accent px-2 font-medium text-accent-contrast">{p}</span>
+            ? <span key={p} className="num inline-flex h-9 min-w-7 items-center justify-center rounded-control bg-accent px-2 font-medium text-accent-contrast lg:h-7">{p}</span>
             : <ButtonLink key={p} to={to(p as number)} size="sm"><span className="num">{p}</span></ButtonLink>)
         : <span className="num px-2 text-ink-3">第 {page} 页</span>}
       {(hasMore || (totalPages !== undefined && page < totalPages)) && <ButtonLink to={to(page + 1)} size="sm">下一页</ButtonLink>}
@@ -283,7 +340,7 @@ export function Json({ value, collapsed = true, label = "原始数据" }: { valu
   return (
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group rounded-control bg-bg-sunk/70 ring-1 ring-line">
       <summary className="cursor-pointer select-none px-3 py-1.5 text-[12px] text-ink-3 hover:text-ink-2">{label}</summary>
-      {open && <pre className="max-h-[420px] overflow-auto px-3 pb-3 font-mono text-[11.5px] leading-relaxed text-ink-2">{JSON.stringify(value, null, 2)}</pre>}
+      {open && <pre className="max-h-[420px] overflow-auto px-3 pb-3 font-mono text-[11.5px] leading-relaxed text-ink-2 max-lg:[contain:inline-size]">{JSON.stringify(value, null, 2)}</pre>}
     </details>
   );
 }
@@ -298,6 +355,7 @@ export function ReasonDialog({
   title,
   description,
   confirmLabel = "确认",
+  confirmDisabled,
   danger,
   requireReason = true,
   children,
@@ -309,6 +367,7 @@ export function ReasonDialog({
   title: ReactNode;
   description?: ReactNode;
   confirmLabel?: string;
+  confirmDisabled?: boolean;
   danger?: boolean;
   requireReason?: boolean;
   children?: ReactNode;
@@ -318,10 +377,15 @@ export function ReasonDialog({
 }) {
   const [reason, setReason] = useState("");
   const titleId = useId();
+  const panel = useRef<HTMLFormElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!open) return;
     setReason("");
+    if (panel.current && getComputedStyle(panel.current).display === "flex") {
+      panel.current.focus({ preventScroll: true });
+      return;
+    }
     const t = setTimeout(() => ref.current?.focus(), 60);
     return () => clearTimeout(t);
   }, [open]);
@@ -333,33 +397,37 @@ export function ReasonDialog({
   }, [open, onClose]);
   return (
     <Presence show={open} enter="anim-fade-in" exit="anim-fade-out" duration={220}>
-      <div className="fixed inset-0 z-[75] flex items-end justify-center p-3 sm:items-center">
+      <div className="fixed inset-0 z-[75] flex items-end justify-center p-3 sm:items-center max-lg:bottom-auto max-lg:top-[var(--admin-viewport-top,0px)] max-lg:h-[min(100dvh,var(--admin-viewport-height,100dvh))] max-lg:pt-[max(12px,env(safe-area-inset-top))] max-lg:pb-[max(12px,env(safe-area-inset-bottom))]">
         <div className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={onClose} />
         <form
+          ref={panel}
           role="dialog"
+          tabIndex={-1}
           aria-modal="true"
           aria-labelledby={titleId}
-          className="sheet-panel anim-sheet-in relative w-full max-w-lg rounded-sheet bg-raised p-5 shadow-2xl ring-1 ring-line-strong"
+          className="sheet-panel anim-sheet-in relative w-full max-w-lg rounded-sheet bg-raised p-5 shadow-2xl ring-1 ring-line-strong max-lg:flex max-lg:max-h-full max-lg:min-w-0 max-lg:flex-col max-lg:overflow-hidden max-lg:text-left max-lg:outline-none"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (requireReason && !reason.trim()) return;
+            if (confirmDisabled || (requireReason && !reason.trim())) return;
             const closed = await onSubmit(reason.trim());
             if (closed !== false) onClose();
           }}
         >
-          <h2 id={titleId} className="text-[16px] font-semibold text-ink">{title}</h2>
-          {description && <div className="mt-1.5 text-[13px] leading-relaxed text-ink-3">{description}</div>}
-          {children && <div className="mt-4 space-y-3">{children}</div>}
-          {requireReason && (
-            <div className="mt-4">
-              <Field label="原因（写进审计记录）">
-                <Textarea ref={ref} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="为什么做这个改动" rows={2} />
-              </Field>
-            </div>
-          )}
-          <div className="mt-5 flex justify-end gap-2">
+          <div className="max-lg:-mx-1 max-lg:min-h-0 max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:px-1 max-lg:pb-1 max-lg:[&_:is(input,textarea,select)]:scroll-my-2 lg:contents">
+            <h2 id={titleId} className="text-[16px] font-semibold text-ink">{title}</h2>
+            {description && <div className="mt-1.5 text-[13px] leading-relaxed text-ink-3">{description}</div>}
+            {children && <div className="mt-4 space-y-3">{children}</div>}
+            {requireReason && (
+              <div className="mt-4">
+                <Field label="原因（写进审计记录）">
+                  <Textarea ref={ref} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="为什么做这个改动" rows={2} />
+                </Field>
+              </div>
+            )}
+          </div>
+          <div className="mt-5 flex justify-end gap-2 max-lg:mt-2 max-lg:shrink-0 max-lg:flex-wrap">
             <Button tone="ghost" onClick={onClose}>取消</Button>
-            <Button type="submit" tone={danger ? "danger" : "primary"} busy={busy} disabled={requireReason && !reason.trim()}>
+            <Button type="submit" tone={danger ? "danger" : "primary"} busy={busy} disabled={confirmDisabled || (requireReason && !reason.trim())}>
               {confirmLabel}
             </Button>
           </div>

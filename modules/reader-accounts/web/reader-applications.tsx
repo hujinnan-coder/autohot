@@ -203,15 +203,17 @@ export default function ReaderApplications({ loaderData }: { loaderData: LoaderD
       <Card pad={false}>
         <DataTable rows={applications} rowKey={row => row.id} empty={isPendingView ? "没有待审申请" : "当前状态下没有申请"} columns={[
           ...(isPendingView ? [{ key: "select", label: <span className="sr-only">选择</span>, render: (row: ReaderApplication) => (
-            <input type="checkbox" aria-label={`选择 ${row.name}`} checked={selected.has(row.id)} disabled={action.busy} onChange={event => {
-              const checked = event.currentTarget.checked;
-              setSelected(current => {
-                const next = new Set(current);
-                if (checked) next.add(row.id);
-                else next.delete(row.id);
-                return next;
-              });
-            }} />
+            <label className="inline-flex min-h-9 min-w-9 items-center justify-center lg:contents">
+              <input type="checkbox" aria-label={`选择 ${row.name}`} checked={selected.has(row.id)} disabled={action.busy} onChange={event => {
+                const checked = event.currentTarget.checked;
+                setSelected(current => {
+                  const next = new Set(current);
+                  if (checked) next.add(row.id);
+                  else next.delete(row.id);
+                  return next;
+                });
+              }} />
+            </label>
           ) }] : []),
           { key: "name", label: "姓名", className: "min-w-20", render: row => <Link to={detailLink(params, row.id)} className={detailLinkClass}>{row.name}</Link> },
           { key: "company", label: "公司", className: "min-w-28", render: row => <CopyValue value={row.company} label="公司" /> },

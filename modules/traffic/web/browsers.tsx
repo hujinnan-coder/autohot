@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { num, pct } from "@aihot/web/features/admin/format";
-import { Card, Empty, Stat } from "@aihot/web/features/admin/ui";
+import { Card, Empty, Stat, TableKey, TableScroll } from "@aihot/web/features/admin/ui";
 import type { TrafficBrowsers } from "../types.ts";
 import { Bars } from "./charts.tsx";
 import { dayLabel } from "./show.ts";
@@ -83,24 +83,28 @@ export function BrowserPanel({ data }: { data: TrafficBrowsers }) {
             <Card title="浏览器分布" right={<button type="button" aria-pressed={!selected} onClick={() => select("")}
               className={selected ? "text-accent hover:underline" : "text-ink-3"}>全部浏览器</button>}>
               <p className="mb-2 text-[12.5px] leading-relaxed text-ink-3">选择浏览器查看趋势和主版本。App 内打开的页面也会计入对应浏览器。</p>
-              <table className="w-full text-right text-[13px]">
-                <thead className="text-[12px] text-ink-4">
-                  <tr><th className="py-1.5 text-left font-normal">浏览器</th><th className="font-normal">读者</th><th className="font-normal">浏览量</th><th className="font-normal">浏览占比</th></tr>
-                </thead>
-                <tbody className="divide-y divide-line/70">
-                  {data.browsers.map((b) => (
-                    <tr key={b.key} className={selected === b ? "bg-accent-soft text-accent" : "text-ink-2"}>
-                      <th scope="row" className="text-left font-medium">
-                        <button type="button" aria-pressed={selected === b} onClick={() => select(selected === b ? "" : b.key)}
-                          className="min-h-11 w-full pr-1 text-left text-accent hover:underline">{b.label}</button>
-                      </th>
-                      <td className="num pl-1">{num(b.uv)}</td>
-                      <td className="num pl-1 font-medium">{num(b.pv)}</td>
-                      <td><Share views={b.pv} total={views} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <TableScroll>
+                <table className="w-full text-right text-[13px]">
+                  <thead className="text-[12px] text-ink-4">
+                    <tr><th className="py-1.5 text-left font-normal"><TableKey>浏览器</TableKey></th><th className="font-normal">读者</th><th className="font-normal">浏览量</th><th className="font-normal">浏览占比</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-line/70">
+                    {data.browsers.map((b) => (
+                      <tr key={b.key} className={selected === b ? "bg-accent-soft text-accent max-lg:[--admin-table-key-bg:var(--accent-soft)]" : "text-ink-2"}>
+                        <th scope="row" className="text-left font-medium">
+                          <TableKey>
+                            <button type="button" aria-pressed={selected === b} onClick={() => select(selected === b ? "" : b.key)}
+                              className="min-h-11 w-full pr-1 text-left text-accent hover:underline">{b.label}</button>
+                          </TableKey>
+                        </th>
+                        <td className="num pl-1">{num(b.uv)}</td>
+                        <td className="num pl-1 font-medium">{num(b.pv)}</td>
+                        <td><Share views={b.pv} total={views} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableScroll>
             </Card>
             <div className="min-w-0 space-y-3">
               {data.days.length > 1 && (

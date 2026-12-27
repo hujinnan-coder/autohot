@@ -73,7 +73,7 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
               key: "name",
               label: "信源",
               render: (r) => (
-                <div className="min-w-[220px]">
+                <div className="lg:min-w-[220px]">
                   <Link to={`/admin/sources/${encodeURIComponent(r.id)}`} className="font-medium text-ink hover:text-accent" onClick={(e) => e.stopPropagation()}>
                     {r.name}
                   </Link>
