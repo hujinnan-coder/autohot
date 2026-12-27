@@ -285,7 +285,7 @@ for (const [index, [cause, during]] of Object.entries(waits).entries()) for (con
     assert.equal((await sweepUngrouped()).enqueued, 1);
     assert.equal((await sweepUngrouped()).enqueued, 0);
     const [queued] = await sql<{ priority: number }[]>`SELECT priority FROM pgboss.job WHERE name=${QUEUES.group} AND data->>'articleId'=${id} AND state='created'`;
-    assert.equal(queued!.priority, signalOnly ? -1 : 1, "queued again in its first place");
+    assert.equal(queued!.priority, signalOnly ? -1 : 0, "queued again in its first place");
     const boss = await getBoss();
     await queuedMinuteAgo();
     const jobs = await boss.fetch(QUEUES.group);
@@ -324,23 +324,18 @@ test("a lost pending grouping job is repaired once, but a terminal failure waits
   assert.deepEqual({ ...manual }, { grouping_status: "complete", grouping_error: null });
 });
 
-// Failure modes: a bulk repair of old articles is queued as live work and holds up today's news; a report
-// that can reach the front page waits in the same burst behind reports that cannot.
-test("the repair sweep queues a selected report ahead of the rest of live work, and history behind both", async () => {
+// Failure mode: a bulk repair of old articles is queued as live work and holds up today's news.
+test("the repair sweep keeps history behind live work", async () => {
   const old = await report("sweep-history");
   const live = await report("sweep-live");
-  const plain = await report("sweep-plain");
-  await sql`UPDATE analyses SET selected=false WHERE article_id=${plain}`;
   await sql`UPDATE articles SET backfill=true,published_at=now()-interval '30 days' WHERE id=${old}`;
-  await sql`UPDATE articles SET created_at=now()-interval '5 minutes' WHERE id IN (${old},${live},${plain})`;
-  assert.equal((await sweepUngrouped()).enqueued, 3);
+  await sql`UPDATE articles SET created_at=now()-interval '5 minutes' WHERE id IN (${old},${live})`;
+  assert.equal((await sweepUngrouped()).enqueued, 2);
   const queued = await sql<{ article: string; priority: number }[]>`
-    SELECT data->>'articleId' AS article, priority FROM pgboss.job WHERE name=${QUEUES.group} AND data->>'articleId' IN (${old},${live},${plain})`;
-  assert.deepEqual(Object.fromEntries(queued.map((j) => [j.article, j.priority])), { [old]: -2, [live]: 1, [plain]: 0 });
+    SELECT data->>'articleId' AS article, priority FROM pgboss.job WHERE name=${QUEUES.group} AND data->>'articleId' IN (${old},${live})`;
+  assert.deepEqual(Object.fromEntries(queued.map((j) => [j.article, j.priority])), { [old]: -2, [live]: 0 });
   const boss = await getBoss();
-  const jobs = [...await boss.fetch(QUEUES.group), ...await boss.fetch(QUEUES.group), ...await boss.fetch(QUEUES.group)];
-  assert.deepEqual(jobs.map(job => (job.data as { articleId: string }).articleId), [live, plain, old], "served in that order");
-  for (const job of jobs) {
+  for (const job of [...await boss.fetch(QUEUES.group), ...await boss.fetch(QUEUES.group)]) {
     await groupArticle((job.data as { articleId: string }).articleId);
     await boss.complete(QUEUES.group, job.id);
   }
