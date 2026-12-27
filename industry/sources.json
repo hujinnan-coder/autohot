@@ -2809,7 +2809,9 @@
         "金融监管"
       ],
       "site_fulltext": true,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "走付费网页渲染却零产出（12-27 站长定停用）"
     },
     {
       "id": "mp-autocomm",
@@ -6077,7 +6079,9 @@
         "中国车市"
       ],
       "site_fulltext": true,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "走付费网页渲染却零产出（12-27 站长定停用）"
     },
     {
       "id": "web-gwm-official-news",
@@ -6111,7 +6115,9 @@
         "中国车市"
       ],
       "site_fulltext": true,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "走付费网页渲染却零产出（12-27 站长定停用）"
     },
     {
       "id": "web-baic-official-news",
@@ -6142,7 +6148,9 @@
         "中国车市"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "走付费网页渲染却零产出（12-27 站长定停用）"
     },
     {
       "id": "weibo-1192966660",
@@ -45450,7 +45458,9 @@
         "Bluesky"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
     },
     {
       "id": "json-bsky-detroitnews",
@@ -45585,7 +45595,9 @@
         "Bluesky"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
     },
     {
       "id": "json-bsky-electricfelix",
@@ -45632,7 +45644,9 @@
         "Bluesky"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
     },
     {
       "id": "json-bsky-realdanodowd",
@@ -45679,7 +45693,9 @@
         "Bluesky"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
     },
     {
       "id": "json-bsky-alanisnking",
@@ -45726,7 +45742,9 @@
         "Bluesky"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
     },
     {
       "id": "json-bsky-davidzipper",
@@ -45773,7 +45791,9 @@
         "Bluesky"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
     },
     {
       "id": "json-bsky-sokane1",
@@ -45820,7 +45840,9 @@
         "Bluesky"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
     },
     {
       "id": "x-fbermingham",
@@ -51209,6 +51231,658 @@
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "已改用官方订阅 rss-wardsauto-official（12-27）；谷歌新闻线的条目取不到原文地址，只有标题"
+    },
+    {
+      "id": "web-cqfgw",
+      "name": "重庆市发展和改革委员会",
+      "kind": "web_list",
+      "tier": "T1",
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "interval_minutes": 120,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "url": "https://fzggw.cq.gov.cn/",
+        "parseMode": "html",
+        "allowUrlPrefixes": [
+          "https://fzggw.cq.gov.cn/zwxx/"
+        ],
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "轿车",
+          "SUV",
+          "MPV",
+          "新能源车",
+          "电动车",
+          "纯电",
+          "增程",
+          "混动",
+          "充电桩",
+          "换电",
+          "电池",
+          "锂电",
+          "智驾",
+          "自动驾驶",
+          "辅助驾驶",
+          "无人驾驶",
+          "车载",
+          "车规",
+          "座舱",
+          "激光雷达",
+          "特斯拉",
+          "比亚迪",
+          "小米汽车",
+          "SU7",
+          "YU7",
+          "鸿蒙智行",
+          "理想汽车",
+          "蔚来",
+          "小鹏",
+          "极氪",
+          "零跑",
+          "问界",
+          "智界",
+          "享界",
+          "尊界",
+          "阿维塔",
+          "岚图",
+          "广汽",
+          "上汽",
+          "一汽",
+          "长安汽车",
+          "奇瑞",
+          "吉利汽车",
+          "长城汽车",
+          "宝马",
+          "奔驰",
+          "奥迪",
+          "大众汽车",
+          "丰田",
+          "本田",
+          "日产汽车",
+          "现代汽车",
+          "起亚",
+          "福特",
+          "沃尔沃",
+          "保时捷",
+          "法拉利",
+          "捷豹",
+          "路虎",
+          "车市",
+          "车展",
+          "新车",
+          "乘用车",
+          "商用车",
+          "重卡",
+          "皮卡",
+          "摩托车",
+          "购置税",
+          "车险",
+          "交强险",
+          "车管所",
+          "二手车",
+          "车联网",
+          "飞行汽车",
+          "低空经济",
+          "动力电池",
+          "固态电池",
+          "超充",
+          "产销",
+          "中汽协",
+          "乘联会",
+          "召回",
+          "赛力斯",
+          "五菱",
+          "埃安",
+          "智己",
+          "方程豹",
+          "腾势",
+          "智能汽车",
+          "机动车"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 3
+        },
+        "itemSelector": "li",
+        "linkSelector": "a[href*='/zwxx/']",
+        "publishedAtSelector": "span.rt"
+      },
+      "disabled_reason": "12-26 新加的与汽车无关的网页（12-27 站长定停用）"
+    },
+    {
+      "id": "web-hbcac-gzdt",
+      "name": "网信湖北（湖北网信办官网）",
+      "kind": "web_list",
+      "tier": "T1",
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "interval_minutes": 360,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "url": "https://hbcac.gov.cn/gzdt/",
+        "parseMode": "html",
+        "linkSelector": "a[href*='t20']",
+        "allowUrlPrefixes": [
+          "https://hbcac.gov.cn/gzdt/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 3
+        },
+        "itemSelector": "ul.list_erect li",
+        "publishedAtSelector": "span"
+      },
+      "disabled_reason": "12-26 新加的与汽车无关的网页（12-27 站长定停用）"
+    },
+    {
+      "id": "web-thnet-thdt",
+      "name": "广州天河（天河区政府动态）",
+      "kind": "web_list",
+      "tier": "T1",
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "interval_minutes": 360,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "url": "http://www.thnet.gov.cn/thdt/",
+        "parseMode": "html",
+        "linkSelector": "a[href*='/content/post_']",
+        "allowUrlPrefixes": [
+          "http://www.thnet.gov.cn/thdt/"
+        ],
+        "denyUrlPrefixes": [
+          "http://www.thnet.gov.cn/thdt/tzgg/",
+          "http://www.thnet.gov.cn/thdt/thyw/thywtp/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 3
+        },
+        "itemSelector": "li",
+        "publishedAtSelector": "span.time"
+      },
+      "disabled_reason": "12-26 新加的与汽车无关的网页（12-27 站长定停用）"
+    },
+    {
+      "id": "gn-baijing-syndicated",
+      "name": "白鲸实验室（36氪/虎嗅授权转载）",
+      "kind": "rss",
+      "tier": "T2",
+      "tags": [
+        "自媒体",
+        "转载"
+      ],
+      "interval_minutes": 360,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=%28site%3A36kr.com%20OR%20site%3Ahuxiu.com%29%20%22%E7%99%BD%E9%B2%B8%E5%AE%9E%E9%AA%8C%E5%AE%A4%22&hl=zh-CN&gl=CN&ceid=CN%3Azh-Hans",
+        "_aihot": {
+          "initialBackfillLimit": 3
+        },
+        "sortByPublishedAt": true
+      },
+      "disabled_reason": "谷歌新闻搜索线，站点与汽车无关（12-27 站长定停用）"
+    },
+    {
+      "id": "gn-caac-auto",
+      "name": "中国民用航空局（汽车相关）",
+      "kind": "rss",
+      "tier": "T1",
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "interval_minutes": 120,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Acaac.gov.cn%20(%E6%B1%BD%E8%BD%A6%20OR%20%E9%A3%9E%E8%A1%8C%E6%B1%BD%E8%BD%A6%20OR%20%E7%94%B5%E5%8A%A8%20OR%20%E4%BD%8E%E7%A9%BA)&hl=zh-CN&gl=CN&ceid=CN%3Azh-Hans",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 3
+        },
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "轿车",
+          "SUV",
+          "MPV",
+          "新能源车",
+          "电动车",
+          "纯电",
+          "增程",
+          "混动",
+          "充电",
+          "换电",
+          "电池",
+          "锂电",
+          "智驾",
+          "自动驾驶",
+          "辅助驾驶",
+          "无人驾驶",
+          "驾驶辅助",
+          "车载",
+          "车规",
+          "座舱",
+          "激光雷达",
+          "特斯拉",
+          "Cybercab",
+          "Robotaxi",
+          "比亚迪",
+          "小米汽车",
+          "SU7",
+          "YU7",
+          "鸿蒙智行",
+          "理想汽车",
+          "蔚来",
+          "小鹏",
+          "极氪",
+          "零跑",
+          "问界",
+          "智界",
+          "享界",
+          "尊界",
+          "尚界",
+          "阿维塔",
+          "岚图",
+          "深蓝汽车",
+          "广汽",
+          "上汽",
+          "一汽",
+          "东风汽车",
+          "东风本田",
+          "东风日产",
+          "长安汽车",
+          "奇瑞",
+          "吉利汽车",
+          "吉利银河",
+          "长城汽车",
+          "宝马",
+          "奔驰",
+          "奥迪",
+          "大众汽车",
+          "上汽大众",
+          "一汽大众",
+          "丰田",
+          "本田",
+          "日产汽车",
+          "东风日产",
+          "现代汽车",
+          "北京现代",
+          "起亚",
+          "福特",
+          "通用汽车",
+          "沃尔沃",
+          "保时捷",
+          "法拉利",
+          "兰博基尼",
+          "迈凯伦",
+          "劳斯莱斯",
+          "宾利",
+          "捷豹",
+          "路虎",
+          "马自达",
+          "斯巴鲁",
+          "雷克萨斯",
+          "英菲尼迪",
+          "凯迪拉克",
+          "别克",
+          "雪佛兰",
+          "Jeep",
+          "车市",
+          "车展",
+          "新车",
+          "乘用车",
+          "商用车",
+          "重卡",
+          "皮卡",
+          "客车",
+          "摩托车",
+          "电动两轮",
+          "购置税",
+          "车险",
+          "交强险",
+          "号牌",
+          "驾驶证",
+          "车管所",
+          "车驾管",
+          "二手车",
+          "车联网",
+          "智能座舱",
+          "飞行汽车",
+          "低空经济",
+          "动力电池",
+          "固态电池",
+          "超充",
+          "快充",
+          "充电桩",
+          "产销",
+          "中汽协",
+          "乘联会",
+          "召回",
+          "赛力斯",
+          "五菱",
+          "宝骏",
+          "宏光MINI",
+          "埃安",
+          "智己",
+          "昊铂",
+          "方程豹",
+          "腾势",
+          "仰望U",
+          "哪吒汽车",
+          "智能汽车",
+          "机动车",
+          "车联",
+          "路测",
+          "牌照"
+        ]
+      },
+      "disabled_reason": "谷歌新闻搜索线，站点与汽车无关（12-27 站长定停用）"
+    },
+    {
+      "id": "gn-ceic-auto",
+      "name": "中国地震台网（交通相关）",
+      "kind": "rss",
+      "tier": "T1",
+      "tags": [
+        "官方"
+      ],
+      "interval_minutes": 120,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=%22%E4%B8%AD%E5%9B%BD%E5%9C%B0%E9%9C%87%E5%8F%B0%E7%BD%91%22%20(%E6%B1%BD%E8%BD%A6%20OR%20%E8%BD%A6%E4%BC%81%20OR%20%E5%B7%A5%E5%8E%82%20OR%20%E4%BE%9B%E5%BA%94%E9%93%BE%20OR%20%E7%94%B5%E6%B1%A0%E5%8E%82%20OR%20%E8%B6%85%E7%BA%A7%E5%B7%A5%E5%8E%82%20OR%20%E4%BA%A7%E7%BA%BF)&hl=zh-CN&gl=CN&ceid=CN%3Azh-Hans",
+        "sortByPublishedAt": true,
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "工厂",
+          "电池",
+          "供应链",
+          "产线"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 3
+        }
+      },
+      "disabled_reason": "谷歌新闻搜索线，站点与汽车无关（12-27 站长定停用）"
+    },
+    {
+      "id": "gn-gsxt-auto",
+      "name": "国家企业信用信息公示系统",
+      "kind": "rss",
+      "tier": "T1",
+      "tags": [
+        "官方",
+        "政策"
+      ],
+      "interval_minutes": 120,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=%22%E5%9B%BD%E5%AE%B6%E4%BC%81%E4%B8%9A%E4%BF%A1%E7%94%A8%E4%BF%A1%E6%81%AF%E5%85%AC%E7%A4%BA%E7%B3%BB%E7%BB%9F%22%20(%E6%B1%BD%E8%BD%A6%20OR%20%E8%BD%A6%E4%BC%81%20OR%20%E8%82%A1%E6%9D%83%20OR%20%E5%86%BB%E7%BB%93%20OR%20%E6%96%B0%E8%83%BD%E6%BA%90)&hl=zh-CN&gl=CN&ceid=CN%3Azh-Hans",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 3
+        },
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "股权",
+          "冻结",
+          "变更",
+          "新能源",
+          "公司",
+          "科技"
+        ]
+      },
+      "disabled_reason": "谷歌新闻搜索线，站点与汽车无关（12-27 站长定停用）"
+    },
+    {
+      "id": "gn-gx-jiaojing",
+      "name": "广西交警（权威通报媒体转载）",
+      "kind": "rss",
+      "tier": "T1",
+      "tags": [
+        "官方",
+        "转载"
+      ],
+      "interval_minutes": 360,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=%22%E5%B9%BF%E8%A5%BF%E4%BA%A4%E8%AD%A6%22%20%28%E6%99%BA%E9%A9%BE%20OR%20%E8%87%AA%E5%8A%A8%E9%A9%BE%E9%A9%B6%20OR%20%E6%B1%BD%E8%BD%A6%20OR%20%E8%BD%A6%E8%BE%86%20OR%20%E9%A9%BE%E9%A9%B6%20OR%20%E9%AB%98%E9%80%9F%29&hl=zh-CN&gl=CN&ceid=CN%3Azh-Hans",
+        "_aihot": {
+          "initialBackfillLimit": 3
+        },
+        "sortByPublishedAt": true
+      },
+      "disabled_reason": "谷歌新闻搜索线，站点与汽车无关（12-27 站长定停用）"
+    },
+    {
+      "id": "gn-mof-jp-auto",
+      "name": "日本财务省（汽车相关）",
+      "kind": "rss",
+      "tier": "T1",
+      "tags": [
+        "官方",
+        "海外"
+      ],
+      "interval_minutes": 120,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Amof.go.jp%20(%E8%87%AA%E5%8B%95%E8%BB%8A%20OR%20%E8%BB%8A%20OR%20%E8%87%AA%E5%8B%95%E8%BB%8A%E9%96%A2%E7%A8%8E%20OR%20%E9%9B%BB%E6%B0%97%E8%87%AA%E5%8B%95%E8%BB%8A%20OR%20%E8%A3%9C%E5%8A%A9%E9%87%91)&hl=ja&gl=JP&ceid=JP%3Aja",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 3
+        },
+        "titleIncludes": [
+          "自動車",
+          "車両",
+          "電気自動車",
+          "EV",
+          "トヨタ",
+          "日産",
+          "ホンダ",
+          "テスラ",
+          "BYD",
+          "運転支援",
+          "自動運転",
+          "バッテリー",
+          "充電",
+          "新車",
+          "販売",
+          "発売",
+          "車",
+          "cars",
+          "car ",
+          "car-",
+          "car,",
+          "auto ",
+          "auto-",
+          "autos",
+          "automotive",
+          "vehicle",
+          "vehicles",
+          "suv",
+          "sedan",
+          "pickup",
+          "electric vehicle",
+          "electric car",
+          "electric suv",
+          "self-driving",
+          "autonomous",
+          "robotaxi",
+          "driverless",
+          "lidar",
+          "tesla",
+          "byd",
+          "toyota",
+          "volkswagen",
+          "ford motor",
+          "ford f-",
+          "ford's",
+          "chevrolet",
+          "chevy",
+          "cadillac",
+          "buick",
+          "gmc ",
+          "rivian",
+          "waymo",
+          "porsche",
+          "bmw",
+          "mercedes",
+          "audi",
+          "volvo",
+          "hyundai",
+          "kia",
+          "nissan",
+          "honda",
+          "mazda",
+          "subaru",
+          "lexus",
+          "ferrari",
+          "lamborghini",
+          "bentley",
+          "geely",
+          "chery",
+          "xpeng",
+          "xiaomi",
+          "zeekr",
+          "leapmotor",
+          "stellantis",
+          "renault",
+          "peugeot",
+          "fiat",
+          "jeep",
+          "skoda",
+          "land rover",
+          "jaguar",
+          "polestar",
+          "lucid",
+          "plug-in hybrid",
+          "general motors",
+          "mini cooper",
+          "electric truck",
+          "electric pickup",
+          "automakers",
+          "car market",
+          "car sales",
+          "vehicle sales",
+          "hybrid"
+        ]
+      },
+      "disabled_reason": "谷歌新闻搜索线，站点与汽车无关（12-27 站长定停用）"
+    },
+    {
+      "id": "gn-oppodaily",
+      "name": "OPPODAILY（OPPO 资讯自媒体）",
+      "kind": "rss",
+      "tier": "T2",
+      "tags": [
+        "自媒体"
+      ],
+      "interval_minutes": 120,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=%22OPPODAILY%22&hl=zh-CN&gl=CN&ceid=CN%3Azh-Hans",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 3
+        }
+      },
+      "disabled_reason": "谷歌新闻搜索线，站点与汽车无关（12-27 站长定停用）"
+    },
+    {
+      "id": "gn-rechtspraak-auto",
+      "name": "荷兰司法部门（汽车相关）",
+      "kind": "rss",
+      "tier": "T2",
+      "tags": [
+        "官方",
+        "海外"
+      ],
+      "interval_minutes": 120,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Arechtspraak.nl%20(auto%20OR%20voertuig%20OR%20Tesla%20OR%20Volkswagen%20OR%20BYD%20OR%20Jaguar)&hl=nl&gl=NL&ceid=NL%3Anl",
+        "sortByPublishedAt": true,
+        "titleIncludes": [
+          "auto's",
+          "voertuig",
+          "tesla",
+          "volkswagen",
+          "byd",
+          "jaguar",
+          "land rover",
+          "porsche",
+          "bmw",
+          "mercedes",
+          "auto "
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 3
+        }
+      },
+      "disabled_reason": "谷歌新闻搜索线，站点与汽车无关（12-27 站长定停用）"
+    },
+    {
+      "id": "gn-rmsothebys",
+      "name": "RM 苏富比（RM Sotheby's）",
+      "kind": "rss",
+      "tier": "T2",
+      "tags": [
+        "企业",
+        "海外"
+      ],
+      "interval_minutes": 120,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Armsothebys.com%20(car%20OR%20auction%20OR%20Ferrari%20OR%20Porsche%20OR%20Lamborghini%20OR%20Bentley%20OR%20Mercedes)&hl=en-US&gl=US&ceid=US%3Aen",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 3
+        }
+      },
+      "disabled_reason": "谷歌新闻搜索线，站点与汽车无关（12-27 站长定停用）"
     }
   ]
 }
