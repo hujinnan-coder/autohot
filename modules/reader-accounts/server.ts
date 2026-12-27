@@ -29,10 +29,16 @@ const READERS = "/api/admin/readers";
 const INVITES = "/api/admin/reader-invites";
 const APPLICATIONS = "/api/admin/reader-applications";
 const BODY = { bodyLimit: 16 * 1024 };
+const FIELD_LABELS: Partial<Record<string, string>> = {
+  email: "邮箱", password: "密码", ticket: "邮箱验证凭证",
+  name: "姓名", company: "公司/机构", job_title: "职位", wechat: "微信号",
+  referrer: "介绍人", business_card_url: "名片照片链接", reason: "理由", tracking_consent: "浏览记录",
+  terms_accepted: "使用规则", privacy_accepted: "隐私说明", terms_version: "使用规则版本", privacy_version: "隐私说明版本",
+};
 
 type Handler = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
-function handle(fn: Handler): Handler {
+function handle(fn: Handler, codeLabel = "验证码"): Handler {
   return async (req, reply) => {
     try {
       if (!writeOriginAllowed(req)) throw new ReaderError(403, "origin_not_allowed", "写操作需要同源请求。");
@@ -43,9 +49,12 @@ function handle(fn: Handler): Handler {
           retryAfter: error.retryAfter, cacheControl: PRIVATE_RESPONSE });
       }
       if (error instanceof ZodError) {
-        const fields = [...new Set(error.issues.map(issue => issue.path.join(".")).filter(Boolean))].join(", ").slice(0, 160);
+        const fields = [...new Set(error.issues.map(({ path: [field] }) => {
+          if (field === "code") return codeLabel;
+          if (typeof field === "string" && Object.hasOwn(FIELD_LABELS, field)) return FIELD_LABELS[field];
+        }))];
         return sendProblem(req, reply, { status: 400, code: "invalid_request",
-          detail: fields ? `请检查请求字段：${fields}` : "请检查请求字段。", cacheControl: PRIVATE_RESPONSE });
+          detail: fields.length && fields.every(Boolean) ? `请检查：${fields.join("、")}。` : "请检查填写的内容。", cacheControl: PRIVATE_RESPONSE });
       }
       req.log.error({ code: (error as { code?: string })?.code }, "reader account request failed");
       return sendProblem(req, reply, { status: 503, code: "reader_unavailable", detail: "读者账号服务暂不可用。", cacheControl: PRIVATE_RESPONSE });
@@ -149,7 +158,8 @@ export function createReaderAccounts(options: {
           await cancelOtp(issued.id);
           throw new ReaderError(503, "mail_unavailable", "验证码邮件发送失败。");
         }
-        return reply.code(204).send();
+        const cooldown = Math.max(0, Math.ceil((issued.resendAt - Date.now()) / 1000));
+        return reply.header("X-OTP-Cooldown", String(cooldown)).code(204).send();
       }));
       app.post(`${BASE}/otp/verify`, BODY, handle(async req => {
         const { email, code } = input.verifyInput.parse(req.body);
@@ -159,9 +169,9 @@ export function createReaderAccounts(options: {
         const result = await registerReader(policy, input.registerInput.parse(req.body), requestIp(req));
         reply.code(201);
         return { ...signedIn(req, reply, result.user, result.token), child_invites: result.invites };
-      }));
+      }, "邀请码"));
       app.post(`${BASE}/login`, BODY, handle(async (req, reply) => {
-        const body = input.loginInput.parse(req.body);
+        const body = input.parseLogin(req.body);
         const ticket = "ticket" in body ? body.ticket : (await verifyOtp(policy, body.email, body.code)).ticket;
         const { user, token } = await loginReader(policy, body.email, ticket, requestIp(req));
         return signedIn(req, reply, user, token);
@@ -180,7 +190,7 @@ export function createReaderAccounts(options: {
         const result = await submitApplication(policy, input.applyInput.parse(req.body), requestIp(req));
         return reply.code(201).send(result);
       }));
-      app.get(`${BASE}/invite/check`, handle(async req => checkInvite(policy, input.inviteQuery.parse(req.query).code)));
+      app.get(`${BASE}/invite/check`, handle(async req => checkInvite(policy, input.inviteQuery.parse(req.query).code), "邀请码"));
       app.get(`${BASE}/landing-samples`, handle(async req => {
         if (!policy.wallEnabled || !readerInternalAllowed(policy, req)) throw notFound();
         return { samples: await loadLandingSamples() };

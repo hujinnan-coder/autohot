@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { Link } from "react-router";
 import { READER_PAGE_HEADERS, type ReaderPreview } from "@aihot/contracts/reader";
 import { POLICY, SITE } from "@aihot/site";
@@ -76,7 +76,7 @@ export class ReaderRequestError extends Error {
   }
 }
 
-export async function readerRequest<T = void>(path: string, method = "GET", body?: object): Promise<T> {
+async function readerFetch(path: string, method: string, body?: object): Promise<Response> {
   const response = await fetch(`/api/reader${path}`, {
     method,
     cache: "no-store",
@@ -86,6 +86,11 @@ export async function readerRequest<T = void>(path: string, method = "GET", body
     const problem = await response.json().catch(() => null) as { code?: string; detail?: string } | null;
     throw new ReaderRequestError(problem?.code ?? "", response.status < 500 ? problem?.detail ?? "暂时无法完成，请重试。" : "暂时无法完成，请重试。");
   }
+  return response;
+}
+
+export async function readerRequest<T = void>(path: string, method = "GET", body?: object): Promise<T> {
+  const response = await readerFetch(path, method, body);
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
 
@@ -126,11 +131,29 @@ export function EmailStep({ complete, bound = false, application = false, button
 }) {
   const [email, setEmail] = useState(initialEmail);
   const [challenge, setChallenge] = useState(0);
+  const [resendByEmail, setResendByEmail] = useState<Record<string, number>>({});
+  const [now, setNow] = useState(0);
   const sent = challenge > 0;
   const { busy, message, run } = useReaderAction();
+  const emailKey = email.trim().toLowerCase();
+  const resendAt = resendByEmail[emailKey] ?? 0;
+  const seconds = Math.max(0, Math.ceil((resendAt - now) / 1000));
+  const countdown = seconds ? `（${seconds} 秒）` : "";
+
+  useEffect(() => {
+    if (!seconds) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), 1000);
+    return () => window.clearTimeout(timer);
+  }, [now, seconds]);
+
   function send() {
+    if (resendAt > Date.now()) return;
     return run(async () => {
-      await readerRequest("/otp/send", "POST", { email });
+      const response = await readerFetch("/otp/send", "POST", { email });
+      const cooldown = Number(response.headers.get("X-OTP-Cooldown"));
+      const receivedAt = Date.now();
+      setNow(receivedAt);
+      setResendByEmail(previous => ({ ...previous, [emailKey]: receivedAt + cooldown * 1000 }));
       setChallenge(value => value + 1);
     });
   }
@@ -145,16 +168,16 @@ export function EmailStep({ complete, bound = false, application = false, button
     <form method="post" onSubmit={submit} className="card space-y-4 p-5 lg:p-6">
       <Field label="邮箱" hint={application ? "用来收验证码和回信" : undefined}
         name="email" type="email" autoComplete="email" autoCapitalize="none" maxLength={254}
-        required value={email} onChange={event => setEmail(event.target.value)} readOnly={sent} />
+        required value={email} onChange={event => { setEmail(event.target.value); setNow(Date.now()); }} readOnly={sent} />
       {bound && <p className="text-[13px] text-ink-3">此邀请码绑定了邮箱</p>}
       {sent && <Field key={challenge} label="验证码" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />}
       <Notice>{message}</Notice>
       {notice && <div className="text-[13px] leading-relaxed text-ink-3">{notice}</div>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={buttonClass("primary", "lg")} disabled={busy}>{sent ? button : "发送验证码"}</button>
+        <button type="submit" className={buttonClass("primary", "lg")} disabled={busy || (!sent && seconds > 0)}>{sent ? button : `发送验证码${countdown}`}</button>
         {sent && (
           <>
-            <button type="button" className={buttonClass()} disabled={busy} onClick={() => void send()}>重新发送</button>
+            <button type="button" className={buttonClass()} disabled={busy || seconds > 0} onClick={() => void send()}>重新发送{countdown}</button>
             <button type="button" className={buttonClass()} disabled={busy} onClick={() => setChallenge(0)}>更换邮箱</button>
           </>
         )}

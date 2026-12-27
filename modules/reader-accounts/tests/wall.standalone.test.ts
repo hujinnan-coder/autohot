@@ -90,6 +90,28 @@ test("startup refuses an enabled wall while the engine dev admin is active", () 
   }
 });
 
+test("reader forms report validation errors with Chinese field labels", async t => {
+  installModules([createReaderAccounts({ policy })]);
+  const app = await buildApp();
+  t.after(() => app.close());
+  for (const [path, payload, detail] of [
+    ["/otp/send", { email: "invalid" }, "请检查：邮箱。"],
+    ["/otp/send", [], "请检查填写的内容。"],
+    ["/login", { email: "invalid", code: "123" }, "请检查：邮箱、验证码。"],
+    ["/login", { email: "reader@example.test", ticket: "invalid" }, "请检查：邮箱验证凭证。"],
+    ["/applications", { email: "reader@example.test", ticket: "t".repeat(43), name: "读者",
+      company: "", job_title: "", wechat: "", reason: "汽车新闻" }, "请检查：公司/机构、职位、微信号。"],
+    ["/register", { email: "reader@example.test", ticket: "t".repeat(43), name: "读者",
+      company: "公司", job_title: "职位", wechat: "微信号", business_card_url: "invalid", code: 123,
+      terms_accepted: true, privacy_accepted: true, terms_version: "terms", privacy_version: "privacy" }, "请检查：名片照片链接、邀请码。"],
+  ] as const) {
+    const response = await app.inject({ method: "POST", url: `/api/reader${path}`, payload,
+      headers: { host: "reader.test", origin: "http://reader.test" } });
+    assert.equal(response.statusCode, 400, response.body);
+    assert.equal(response.json().detail, detail);
+  }
+});
+
 test("a site with no admin ignores old admin cookies on the wall and in reader admin", () => {
   // Isolation: a subprocess swaps only the site's ADMIN export and uses an unreachable database.
   const script = `

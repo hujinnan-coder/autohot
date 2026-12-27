@@ -31,13 +31,13 @@ export async function issueOtp(policy: ReaderConfig, email: string, ip: string) 
       SELECT created_at FROM reader_otps WHERE ip_key = ${ipKey} AND created_at > ${cutoff}
       ORDER BY created_at DESC LIMIT ${LIMITS.otpIpPerHour}`;
     const retryAfter = otpRetryAfter(now, emailRows.map((r) => r.created_at), ipRows.map((r) => r.created_at));
-    if (retryAfter > 0) throw new ReaderError(429, "rate_limited", "验证码发送过于频繁。", retryAfter);
+    if (retryAfter > 0) throw new ReaderError(429, "rate_limited", `验证码发送过于频繁，请在 ${retryAfter} 秒后重试。`, retryAfter);
     const id = randomUUID();
     const code = otpCode();
     await tx`UPDATE reader_otps SET code_hash = NULL WHERE email = ${email} AND code_hash IS NOT NULL`;
     await tx`INSERT INTO reader_otps (id, email, ip_key, code_hash, expires_at, created_at)
       VALUES (${id}, ${email}, ${ipKey}, ${otpHash(secret, id, code)}, ${new Date(now.getTime() + LIMITS.otpLifetime)}, ${now})`;
-    return { id, code };
+    return { id, code, resendAt: now.getTime() + LIMITS.otpCooldown };
   });
 }
 

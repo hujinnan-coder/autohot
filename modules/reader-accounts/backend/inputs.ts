@@ -11,7 +11,13 @@ const code = z.string().regex(/^\d{6}$/);
 const ticket = z.string().regex(/^[a-zA-Z0-9_-]{43}$/);
 const verified = emailInput.extend({ ticket });
 export const verifyInput = emailInput.extend({ code });
-export const loginInput = z.union([verified, verifyInput]);
+const loginInput = z.union([verified, verifyInput]);
+export function parseLogin(body: unknown) {
+  const result = loginInput.safeParse(body);
+  if (result.success) return result.data;
+  // Report errors for the credential the caller is trying to use.
+  return (body && typeof body === "object" && Object.hasOwn(body, "ticket") ? verified : verifyInput).parse(body);
+}
 export const id = z.uuid();
 export const idParams = z.object({ id });
 const invite = z.string().max(80);

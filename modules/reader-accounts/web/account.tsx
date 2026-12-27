@@ -132,10 +132,16 @@ function Account({ initial, invites }: { initial: Profile; invites: Awaited<Retu
           </form>
         </AccountCard>
         <AccountCard title="隐私">
-          <label className="flex items-center gap-2 text-[14px] text-ink-2">
-            <input type="checkbox" checked={profile.tracking_consent} disabled={busy} onChange={toggleTracking} className="accent-accent" />
-            浏览记录
-          </label>
+          <div className="space-y-1">
+            <label className="flex items-center gap-2 text-[14px] text-ink-2">
+              <input type="checkbox" checked={profile.tracking_consent} disabled={busy} onChange={toggleTracking}
+                aria-describedby="reader-tracking-description" className="accent-accent" />
+              浏览记录
+            </label>
+            <p id="reader-tracking-description" className="text-[13px] leading-relaxed text-ink-3">
+              开启后，本站可为你的账户保存浏览记录，站点管理员可查看近期记录，关闭后你仍可查看、导出或清空已有记录。
+            </p>
+          </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={buttonClass()} disabled={busy} onClick={() => records ? setRecords(null) : loadRecords(0)}>
               {records ? "收起记录" : "查看我的记录"}

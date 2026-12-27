@@ -340,7 +340,7 @@ export const FEED_COPY = {
  */
 export const PUBLIC_CATEGORIES = {
   merge: {},
-  feedLabels: {},
+  feedLabels: { tech: "技术", industry: "行业", company: "企业", market: "市场" },
 } as const;
 
 /** “AI 日报”这类说法：行业词和名词之间，英文词加空格，中文词不加。 */

@@ -19,7 +19,7 @@
     "/api/v1/items": {
       "get": {
         "operationId": "items",
-        "summary": "List recent public AI items",
+        "summary": "List recent public items",
         "description": "Start here for feeds, widgets and 'what is new' views. Covers the last 7 days only. Send If-None-Match and you get a 304 with an empty body whenever nothing changed. To follow new items, page back with cursor only until you reach an id you already have. Do not use this to maintain a complete local copy of the selected set: it is windowed, so anything older than 7 days silently falls out. Use /api/v1/selected/snapshot plus /api/v1/selected/changes for that.",
         "parameters": [
           {
@@ -74,7 +74,7 @@
               ],
               "default": "timeline"
             },
-            "description": "Which timestamp defines the window and ordering. Both modes use the source publication time, falling back to discovery time when it is unknown. In 'timeline' mode (the default), selected representatives use the earliest timeline time in their reading group. In 'published' mode, every item uses its own time. publishedAt may be null when the original time is unknown. discoveredAt is the site's receipt time. Pass the returned cursor unchanged."
+            "description": "Timestamp used for the rolling window and descending order. 'timeline' (the default) uses each item's site timeline time, which normally matches its publication time or, when unknown, its discovery time. 'published' uses publishedAt, falling back to discoveredAt when publishedAt is null. Both options list items individually. discoveredAt is the site's receipt time. Pass the returned cursor unchanged."
           },
           {
             "name": "q",
@@ -3506,7 +3506,7 @@
               "string",
               "null"
             ],
-            "description": "Reader-facing recommendation reason, the same text shown as 推荐理由 on the website. Always present on /api/v1/items; null when the item is not selected or has no reader-facing reason. Selected snapshot and changes do not include this field yet."
+            "description": "Reader-facing recommendation reason, the same text shown as 推荐理由 on the website. Included in /api/v1/items and in selected snapshot items and changes upserts with the default projection. Null when the item is not selected or has no reader-facing reason. The fields=minimal projection omits this field."
           },
           "attribution": {
             "$ref": "#/components/schemas/Attribution"

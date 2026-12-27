@@ -196,6 +196,8 @@ test("OTP confidentiality, six-digit email delivery, cooldown, rate limits, expi
   const sent = await f.call("POST", `${BASE}/otp/send`, { email: email.toUpperCase() });
   assert.equal(sent.statusCode, 204, sent.body);
   assert.equal(sent.body, "");
+  const seconds = Number(sent.headers["x-otp-cooldown"]);
+  assert.ok(seconds > 0 && seconds <= LIMITS.otpCooldown / 1000);
   const mail = f.mailer.messages[0]!;
   const otp = /\d{6}/.exec(mail.text)![0];
   assert.equal(mail.to, email);
@@ -203,7 +205,10 @@ test("OTP confidentiality, six-digit email delivery, cooldown, rate limits, expi
   assert.equal(row!.code_hash, secretHash(secret, `otp:${row!.id}`, otp));
   const cooldown = await f.call("POST", `${BASE}/otp/send`, { email });
   assert.equal(cooldown.statusCode, 429);
-  assert.ok(Number(cooldown.headers["retry-after"]) > 0);
+  const retryAfter = Number(cooldown.headers["retry-after"]);
+  assert.ok(retryAfter > 0 && retryAfter <= seconds);
+  assert.equal(cooldown.json().retryAfter, retryAfter);
+  assert.match(cooldown.json().detail, new RegExp(`${retryAfter} 秒后`));
   const wrong = otp === "000000" ? "000001" : "000000";
   for (let i = 0; i < LIMITS.otpAttempts; i++) {
     assert.equal((await f.call("POST", `${BASE}/otp/verify`, { email, code: wrong })).json().code, "invalid_otp");
@@ -482,6 +487,9 @@ test("tracking opt-out discards batches, export and clearing are scoped, deletio
   const me = await f.call("GET", `${BASE}/me`, undefined, own);
   assert.equal(me.statusCode, 200, me.body);
   assertNoPhoneOrWechatIdentity(me.json());
+  const unknown = await f.call("PATCH", `${BASE}/me`, { unknown_field: "value" }, own);
+  assert.equal(unknown.statusCode, 400);
+  assert.equal(unknown.json().detail, "请检查填写的内容。");
   const batch = { events: [{ kind: "view_item", target_id: "test-item", brand_slug: "test-brand", topic_slug: "test-topic" }] };
   assert.equal((await f.call("POST", `${BASE}/events`, batch, own)).statusCode, 204);
   assert.equal((await sql`SELECT id FROM reader_events WHERE user_id = ${reader.id}`).length, 0);

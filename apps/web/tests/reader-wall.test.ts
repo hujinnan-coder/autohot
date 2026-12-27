@@ -256,7 +256,11 @@ test("on a phone the formal pages come first, tracking stays optional, and the m
       const text = Buffer.concat(chunks).toString("utf8");
       writes.push({ path, body: text ? JSON.parse(text) : null });
       if (path === "/api/auth/logout") { adminGone = true; res.statusCode = 303; res.setHeader("Location", "/"); return res.end(); }
-      if (path === "/api/reader/otp/send") { res.statusCode = 204; return res.end(); }
+      if (path === "/api/reader/otp/send") {
+        res.statusCode = 204;
+        res.setHeader("X-OTP-Cooldown", "60");
+        return res.end();
+      }
       if (path === "/api/reader/otp/verify") return { ticket: "t".repeat(43), expiresAt: FIXTURE_AT };
       if (path === "/api/reader/register") { res.statusCode = 201; return { status: "active", child_invites: [] }; }
       return undefined;
@@ -278,9 +282,15 @@ test("on a phone the formal pages come first, tracking stays optional, and the m
     const browser = await engine.launch(engine === chromium ? { channel: "chromium" } : {});
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
-    const verify = async () => {
+    await page.clock.install();
+    const verify = async (waitForResend = false) => {
       await page.locator('input[name="email"]').fill("reader@example.org");
       await page.getByRole("button", { name: "发送验证码" }).click();
+      await expect(page.getByRole("button", { name: /重新发送（\d+ 秒）/ })).toBeDisabled();
+      if (waitForResend) {
+        await page.clock.fastForward(60_000);
+        await expect(page.getByRole("button", { name: "重新发送", exact: true })).toBeEnabled();
+      }
       await page.locator('input[name="code"]').fill("123456");
       await page.getByRole("button", { name: "验证邮箱" }).click();
     };
@@ -301,7 +311,7 @@ test("on a phone the formal pages come first, tracking stays optional, and the m
     await privacy.waitForLoadState("domcontentloaded");
     assert.equal(new URL(privacy.url()).pathname, "/privacy");
     await privacy.close();
-    await verify();
+    await verify(true);
     await expect(page.getByRole("button", { name: "提交名片" })).toBeVisible();
     await offered("提交名片");
 

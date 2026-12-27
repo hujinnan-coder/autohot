@@ -4,7 +4,7 @@ import { itemUrl } from "../publication/links.ts";
 import { publicSourceName } from "../publication/rules.ts";
 import { dingtalkMarkdown, type DingtalkContent } from "./dingtalk.ts";
 import { type CategoryKey } from "@aihot/contracts/taxonomy";
-import { beijingDay } from "@aihot/contracts/time";
+import { beijingStamp } from "@aihot/contracts/time";
 import { CATEGORIES } from "@aihot/industry/taxonomy";
 import { ITEM_COPY, SITE } from "@aihot/site";
 
@@ -30,8 +30,8 @@ interface Row {
   silent: boolean;
 }
 
-/** The original's publication date, so a launch introduced again weeks later does not read as today's. */
-const published = (at: Date) => `${beijingDay(at)}发布`;
+/** The original's publication time, so a launch introduced again weeks later does not read as today's. */
+const published = (at: Date) => `${beijingStamp(at)} 发布`;
 
 /** Model-written words go into card markdown: its markup characters are shown as written. */
 const literal = (text: string) => text.replace(/[&<>*_~`[\]]/g, (c) => `&#${c.charCodeAt(0)};`);
