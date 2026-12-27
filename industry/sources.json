@@ -46310,7 +46310,8 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
-      "enabled": true
+      "enabled": false,
+      "disabled_reason": "谷歌新闻跳转链接取不到原文地址，入库的条目没有正文也没有摘要、不会被评分（12-27 核实，同通道 108 条一并停用）；这家站已改接官方订阅 rss-headlightmag"
     },
     {
       "id": "rss-overseas-elfinanciero-com-mx",
@@ -46660,7 +46661,8 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
-      "enabled": true
+      "enabled": false,
+      "disabled_reason": "谷歌新闻跳转链接取不到原文地址，入库的条目没有正文也没有摘要、不会被评分（12-27 核实，同通道 108 条一并停用）；这家站已改接官方订阅 rss-carexpert"
     },
     {
       "id": "rss-overseas-drive-com-au",
@@ -49828,6 +49830,1225 @@
         "中国汽车出海",
         "外文",
         "CA"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-carb-news",
+      "name": "加州空气资源委员会 CARB",
+      "kind": "web_list",
+      "config": {
+        "url": "https://ww2.arb.ca.gov/news-releases",
+        "parseMode": "html",
+        "itemSelector": "article.node--type-news-release",
+        "linkSelector": "div.card__title a",
+        "titleSelector": "div.card__title",
+        "publishedAtSelector": "div.card__date time",
+        "publishedAtUtcOffset": "-08:00",
+        "allowUrlPrefixes": [
+          "https://ww2.arb.ca.gov/news/"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "官方",
+        "政策",
+        "海外",
+        "外文",
+        "美国"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-cpuc-news",
+      "name": "加州公用事业委员会 CPUC（自动驾驶与网约车）",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.cpuc.ca.gov/news-and-updates/all-news",
+        "parseMode": "html",
+        "itemSelector": "article.news",
+        "linkSelector": "div.news__title a",
+        "titleSelector": "span.heading__main",
+        "publishedAtRegex": "([A-Z][a-z]+ \\d{1,2}, 20\\d{2})",
+        "publishedAtUtcOffset": "-08:00",
+        "allowUrlPrefixes": [
+          "https://www.cpuc.ca.gov/news-and-updates/all-news/"
+        ],
+        "titleIncludes": [
+          "waymo",
+          "zoox",
+          "autonomous",
+          "robotaxi",
+          "driverless",
+          "tesla",
+          "electric vehicle",
+          " ev ",
+          " evs",
+          "evse",
+          "charging",
+          "vehicle",
+          "rideshare",
+          "ride-hail",
+          "ride hail",
+          "charter-party",
+          "passenger carrier",
+          "uber",
+          "lyft",
+          "cruise",
+          "autonet",
+          "transportation network"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "官方",
+        "政策",
+        "海外",
+        "外文",
+        "美国",
+        "自动驾驶"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-ustr-press",
+      "name": "美国贸易代表办公室 USTR",
+      "kind": "web_list",
+      "config": {
+        "url": "https://ustr.gov/about-us/policy-offices/press-office/press-releases",
+        "parseMode": "html",
+        "itemSelector": "ul.listing > li",
+        "linkSelector": "a",
+        "publishedAtRegex": "(20\\d{2}-\\d{2}-\\d{2})",
+        "publishedAtUtcOffset": "-05:00",
+        "allowUrlPrefixes": [
+          "https://ustr.gov/about/policy-offices/press-office/press-releases/"
+        ],
+        "titleIncludes": [
+          "china",
+          "chinese",
+          "vehicle",
+          "automobile",
+          "automotive",
+          "auto ",
+          "autos",
+          "tariff",
+          "electric vehicle",
+          "battery",
+          "batteries",
+          "tesla",
+          "byd",
+          "japan",
+          "korea",
+          "european union",
+          "us-eu",
+          "rare earth",
+          "critical mineral",
+          "export control",
+          "section 301",
+          "semiconductor",
+          "de minimis"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "官方",
+        "政策",
+        "海外",
+        "外文",
+        "美国",
+        "中国汽车出海"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-siam-press",
+      "name": "印度汽车制造商协会 SIAM",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.siam.in/news-&-updates/press-releases",
+        "parseMode": "html",
+        "itemSelector": "div.pressbx_large",
+        "linkSelector": "a.overlap_btn",
+        "titleSelector": "div.press_caption h6",
+        "publishedAtUtcOffset": "+05:30",
+        "listSummarySelector": "div.press_caption p",
+        "allowUrlPrefixes": [
+          "https://www.siam.in/news-&-updates/press-releases/"
+        ],
+        "detail": {
+          "publishedAtSelector": "ul.press_date li span",
+          "publishedAtDayFirst": true,
+          "publishedAtAuthoritative": true,
+          "maxFetches": 6
+        },
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 480,
+      "tags": [
+        "行业组织",
+        "产销数据",
+        "海外",
+        "外文",
+        "ID"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-honda-newsroom",
+      "name": "本田全球新闻室",
+      "kind": "web_list",
+      "config": {
+        "url": "https://global.honda/en/newsroom/",
+        "parseMode": "html",
+        "itemSelector": "div._items > div._item",
+        "linkSelector": "div._title a",
+        "titleSelector": "div._title",
+        "publishedAtSelector": "span._num",
+        "publishedAtUtcOffset": "+09:00",
+        "allowUrlPrefixes": [
+          "https://global.honda/en/newsroom/news/"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "企业",
+        "海外",
+        "外文",
+        "日本"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-smart-newsroom",
+      "name": "smart 全球新闻室",
+      "kind": "web_list",
+      "config": {
+        "url": "https://media.smart.com/en-INT/",
+        "parseMode": "html",
+        "itemSelector": "div.c-card",
+        "linkSelector": "h2.c-card__title a",
+        "publishedAtSelector": "time.c-card__time",
+        "publishedAtUtcOffset": "+08:00",
+        "listSummarySelector": "div.c-card__text-holder p",
+        "allowUrlPrefixes": [
+          "https://media.smart.com/en-INT/"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 480,
+      "tags": [
+        "企业",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-catl-news",
+      "name": "宁德时代",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.catl.com/en/news/",
+        "parseMode": "html",
+        "itemSelector": "li.mc_e1_li",
+        "linkSelector": "a.mc_e1_lisbox",
+        "titleSelector": "p.mc_e1_txt",
+        "publishedAtSelector": "div.mc_e1_date",
+        "allowUrlPrefixes": [
+          "https://www.catl.com/en/news/"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "企业",
+        "新能源",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-continental-press",
+      "name": "大陆集团",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.continental.com/en/press/",
+        "parseMode": "html",
+        "itemSelector": "a.c-teaser",
+        "linkSelector": "a",
+        "titleSelector": "div.c-teaser__header",
+        "publishedAtSelector": "time",
+        "publishedAtUtcOffset": "+01:00",
+        "listSummarySelector": "div.c-teaser__text",
+        "listSummaryDropSelector": "time",
+        "allowUrlPrefixes": [
+          "https://www.continental.com/en/press/press-releases/"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "企业",
+        "海外",
+        "外文"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-forvia-press",
+      "name": "佛瑞亚 Forvia",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.forvia.com/en/press",
+        "parseMode": "html",
+        "itemSelector": "div.fv-press__col",
+        "linkSelector": "a.fv-card-article__title-link",
+        "titleSelector": "div.fv-card-article__title",
+        "publishedAtSelector": "time.fv-card-article__date",
+        "publishedAtUtcOffset": "+01:00",
+        "allowUrlPrefixes": [
+          "https://www.forvia.com/en/press/"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "企业",
+        "海外",
+        "外文",
+        "法国"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-lear-newsroom",
+      "name": "李尔 Lear",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.lear.com/newsroom",
+        "parseMode": "html",
+        "itemSelector": "div.article-list > div.w-dyn-item",
+        "linkSelector": "a.article-link-block",
+        "titleSelector": "h4.article-title",
+        "publishedAtSelector": "div.publish-date",
+        "publishedAtUtcOffset": "-05:00",
+        "allowUrlPrefixes": [
+          "https://www.lear.com/newsroom/"
+        ],
+        "detail": {
+          "publishedAtSelector": "div.hero-blog-block h2",
+          "publishedAtAuthoritative": true,
+          "maxFetches": 8
+        },
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 480,
+      "tags": [
+        "企业",
+        "海外",
+        "外文",
+        "美国"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-vw-group-press",
+      "name": "大众集团新闻稿",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.volkswagen-group.com/en/feeds/press-releases",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "企业",
+        "海外",
+        "外文",
+        "德国"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-vw-newsroom-press",
+      "name": "大众品牌新闻室",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.volkswagen-newsroom.com/en/feeds/press-releases",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "企业",
+        "海外",
+        "外文",
+        "德国"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-toyota-usa",
+      "name": "丰田美国新闻室",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://pressroom.toyota.com/rss",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "企业",
+        "海外",
+        "外文",
+        "美国"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-wardsauto-official",
+      "name": "WardsAuto（官方订阅）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.wardsauto.com/feeds/news/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "美国"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-gaikindo",
+      "name": "印尼汽车工业协会 Gaikindo",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.gaikindo.or.id/feed/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 480,
+      "tags": [
+        "行业组织",
+        "产销数据",
+        "海外",
+        "外文",
+        "ID"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-uaw",
+      "name": "美国汽车工人联合会 UAW",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://uaw.org/feed/",
+        "titleIncludes": [
+          "gm",
+          "general motors",
+          "ford",
+          "stellantis",
+          "tesla",
+          "volkswagen",
+          "toyota",
+          "hyundai",
+          "kia",
+          "nissan",
+          "honda",
+          "bmw",
+          "mercedes",
+          "byd",
+          "volvo",
+          "subaru",
+          "mazda",
+          "lucid",
+          "rivian",
+          "deere",
+          "cummins",
+          "detroit",
+          "delphi",
+          "jeep",
+          "chrysler",
+          "cadillac",
+          "chevrolet",
+          "buick",
+          "gmc",
+          "auto",
+          "automotive",
+          "vehicle",
+          "vehicles",
+          " ev ",
+          " evs",
+          "-ev",
+          "electric vehicle",
+          "battery",
+          "batteries",
+          "plant",
+          "strike",
+          "tariff",
+          "jobs",
+          "layoff",
+          "layoffs",
+          "assembly"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "行业组织",
+        "海外",
+        "外文",
+        "美国"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-jama",
+      "name": "日本自动车工业会 JAMA",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.jama.or.jp/english/news/feed",
+        "allowUrlPrefixes": [
+          "https://www.jama.or.jp/english/news/"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 480,
+      "tags": [
+        "行业组织",
+        "产销数据",
+        "海外",
+        "外文",
+        "日本"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-ec-presscorner",
+      "name": "欧盟委员会新闻厅",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://ec.europa.eu/commission/presscorner/api/rss?language=en&pageSize=100",
+        "allowUrlPrefixes": [
+          "https://ec.europa.eu/commission/presscorner/detail/"
+        ],
+        "titleIncludes": [
+          "vehicle",
+          "vehicles",
+          "car ",
+          "cars",
+          "automotive",
+          "automobile",
+          "auto industry",
+          "battery",
+          "batteries",
+          "electric vehicle",
+          "electric car",
+          "electric cars",
+          "electric truck",
+          "electric trucks",
+          "electromobility",
+          "hydrogen",
+          "charging",
+          "toyota",
+          "tesla",
+          "byd",
+          "co2",
+          "emission",
+          "euro 7",
+          "connected",
+          "autonomous",
+          "self-driving",
+          "road safety",
+          "tyre",
+          "tyres",
+          "crash test",
+          "tariff",
+          "tariffs",
+          "india",
+          "china",
+          "chinese",
+          "xi jinping",
+          "free trade",
+          "trade agreement",
+          "trade deal",
+          "raw materials",
+          "rare earth",
+          "overcapacity",
+          "excess capacity",
+          "anti-dumping",
+          "dumping"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "官方",
+        "政策",
+        "海外",
+        "外文",
+        "欧盟"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-vnexpress-auto",
+      "name": "VnExpress 汽车（越南）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://vnexpress.net/rss/oto-xe-may.rss",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "VN"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-thanhnien-auto",
+      "name": "Thanh Nien 汽车（越南）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://thanhnien.vn/rss/xe.rss",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "VN"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-headlightmag",
+      "name": "HeadLight Magazine（泰国）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.headlightmag.com/feed",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "TH"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-evreporter",
+      "name": "EVreporter（印度）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://evreporter.com/feed",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "ID",
+        "新能源"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-motoroctane",
+      "name": "MotorOctane（印度）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://motoroctane.com/feed",
+        "denyUrlPrefixes": [
+          "https://motoroctane.com/partner-content/"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "ID"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-gaadiwaadi",
+      "name": "GaadiWaadi（印度）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.gaadiwaadi.com/feed",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "ID"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-carmag-za",
+      "name": "CAR Magazine（南非）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.carmag.co.za/feed/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "ZA"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-carexpert",
+      "name": "CarExpert（澳大利亚）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.carexpert.com.au/feed",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "AU"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-kfz-betrieb",
+      "name": "kfz-betrieb（德国经销与维修）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.kfz-betrieb.vogel.de/rss/news.xml",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "德国"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-heise-autos",
+      "name": "Heise Autos（德国）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.heise.de/autos/rss/news-atom.xml",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "德国"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-automotive-fleet",
+      "name": "Automotive Fleet（美国车队）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.automotive-fleet.com/rss",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "美国",
+        "商用车"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-motorionline",
+      "name": "Motorionline（意大利）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.motorionline.com/feed",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "IT"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-motorsport-wec",
+      "name": "Motorsport.com WEC 耐力赛",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.motorsport.com/rss/wec/news/",
+        "allowUrlPrefixes": [
+          "https://www.motorsport.com/wec/news/"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "赛车"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-motorsport-wrc",
+      "name": "Motorsport.com WRC 拉力赛",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.motorsport.com/rss/wrc/news/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "赛车"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-cleantechnica",
+      "name": "CleanTechnica",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://cleantechnica.com/feed",
+        "titleIncludes": [
+          " ev",
+          "ev ",
+          "evs",
+          "-ev",
+          "electric vehicle",
+          "electric car",
+          "electric cars",
+          "electric truck",
+          "electric trucks",
+          "electric bus",
+          "tesla",
+          "byd",
+          "nio",
+          "li auto",
+          "xpeng",
+          "hybrid",
+          "plug-in",
+          "phev",
+          "charging",
+          "charger",
+          "chargers",
+          "battery plant",
+          "battery factory",
+          "battery production",
+          "gigafactory",
+          "solid-state",
+          "catl",
+          "lg energy",
+          "panasonic",
+          "automaker",
+          "automakers",
+          "car ",
+          "cars",
+          "vehicle",
+          "vehicles",
+          "auto ",
+          "toyota",
+          "volkswagen",
+          "hyundai",
+          "kia",
+          "ford",
+          " gm ",
+          "gmc",
+          "bmw",
+          "mercedes",
+          "rivian",
+          "lucid",
+          "zeekr",
+          "waymo",
+          "zoox",
+          "nissan",
+          "honda",
+          "mazda",
+          "subaru",
+          "stellantis",
+          "volvo",
+          "polestar",
+          "vinfast",
+          "xiaomi",
+          "autonomous",
+          "robotaxi",
+          "cybercab",
+          "model 3",
+          "model y",
+          "cybertruck",
+          "sales report",
+          "sales in",
+          "sales up",
+          "sales down",
+          "deliveries",
+          "pricing",
+          "price cut",
+          "price cuts",
+          "price war",
+          "price drop",
+          "lowers price",
+          "cuts price",
+          "reduces price",
+          "mustang",
+          "f-150",
+          "silverado",
+          "bolt",
+          "equinox",
+          "blazer",
+          "ioniq"
+        ],
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "美国",
+        "新能源"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-autogazette",
+      "name": "Autogazette（德国）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.autogazette.de/feed",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": [
+        "媒体",
+        "海外",
+        "外文",
+        "德国"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-gridserve",
+      "name": "GRIDSERVE（英国充电）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.gridserve.com/feed/",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 480,
+      "tags": [
+        "企业",
+        "海外",
+        "外文",
+        "英国",
+        "车队与充电"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-kodiak",
+      "name": "Kodiak AI（自动驾驶卡车）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://kodiak.ai/feed.xml",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 480,
+      "tags": [
+        "企业",
+        "海外",
+        "外文",
+        "美国",
+        "自动驾驶"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
