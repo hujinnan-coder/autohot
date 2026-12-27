@@ -49034,7 +49034,9 @@
         "ZA"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。该站没有可用的直连订阅，等有可靠的原文地址解析再接。"
     },
     {
       "id": "rss-overseas-moto-pl",
@@ -49058,7 +49060,9 @@
         "PL"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。该站没有可用的直连订阅，等有可靠的原文地址解析再接。"
     },
     {
       "id": "rss-overseas-driving-ca",
@@ -49082,7 +49086,9 @@
         "CA"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。该站已换成直连订阅 rss-driving-ca（详情页可抽正文）。"
     },
     {
       "id": "rss-overseas-koreaherald-com",
@@ -49106,7 +49112,9 @@
         "KR"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。该站已换成直连订阅 rss-koreaherald（详情页可抽正文）。"
     },
     {
       "id": "rss-overseas-lanacion-com-ar",
@@ -49130,7 +49138,9 @@
         "AR"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。全站订阅 85 条里没有一条与汽车相关，没有单独的汽车订阅；等有可靠的原文地址解析再接。"
     },
     {
       "id": "rss-overseas-thestar-com-my",
@@ -49154,7 +49164,9 @@
         "MY"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。该站没有可用的直连订阅，等有可靠的原文地址解析再接。"
     },
     {
       "id": "rss-anfac",
@@ -49720,6 +49732,102 @@
         "中国汽车出海",
         "外文",
         "IN"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-koreaherald",
+      "name": "Korea Herald 商业（韩国汽车业）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.koreaherald.com/rss/kh_Business",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "titleIncludes": [
+          "hyundai",
+          "kia",
+          "genesis",
+          "kgm",
+          "renault korea",
+          "gm korea",
+          "chevrolet korea",
+          " electric vehicle",
+          " ev",
+          "battery",
+          "batteries",
+          "samsung sdi",
+          "lg energy",
+          "sk on",
+          "automaker",
+          "automotive",
+          "auto industry",
+          "auto exports",
+          "auto sales",
+          "car sales",
+          "vehicle",
+          "tariff",
+          "autonomous",
+          "hydrogen",
+          "byd",
+          "chinese ev",
+          "tesla"
+        ]
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "外文",
+        "海外",
+        "KR"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-driving-ca",
+      "name": "Driving.ca（加拿大汽车业）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://driving.ca/feed",
+        "publishedAfter": "2026-12-26T16:00:00Z",
+        "sortByPublishedAt": true,
+        "_aihot": {
+          "initialBackfillLimit": 5
+        },
+        "titleIncludes": [
+          "byd",
+          "chery",
+          "gwm",
+          "geely",
+          "leapmotor",
+          "mg ",
+          "omoda",
+          "jaecoo",
+          "chinese",
+          "china",
+          "tariff",
+          "duties",
+          "ev sales",
+          "battery plant",
+          "tesla",
+          "vinfast",
+          "saic"
+        ]
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "媒体",
+        "中国汽车出海",
+        "外文",
+        "CA"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
