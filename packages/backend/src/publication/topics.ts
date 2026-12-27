@@ -142,7 +142,7 @@ export function topicMembership(topics: Topic[] = TOPICS) {
 }
 
 /** Report `p` is in topic `t`; the tag overlap comes first, for the tags index. */
-function inTopic(t: Topic) {
+export function inTopic(t: Topic) {
   const pattern: ReturnType<typeof sql> = t.pattern === null ? sql`NULL::text` : sql`${t.pattern}::text`;
   return topicMatch(sql`${t.tags}::text[]`, pattern, t.modelOf ? sql`true` : sql`false`);
 }
@@ -319,6 +319,8 @@ export interface TopicCount {
   indexable: boolean;
   /** Content identity includes removed reports and module contributions, not just the latest arrival. */
   revision?: string;
+  /** The topic's newest report, the date the page gives search engines for itself. */
+  latest?: Date;
 }
 
 /** For discovery: every topic's pages and their current content identity. */
@@ -327,18 +329,19 @@ export async function topicPageCounts(now?: Date, revisions = false): Promise<To
   // does, and count each article once even when more than one of its tags matches the topic.
   if (now && !revisions) {
     const since = new Date(now.getTime() - RECENT_DAYS * DAY);
-    const rows = await sql<{ slug: string; total: number; recent: number }[]>`
+    const rows = await sql<{ slug: string; total: number; recent: number; latest: Date | null }[]>`
       WITH directory AS (SELECT t.*, unnest(t.tags) AS tag FROM ${topicRows(TOPICS)})
       SELECT t.slug, count(DISTINCT p.article_id)::int AS total,
-        count(DISTINCT p.article_id) FILTER (WHERE date_trunc('milliseconds', p.timeline_at) > ${since})::int AS recent
+        count(DISTINCT p.article_id) FILTER (WHERE date_trunc('milliseconds', p.timeline_at) > ${since})::int AS recent,
+        max(p.timeline_at) AS latest
       FROM publications p JOIN sources s ON s.id = p.source_id
       CROSS JOIN LATERAL unnest(p.tags) AS e(tag) JOIN directory t ON t.tag = e.tag
       WHERE ${seatedCondition(now)} AND ${topicMatch(sql`t.tags`, sql`t.pattern`, sql`t.model`)}
       GROUP BY t.slug`;
     const counts = new Map(rows.map((r) => [r.slug, r]));
     return TOPICS.map(({ slug }) => {
-      const { total = 0, recent = 0 } = counts.get(slug) ?? {};
-      return { slug, pages: Math.max(1, Math.ceil(total / TOPIC_PAGE_SIZE)), indexable: isIndexable(total, recent) };
+      const { total = 0, recent = 0, latest = null } = counts.get(slug) ?? {};
+      return { slug, pages: Math.max(1, Math.ceil(total / TOPIC_PAGE_SIZE)), indexable: isIndexable(total, recent), ...(latest ? { latest } : {}) };
     });
   }
   const index = await topicIndex(now);
@@ -358,6 +361,7 @@ export async function topicPageCounts(now?: Date, revisions = false): Promise<To
       slug: t.slug,
       pages: Math.max(1, Math.ceil(seats.length / TOPIC_PAGE_SIZE)),
       indexable: isIndexable(seats.length, recentCount(seats, index.at)),
+      latest: seats[0]?.at ?? null,
       ...(revision ? { revision } : {}),
     };
   });

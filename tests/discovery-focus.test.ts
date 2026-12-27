@@ -5,13 +5,16 @@
 // - a page kept from Google alone was still pushed to the other engines (站长 2026-12-26: it asks every engine
 //   not to index it, so no engine is told about it; what no engine indexes is neither sitemap nor notification);
 // - the news section's dates leak into the notification inventory, so every URL looks changed;
-// - an article whose event already gathers several reports competes at Google with that event's page (2026-11-09).
+// - an article whose event already gathers several reports competes at Google with that event's page (2026-11-09);
+// - a report and a topic carry no date, so Baidu, which reads a sitemap entry's date to tell a new page from an old
+//   one, finds most of the sitemap undated (站长 2026-12-27).
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { sql, closeDb } from "@aihot/backend/db";
 import { loadDiscoveryEntries } from "@aihot/backend/publication/sitemap";
+import { loadTopicPage } from "@aihot/backend/publication/topics";
 import { buildApp } from "../apps/api/src/app.ts";
 
 const app = await buildApp();
@@ -196,12 +199,17 @@ test("the news section lists the last 48 hours of events, selections and reports
   assert.ok(!news.includes(`/items/${ids.manual}`), "a page an editor marked for indexing is not a selection");
 });
 
-test("the news section's dates stay out of the notification inventory", async () => {
+test("an article has no modification clock of its own; a report and a topic are dated as their pages date themselves", async () => {
   const inventory = await loadDiscoveryEntries(new Date());
   assert.equal(inventory.find((e) => e.loc === `/items/${ids.long}`)?.lastmod, undefined, "an article has no modification clock of its own");
-  assert.equal(inventory.find((e) => e.loc === "/daily/2099-01-02")?.lastmod ?? null, null, "a report that cites articles stays undated");
+  // Even a report that cites articles, which can change it later unannounced: Baidu reads a sitemap entry's
+  // date to tell a new page from an old one (站长 2026-12-27).
+  const report = inventory.find((e) => e.loc === "/daily/2099-01-02");
+  assert.equal(report?.lastmod?.toISOString(), ago(1).toISOString(), "a report is dated by its publication or correction");
   assert.ok(urls(await file("reports")).includes("/daily/2099-01-02"));
-  assert.equal(lastmod(await file("reports"), "/daily/2099-01-02"), undefined, "nor does the reports section borrow the news date");
+  assert.equal(lastmod(await file("reports"), "/daily/2099-01-02"), ago(1).toISOString(), "in its own section too");
+  const topic = await loadTopicPage("zeekr", 1, new Date());
+  assert.equal(lastmod(await file("topics"), "/topics/zeekr"), topic!.topic.latest!.at, "a topic is dated by its newest report, the date its page gives");
 });
 
 test("the news section is served even when nothing is new", async (t) => {

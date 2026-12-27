@@ -100,6 +100,8 @@ export function pageMeta(input: PageMetaInput): MetaDescriptor[] {
     { name: "twitter:description", content: description },
     { name: "twitter:image", content: image },
   ];
+  // Baidu's mobile search knows a page that adapts itself by this declaration; without it the site reads as a PC one.
+  tags.push({ name: "applicable-device", content: "pc,mobile" });
   if (input.markdown) tags.push({ tagName: "link", rel: "alternate", type: "text/markdown", href: `${base}${input.markdown}` });
   if (input.noindex || input.googleNoindex) tags.push({ name: "robots", content: input.nofollow ? "noindex, nofollow" : "noindex, follow" });
   // Search results and Discover may show an indexable page's picture large, as they do for news sites.

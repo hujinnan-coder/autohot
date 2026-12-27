@@ -73,6 +73,11 @@ const api = createServer((req, res) => {
     if (match[2] === r.key) return send(r);
     if (match[1] === "daily" && match[2] === leadless().key) return send(leadless());
   }
+  // The story archive and a topic's events: one event, on one day.
+  const event = { publicId: story.publicId, title: story.title, firstReportAt: at, reportCount: 2, digest: story.digest };
+  if (path === "/api/site/story-archive") return send({ total: 1, days: [{ date: "2026-10-04", count: 1, pages: 1 }] });
+  if (path === "/api/site/story-archive/2026-10-04") return send({ date: "2026-10-04", page: 1, pages: 1, pageSize: 200, total: 1, items: [event] });
+  if (path === "/api/site/topics/tesla/events") return send({ topic: { slug: "tesla", name: "特斯拉" }, page: 1, pages: 1, pageSize: 100, total: 1, items: [event] });
   res.statusCode = 404;
   send({ code: "not_found" });
 });
@@ -190,6 +195,34 @@ test("the homepage ties the founder to every public profile the site lists", asy
   const organization = structured(await page("/")).find((entry) => entry["@type"] === "Organization")!;
   if (!founder) return assert.equal("founder" in organization, false);
   assert.deepEqual((organization.founder as Record<string, unknown>).sameAs, founder.sameAs);
+});
+
+test("every page tells Baidu's mobile search that it adapts itself, indexable or not", async () => {
+  for (const path of ["/", "/items/metadata-fixture", "/all?page=2", "/items/metadata-short"]) {
+    assert.equal((await page(path))('[name="applicable-device"]').attr("content"), "pc,mobile", path);
+  }
+});
+
+test("the story archive and a topic's events are ways to the event pages: kept out of search themselves, every link followed", async () => {
+  const archive = await page("/stories");
+  assert.equal(archive("meta[name=robots]").attr("content"), "noindex, follow");
+  assert.equal(archive('a[href="/stories/day/2026-10-04"]').length, 1, "a day of the archive is one link away");
+  // The sidebar's way in is on every page.
+  for (const path of ["/", "/items/metadata-fixture"]) assert.equal((await page(path))('nav[aria-label="主导航"] a[href="/stories"]').length, 1, `${path} links the archive`);
+  for (const [path, title] of [["/stories/day/2026-10-04", "10月4日的事件"], ["/topics/tesla/events", "特斯拉的全部事件"]]) {
+    const $ = await page(path);
+    assert.equal($("meta[name=robots]").attr("content"), "noindex, follow", path);
+    assert.ok($("title").text().startsWith(`${title} · `), path);
+    assert.equal($(`a[href="/story/${story.publicId}"]`).length, 1, `${path} links the event`);
+    assert.equal($(`a[href="/story/${story.publicId}"] time`).attr("datetime"), at, "the event's first report, as a time");
+  }
+  // An impossible day is not a page.
+  const missing = await fetch(`${web.origin}/stories/day/2026-02-30`);
+  assert.equal(missing.status, 404);
+  // Page 1 lives at the day's own address.
+  const redirect = await fetch(`${web.origin}/stories/day/2026-10-04/page/1`, { redirect: "manual" });
+  assert.equal(redirect.status, 308);
+  assert.equal(redirect.headers.get("location"), "/stories/day/2026-10-04");
 });
 test("article metadata names its publisher, has a representative image and a date, and does not invent an update timestamp", async () => {
   const $ = await page(`/items/${item.id}`);

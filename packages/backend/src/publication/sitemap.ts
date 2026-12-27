@@ -34,13 +34,14 @@ interface SitemapDocument { files: Record<string, string>; expiresAt: number }
 let lastGood: SitemapDocument | null = null;
 
 /** `newsAt`: the page's own date, which puts it in the news section while recent (and dates it there only). */
-type Entry = SitemapEntry & { section?: string; newsAt?: Date | null };
+type Entry = SitemapEntry & { section?: string; newsAt?: Date | null; /** An event with a digest, for the push to spend Baidu's few URLs on first. */ digested?: boolean };
 
 /**
  * One inventory for XML discovery and change notifications. A sitemap bounds what it advertises;
  * notifications read the complete inventory, so leaving the sitemap is never a withdrawal.
  * Collection pages have content identities, not invented modification dates: a removed member can
- * change a page without leaving a reliable timestamp on its surviving members.
+ * change a page without leaving a reliable timestamp on its surviving members. What a collection
+ * does date itself by is its newest member, as its page says (站长 2026-12-27: Baidu reads these dates).
  */
 export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: number }): Promise<Entry[]> {
   const entries: Entry[] = [];
@@ -50,9 +51,8 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
            md5(string_agg(p.article_id || ':' || p.revision::text, ',' ORDER BY p.timeline_at DESC, p.article_id)
              FILTER (WHERE ${listedCondition(at)})) AS listed
     FROM publications p WHERE ${listedCondition(at)}`;
-  const reports = await sql<{ kind: string; key: string; t: Date | null; changed: Date; revision: string }[]>`
+  const reports = await sql<{ kind: string; key: string; changed: Date; revision: string }[]>`
     SELECT r.kind, r.key,
-      CASE WHEN citations.revision IS NULL THEN greatest(r.updated_at, r.generated_at) END AS t,
       greatest(r.updated_at, r.generated_at) AS changed,
       md5(concat_ws('|', r.revision::text, r.updated_at::text, citations.revision)) AS revision
     FROM reports r LEFT JOIN LATERAL (
@@ -76,10 +76,13 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
     { loc: "/privacy", revision: limits ? undefined : sha256(stableJson([POLICY.privacy, await readFile(path.join(REPO_ROOT, "site/pages/privacy.md"), "utf8")])), changefreq: "monthly", priority: 0.4 },
     { loc: "/changelog", revision: limits ? undefined : sha256(stableJson(loadChangelog())), changefreq: "weekly", priority: 0.5 },
   );
-  for (const r of reports) entries.push({ loc: `/${r.kind}/${r.key}`, lastmod: r.t, newsAt: r.changed, revision: r.revision, changefreq: "monthly", priority: 0.6 });
+  // A report's own date is its publication or correction. Baidu reads a sitemap entry's date to tell a
+  // new page from an old one, so it is given even when cited articles could change the page later.
+  for (const r of reports) entries.push({ loc: `/${r.kind}/${r.key}`, lastmod: r.changed, newsAt: r.changed, revision: r.revision, changefreq: "monthly", priority: 0.6 });
   for (const t of topics) {
     if (!t.indexable) continue;
-    entries.push({ loc: `/topics/${t.slug}`, revision: t.revision, changefreq: "daily", priority: 0.6 });
+    // A topic's date is its newest report's, the one the page itself gives as its modification date.
+    entries.push({ loc: `/topics/${t.slug}`, lastmod: t.latest ?? null, revision: t.revision, changefreq: "daily", priority: 0.6 });
     // A topic's archive pages are reached from the topic page, the one that stands for the topic in
     // search: the sitemap leaves them out, notifications still say when they change.
     if (!limits) for (let p = 2; p <= t.pages; p++) entries.push({ loc: `/topics/${t.slug}/page/${p}`, revision: t.revision });
@@ -88,7 +91,7 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
   // noindex everywhere, so neither the sitemap nor notifications list it. Its identity follows current
   // readable reports as well as the digest, so a correction or regrouping is visible even when latest_at
   // does not advance.
-  type Story = { id: number; public_id: string; revision?: string; latest?: Date | null; digest_updated_at?: Date | null };
+  type Story = { id: number; public_id: string; revision?: string; latest?: Date | null; digest_updated_at?: Date | null; digested?: boolean };
   const stories = limits ? await sql<Story[]>`
     SELECT st.id, st.public_id::text, st.digest_updated_at,
       max(coalesce(p.published_at, p.discovered_at)) FILTER (WHERE ${evidenceCondition()} AND ${listedCondition(at)}) AS latest
@@ -99,7 +102,8 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
     HAVING count(DISTINCT p.article_id) FILTER (WHERE ${storyReportCondition(at)}) >= ${STORY_INDEX_MIN_REPORTS}
     ORDER BY st.latest_at DESC NULLS LAST, st.id DESC`
     : await sql<Story[]>`
-    SELECT st.id, st.public_id::text, md5(concat_ws('|', st.title, st.summary, st.digest, st.digest_updated_at::text,
+    SELECT st.id, st.public_id::text, (st.digest IS NOT NULL AND st.digest <> '') AS digested,
+      md5(concat_ws('|', st.title, st.summary, st.digest, st.digest_updated_at::text,
       st.version::text, members.revision)) AS revision
     FROM stories st JOIN LATERAL (
       SELECT md5(string_agg(concat_ws(':', p.article_id, p.revision::text, fa.role, f.updated_at::text, s.name),
@@ -123,7 +127,7 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
     const text = texts?.get(s.id);
     const latest = text ? text.latest?.at : s.latest;
     const lastmod = text?.digestUpdatedAt && (!latest || text.digestUpdatedAt > latest) ? text.digestUpdatedAt : latest ?? null;
-    entries.push({ loc: `/story/${s.public_id}`, lastmod, newsAt: lastmod, revision: s.revision, changefreq: "daily", priority: 0.5 });
+    entries.push({ loc: `/story/${s.public_id}`, lastmod, newsAt: lastmod, revision: s.revision, changefreq: "daily", priority: 0.5, digested: s.digested });
   }
   for (const m of serverModules()) if (m.sitemap?.entries) entries.push(...(await m.sitemap.entries()).map((e) => ({ ...e, section: m.name })));
   // Material/translation timestamps can also record a retry or a state repair. Hash the content;
@@ -171,8 +175,7 @@ function urlset(entries: Entry[]): string {
 export async function buildSitemap(at: Date): Promise<Record<string, string>> {
   const entries = await loadDiscoveryEntries(at, { urls: MAX_URLS });
   // What is new, newest first, from the pages the other sections list: events by their latest report or
-  // digest, selections by their release, reports by their publication or correction. A report that cites
-  // articles is undated in its own section (a cited article can change it unannounced); here its own date
+  // digest, selections by their release, reports by their publication or correction. A report's own date
   // only says that it is new. The file stays in the index when nothing is new.
   const since = at.getTime() - NEWS_WINDOW_MS;
   const news = entries.flatMap((e) => (e.newsAt && e.newsAt.getTime() >= since ? [{ ...e, lastmod: e.newsAt }] : []))
