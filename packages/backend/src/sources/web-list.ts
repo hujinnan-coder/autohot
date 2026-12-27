@@ -515,7 +515,8 @@ export async function fetchDetail(url: string, source: SourceRow, need: DetailNe
     // These two sites repeatedly drop connections to otherwise available articles.
     // Other sources keep their existing one-read budget and retry on the next listing.
     const read = source.id === "web-saic-official-news" || source.id === "web-news18a-dujia" ? fetchFreePage : guardedFetch;
-    const res = requireOk(await read(readUrl, { headers: { ...languageHeaders(source.config.acceptLanguage), ...(source.config.browserUa ? { "user-agent": BROWSER_UA } : {}) }, timeoutMs: 20_000, truncate: true }), "detail");
+    // An article page is asked for as HTML: cpcaauto answers a read that names no Accept with 403.
+    const res = requireOk(await read(readUrl, { headers: { accept: "text/html,application/xhtml+xml,*/*;q=0.8", ...languageHeaders(source.config.acceptLanguage), ...(source.config.browserUa ? { "user-agent": BROWSER_UA } : {}) }, timeoutMs: 20_000, truncate: true }), "detail");
     // A sign-in form is no detail page: its title, date and text are not the post's.
     if (isSignInRedirect(url, res.url)) throw new UnavailablePageError("redirected to a sign-in form");
     html = res.text();

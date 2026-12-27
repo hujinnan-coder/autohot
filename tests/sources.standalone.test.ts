@@ -57,6 +57,8 @@ const pages: Record<string, () => string> = {
   // A list API that gives wall-clock times without a zone, and a page whose metadata does too.
   "/zoneless.json": () => JSON.stringify({ result: [{ id: "a", title: "采购公告", publishDate: "2026-09-30 17:43:58" }, { id: "b", title: "Zoned", publishDate: "2026-09-30T17:43:58Z" }, { id: "c", title: "Abbreviated zone", publishDate: "Wed, 30 Sep 2026 17:43:58 EST" }] }),
   "/zoneless-post": () => `<html><head><meta property="article:published_time" content="2026-09-30 17:43:58"></head><body><p>Post</p></body></html>`,
+  // An article page that the site (cpcaauto) gives only to a read naming text/html in its Accept.
+  "/picky-post": () => `<html><head><meta property="article:published_time" content="2026-12-27 09:30:00"></head><body><p>Post</p></body></html>`,
   // A Next.js page whose embedded posts hold arrays and brackets of their own.
   "/flight": () => `<html><body><script>self.__next_f.push([1,${JSON.stringify(`5:["$","div",null,{"children":[],"posts":${JSON.stringify([
     { slug: "first", title: "First [draft] post", categories: ["sglang", "news"] }, { slug: "second", title: "Second post", meta: { tags: [["a"]] } },
@@ -130,6 +132,10 @@ const server = http.createServer((req, res) => {
   if (path === "/en/post" && /^zh/.test(req.headers["accept-language"] ?? "")) {
     res.writeHead(307, { location: "/zh/post" });
     return res.end();
+  }
+  if (path === "/picky-post" && !/text\/html/.test(String(req.headers["accept"] ?? ""))) {
+    res.writeHead(403, { "content-type": "text/html; charset=utf-8" });
+    return res.end("refused");
   }
   const found = Object.hasOwn(pages, path);
   res.writeHead(found ? 200 : 404, { "content-type": path.endsWith(".json") ? "application/json" : "text/html; charset=utf-8" });
@@ -491,6 +497,11 @@ test("a time without a zone is read in the source's offset, in JSON lists and in
   assert.deepEqual(await list({ publishedAtUtcOffset: "+00:00" }), ["2026-09-30T17:43:58.000Z", "2026-09-30T17:43:58.000Z", "2026-09-30T22:43:58.000Z"]);
   const detail = async (offset?: string) => (await fetchDetail(`${site}/zoneless-post`, { id: "test-feed", config: { detail: { maxFetches: 20, publishedAtUtcOffset: offset } } } as never, { date: true, title: false, summary: false, body: false })).publishedAt?.toISOString();
   assert.deepEqual([await detail(), await detail("+00:00")], ["2026-09-30T09:43:58.000Z", "2026-09-30T17:43:58.000Z"]);
+});
+
+test("an article page is asked for as HTML, so a site that refuses reads naming no Accept is still read", async () => {
+  const got = await fetchDetail(`${site}/picky-post`, { id: "test-feed", config: { detail: { maxFetches: 20 } } } as never, { date: true, title: false, summary: false, body: false });
+  assert.equal(got.publishedAt?.toISOString(), "2026-12-27T01:30:00.000Z");
 });
 
 test("a list API that takes a form is posted as one, and a title template names the company its rows leave out", async () => {
