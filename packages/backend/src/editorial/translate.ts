@@ -67,6 +67,16 @@ export function segmentsOf($: cheerio.CheerioAPI): Element[] {
       if (node.type !== "tag") continue;
       const el = node as Element;
       if (el.name === "pre" || el.name === "code") continue;
+      // A photo set repeats its credit on each frame. Keep the names and licence
+      // links verbatim in both languages, while ordinary captions still translate.
+      if (el.name === "figcaption") {
+        const credit = $(el).text().split(" · ")[0]?.trim();
+        const photos = $(el).siblings("picture").find("img");
+        if (credit && photos.length && photos.toArray().every(img => {
+          const owner = $(img).attr("title")?.split(" · ")[0];
+          return owner && credit.split(" / ").includes(owner);
+        })) continue;
+      }
       const hasBlockChild = el.children.some((c) => c.type === "tag" && CONTAINER.test((c as Element).name));
       if (BLOCK.has(el.name) && !hasBlockChild) {
         if (/\p{L}/u.test($(el).text())) out.push(el);

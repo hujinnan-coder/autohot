@@ -6,6 +6,7 @@ import { languageHeaders, requireOk } from "../lib/http-fetch.ts";
 import { BROWSER_UA } from "../lib/http-fetch.ts";
 import { fetchListing } from "./listing-fetch.ts";
 import { collapseWhitespace, escapeXml, stripTags } from "../lib/text.ts";
+import { feedGalleries } from "../content/galleries.ts";
 import { sanitizeBody } from "../content/sanitize.ts";
 import { identityKeyFor } from "../content/materials.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
@@ -219,7 +220,7 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
       const subscriptionPage = source.id === "rss-ft-companies" && /^https?:\/\/(?:www\.)?ft\.com\/content\//i.test(link);
       const videoExcerpt = video ? mediaDescription(it) : null;
       const bodyHtmlRaw = contentEncoded || (summaryIsBody && !video ? description : "");
-      const bodyHtml = bodyHtmlRaw ? sanitizeBody(bodyHtmlRaw, link) : null;
+      const bodyHtml = bodyHtmlRaw ? sanitizeBody(feedGalleries(bodyHtmlRaw, link), link) : null;
       const enclosure = enclosures.find((e) => /^image\//.test(e?.["@type"] ?? ""));
       const media = [
         ...(enclosure ? [{ kind: "image" as const, url: enclosure["@url"]! }] : []),
@@ -261,7 +262,7 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
       const body = text(e.content) ? e.content : summaryIsBody && !video ? e.summary : null;
       const plainBody = atomPlainText(body);
       const bodyHtmlRaw = plainBody === null ? text(body) : escapeXml(plainBody);
-      const bodyHtml = bodyHtmlRaw ? sanitizeBody(bodyHtmlRaw, entryUrl) : null;
+      const bodyHtml = bodyHtmlRaw ? sanitizeBody(feedGalleries(bodyHtmlRaw, entryUrl), entryUrl) : null;
       out.push({
         url: entryUrl,
         title,

@@ -16,6 +16,7 @@ import type { SourceRow } from "../sources/types.ts";
 import { onlyXArticleLink, xArticleText } from "../sources/x.ts";
 import { sanitizeBody, trimTrailingChrome } from "./sanitize.ts";
 import { contentHash, fillPublicationTime, reviseMaterial, updatePresentation, type MediaItem } from "./materials.ts";
+import { normalizeGalleries } from "./galleries.ts";
 import { markdownBody } from "./markdown.ts";
 import { articleCover, declaredCover, hasPicture, type Cover } from "./cover.ts";
 
@@ -731,30 +732,6 @@ function dropAuthorCards(document: Doc) {
   }
 }
 
-/** A publisher's gallery has a main carousel, thumbnails and a second copy for the lightbox.
- * Its generated ids change on every request. Keep a link to the enclosing section and count only
- * the primary slides. Embedded editorial photos outside that widget remain ordinary figures. */
-function keepGalleryLinks(document: Doc, url: string) {
-  for (const gallery of document.querySelectorAll("article [data-article-gallery][data-gallery-id]")) {
-    const main = document.getElementById(gallery.getAttribute("data-gallery-id")!);
-    if (!main || !gallery.contains(main) || unseen(gallery) || unseen(main)) continue;
-    const photos = new Set([...main.querySelectorAll("figure img[src]")].map(img => img.getAttribute("src")).filter(Boolean));
-    if (!photos.size) continue;
-    const wrapper = gallery.parentElement!;
-    const box = wrapper.localName === "div" && wrapper.children.length === 1 && !unseen(wrapper) ? wrapper : gallery;
-    const heading = box.previousElementSibling;
-    const target = URL.parse(url);
-    if (!target || !heading?.matches("h2[id], h3[id], h4[id]") || !heading.id) continue;
-    target.hash = heading.id;
-    const link = document.createElement("a");
-    link.setAttribute("href", target.href);
-    link.textContent = `View original gallery (${photos.size} ${photos.size === 1 ? "photo" : "photos"})`;
-    const line = document.createElement("p");
-    line.append(link);
-    box.replaceWith(line);
-  }
-}
-
 /**
  * Readability reads "media" in a class or id as a social-media widget and drops the box. A box among the
  * article's paragraphs is often named for what it embeds ("media-column", "article-media": a figure, a chart,
@@ -854,7 +831,7 @@ export function readableDocument(document: Doc, url: string, rules: PageRules = 
   for (const link of document.querySelectorAll('article a[href^="https://www.google.com/preferences/source?"]')) {
     (link.closest('div[class*="google-addus"]') ?? link).remove();
   }
-  keepGalleryLinks(document, url);
+  normalizeGalleries(document, url);
   keepMediaAmongParagraphs(document);
   dropLayoutClasses(document);
   // After the names that only say "media" or set overflow are gone, which would count against a box of figures.

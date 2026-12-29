@@ -102,6 +102,34 @@ export function sanitizeBody(html: string, baseUrl?: string): string {
 
 const BLOCK_TAGS = new Set(["p", "h2", "h3", "h4", "h5", "ul", "ol", "li", "blockquote", "pre", "table", "figure", "hr", "dl", "picture", "video"]);
 
+// Only regroup photos that already survived extraction and sanitization. Consecutive
+// frames with the same attribution can share it. Never merge descriptive captions.
+function groupCreditedPhotos($: cheerio.CheerioAPI) {
+  for (const first of $("figure:has(> figcaption)").toArray()) {
+    if (!first.parent) continue;
+    const frame = $(first), caption = frame.children("figcaption");
+    const credit = caption.text().trim();
+    if (!/^(?:©|Copyright\s*[:©]|Photo(?:s)? (?:by|credit:)|Image credit:)\s*\S/i.test(credit) || credit.length > 100) continue;
+    const frames = [frame];
+    while (frames.length < 8) {
+      const next = frames.at(-1)!.next();
+      if (!next.is("figure") || next.children("figcaption").html() !== caption.html()) break;
+      frames.push(next);
+    }
+    if (frames.length < 3 || frames.some(f => f.children().length !== 2 || f.children("img, picture").length !== 1
+        || f.find("img").length !== 1 || f.text().trim() !== credit)) continue;
+    for (const f of frames) {
+      const img = f.find("img");
+      if (!img.attr("title")) img.attr("title", credit);
+      if (img.parent().is("figure")) img.wrap("<picture></picture>");
+      if (f !== frame) {
+        caption.before(f.children("picture"));
+        f.remove();
+      }
+    }
+  }
+}
+
 /**
  * Re-parses the sanitised HTML the way browsers do: a block element closes an open paragraph, so
  * containers turned into <p> (nested divs) no longer leave nested or empty paragraphs behind. Links
@@ -111,6 +139,7 @@ const BLOCK_TAGS = new Set(["p", "h2", "h3", "h4", "h5", "ul", "ol", "li", "bloc
 export function normalizeBlocks(html: string): string {
   const $ = cheerio.load(html, null, false);
   normalizeVideos($);
+  if (html.includes("<figcaption")) groupCreditedPhotos($);
   for (const tag of ["a", "p"]) {
     $(tag).each((_, el) => {
       const node = $(el);
