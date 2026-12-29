@@ -22,6 +22,7 @@ import { ArticleLayout, RailSection, useContainedScroll } from "../components/ui
 import { SourceLine, StarButton } from "../features/feed/parts";
 import { GroupButton, GroupSources } from "../features/feed/ReadingGroup";
 import { StoryFollowups } from "../features/item/StoryFollowups";
+import { ArticleContext, addsContext, backgroundFor } from "../features/item/ArticleContext";
 import { MediaGallery } from "../features/item/MediaGallery";
 import { QuotedPost } from "../features/item/QuotedPost";
 import { ArticleBody } from "../features/item/ArticleBody";
@@ -339,7 +340,10 @@ function ItemView({ item, followups }: Loaded) {
   const selectedFacts = new Set(followups?.items.map(d => d.factId)).size;
   const eventLink = selectedFacts > 1 && !followups?.more ? `看 ${selectedFacts} 条精选进展和出处` : "事件全部";
   const related = item.relatedStories.filter((s) => s.publicId !== item.story?.publicId);
-  const [summaryRuns] = useMemo(() => linkMentions([item.summary], item.mentions), [item.summary, item.mentions]);
+  const briefPage = !summaryOnly && !bodyHtml;
+  const reason = !summaryOnly && addsContext(item.reason, item.title, item.summary) ? item.reason : null;
+  const digest = backgroundFor(item);
+  const [summaryRuns, digestRuns] = useMemo(() => linkMentions([item.summary, digest?.text], item.mentions), [item.summary, digest?.text, item.mentions]);
   const daily = item.daily && { to: `/daily/${item.daily.key}`, name: dailyName(item.daily) };
   const tags = tagChips(item);
 
@@ -409,10 +413,10 @@ function ItemView({ item, followups }: Loaded) {
   const outline = showOutline && <ArticleOutline outline={item.outline} />;
   const notes = (
     <>
-      {item.reason && !summaryOnly ? (
+      {reason && !briefPage ? (
         <RailSection title={ITEM_COPY.reasonLabel}>
           {verdict && <div className="mb-3">{verdict}</div>}
-          <p className="text-[13.5px] leading-[1.8] text-ink-2">{item.reason}</p>
+          <p className="text-[13.5px] leading-[1.8] text-ink-2">{reason}</p>
         </RailSection>
       ) : (
         verdict && <RailSection title={shownScore(item.score) !== null ? "AI 评分" : undefined}>{verdict}</RailSection>
@@ -531,10 +535,10 @@ function ItemView({ item, followups }: Loaded) {
             </section>
           )}
 
-          {item.reason && !summaryOnly && (
-            <section className="mt-6 border-t border-line pt-4 side:hidden">
-              <div className="mb-1 text-[12px] font-semibold text-ink-3">{ITEM_COPY.reasonLabel}</div>
-              <p className="text-[15px] leading-[1.75] text-ink-2">{item.reason}</p>
+          {reason && (
+            <section className={briefPage ? "mt-5 border-l-2 border-accent pl-4" : "mt-6 border-t border-line pt-4 side:hidden"}>
+              <h2 className="mb-1 text-[12px] font-semibold text-ink-3">{ITEM_COPY.reasonLabel}</h2>
+              <p className="text-[15px] leading-[1.75] text-ink-2">{reason}</p>
             </section>
           )}
 
@@ -584,13 +588,16 @@ function ItemView({ item, followups }: Loaded) {
           {isX && item.x!.media.length > 0 && <MediaGallery media={item.x!.media} postUrl={item.links.original} />}
           {isX && item.x!.quoted?.html && <QuotedPost quoted={item.x!.quoted} original={lang === "original"} />}
 
-          <p className="mt-8 text-[13px] text-ink-4">
-            来源：
-            <a href={item.links.original} target="_blank" rel="noopener noreferrer" className="text-ink-3 underline decoration-line-strong underline-offset-[3px] hover:text-accent hover:decoration-accent">
-              {isX ? item.x!.authorName : item.source.name}{originalIsProfile ? "（博主微博主页）" : ""}
+          <p className="mt-5 text-[13px] text-ink-3 [overflow-wrap:anywhere]">
+            本文来源 ·{" "}
+            <a href={item.links.original} target="_blank" rel="noopener noreferrer" className="font-medium text-ink-2 hover:text-accent">
+              {isX ? item.x!.authorName : item.source.name}
+              <span className="font-normal text-ink-3"> · {originalIsProfile ? "博主主页" : hostOf(item.links.original)}</span>
+              <IconExternal size={12} className="ml-1 inline-block" />
             </a>
-            <span> · {hostOf(item.links.original)}</span>
           </p>
+
+          {briefPage && <ArticleContext item={item} digest={digest} runs={digestRuns} />}
 
           {(daily || item.topics.length > 0 || tags.length > 0) && (
             <div className="mt-4 flex flex-wrap gap-1.5 side:hidden touch:gap-y-4.5">
@@ -612,26 +619,7 @@ function ItemView({ item, followups }: Loaded) {
             </div>
           )}
 
-          {item.story && item.storyReports.length > 0 && (
-            <section className="mt-6 border-t border-line pt-4">
-              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-3">
-                <span className="text-[12px] font-semibold text-ink-3">同事件另有 {item.storyReportCount} 篇报道{item.storyReportCount > item.storyReports.length ? `（展示 ${item.storyReports.length} 篇）` : ""}</span>
-                <Link viewTransition to={`/story/${item.story.publicId}`} className="text-[12px] text-ink-4 transition-colors hover:text-accent">{eventLink} ›</Link>
-              </div>
-              <ul className="flex flex-col gap-1.5">
-                {item.storyReports.map((r) => (
-                  <li key={r.id} className="text-[14px] leading-[1.6]">
-                    <Link viewTransition to={`/items/${r.id}`} className="text-ink-2 transition-colors hover:text-accent">
-                      {r.title}
-                    </Link>
-                    <span className="ml-2 whitespace-nowrap text-[12px] text-ink-4">{r.sourceName}{r.selected ? " · 精选" : ""}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {item.story && <StoryFollowups followups={followups} story={item.story} currentId={item.id} />}
+          {item.story && !summaryOnly && <StoryFollowups followups={followups} item={item} eventLink={eventLink} />}
 
           {related.length > 0 && (
             <section className="mt-8">

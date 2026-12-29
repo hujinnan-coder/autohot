@@ -26,15 +26,20 @@ export function storySummaryEvidence(now: Date) {
     WHERE f.story_id = st.id AND p.summary = st.summary AND ${evidenceCondition()} AND p.eligible AND ${storyReportCondition(now)}`;
 }
 
-export async function storyTexts(storyIds: number[], now = new Date()): Promise<Map<number, StoryText>> {
+export async function storyTexts(storyIds: number[], now = new Date(), view: "story" | "item" = "story"): Promise<Map<number, StoryText>> {
   if (storyIds.length === 0) return new Map();
+  // 文章页不带整条报道时间线和每篇更正。仅追加更正说明时，摘要和综述指纹可能都没变。
+  const canQuote = view === "item" ? sql`AND NOT p.suppress_original
+    AND p.source_id IN (SELECT id FROM sources WHERE participation_mode = 'editorial')
+    AND NOT EXISTS (SELECT 1 FROM editorial_overrides o
+      WHERE o.article_id = p.article_id AND o.fields->'publicCorrections'->0 IS NOT NULL)` : sql``;
   const rows = await sql<{ id: number; digest: string | null; digest_updated_at: Date | null; article_ids: string[] | null; inputs_hash: string | null; version: number | null; current: boolean; summary: string | null; latest_id: string | null; latest_title: string; latest_summary: string | null; latest_at: Date }[]>`
     SELECT st.id, st.digest, st.digest_updated_at, saved.article_ids, saved.inputs_hash, saved.version,
       CASE WHEN EXISTS (${storySummaryEvidence(now)}) THEN st.summary END AS summary,
       coalesce(st.digest = saved.digest, false) AND NOT EXISTS (
         SELECT 1 FROM unnest(saved.article_ids) AS input(article_id)
         WHERE NOT EXISTS (SELECT 1 FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
-          WHERE f.story_id = st.id AND p.article_id = input.article_id AND ${evidenceCondition()} AND ${listedCondition(now)})
+          WHERE f.story_id = st.id AND p.article_id = input.article_id AND ${evidenceCondition()} AND ${listedCondition(now)} ${canQuote})
       ) AS current,
       latest.id AS latest_id, latest.title AS latest_title, latest.summary AS latest_summary, latest.at AS latest_at
     FROM stories st LEFT JOIN LATERAL (

@@ -206,9 +206,14 @@ export interface SiteItemDetail extends ItemSummary {
   googleNoindex: boolean;
   markdownAvailable: boolean;
   group: GroupInfo | null;
-  /** Other listed reports of the same event (across its facts), best first; the event page holds all of them. */
-  storyReports: { id: string; title: string; sourceName: string; selected: boolean; timelineAt: string | null }[];
-  /** How many other reports the event carries beyond those listed. */
+  /** A saved overview of this event, only while its original public evidence still stands. */
+  storyDigest?: { text: string; reportCount: number; updatedAt: string | null };
+  /** Up to eight other listed reports of the event, first-party sources first. */
+  storyReports: {
+    id: string; title: string; summary: string | null; sourceName: string; selected: boolean; firstParty: boolean;
+    originalUrl: string | null; publishedAt: string | null; timelineAt: string | null;
+  }[];
+  /** Total number of other reports, including those shown. */
   storyReportCount: number;
   hasTranslation: boolean;
   bodyLanguage: "zh" | "original";
@@ -563,7 +568,7 @@ export interface SiteStats {
 
 export interface StoryFollowup {
   factId: string;
-  representative: { id: string; title: string; source: { name: string }; timelineAt: string };
+  representative: { id: string; title: string; source: { name: string }; timelineAt: string; publishedAt: string | null };
 }
 export interface StoryFollowupsResponse { items: StoryFollowup[]; more: boolean }
 

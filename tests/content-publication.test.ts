@@ -294,7 +294,7 @@ test("item detail counts the same fact evidence as its expanded group", async ()
   const other = await source("detail-count-other", "T2");
   const g = await story();
   const main = await report(s, g, { title: "事件原始报道", hours: 3 });
-  await report(other, g, { title: "事件补充报道", hours: 2 });
+  const supplement = await report(other, g, { title: "事件补充报道", hours: 2 });
   await report(other, g, { title: "只提及该事件", hours: 1, role: "mention" });
   const composite = await report(other, g, { title: "多个事件的综合稿", hours: 1 });
   await sql`UPDATE analyses SET output = output || '{"scope":"composite"}'::jsonb WHERE article_id = ${composite}`;
@@ -305,6 +305,93 @@ test("item detail counts the same fact evidence as its expanded group", async ()
   assert.equal(expanded.reports.length, 2);
   assert.equal(detail.item.group!.reportCount, expanded.reports.length);
   assert.equal(detail.item.group!.additionalSourceCount, 1);
+  assert.deepEqual(detail.item.storyReports.map(r => r.id), [supplement]);
+  assert.equal(detail.item.storyReportCount, 1);
+});
+
+test("item detail prioritizes current first-party sources and limits copies to public event reports", async () => {
+  const media = await source("detail-press", "T2");
+  const issuer = await source("detail-issuer", "T1");
+  const signal = await source("detail-signal", "T1");
+  const g = await story();
+  const main = await report(media, g, { title: "原始报道", hours: 10 });
+  const first = await report(issuer, g, { title: "一手公告", hours: 12, selected: false });
+  await sql`UPDATE sources SET name = '公告方（后台备注）' WHERE id = ${issuer}`;
+  await sql`UPDATE publications SET summary = '公告的公开摘要', published_at = NULL,
+    url = 'https://m.weibo.cn/u/1670183810?weibo_post=89a2b251#89a2b251' WHERE article_id = ${first}`;
+  const corrected = await report(media, g, { title: "已更正的报道", hours: 1 });
+  await sql`INSERT INTO editorial_overrides (article_id, fields, reason) VALUES
+    (${corrected}, ${sql.json({ publicCorrections: [{ at: now.toISOString(), note: "更正日期" }] })}, '内部理由')`;
+  for (let i = 2; i <= 8; i++) await report(media, g, { title: `跟进报道 ${i}`, hours: i });
+  await report(signal, g, { title: "只计热度", hours: 1 });
+  await sql`UPDATE sources SET participation_mode = 'hot_signal' WHERE id = ${signal}`;
+  await report(issuer, g, { title: "尚未到公开时间", hours: -1 });
+  const withdrawn = await report(issuer, g, { title: "已撤下", hours: 1 });
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${withdrawn}`;
+
+  const detail = await loadItemDetail(main, "zh", now);
+  assert.equal(detail.kind, "found");
+  if (detail.kind !== "found") return;
+  assert.equal(detail.item.storyReportCount, 9);
+  assert.equal(detail.item.storyReports.length, 8);
+  const [official, correction] = detail.item.storyReports;
+  assert.deepEqual(official, {
+    id: first, title: "一手公告", summary: "公告的公开摘要", sourceName: "公告方", firstParty: true, selected: false,
+    originalUrl: "https://m.weibo.cn/u/1670183810", publishedAt: null, timelineAt: at(12).toISOString(),
+  });
+  assert.equal(correction!.id, corrected);
+  assert.equal(correction!.firstParty, false);
+  assert.equal(correction!.summary, null);
+  assert.equal(correction!.publishedAt, at(1).toISOString());
+  assert.equal(correction!.originalUrl, `https://example.org/${corrected}`);
+});
+
+test("an article without a licensed body can use a current event digest, never raw evidence or a stale digest", async () => {
+  const media = await source("article-overview", "T2");
+  const g = await story();
+  const main = await report(media, g, { title: "首条消息", hours: 2 });
+  const account = await source("article-overview-account", "T2");
+  const other = await report(account, g, { title: "补充消息", hours: 1 });
+  await sql`UPDATE articles SET body_html='<p>站外版权原稿</p>', body_text='站外版权原稿' WHERE id=${main}`;
+  await sql`UPDATE publications SET channel='weibo', summary='短帖全文' WHERE article_id=${other}`;
+  await composeStoryDigest(g.storyId);
+  const read = async () => {
+    const result = await loadItemDetail(main, "zh", now);
+    assert.equal(result.kind, "found");
+    return result.item;
+  };
+  const calls = provider.hits();
+  const item = await read();
+  assert.equal(item.body, null);
+  assert.equal(item.storyDigest?.text, (await loadStoryDetail(g.storyId, now))!.digest);
+  assert.equal(item.storyDigest?.reportCount, 2);
+  assert.ok(item.storyDigest?.updatedAt);
+  assert.doesNotMatch(JSON.stringify(item), /站外版权原稿|短帖全文|Tasks consume usage/);
+  await sql`UPDATE publications SET visibility='summary-only' WHERE article_id=${main}`;
+  const limited = await read();
+  assert.equal(limited.storyDigest, undefined);
+  assert.deepEqual(limited.storyReports, []);
+  await sql`UPDATE publications SET visibility='public' WHERE article_id=${main}`;
+  await sql`UPDATE sources SET participation_mode='hot_signal' WHERE id=${account}`;
+  assert.equal((await read()).storyDigest, undefined, "a heat-only source cannot keep the old overview visible");
+  await sql`UPDATE sources SET participation_mode='editorial' WHERE id=${account}`;
+  await sql`UPDATE publications SET suppress_original=true WHERE article_id=${other}`;
+  const suppressed = await read();
+  assert.equal(suppressed.storyReports[0]!.originalUrl, null);
+  assert.equal(suppressed.storyDigest, undefined);
+  await sql`UPDATE publications SET suppress_original=false WHERE article_id=${other}`;
+  await sql`INSERT INTO editorial_overrides (article_id, fields, reason) VALUES
+    (${other}, ${sql.json({ publicCorrections: [{ at: now.toISOString(), note: "补充更正" }] })}, '更正')`;
+  assert.equal((await read()).storyDigest, undefined, "a correction note alone can invalidate the overview");
+  await sql`DELETE FROM editorial_overrides WHERE article_id=${other}`;
+  assert.deepEqual((await read()).storyDigest, item.storyDigest);
+  await sql`UPDATE publications SET summary='更正后的数字' WHERE article_id=${other}`;
+  assert.equal((await read()).storyDigest, undefined);
+  await sql`UPDATE publications SET summary='短帖全文', visibility='withdrawn' WHERE article_id=${other}`;
+  const after = await read();
+  assert.equal(after.storyDigest, undefined);
+  assert.equal(after.storyReportCount, 0);
+  assert.equal(provider.hits(), calls, "reading never writes an overview");
 });
 
 // A newer archive report may remain readable without qualifying as news. It cannot become the

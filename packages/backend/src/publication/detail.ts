@@ -10,14 +10,16 @@ import { proxyBodyImages } from "../media/imgproxy.ts";
 import { textToHtml } from "../content/sanitize.ts";
 import { xArticleBody } from "../content/posts.ts";
 import { eventPageCondition, exportTranslation, isChineseBody, ITEM_COLUMNS, ITEM_FROM, seatHolders, showsPost, thinPageCondition, toItemSummary, publicOriginalTitle, xView, type ItemRow } from "./items.ts";
-import { evidenceCondition, listedCondition, releasedCondition } from "./scope.ts";
-import { itemUrl, siteUrl } from "./links.ts";
+import { evidenceCondition, listedCondition, ownFactEvidenceCondition, releasedCondition } from "./scope.ts";
+import { storyTexts } from "./story-text.ts";
+import { itemUrl, readerWeiboLink, siteUrl } from "./links.ts";
 import { hasItemPage, publicSourceName } from "./rules.ts";
 import { tagTopics, topicLinks, topicMembership } from "./topics.ts";
 import { firstDaily } from "./reports.ts";
 import { mentionsIn } from "./mentions.ts";
 
 interface DetailRow extends ItemRow {
+  digest_story_id: number | null;
   corrections: SiteItemDetail["corrections"] | null;
   /** A post's long X Article as its page shows it (xArticleHtml); lists leave it out. */
   x_article_html: string | null;
@@ -54,6 +56,8 @@ function withOutline(html: string): { html: string; outline: OutlineEntry[] } {
 async function loadRow(id: string, now = new Date()): Promise<DetailRow | null> {
   const [row] = await sql<DetailRow[]>`
     SELECT ${ITEM_COLUMNS},
+      CASE WHEN st.digest IS NOT NULL AND NOT p.suppress_original AND ${listedCondition(now)}
+        AND ${ownFactEvidenceCondition()} THEN st.id END AS digest_story_id,
       CASE WHEN p.visibility = 'public' AND NOT p.suppress_original THEN
         (SELECT o.fields->'publicCorrections' FROM editorial_overrides o WHERE o.article_id = p.article_id)
       END AS corrections, CASE WHEN s.site_fulltext AND p.body_mode = 'full' THEN a.x_article->>'html' END AS x_article_html,
@@ -179,8 +183,9 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
       (html) => withOutline(proxyBodyImages(withCover(html, row.cover, row.body_html))));
   }
 
-  // Everything else the page needs is read by the row alone: all of it together, in one round trip.
-  const [[related, daily], [g], holders, others] = await Promise.all([
+  // 只在缺正文时补事件背景。与事件页共用证据校验，撤稿或改稿后不能继续引用旧综述。
+  const digestId = !reading.body && !row.corrections?.length && row.digest_story_id ? Number(row.digest_story_id) : null;
+  const [[related, daily], [g], holders, others, overview] = await Promise.all([
     publicReads,
     row.fact_id ? sql<{ public_id: string; reports: number; sources: number }[]>`
       SELECT f.public_id, count(p.article_id) AS reports, count(DISTINCT p.source_id) AS sources
@@ -188,14 +193,27 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
       WHERE f.id = ${row.fact_id} AND ${evidenceCondition()} AND ${listedCondition(now)}
       GROUP BY f.public_id` : [],
     seatHolders([row], now),
-    // 同事件的其他报道跨 fact 列出（读者从一篇进来就能看到事件的全媒体覆盖，中文媒体常在不同 fact），
-    // 精选优先、新在前；事件页拿全部，这里最多 8 条。事件已并入别的或已不在的，一条也没有。
-    row.story_public_id ? sql<{ id: string; title: string; source_name: string; selected: boolean; at: Date }[]>`
-      SELECT DISTINCT p.article_id AS id, p.title, s.name AS source_name, p.selected, coalesce(p.published_at, p.discovered_at) AS at
-      FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
-      WHERE f.story_id = (SELECT st.id FROM stories st WHERE st.public_id = ${row.story_public_id} AND st.merged_into IS NULL)
-        AND p.article_id <> ${id} AND ${evidenceCondition()} AND ${listedCondition(now)}
-      ORDER BY p.selected DESC, at DESC, p.article_id` : [],
+    // 跨事实去重后统计总数，只读前 8 篇的文案。有公开更正的报道留链接，避免单独转述旧摘要。
+    row.story_public_id ? sql<{
+      id: string; title: string; summary: string | null; source_name: string; first_party: boolean;
+      selected: boolean; url: string | null; published_at: Date | null; at: Date; total: number;
+    }[]>`
+      WITH reports AS (
+        SELECT DISTINCT p.article_id AS id, s.name AS source_name, (s.tier = 'T1') AS first_party,
+          p.selected, coalesce(p.published_at, p.discovered_at) AS at
+        FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id JOIN sources s ON s.id = p.source_id
+        WHERE f.story_id = (SELECT st.id FROM stories st WHERE st.public_id = ${row.story_public_id} AND st.merged_into IS NULL)
+          AND p.article_id <> ${id} AND s.participation_mode = 'editorial' AND ${evidenceCondition()} AND ${listedCondition(now)}
+      ), top_reports AS (
+        SELECT *, count(*) OVER ()::int AS total FROM reports
+        ORDER BY first_party DESC, selected DESC, at DESC, id LIMIT 8
+      )
+      SELECT r.*, p.title, CASE WHEN NOT p.suppress_original THEN p.url END AS url, p.published_at,
+        CASE WHEN p.channel = 'news' AND NOT p.suppress_original AND char_length(p.summary) <= 200
+          AND o.fields->'publicCorrections'->0 IS NULL THEN p.summary END AS summary
+      FROM top_reports r JOIN publications p ON p.article_id = r.id LEFT JOIN editorial_overrides o ON o.article_id = r.id
+      ORDER BY r.first_party DESC, r.selected DESC, r.at DESC, r.id` : [],
+    digestId ? storyTexts([digestId], now, "item").then(texts => texts.get(digestId)) : null,
   ]);
   const group = g ? {
     factId: g.public_id,
@@ -203,8 +221,10 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     additionalSourceCount: Math.max(0, Number(g.sources) - 1),
   } : null;
 
-  const storyReports = others.slice(0, 8).map(r => ({
-    id: r.id, title: r.title, sourceName: r.source_name, selected: r.selected, timelineAt: r.at.toISOString(),
+  const storyReports = others.map(r => ({
+    id: r.id, title: r.title, summary: r.summary, sourceName: publicSourceName(r.source_name),
+    firstParty: r.first_party, selected: r.selected, originalUrl: r.url ? readerWeiboLink(r.url) : null,
+    publishedAt: r.published_at?.toISOString() ?? null, timelineAt: r.at.toISOString(),
   }));
 
   // The reason goes with the seat; a report yielding it points to the one holding it.
@@ -228,12 +248,15 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     googleNoindex: row.indexable && (row.thin || row.event_page),
     markdownAvailable: markdownAvailable(row),
     group,
+    ...(overview?.digest ? { storyDigest: {
+      text: overview.digest, reportCount: overview.digestReports, updatedAt: overview.digestUpdatedAt?.toISOString() ?? null,
+    } } : {}),
     storyReports,
-    storyReportCount: others.length,
+    storyReportCount: others[0]?.total ?? 0,
     hasTranslation: reading.hasTranslation,
     bodyLanguage: reading.bodyLanguage,
     originalLanguage: pageLanguage(row.language),
-    mentions: await mentionsIn([summary.summary]),
+    mentions: await mentionsIn([summary.summary, overview?.digest ?? null]),
   };
   return { kind: "found", item, row };
 }

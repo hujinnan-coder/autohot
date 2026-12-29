@@ -9,7 +9,7 @@ const SHOWN = 8;
 
 type Member = RepresentativeIdentity & {
   fact_id: number; fact_public_id: string; id: string; title: string; source_id: string; source_name: string;
-  body_mode: "full" | "summary"; score: number | null; timeline_at: Date; sort_at: Date;
+  body_mode: "full" | "summary"; score: number | null; timeline_at: Date; published_at: Date | null; sort_at: Date;
 };
 
 /**
@@ -20,9 +20,10 @@ export async function loadStoryFollowups(storyPublicId: string, now = new Date()
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storyPublicId)) return null;
   const members = await sql<Member[]>`
     SELECT p.fact_id, f.public_id AS fact_public_id, p.article_id, p.article_id AS id, p.title, s.id AS source_id, s.name AS source_name,
-      p.body_mode, p.score, p.timeline_at, p.sort_at, ${REPRESENTATIVE_COLUMNS}
+      p.body_mode, p.score, p.timeline_at, p.published_at, p.sort_at, ${REPRESENTATIVE_COLUMNS}
     FROM stories st JOIN publications p ON p.story_id = st.id JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id
-    WHERE st.public_id = ${storyPublicId} AND st.merged_into IS NULL AND ${seatedCondition(now)} AND ${ownFactEvidenceCondition()}`;
+    WHERE st.public_id = ${storyPublicId} AND st.merged_into IS NULL AND s.participation_mode = 'editorial'
+      AND ${seatedCondition(now)} AND ${ownFactEvidenceCondition()}`;
   const byFact = new Map<number, Member[]>();
   for (const m of members) byFact.set(m.fact_id, [...(byFact.get(m.fact_id) ?? []), m]);
   if (byFact.size === 0) return null;
@@ -36,7 +37,8 @@ export async function loadStoryFollowups(storyPublicId: string, now = new Date()
   return {
     items: facts.slice(0, SHOWN).map(({ factId, representative: r }) => ({
       factId,
-      representative: { id: r.id, title: r.title, source: { name: publicSourceName(r.source_name) }, timelineAt: r.timeline_at.toISOString() },
+      representative: { id: r.id, title: r.title, source: { name: publicSourceName(r.source_name) },
+        timelineAt: r.timeline_at.toISOString(), publishedAt: r.published_at?.toISOString() ?? null },
     })),
     more: facts.length > SHOWN,
   };

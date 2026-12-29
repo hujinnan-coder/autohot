@@ -573,6 +573,79 @@ for (const engine of ["chromium", "webkit"] as const) test(`story paging and loc
   }
 });
 
+test("brief articles separate the report from dated context, reference tools and distinct sources", async () => {
+  const article = itemDetail({
+    id: "standards", title: "汽车门锁新国标分阶段执行", summary: "新国标将在明年实施。", reason: "已获批车型另有过渡期。",
+    body: null, hasTranslation: false, story: { publicId: "standard", title: "标准进展" },
+    storyDigest: { text: "新国标将在明年实施。\n\n新申请车型从一月起执行。\n\n已获批车型保留六个月过渡期。", reportCount: 3, updatedAt: FIXTURE_AT },
+    group: { factId: "current", reportCount: 1, additionalSourceCount: 0 },
+    storyReportCount: 2,
+    storyReports: [
+      { id: "authority", title: "标准发布", sourceName: "标准发布方", firstParty: true, selected: true,
+        summary: "附录列出了测试方法。", originalUrl: "https://example.org/standard", publishedAt: FIXTURE_AT, timelineAt: FIXTURE_AT },
+      { id: "media", title: "执行通知", sourceName: "行业媒体", firstParty: false, selected: false,
+        summary: "新国标将在明年实施。", originalUrl: "https://m.weibo.cn/u/123", publishedAt: null, timelineAt: FIXTURE_AT },
+    ],
+  });
+  const api = fakeApi(({ pathname }) => {
+    if (pathname === "/api/site/items/standards") return article;
+    if (pathname === "/api/site/stories/standard/followups") return {
+      items: ["current", "authority", "previous"].map(id => ({
+        factId: id, representative: { id, title: "阶段 " + id, source: { name: "公示" }, timelineAt: FIXTURE_AT, publishedAt: FIXTURE_AT },
+      })), more: false,
+    };
+    if (pathname === "/api/site/items/limited") return {
+      ...article, id: "limited", readingMode: "summary-only", story: null, reason: null, storyReports: [], storyDigest: undefined,
+    };
+    if (pathname === "/api/site/items/overseas") return itemDetail({
+      id: "overseas", title: "英国召回部分车型", summary: "生产批次另见公告。", reason: null, body: null, hasTranslation: false,
+      story: article.story, storyDigest: { text: "生产批次另见公告", reportCount: 1, updatedAt: FIXTURE_AT },
+    });
+    if (pathname === "/api/site/items/us-recall") return itemDetail({
+      id: "us-recall", title: "车企将在美国召回部分车辆", summary: "据市场监管总局消息，本次召回不涉及中国市场。",
+      reason: null, body: null, hasTranslation: false,
+    });
+  });
+  const browser = await chromium.launch({ channel: "chromium" });
+  let web: WebServer | undefined;
+  try {
+    web = await startWebServer(api);
+    for (const width of [375, 1366]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width < 500 });
+      await visit(page, web.origin + "/items/standards");
+      const main = page.locator("article");
+      await expect(main.getByText(article.reason!)).toBeVisible();
+      await expect(main.getByText("AI 综述 · 依据 3 篇报道")).toBeVisible();
+      await expect(main.getByText("2026-10-04 16:00 更新")).toBeVisible();
+      await expect(main.getByText(/六个月过渡期/)).toBeVisible();
+      await expect(main.getByRole("link", { name: "国家标准检索" })).toHaveAttribute("href", /^https:\/\/std\.samr\.gov\.cn\//);
+      await expect(main.getByText("一手来源")).toBeVisible();
+      await expect(main.getByText(/附录列出了测试方法/)).toBeVisible();
+      await expect(main.getByText(article.summary!)).toHaveCount(1);
+      await expect(main.locator('a[href="/items/authority"]')).toHaveCount(1);
+      await expect(main.locator('a[href="/items/current"]')).toHaveCount(0);
+      await expect(main.locator('a[href="/items/previous"]')).toBeVisible();
+      await expect(main.locator('a[href="https://example.org/standard"]')).toHaveText("原文");
+      await expect(main.getByText("2026-10-04 16:00 收录")).toBeVisible();
+      await expect(main.getByRole("link", { name: "博主主页" })).toHaveAttribute("href", "https://m.weibo.cn/u/123");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await visit(page, web.origin + "/items/limited");
+      await expect(main.getByText("本站只提供摘要与原文链接。")).toBeVisible();
+      await expect(main.getByText(/从业参考|事件背景|报道与进展/)).toHaveCount(0);
+      await visit(page, web.origin + "/items/overseas");
+      await expect(main.getByRole("heading", { name: /召回范围/ })).toBeVisible();
+      await expect(main.getByText(/事件背景|中国召回范围查询|美国 NHTSA/)).toHaveCount(0);
+      await visit(page, web.origin + "/items/us-recall");
+      await expect(main.getByRole("link", { name: /美国 NHTSA/ })).toHaveAttribute("href", "https://www.nhtsa.gov/recalls");
+      await expect(main.getByText("中国召回范围查询")).toHaveCount(0);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await web?.stop();
+  }
+});
+
 test("both share menus keep corrections, report counts and the board being read", async () => {
   const api = fakeApi(({ pathname }) => {
     if (pathname === "/api/site/items/corrected") return itemDetail({
@@ -580,6 +653,7 @@ test("both share menus keep corrections, report counts and the board being read"
       story: { publicId: "event", title: "发布会" }, storyReportCount: 9,
       storyReports: Array.from({ length: 8 }, (_, i) => ({
         id: "other-" + i, title: "报道 " + i, sourceName: i % 2 ? "Fixture" : "另一家", timelineAt: FIXTURE_AT, selected: true,
+        firstParty: false, originalUrl: "https://example.org/" + i, publishedAt: FIXTURE_AT, summary: null,
       })),
     });
     if (pathname === "/api/site/hot") return {
