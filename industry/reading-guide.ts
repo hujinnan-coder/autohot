@@ -24,6 +24,13 @@ export function readingGuide(title: string, summary: string, background = ""): R
       links,
     };
   }
+  if (/征求意见|征求.*意见稿/.test(text) && /全国汽标委|全国汽车标准化|国家标准|国标/.test(text)) {
+    return {
+      title: "标准征求意见",
+      note: "反馈截止日只决定何时提交意见。做产品验证时，先按草案分列性能指标、试验条件和判定方法，待正式版本发布后，再核对变动条款和实施日期。",
+      links: [{ name: "国家标准检索", url: "https://std.samr.gov.cn/gb/search/gbAdvancedSearch" }],
+    };
+  }
   if (/新国标|强制性国标|强制性国家标准|国家标准委|\bGB(?:\/T)?\s*\d{4,}/i.test(text)
       || (/国家标准|国标/.test(title) && /工信部|中国|我国|市场监管总局/.test(text))) {
     return {

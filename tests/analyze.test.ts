@@ -22,6 +22,7 @@ import { ModelOutputError } from "@aihot/backend/providers/receipts";
 import { isPoolEligible } from "@aihot/backend/publication/rules";
 import { getBoss, QUEUES, stopBoss } from "@aihot/backend/jobs/queue";
 import { compactAnswerFirstSummary, enforceIdentity, MAX_BODY_CHARS, parseTranslateOutput, prefilterUser, understandUser } from "@aihot/backend/editorial/writing";
+import { detailFactsHash, verifiedDetailFacts } from "@aihot/backend/editorial/detail-facts";
 import { READER_WORDING } from "@aihot/industry/wording";
 import { SELECTION } from "@aihot/industry/selection";
 import { ITEM_TYPES } from "@aihot/industry/taxonomy";
@@ -42,7 +43,9 @@ const invalidStructures: Record<string, object> = {
   MISSING_FACT: { scope: "unknown" },
   INVALID_FACT: { scope: "unknown", fact: "a title" },
 };
-const MARKERS = ["PRICE_TRIM", "CLEAR", "RESCUE", "LOW", "ALONE", "UNDER", "DRAWN", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT", "INSUFFICIENT", ...Object.keys(invalidStructures)];
+const MARKERS = ["DETAIL_OK", "DETAIL_BAD", "PRICE_TRIM", "CLEAR", "RESCUE", "LOW", "ALONE", "UNDER", "DRAWN", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT", "INSUFFICIENT", ...Object.keys(invalidStructures)];
+const delivery = { text: "四驱版计划于 9 月开始交付。", quote: "按照目前的计划，四驱版车型的交付工作将从9月开始。" };
+const service = { text: "本轮全国新增38家售后服务网点。", quote: "公司本轮在全国范围增设的售后服务网点共计38家。" };
 // The scores sit a few points around the pack's T1 threshold and understand floor, so each case means
 // the same after a site recalibrates them: selected when the two add up to 2 × T1, written like a
 // selected item when they add up to more than 2 × FLOOR, translated otherwise.
@@ -93,6 +96,10 @@ const provider = await stub(async (_hit, req) => {
   }
   if (step === "understand") {
     if (marker === "SENSITIVE") return new Reply(400, { contentFilter: [{ level: 1, role: "user" }], error: { code: "1301", message: "系统检测到输入或生成内容可能包含不安全或敏感内容" } });
+    if (marker.startsWith("DETAIL_")) return answer({
+      itemType: "new_car", authorRole: "principal", tags: [], titleZh: "新车公布销售安排", summaryZh: "新车将提供两个动力版本。", editorialJudgment: "",
+      detailFacts: marker === "DETAIL_OK" ? [delivery, { text: 1 }, service] : "补充字段不合格",
+    });
     return answer({ itemType: "new_car", authorRole: "principal", tags: ["新车上市", "开源", "智能驾驶", "不存在的标签"], editorialJudgment: `理由 ${marker}`, titleZh: `理解标题 ${marker}`, summaryZh: `理解摘要 ${marker}。第二句补充一个关键数字。` });
   }
   if (step === "structure") {
@@ -180,8 +187,53 @@ test("a selected item: prefilter, two scores, the content understanding and the 
   assert.deepEqual([r.output.writer, r.output.itemType, r.output.prefilter.label, r.output.fact.title], ["understand", "new_car", "PASS", "事实 CLEAR"]);
   assert.equal(r.output.scope, "single");
   assert.equal(r.output.fact.evidence, "a lab released a model");
+  assert.equal(r.output.detailFacts, undefined);
+  assert.equal(r.output.detailFactsHash, undefined);
   const score = requests.find((q) => q.marker === "CLEAR" && q.step === "score")!;
   assert.match(score.user, /【标题】\nCLEAR model release/, "the score reads the original title, before any writing");
+});
+
+test("the existing writing call supplies extra facts without publishing quotes or requiring a new answer", async () => {
+  for (const marker of ["DETAIL_OK", "DETAIL_BAD"]) {
+    const id = await article(marker, { bodyText: [delivery.quote, service.quote, LONG, LONG, marker].join("\n") });
+    const input = (await loadAnalyzeInput(id))!;
+    const result = await analyzeArticle(id);
+    const { output, title_zh } = await row(id);
+    assert.equal(title_zh, "新车公布销售安排");
+    assert.deepEqual(calls(marker).sort(), ["prefilter", "score", "score", "structure", "understand"]);
+    assert.equal(result!.output!.summaryZh, "新车将提供两个动力版本。");
+    if (marker === "DETAIL_OK") {
+      assert.deepEqual(output.detailFacts, [delivery.text, service.text]);
+      assert.equal(output.detailFactsHash, detailFactsHash(input, output.detailFacts));
+      assert.notEqual(output.detailFactsHash, detailFactsHash({ ...input, publishedAt: null }, output.detailFacts));
+      assert.notEqual(output.detailFactsHash, detailFactsHash(input, [service.text]));
+      assert.doesNotMatch(JSON.stringify(output), /按照目前的计划|全国范围增设/);
+    } else {
+      assert.equal(output.detailFacts, undefined);
+      assert.equal(output.detailFactsHash, undefined);
+    }
+  }
+});
+
+test("a detail must add information from its own complete sentence without copying it or losing conditions", async () => {
+  const input = (await loadAnalyzeInput(await article("VERIFY_DETAIL", {
+    bodyText: [delivery.quote, service.quote, LONG, LONG, "仅部分车主可用的置换补贴金额为6000元。"].join("\n"),
+  })))!;
+  const copy = { titleZh: "新车公布销售安排", summaryZh: service.text, reasonZh: null };
+  const bad = (text: string) => ({ text, quote: delivery.quote });
+  assert.deepEqual(verifiedDetailFacts(input, copy, [
+    bad(delivery.quote), bad("四驱版计划于 10 月开始交付。"), bad("四驱版已于9月交付。"),
+    bad("两驱版计划于9月开始交付。"), bad("四驱版计划于9月交付，重磅消息。"),
+    bad("特斯拉四驱版计划于9月开始交付。"), bad("网传四驱版计划于9月开始交付。"),
+    { text: "置换补贴按6000元发放。", quote: "置换补贴金额为6000元。" },
+    { text: delivery.text, quote: "四驱版本计划于9月开始交付。" }, service,
+  ]), []);
+  assert.deepEqual(verifiedDetailFacts(input, copy, [delivery, delivery]), [delivery.text]);
+  for (const article of [
+    { ...input, bodyStatus: "unconfirmed" }, { ...input, bodyText: null, excerpt: input.bodyText },
+    { ...input, xPost: { text: input.bodyText } }, { ...input, bodyText: delivery.quote },
+    { ...input, bodyText: "字".repeat(MAX_BODY_CHARS) + "\n" + delivery.quote },
+  ]) assert.deepEqual(verifiedDetailFacts(article, copy, [delivery]), []);
 });
 
 test("a word the site keeps from readers goes back once to be changed; copy without one is not sent", async () => {

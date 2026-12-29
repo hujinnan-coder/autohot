@@ -11,6 +11,7 @@ import { textToHtml } from "../content/sanitize.ts";
 import { xArticleBody } from "../content/posts.ts";
 import { eventPageCondition, exportTranslation, isChineseBody, ITEM_COLUMNS, ITEM_FROM, seatHolders, showsPost, thinPageCondition, toItemSummary, publicOriginalTitle, xView, type ItemRow } from "./items.ts";
 import { evidenceCondition, listedCondition, ownFactEvidenceCondition, releasedCondition } from "./scope.ts";
+import { currentDetailFacts, matchesPublishedCopy, reportedTerms } from "./article-context.ts";
 import { storyTexts } from "./story-text.ts";
 import { itemUrl, readerWeiboLink, siteUrl } from "./links.ts";
 import { hasItemPage, publicSourceName } from "./rules.ts";
@@ -20,6 +21,11 @@ import { mentionsIn } from "./mentions.ts";
 
 interface DetailRow extends ItemRow {
   digest_story_id: number | null;
+  source_title: string;
+  publication_time: string | null;
+  fact_lines: unknown;
+  fact_hash: string | null;
+  terms_allowed: boolean;
   corrections: SiteItemDetail["corrections"] | null;
   /** A post's long X Article as its page shows it (xArticleHtml); lists leave it out. */
   x_article_html: string | null;
@@ -58,12 +64,16 @@ async function loadRow(id: string, now = new Date()): Promise<DetailRow | null> 
     SELECT ${ITEM_COLUMNS},
       CASE WHEN st.digest IS NOT NULL AND NOT p.suppress_original AND ${listedCondition(now)}
         AND ${ownFactEvidenceCondition()} THEN st.id END AS digest_story_id,
+      a.title AS source_title, a.publication_time,
+      an.output->'detailFacts' AS fact_lines, an.output->>'detailFactsHash' AS fact_hash,
+      (an.id IS NOT NULL AND st.id IS NOT NULL AND ${ownFactEvidenceCondition()}) AS terms_allowed,
       CASE WHEN p.visibility = 'public' AND NOT p.suppress_original THEN
         (SELECT o.fields->'publicCorrections' FROM editorial_overrides o WHERE o.article_id = p.article_id)
       END AS corrections, CASE WHEN s.site_fulltext AND p.body_mode = 'full' THEN a.x_article->>'html' END AS x_article_html,
       a.body_html, a.body_text, a.body_status, a.cover, tr.body_html AS tr_html, tr.complete AS tr_complete,
       ${topicMembership()} AS topics, ${thinPageCondition()} AS thin, ${eventPageCondition(now)} AS event_page
     ${ITEM_FROM}
+    LEFT JOIN analyses an ON an.id = p.analysis_id AND ${listedCondition(now)} AND ${matchesPublishedCopy}
     WHERE p.article_id = ${id} AND ${releasedCondition(now)}`;
   return row ?? null;
 }
@@ -185,7 +195,10 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
 
   // 只在缺正文时补事件背景。与事件页共用证据校验，撤稿或改稿后不能继续引用旧综述。
   const digestId = !reading.body && !row.corrections?.length && row.digest_story_id ? Number(row.digest_story_id) : null;
-  const [[related, daily], [g], holders, others, overview] = await Promise.all([
+  const brief = !reading.body && !row.suppress_original && !row.corrections?.length;
+  const detailFacts = brief ? currentDetailFacts(row) : undefined;
+  const checkTerms = brief && row.terms_allowed && /订金|定金|上市|指导价|售价|权益|置换|免息|补贴|万元起|限时价|0息|零息/.test(row.title + " " + row.summary + " " + row.body_text?.slice(0, 3000));
+  const [[related, daily], [g], holders, others, overview, purchaseTerms] = await Promise.all([
     publicReads,
     row.fact_id ? sql<{ public_id: string; reports: number; sources: number }[]>`
       SELECT f.public_id, count(p.article_id) AS reports, count(DISTINCT p.source_id) AS sources
@@ -214,6 +227,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
       FROM top_reports r JOIN publications p ON p.article_id = r.id LEFT JOIN editorial_overrides o ON o.article_id = r.id
       ORDER BY r.first_party DESC, r.selected DESC, r.at DESC, r.id` : [],
     digestId ? storyTexts([digestId], now, "item").then(texts => texts.get(digestId)) : null,
+    checkTerms && row.fact_id ? reportedTerms(row.fact_id, now) : [],
   ]);
   const group = g ? {
     factId: g.public_id,
@@ -248,6 +262,8 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     googleNoindex: row.indexable && (row.thin || row.event_page),
     markdownAvailable: markdownAvailable(row),
     group,
+    ...(detailFacts ? { detailFacts } : {}),
+    ...(purchaseTerms.length ? { purchaseTerms } : {}),
     ...(overview?.digest ? { storyDigest: {
       text: overview.digest, reportCount: overview.digestReports, updatedAt: overview.digestUpdatedAt?.toISOString() ?? null,
     } } : {}),

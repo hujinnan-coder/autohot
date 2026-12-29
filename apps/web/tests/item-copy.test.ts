@@ -3,9 +3,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { articleFigures } from "@aihot/industry/article-figures";
 import { PAGE_TRIAL, SHARE_TRIAL } from "@aihot/site";
 import { chromium, expect, webkit } from "@playwright/test";
 import { fakeApi, FIXTURE_AT, itemDetail, startWebServer, visit, type WebServer } from "./web-server.ts";
+import { addsContext, backgroundFor } from "../app/features/item/article-context.ts";
 
 const markdown = "# 复制检查\n\n固定正文";
 
@@ -573,7 +575,67 @@ for (const engine of ["chromium", "webkit"] as const) test(`story paging and loc
   }
 });
 
+test("article calculations preserve the metric, lower bounds and the reported units", () => {
+  const quarterly = "长城汽车2026Q3总销33.6万辆，其中海外18.5万辆。营收577.7亿元，同比降5.7%，综合毛利率17.3%。";
+  const figures = articleFigures(quarterly, quarterly);
+  assert.equal(figures.length, 1);
+  assert.match(figures[0]!, /海外销量.*55\.1%.*18\.5万辆.*33\.6万辆/);
+  assert.match(articleFigures("上市40天销量超6371台。")[0]!, /日均销量超过\s*159台.*6371台.*40天/);
+  assert.match(articleFigures("上市20天订单量为3010单。")[0]!, /日均订单量约\s*150\.5单/);
+  const trade = "巴西2026年上半年进口中国汽车金额达53.5亿美元（按1美元≈6.7017元折算，约合人民币358.5亿元），占其自中国进口总额约15%，首次成为全球最大中国汽车进口国；去年同期为21亿美元（约合人民币140.7亿元）、排名第六。";
+  const [change, stock] = articleFigures(trade, "巴西库存汽车52.2万辆，其中进口车36万辆。");
+  assert.match(change!, /进口.*去年同期.*2\.55\s*倍.*53\.5亿美元.*21亿美元/);
+  assert.match(stock!, /库存.*进口车.*69(?:\.0)?%.*36万辆.*52\.2万辆/);
+});
+
+test("article calculations skip forecasts and cannot mix units, periods, metrics or reports", () => {
+  for (const text of [
+    "厂家预计上市40天销量超6371台。", "全年目标销量20万辆，其中海外6万辆。",
+    "总销量8万辆，其中海外500辆。", "总销量5万辆，其中出口量8万辆。",
+    "上半年进口额8亿美元；去年同期为4亿欧元。", "上半年进口额8亿美元；去年全年为4亿美元。",
+    "进口额8亿美元，出口额3亿美元；去年同期为4亿美元。",
+    "上半年进口额8亿美元，全年进口额10亿美元；去年同期为4亿美元。",
+  ]) assert.deepEqual(articleFigures(text), [], text);
+  assert.deepEqual(articleFigures("本月总销量12万辆，", "其中海外销量3万辆。"), []);
+});
+
+test("a single report drops only a repeated lead, preserving whole new claims and their qualifications", () => {
+  const background = (summary: string, text: string, reportCount = 1) => backgroundFor(itemDetail({
+    id: "brief", title: "测试事件", body: null, summary, reason: null, story: { publicId: "test", title: "测试事件" },
+    storyDigest: { text, reportCount, updatedAt: FIXTURE_AT },
+  }))?.text;
+  const sales = "甲公司2025Q2总销8万辆，其中海外3万辆。营收42亿元，同比降8%。";
+  const earnings = "甲公司发布2025年第二季度财报，当季总销量8万辆，其中海外销量3万辆，营收42亿元，同比下降8%。";
+  assert.equal(background(sales, earnings), undefined);
+  assert.equal(background(sales, earnings + "\n\n海外市场占比超过三成。"), "海外市场占比超过三成。");
+  assert.equal(background(sales, earnings, 2), earnings);
+  const deadline = "公开征求意见，反馈截止日期为5月8日。可在线提交。";
+  assert.equal(background(deadline, "公开征求意见，反馈截止5月8日，可在线提交。\n\n草案尚未生效。"), "草案尚未生效。");
+  const terms = "甲公司预计明年完成交易，但需监管部门批准。";
+  assert.equal(background("新股东预计持股35%，甲公司预计明年完成交易。", "新股东预计持股35%。" + terms), terms);
+  const attributed = "行业协会称，进口额占当地市场两成。\n\n库存仍有4万辆。";
+  assert.equal(background("该国2025年进口金额达8亿美元（约合人民币56亿元），排名第三。", "该国在2025年进口8亿美元，排名第三。" + attributed), attributed);
+  const statement = "厂商表示会继续供货。其称供货范围仅限国内市场。";
+  assert.equal(background("厂商表示会继续供货。", statement), statement);
+  for (const extra of ["媒体称销量同比增5%。", "销量预计同比增5%。", "限四驱版销量同比增5%。", "销量同比增5个百分点。", "销量同比增5.1%。"]) {
+    assert.equal(background("销量同比增5%。", extra), extra);
+  }
+  for (const value of ["-5%", "+5%", "15%", "0.5%", "5%以下"]) assert.ok(addsContext("5%", value));
+});
+
 test("brief articles separate the report from dated context, reference tools and distinct sources", async () => {
+  const issuer = { name: "车企公告", url: "https://example.org/offer", publishedAt: FIXTURE_AT };
+  const press = { name: "当地车报", url: "https://example.org/press", publishedAt: "2026-10-04T17:00:00Z" };
+  const offers = itemDetail({
+    id: "offers", title: "新车上市后公布购车权益", summary: "上市40天销量超6371台。",
+    body: null, hasTranslation: false, reason: null,
+    detailFacts: ["上市40天销量超6371台。", "首批交付仅面向两驱版本。"],
+    purchaseTerms: [
+      { text: "订金 500 元抵 2000 元，截止日期为 2026 年 10 月 20 日", sources: [issuer, press] },
+      { text: "2 年免息额度 5 万元，与 3000 元置换补贴不可同享", sources: [issuer] },
+      { text: "3 年免息额度 4 万元，与置换补贴不可同享", sources: [press] },
+    ],
+  });
   const article = itemDetail({
     id: "standards", title: "汽车门锁新国标分阶段执行", summary: "新国标将在明年实施。", reason: "已获批车型另有过渡期。",
     body: null, hasTranslation: false, story: { publicId: "standard", title: "标准进展" },
@@ -588,6 +650,9 @@ test("brief articles separate the report from dated context, reference tools and
     ],
   });
   const api = fakeApi(({ pathname }) => {
+    if (pathname === "/api/site/items/offers") return offers;
+    if (pathname === "/api/site/items/revised") return { ...offers, id: "revised", corrections: [{ at: FIXTURE_AT, note: "首批交付范围有误" }] };
+    if (pathname === "/api/site/items/suppressed") return { ...offers, id: "suppressed", originalSuppressed: true };
     if (pathname === "/api/site/items/standards") return article;
     if (pathname === "/api/site/stories/standard/followups") return {
       items: ["current", "authority", "previous"].map(id => ({
@@ -638,6 +703,28 @@ test("brief articles separate the report from dated context, reference tools and
       await visit(page, web.origin + "/items/us-recall");
       await expect(main.getByRole("link", { name: /美国 NHTSA/ })).toHaveAttribute("href", "https://www.nhtsa.gov/recalls");
       await expect(main.getByText("中国召回范围查询")).toHaveCount(0);
+      await visit(page, web.origin + "/items/offers");
+      await expect(main.getByRole("heading", { name: /本文补充.*AI/ })).toBeVisible();
+      await expect(main.getByText("首批交付仅面向两驱版本。")).toBeVisible();
+      await expect(main.getByText(offers.summary!, { exact: true })).toHaveCount(1);
+      await expect(main.getByRole("heading", { name: "按报道数据测算" })).toBeVisible();
+      await expect(main.getByText(/日均销量超过\s*159台/)).toBeVisible();
+      await expect(main.getByRole("heading", { name: "购车权益条件" })).toBeVisible();
+      await expect(main.getByText(/免息方案有差异/)).toBeVisible();
+      for (const term of offers.purchaseTerms!) {
+        const row = main.getByRole("listitem").filter({ hasText: term.text });
+        await expect(row.getByRole("link")).toHaveCount(term.sources.length);
+        for (const source of term.sources) {
+          const day = source === issuer ? "2026-10-04" : "2026-10-05";
+          await expect(row.getByRole("link", { name: source.name + " · " + day })).toHaveAttribute("href", source.url);
+        }
+      }
+      for (const id of ["revised", "suppressed"]) {
+        await visit(page, web.origin + "/items/" + id);
+        await expect(main.getByText(offers.summary!, { exact: true })).toBeVisible();
+        await expect(main.getByText(/本文补充|两驱版本|购车权益条件|免息额度|按报道数据测算|日均销量/)).toHaveCount(0);
+        await expect(main.locator('a[href="https://example.org/offer"]')).toHaveCount(0);
+      }
       await page.close();
     }
   } finally {
