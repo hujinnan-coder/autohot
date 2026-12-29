@@ -1,4 +1,5 @@
 import { describePublicationTime } from "../sources/dates.ts";
+import { complaintContext, prepareComplaint } from "./complaints.ts";
 import { priceCopy } from "@aihot/industry/price-copy";
 // analyzeArticle: the judging and writing steps, each with its own prompt from the industry pack
 // (industry/prompts/):
@@ -129,6 +130,7 @@ export function buildScoreInput(a: AnalyzeInputArticle): string {
     `【账号类别】\n${authorityClass(a.source)}`,
     `【标题】\n${a.title.trim()}`,
     `【完整正文】\n${body.length > MAX_BODY_CHARS ? body.slice(0, MAX_BODY_CHARS) : body}`,
+    ...(a.scoreContext ? [a.scoreContext] : []),
   ].join("\n\n");
 }
 
@@ -633,21 +635,29 @@ export async function analyzeArticle(articleId: string, opts: StepOpts & { expec
   // Its page first; extraction queues the analysis again (normally the queue already routed it there).
   if (waitsForPage(input)) return { analysisId: null, stale: false, needsBody: true, output: null, receiptIds: [], reused: true };
   const reviewer = editorialPolicy().reviewAnalysis;
+  const complaint = await prepareComplaint(input, !opts.attemptTag && !opts.workload && !opts.scoreModel);
+  const duplicate = complaint?.mode === "duplicate";
+  if (complaint) input.scoreContext = complaintContext(complaint);
   let stepRefused = false;
   let run: AnalysisRun;
   try {
-    run = await runAnalysis(input, opts);
+    run = duplicate ? { prefilter: null, scores: null, writing: null, structure: null }
+      : await runAnalysis(input, opts);
   } catch (error) {
     if (!reviewer || !providerContentRefused(error)) throw error;
     stepRefused = true;
     run = { prefilter: null, scores: null, writing: null, structure: null };
   }
   const out = normalizeAnalysis(run, input);
+  if (duplicate) {
+    out.withdrawn = true;
+    out.reasonZh = `7天内同车型同故障第${complaint.count}单，已保留原始投诉并纳入合并统计，已有逐条评分的样本。`;
+  }
   const contentRefused = stepRefused || out.scoreRefused || out.understandRefused;
   let reviewMeta: Record<string, unknown> | undefined;
   let reviewReceipts: number[] = [];
   let reviewReused = true;
-  if (reviewer) {
+  if (reviewer && !duplicate) {
     const imageUrls = input.imageUrls ?? [];
     const reviewed = await reviewer({
       articleId,
@@ -702,6 +712,7 @@ export async function analyzeArticle(articleId: string, opts: StepOpts & { expec
     out.summaryZh = price.summary;
   }
   const detail = {
+    ...(complaint ? { complaint } : {}),
     ...(price ? { priceKind: price.kind } : {}),
     prefilter: run.prefilter && { label: run.prefilter.label, reason: run.prefilter.reason },
     ...(run.scores?.exclusion && { scoreExclusion: run.scores.exclusion }),
@@ -729,7 +740,7 @@ export async function analyzeArticle(articleId: string, opts: StepOpts & { expec
     const [row] = await tx<{ id: number }[]>`
       INSERT INTO analyses (article_id, input_revision, origin, model, prompt_version, receipt_ids, relevance, category, tags,
         subjects, title_zh, summary_zh, reason_zh, score, selected, output)
-      VALUES (${articleId}, ${input.revision}, 'model', ${w?.model ?? run.prefilter?.model ?? null}, ${ANALYZE_PROMPT_VERSION}, ${receiptIds},
+      VALUES (${articleId}, ${input.revision}, ${duplicate ? "rule" : "model"}, ${w?.model ?? run.prefilter?.model ?? null}, ${ANALYZE_PROMPT_VERSION}, ${receiptIds},
         ${out.relevance}, ${out.category}, ${out.tags}, ${out.subjects}, ${out.titleZh}, ${out.summaryZh}, ${out.reasonZh},
         ${out.score}, ${out.selected}, ${tx.json(detail as never)})
       RETURNING id`;

@@ -320,7 +320,7 @@ export const DEPLOYMENT = {
    * 已实测应由服务器直接连接、不走出网代理（EGRESS_PROXY_URL）的域名，采集和图片共用（选填）。
    * 每次重定向重新按目标域名选路，直连仍检查实际连接地址。
    */
-  directFetchHosts: ["img.12365auto.com", "eletric-vehicles.com", "paper.cnstock.com", "news.cctv.com", "www.lanjinger.com", "rss.mydrivers.com", "news.mydrivers.com", "img1.mydrivers.com", "feeds.content.dowjones.io", "21jingji.com", "www.21jingji.com", "m.21jingji.com"] as string[],
+  directFetchHosts: ["img.12365auto.com", "eletric-vehicles.com", "paper.cnstock.com", "news.cctv.com", "www.lanjinger.com", "rss.mydrivers.com", "news.mydrivers.com", "img1.mydrivers.com", "feeds.content.dowjones.io", "21jingji.com", "www.21jingji.com", "m.21jingji.com", "auto.gasgoo.com", "auto.news18a.com", "auto.163.com", "www.saicmotor.com"] as string[],
   /**
    * 精选评测（scripts/eval-selection.ts）不带参数时用的金标集：文件（相对仓库根目录）、抽样条数、只抽哪一份、门槛扫描范围。
    * null 就用 .data/gold.jsonl 的全部样本（最多 200 条），在 40–90 之间扫描。

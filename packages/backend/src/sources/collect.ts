@@ -342,13 +342,17 @@ async function recordFetch(db: Db, sourceId: string, runId: number, run: { found
   const changed = await db`UPDATE fetch_runs SET status = ${run.budget ? "skipped" : "failed"}, finished_at = now(), found_count = ${run.found}, new_count = ${run.created},
     error = ${run.error}, detail = nullif(coalesce(detail,'{}'::jsonb) || coalesce(${detail}::jsonb,'{}'::jsonb),'{}'::jsonb) WHERE id = ${runId} AND status = 'running'`;
   if (!changed.count) return;
+  const refusal = refusalDelayMinutes(sourceId, run.error);
+  const delay = refusal?.repeatFrom
+    ? db`CASE WHEN fail_count + 1 >= ${refusal.repeatFrom} AND last_error = ${run.error} THEN ${refusal.minutes}::int END`
+    : refusal?.minutes ?? null;
   await db`
     UPDATE sources SET last_fetch_at = now(),
       fail_count = CASE WHEN ${run.budget} THEN fail_count ELSE fail_count + 1 END,
       last_error = ${run.error},
       health = CASE WHEN NOT enabled THEN 'paused' WHEN ${run.budget} THEN health WHEN fail_count + 1 >= 5 THEN 'failing' ELSE 'degraded' END,
       next_fetch_at = now() + make_interval(mins => CASE WHEN ${run.budget} THEN 15
-        ELSE coalesce(${refusalDelayMinutes(sourceId, run.error)}::int, LEAST(interval_minutes * (fail_count + 2), 360)) END),
+        ELSE coalesce(${delay}::int, LEAST(interval_minutes * (fail_count + 2), 360)) END),
       updated_at = now()
     WHERE id = ${sourceId}`;
 }

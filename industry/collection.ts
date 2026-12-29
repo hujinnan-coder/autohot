@@ -1,3 +1,5 @@
+export { complaintGroupKey, complaintSignalKey, complaintText } from "./complaints.ts";
+
 // Google News also returns general business news and dealer inventory.
 const chinaBrand = /\b(?:BYD|Geely|Chery|GWM|Haval|Changan|SAIC|GAC|Wuling|Chirey|Omoda|Jaecoo|Leapmotor|Zeekr|Denza|Jetour|XPeng|Nio|Lynk & Co|Great Wall Motors?|CATL|EVE Energy|Gotion|Ebro|Lepas|Yangwang|Hongqi|Dongfeng|BAIC|JAC Motors|Foton|Maxus|Zhongtong)\b|比亚迪|吉利|奇瑞|จีลี่|บีวายดี|เชอรี่|ฉางอัน|Джили|Хавейл|Чери|Чанган|شيري|جيلي|شانجان|هافال|زيكر|أومودا|اومودا|جايكو|إكس بينغ|اكس بينغ|بي واي دي|هونغتشي|دونغ فينغ|دينزا|وولينغ|جريت وول|لياب موتور|ليب موتور/iu;
 const chinaMarket = /\bchin[aeoê]|pekin|beijing|tiongkok|kína|китай|จีน|中国|\bcina\b|\bcines[ei]\b|\bpechino\b|الصين/iu;
@@ -71,7 +73,10 @@ export function keepXPost(id: string, text: string): boolean {
   return !rule.keep || rule.keep(text);
 }
 
-// The official endpoint returns a persistent HTTP challenge from the production network.
-export function refusalDelayMinutes(id: string, error: string): number | null {
-  return id === "rss-largus" && error === "HTTP 403" ? 1440 : null;
+// L'Argus persistently refuses requests. Politico also has healthy stretches between refusals.
+export function refusalDelayMinutes(id: string, error: string): { minutes: number; repeatFrom?: number } | null {
+  if (error !== "HTTP 403") return null;
+  if (id === "rss-largus") return { minutes: 1440 };
+  if (id === "rss-politico-eu") return { minutes: 1440, repeatFrom: 3 };
+  return null;
 }
