@@ -7,6 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { after, before, test } from 'node:test';
 import { sql, closeDb } from '@aihot/backend/db';
 import { stopBoss } from '@aihot/backend/jobs/queue';
+import { latestHotRanking } from '@aihot/backend/publication/hot';
 import { publishArticle } from '@aihot/backend/publication/publish';
 import { upsertMaterial } from '@aihot/backend/content/materials';
 import { buildApp } from '../apps/api/src/app.ts';
@@ -97,7 +98,11 @@ test('near expiry, home visits share one background read without extending the a
       assert.equal(hit.headers['x-accel-expires'], deadline);
       assert.equal(hit.headers['cache-control'], 'public, max-age=49, s-maxage=49');
     }
-    await tx`SELECT pg_cancel_backend(${await waiting()})`;
+    // Signal delivery alone does not mean the shared read has finished cancelling.
+    const pid = await waiting();
+    const cancelled = assert.rejects(latestHotRanking(), { code: '57014' });
+    await tx`SELECT pg_cancel_backend(${pid})`;
+    await cancelled;
   });
   assert.equal((await home()).headers['x-accel-expires'], deadline, 'a failed refresh grants no new lifetime');
   t.mock.timers.tick(5_000);
