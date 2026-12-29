@@ -43,7 +43,7 @@ const invalidStructures: Record<string, object> = {
   MISSING_FACT: { scope: "unknown" },
   INVALID_FACT: { scope: "unknown", fact: "a title" },
 };
-const MARKERS = ["DETAIL_OK", "DETAIL_BAD", "PRICE_TRIM", "CLEAR", "RESCUE", "LOW", "ALONE", "UNDER", "DRAWN", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT", "INSUFFICIENT", ...Object.keys(invalidStructures)];
+const MARKERS = ["EXTRAS", "DETAIL_OK", "DETAIL_BAD", "PRICE_TRIM", "CLEAR", "RESCUE", "LOW", "ALONE", "UNDER", "DRAWN", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT", "INSUFFICIENT", ...Object.keys(invalidStructures)];
 const delivery = { text: "四驱版计划于 9 月开始交付。", quote: "按照目前的计划，四驱版车型的交付工作将从9月开始。" };
 const service = { text: "本轮全国新增38家售后服务网点。", quote: "公司本轮在全国范围增设的售后服务网点共计38家。" };
 // The scores sit a few points around the pack's T1 threshold and understand floor, so each case means
@@ -59,7 +59,7 @@ const [CLASS, CLASS_FLOOR] = Object.entries(SELECTION.classes).map(([key, c]) =>
 const CLEAR_OF_LINES = SELECTION.resampleMargin + 1;
 const scoreAnswers: Record<string, number[]> = {
   ALONE: [T1 + CLEAR_OF_LINES, 0], UNDER: [FLOOR - CLEAR_OF_LINES, 100], DRAWN: [T1 + CLEAR_OF_LINES, T1 + CLEAR_OF_LINES + 2],
-  CLEAR: [T1 + 3, T1 - 1], RESCUE: [FLOOR + 1, FLOOR], LOW: [FLOOR, FLOOR - 1], THIN: [T1, T1], SENSITIVE: [T1, T1], 推文: [FLOOR, FLOOR],
+  EXTRAS: [FLOOR, FLOOR - 1], CLEAR: [T1 + 3, T1 - 1], RESCUE: [FLOOR + 1, FLOOR], LOW: [FLOOR, FLOOR - 1], THIN: [T1, T1], SENSITIVE: [T1, T1], 推文: [FLOOR, FLOOR],
   BARE: [FLOOR - 2, FLOOR - 4], VAGUE: [T1, T1 + 2], WORDY: [T1, T1], REFUSAL: [T1, T1], RENUMBER: [T1, T1], UNMENDED: [T1, T1],
   ECOSYS: [CLASS_FLOOR, CLASS_FLOOR - 1],
 };
@@ -109,6 +109,7 @@ const provider = await stub(async (_hit, req) => {
     if (marker === "INSUFFICIENT") return answer({ scope: "unknown", fact: null });
     return answer({ category: "new-car", tags: ["新车上市", "动力电池"], subjects: ["tesla", "unknown-co"], scope: "single", fact: { title: `事实 ${marker}`, subject: "某公司", action: "发布", object: "模型", occurredAt: null, evidence: "a lab released a model", conditions: [] } });
   }
+  if (marker === "EXTRAS") return answer(`title_zh: 新车公布销售安排\nsummary_zh: 新车将提供两个动力版本。\ndetail_facts: ${JSON.stringify([{ text: delivery.quote, quote: delivery.quote, alternate: delivery.text }])}`);
   return answer(`title_zh: 翻译标题 ${marker}\nsummary_zh: 翻译摘要 ${marker}。第二句补充影响。`);
 });
 pointModels(provider.url);
@@ -213,6 +214,31 @@ test("the existing writing call supplies extra facts without publishing quotes o
       assert.equal(output.detailFactsHash, undefined);
     }
   }
+});
+
+test("ordinary news also verifies a second wording without leaking the rejected first draft", async () => {
+  const id = await article("EXTRAS", { bodyText: [delivery.quote, LONG, "EXTRAS"].join("\n") });
+  await analyzeArticle(id);
+  const { output } = await row(id);
+  assert.equal(output.writer, "summarize");
+  assert.deepEqual(output.detailFacts, [delivery.text]);
+  assert.doesNotMatch(JSON.stringify(output), /detail_facts|按照目前的计划/);
+});
+
+test("foreign measurements require matching subjects, thresholds and units", async () => {
+  const quote = "The charging power is limited to a maximum of 160 kW.";
+  const a = (await loadAnalyzeInput(await article("VERIFY_FOREIGN", { bodyText: [quote, LONG].join("\n") })))!;
+  const copy = { titleZh: "充电设备亮相", summaryZh: "产品将在展会展示。", reasonZh: null };
+  const valid = "充电功率上限为160 kW。";
+  const candidates = ["电机功率为160 kW。", "充电功率上限为160 kWh。", "充电功率上限为180 kW。", "充电功率为160 kW。", valid];
+  assert.deepEqual(verifiedDetailFacts(a, copy, candidates.map(text => ({ text, quote }))), [valid]);
+  const metric = "某头部车企表示，其采购数字化后，采购周期平均缩短20%，竞价采购效率提升30%以上。";
+  const check = (line: string) => verifiedDetailFacts({ ...a, bodyText: line + "\n" + LONG }, copy, []);
+  assert.match(check(metric)[0]!, /缩短20%.*至少30%/);
+  assert.deepEqual(check("未证实：" + metric), []);
+  assert.deepEqual(check(metric + "但未包括特定业务。"), []);
+  const risk = "“数据工厂”在落实措施后可以进行测试；不过，若经风险评估认定残留碰撞、倾倒等较高风险，仍须配套物理隔离或出入管制等额外防护措施。";
+  assert.match(check(risk)[0]!, /高风险.*仍须/);
 });
 
 test("a detail must add information from its own complete sentence without copying it or losing conditions", async () => {

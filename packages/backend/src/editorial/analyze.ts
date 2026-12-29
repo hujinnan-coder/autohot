@@ -167,6 +167,12 @@ export const StructureSchema = z.object({
   fact: FactSchema,
 });
 
+const DetailSchema = z.array(z.object({
+  text: z.string().trim().min(8).max(56),
+  alternate: z.string().trim().min(8).max(56).optional().catch(undefined),
+  quote: z.string().trim().min(8).max(240),
+}).nullable().catch(null)).catch([]);
+
 const UnderstandSchema = z.object({
   itemType: z.enum(ITEM_TYPES),
   authorRole: z.enum(["principal", "observer", "relayer"]).catch("relayer"),
@@ -175,14 +181,22 @@ const UnderstandSchema = z.object({
   editorialJudgment: z.string().max(400).catch(""),
   titleZh: z.string().trim().min(1).max(200),
   summaryZh: z.string().trim().min(1).max(4000),
-  // A missing or malformed extra must never invalidate the paid title and summary.
-  detailFacts: z.array(z.object({
-    text: z.string().trim().min(8).max(56),
-    quote: z.string().trim().min(8).max(240),
-  }).nullable().catch(null)).catch([]),
+  detailFacts: DetailSchema,
 });
 
-const SummarizeSchema = z.object({ titleZh: z.string(), summaryZh: z.string(), bodyZh: z.string() });
+const SummarizeSchema = z.object({ titleZh: z.string(), summaryZh: z.string(), bodyZh: z.string(), detailFacts: DetailSchema });
+
+// Keep evidence out of every fallback used by the plain-text title/summary parser.
+function parseArticleOutput(text: string) {
+  const marker = /(?:^|\s)(?:\*\*)?detail[_ ]?facts(?:\*\*)?\s*[:：]?/i.exec(text);
+  if (!marker) return parseTranslateOutput(text.split(/\s*\[?\s*\{\s*"(?:quote|text|alternate)"/, 1)[0]!);
+  const copy = parseTranslateOutput(text.slice(0, marker.index));
+  try {
+    return { ...copy, detailFacts: JSON.parse(text.slice(marker.index + marker[0].length).trim()) };
+  } catch {
+    return copy;
+  }
+}
 
 const ZH_COUNT = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"];
 
@@ -484,7 +498,7 @@ async function runSummarize(a: AnalyzeInputArticle, opts: StepOpts): Promise<Non
     user: short ? buildShortTweetPrompt(t) : isX ? buildLongTweetPrompt(t) : buildArticlePrompt(t),
     schema: SummarizeSchema,
     json: false,
-    parse: parseTranslateOutput,
+    parse: short || isX ? parseTranslateOutput : parseArticleOutput,
     temperature: 0.2,
     maxTokens: 2048,
     attemptTag: tagged(opts.attemptTag, "summarize"),
@@ -496,7 +510,9 @@ async function runSummarize(a: AnalyzeInputArticle, opts: StepOpts): Promise<Non
       ? { titleZh: p.titleZh, summaryZh: p.summaryZh || p.bodyZh }
       : { titleZh: p.titleZh || (looksZh(t.title) ? t.title : ""), summaryZh: p.summaryZh };
   const copy = finalizeCopy(t, draft);
-  return { kind: "summarize", model: res.model, titleZh: copy.titleZh, summaryZh: copy.summaryZh, reasonZh: null, identityGuard: copy.identityGuard, receiptIds: [res.receiptId], reused: res.reused };
+  return { kind: "summarize", model: res.model,
+    ...(p.detailFacts.length && copy.identityGuard.outcome === "pass" ? { detailCandidates: p.detailFacts } : {}),
+    titleZh: copy.titleZh, summaryZh: copy.summaryZh, reasonZh: null, identityGuard: copy.identityGuard, receiptIds: [res.receiptId], reused: res.reused };
 }
 
 /** Only a title, and no displayable original post: nothing to judge until a material revision arrives. */
@@ -720,9 +736,9 @@ export async function analyzeArticle(articleId: string, opts: StepOpts & { expec
     out.summaryZh = price.summary;
   }
   // 与改词、报价校正后的最终文案比对。已有审核接口只覆盖标题、摘要和推荐理由。
-  const detailFacts = w?.detailCandidates && !complaint && !reviewer && !contentRefused && !out.suppressOriginal && !out.withdrawn
+  const detailFacts = w && (w.kind === "understand" || w.kind === "summarize") && w.identityGuard?.outcome === "pass" && !w.understandRefused && !complaint && !reviewer && !contentRefused && !out.suppressOriginal && !out.withdrawn
     && out.relevance === "pass" && out.scope === "single" && w.itemType !== "marketing_buzz"
-    ? verifiedDetailFacts(input, out, w.detailCandidates) : [];
+    ? verifiedDetailFacts(input, out, w.detailCandidates ?? []) : [];
   const detail = {
     ...(complaint ? { complaint } : {}),
     ...(detailFacts.length ? { detailFacts, detailFactsHash: detailFactsHash(input, detailFacts) } : {}),
