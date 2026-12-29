@@ -47,7 +47,7 @@ const provider = await stub((_hit, req) => {
   }
   const user = body.messages?.find((m) => m.role === "user")?.content ?? "";
   const post = user.startsWith("【帖子】");
-  const candidates = user.split("【候选 C").slice(1);
+  const candidates = user.split(/【候选 C\d+】/).slice(1);
   if (post) [postJudgements, shown] = [postJudgements + 1, candidates];
   const no = post && user.split("\n\n")[0]!.includes("NOPE");
   const decisions = candidates.map((candidate, i) => ({
