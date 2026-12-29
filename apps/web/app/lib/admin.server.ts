@@ -87,9 +87,16 @@ export const navigationMiddleware: MiddlewareFunction<Response> = async ({ reque
     response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("X-Accel-Expires", "0");
     response.headers.delete("Expires");
-  } else {
-    // Do not reuse a cached anonymous document after signing in.
     response.headers.append("Vary", "Cookie");
+  } else {
+    // An anonymous document's bytes do not depend on non-admin cookies. Varying on Cookie made every
+    // edge node keep a separate copy per visitor cookie value. Admin-cookie requests above stay private.
+    const vary = response.headers.get("Vary");
+    if (vary) {
+      const kept = vary.split(",").map((part) => part.trim()).filter((part) => part && part.toLowerCase() !== "cookie");
+      if (kept.length) response.headers.set("Vary", kept.join(", "));
+      else response.headers.delete("Vary");
+    }
   }
   return response;
 };

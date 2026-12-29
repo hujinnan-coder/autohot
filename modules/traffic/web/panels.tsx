@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button, Card, DataTable, Empty, KV, Stat, type Column } from "@aihot/web/features/admin/ui";
 import { num, pct } from "@aihot/web/features/admin/format";
 import { Bars } from "./charts.tsx";
+import { McpPanel } from "./mcp.tsx";
 import { clock, count, dayLabel } from "./show.ts";
 import type { TrafficApi, TrafficAudience, TrafficPages, TrafficRow, TrafficSources, TrafficStatus } from "../types.ts";
 
@@ -49,7 +50,7 @@ export function RankList({ title, right, rows, metric = "pv", total, note, href,
                   ? <a href={href(r)} target="_blank" rel="noreferrer" className="block truncate text-[13px] text-ink hover:text-accent" title={r.label}>{r.label}</a>
                   : <span className="block truncate text-[13px] text-ink" title={r.label}>{r.label}</span>}
                 <span className="mt-1 block h-1 rounded-full bg-bg-sunk">
-                  <span className="block h-1 rounded-full bg-accent/70" style={{ width: `${(r[metric] / most) * 100}%` }} />
+                  <span className="block h-1 rounded-full bg-accent/70 origin-left transition-transform duration-(--motion-change)" style={{ transform: `scaleX(${r[metric] / most})` }} />
                 </span>
               </span>
               {beside?.(r)}
@@ -159,8 +160,23 @@ export function ApiPanel({ data }: { data: TrafficApi }) {
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <RankList title="按出口" rows={data.exits} total={data.hits} />
         <RankList title="谁来读的" rows={data.clients} total={data.hits} />
-        <RankList title="怎么回答的" rows={data.statuses} total={data.hits} note="429 是被限流，5xx 是本站出错。" />
+        <RankList title="怎么回答的" rows={data.statuses} total={data.hits} note={data.mediaErrors && (data.mediaErrors.failed || data.mediaErrors.busy)
+          ? `429 是被限流。5xx 中已分项的图片请求有 ${num(data.mediaErrors.failed)} 次取图或处理失败（502），${num(data.mediaErrors.busy)} 次队列或额度受限（503）。`
+          : "429 是被限流，5xx 是本站出错。"} />
       </div>
+      {data.mcp && <McpPanel data={data.mcp} to={data.to} />}
+      {!!data.mcpToday?.length && (
+        <Card title="今日 MCP 应答（北京时间）" pad={false}>
+          <p className="px-4 py-3 text-[12.5px] text-ink-3">
+            仅含当前 API 进程今天的应答，重启后清零，独立于上方日期范围。GET 和 DELETE 返回 405 属于预期行为。HTTP 2xx 仍可能包含协议或工具错误。
+          </p>
+          <DataTable rows={data.mcpToday} columns={[
+            { key: "operation", label: "请求类型", render: (r) => r.operation },
+            { key: "status", label: "HTTP", render: (r) => r.status },
+            { key: "hits", label: "应答次数", align: "right", render: (r) => num(r.hits) },
+          ]} rowKey={(r) => r.operation + " " + r.status} />
+        </Card>
+      )}
       <Card title="程序、阅读器与 AI 在读什么" pad={false}>
         <DataTable rows={data.byExit} columns={[
           { key: "exit", label: "出口", render: (r) => r.exitLabel },

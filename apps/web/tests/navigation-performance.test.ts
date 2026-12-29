@@ -52,19 +52,21 @@ const api=fakeApi((url,res,req)=>{
   if(p==='/api/site/search/suggestions')return {topics,daily:[{key:'2026-10-03',title:'小米汽车发布'}],hot:[{rank:1,title:'建议版本 '+suggestionsVersion,to:'/story/fixture'}]};
   if(p==='/api/site/topics')return {groups:[{key:'company',name:'品牌与公司'},{key:'model',name:'车型'}],topics:topics.map(t=>({...t,definition:'Fixture',brand:null,total:1,indexable:false,latest:null}))};
   if(p==='/api/site/following/feed')return {items:[],hasMore:false};
-  if(p==='/api/site/hot')return {computedAt:at,windowHours:48,entries:[{rank:1,story:{publicId:'fixture',title:'建议版本 '+suggestionsVersion},heat:10,trend:'flat',trendPct:0,badges:[],participantCount:0,sourceCount:0,sourceNames:[],participants:[],spark:[],summary:null,latest:null,cover:null}]};
+  if(p==='/api/site/hot')return {computedAt:at,windowHours:24,entries:[{rank:1,story:{publicId:'fixture',title:'建议版本 '+suggestionsVersion},heat:10,trend:'flat',trendPct:0,badges:[],participantCount:0,sourceCount:0,sourceNames:[],participants:[],spark:[],summary:null,latest:null,cover:null}]};
   if(p==='/api/site/timeline'){
     res.setHeader('X-Accel-Expires','@'+(Math.floor(Date.now()/1000)+ttl));
     const category=url.searchParams.get('category');
     const shown={...item,title:category?'分类 '+category:'性能检查文章'};
-    if (url.searchParams.get("tag") === "covers") {
-      const cards = [0, 1, 2, 3].map((i) => {
+    const tag = url.searchParams.get("tag");
+    if (tag === "covers" || tag === "later-cover") {
+      const firstCover = tag === "covers" ? 1 : 2;
+      const cards = Array.from({ length: firstCover + 2 }, (_, i) => {
         const id = `report-${i}`;
         const url = `/api/img-proxy?u=${id}&mode=thumb&sig=fixture`;
-        const cover = i >= 2 ? { url, srcSet: `${url} 360w, ${url.replace("thumb", "hero")} 720w` } : null;
+        const cover = i >= firstCover ? { url, srcSet: `${url} 360w, ${url.replace("thumb", "hero")} 720w` } : null;
         return { key: id, anchorAt: at, item: { ...item, id, cover }, group: null };
       });
-      return { filters: { channel: "all", category, tag: "covers" }, cards, nextCursor: null, hot: null, dayCounts: { "2026-10-04": cards.length } };
+      return { filters: { channel: "all", category, tag }, cards, nextCursor: null, hot: null, dayCounts: { "2026-10-04": cards.length } };
     }
     if (url.searchParams.get("tag") === "gallery") {
       const media = ["车头", "视频", "车尾", "内饰", "轮毂"].map((alt, i) => ({
@@ -165,6 +167,33 @@ test('SSR list and visited query variants return offline without another read',a
     await expect(page.getByRole('link',{name:'分类 new-car',exact:true})).toBeVisible({timeout:1500});
     await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href',origin+'/?category=new-car');
   }finally{await context.close();}
+});
+
+test("a sideways gesture or a short slow pull leaves the phone filter usable", async () => {
+  const page = await safari.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    await visit(page, origin + "/");
+    await page.getByRole("button", { name: "筛选", exact: true }).tap();
+    const sheet = page.getByRole("dialog", { name: "筛选" });
+    const option = sheet.getByRole("link", { name: "新车" });
+    const drag = (dx: number, dy: number) => option.evaluate(async (el, { x, y }) => {
+      const send = (type: string, clientX: number, clientY: number) => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "touches", { value: type === "touchend" ? [] : [{ clientX, clientY }] });
+        el.dispatchEvent(event);
+      };
+      send("touchstart", 0, 0);
+      await new Promise(resolve => setTimeout(resolve, 120));
+      send("touchmove", x, y);
+      send("touchend", x, y);
+    }, { x: dx, y: dy });
+    await drag(100, 24);
+    await drag(0, 24);
+    await option.tap();
+    await expect(page.getByRole("link", { name: "分类 new-car" })).toBeVisible();
+  } finally {
+    await page.close();
+  }
 });
 
 test('hover downloads nothing, a press fetches article data once for its click, touches that move do not, and failed prefetch does not replace the current page',async()=>{
@@ -412,16 +441,30 @@ test("changing an article's language preserves the reader's scroll position", as
   }
 });
 
-test("two text-only cards still let the browser preload just the first responsive cover", async () => {
+test("a text-only first card still lets the browser preload just the first responsive cover", async () => {
   const $ = load(await (await fetch(origin + "/?tag=covers")).text());
   const hint = $('head link[rel="preload"][as="image"]');
   const source = $('article picture source[type="image/avif"]').first();
   assert.equal(hint.length, 1);
-  assert.match(hint.attr("imagesrcset") ?? "", /report-2/);
+  assert.match(hint.attr("imagesrcset") ?? "", /report-1/);
   assert.equal(hint.attr("type"), source.attr("type"));
   assert.equal(hint.attr("imagesrcset"), source.attr("srcset"));
   assert.equal(hint.attr("imagesizes"), source.attr("sizes"));
-  assert.equal($('article img[fetchpriority="high"]').length, 1);
+  assert.equal($('article picture img[loading="lazy"]').length, 1);
+});
+
+test("two text-only cards leave the first picture eager, with later covers available without scripts", async () => {
+  const html = await (await fetch(origin + "/?tag=later-cover")).text();
+  const $ = load(html);
+  const hint = $('head link[rel="preload"][as="image"]');
+  assert.equal(hint.length, 1);
+  assert.match(hint.attr("imagesrcset") ?? "", /report-2/);
+  const eager = $('article picture img[fetchpriority="high"]');
+  assert.equal(eager.length, 1);
+  assert.match(eager.attr("src") ?? "", /report-2/);
+  assert.equal($("article picture img").length, 1);
+  const noScript = load(html, { scriptingEnabled: false });
+  assert.match(noScript("article noscript picture img").attr("src") ?? "", /report-3/);
 });
 
 test("a social thumbnail ahead of a news cover gets the only preload and downloads the card on mobile", async () => {
@@ -505,10 +548,24 @@ test("a feed gallery opens the chosen image, skips videos and returns focus to i
     await thumbnail.click();
     const gallery = page.getByRole("dialog");
     await expect(gallery.getByRole("img", { name: "车尾" })).toHaveAttribute("src", "/reader-image/full-2.svg");
+    // Capture the incoming picture at commit, before a fast animation could finish between assertions.
+    const changes = await gallery.evaluateHandle(panel => {
+      const durations: number[] = [];
+      const observer = new MutationObserver(() => {
+        const image = panel.querySelector("img");
+        if (image) durations.push(Math.max(0, ...image.getAnimations().map(a => Number(a.effect?.getTiming().duration))));
+      });
+      observer.observe(panel, { childList: true });
+      return durations;
+    });
     await page.keyboard.press("ArrowLeft");
     await expect(gallery.getByRole("img", { name: "车头" })).toBeVisible();
+    // A production time token expressed in seconds must still span more than one frame.
+    assert.ok(await changes.evaluate(times => times[0]! > 1000 / 60));
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.keyboard.press("ArrowLeft");
     await expect(gallery.getByRole("img", { name: "轮毂" })).toBeVisible();
+    assert.equal(await changes.evaluate(times => times.at(-1)), 0);
     await page.keyboard.press("Escape");
     await expect(thumbnail).toBeFocused();
     await thumbnail.click();
@@ -527,6 +584,13 @@ test('deep reading returns to its anchor, including folded dates',async()=>{
     // The day bar's name is the text it shows, then what pressing it does (a voice-control user says the visible text).
     await page.getByRole('button',{name:/^10月4日.*收起$/}).click();
     await expect(page.locator('[data-card-key]')).toHaveCount(120);
+    const firstArticle=page.getByRole('link',{name:'长列表文章 0',exact:true});
+    await expect(firstArticle).toHaveCount(0);
+    await page.getByRole('button',{name:/^10月4日.*展开$/}).click();
+    await expect(firstArticle).toBeInViewport();
+    await expect(page.locator('[data-card-key]')).toHaveCount(180);
+    await page.getByRole('button',{name:/^10月4日.*收起$/}).click();
+    await expect(firstArticle).toHaveCount(0);
     await page.getByRole('link',{name:'长列表文章 160',exact:true}).scrollIntoViewIfNeeded();
     const before=await page.evaluate(()=>{
       const first=[...document.querySelectorAll<HTMLElement>('[data-card-key]')].find(e=>e.getBoundingClientRect().bottom>72)!;

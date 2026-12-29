@@ -29,6 +29,7 @@ export interface PoolRow {
 }
 
 export interface Recalled {
+  headline?: CandidateView["headline"];
   factId: number;
   storyId: number;
   factTitle: string;
@@ -95,35 +96,37 @@ async function selectedReadingPool(candidateFacts: number[]): Promise<ReadingRow
       AND (p.fact_id IS NULL OR (p.discovered_at <= now() - make_interval(days => ${RECALL_DAYS}) AND NOT p.fact_id = ANY(${candidateFacts}::bigint[])))`;
 }
 
-/** The public title and summary of reports (the analysis when a report has no publication yet). */
-async function reportTexts(ids: string[]): Promise<Map<string, string>> {
+type VectorRevision = number | `post:${number}`;
+type VectorItem = { id: string; text: string; revision?: VectorRevision };
+
+/** A fallback analysis can change without a publication revision. Mark its text for a hash check. */
+async function reportTexts(ids: string[]): Promise<Map<string, VectorItem>> {
   if (ids.length === 0) return new Map();
-  const rows = await sql<{ id: string; title: string; summary: string | null }[]>`
-    SELECT a.id, coalesce(p.title, an.title_zh, a.title) AS title, coalesce(p.summary, an.summary_zh, '') AS summary
+  const rows = await sql<{ id: string; title: string; summary: string; revision: number }[]>`
+    SELECT a.id, coalesce(p.title, an.title_zh, a.title) AS title, coalesce(p.summary, an.summary_zh, '') AS summary,
+           CASE WHEN p.summary IS NULL THEN 0 ELSE p.revision END AS revision
     FROM articles a
     LEFT JOIN publications p ON p.article_id = a.id
     LEFT JOIN LATERAL (SELECT title_zh, summary_zh FROM analyses x WHERE x.article_id = a.id ORDER BY input_revision DESC, id DESC LIMIT 1) an ON true
     WHERE a.id = ANY(${ids})`;
-  return new Map(rows.map((r) => [r.id, reportText(r.title, r.summary)]));
+  return new Map(rows.map((r) => [r.id, { id: r.id, text: reportText(r.title, r.summary), revision: r.revision }]));
 }
 
 /** The texts of discussion posts (signalText). */
-async function postTexts(ids: string[]): Promise<Map<string, string>> {
+async function postTexts(ids: string[]): Promise<Map<string, VectorItem>> {
   if (ids.length === 0) return new Map();
-  const rows = await sql<{ id: string; title: string; body_text: string | null }[]>`
-    SELECT id, title, left(body_text, 300) AS body_text FROM articles WHERE id = ANY(${ids})`;
-  return new Map(rows.map((r) => [r.id, signalText(r)]));
+  const rows = await sql<{ id: string; title: string; body_text: string | null; revision: number }[]>`
+    SELECT id, title, left(body_text, 300) AS body_text, revision FROM articles WHERE id = ANY(${ids})`;
+  return new Map(rows.map((r) => [r.id, { id: r.id, text: signalText(r), revision: `post:${r.revision}` }]));
 }
 
-// Vectors of the recall window stay in the worker process; only new or changed texts are embedded
-// (and stored) again. Grouping is serial, so one process holds the whole window. They are kept as
-// Float32Array, the precision the embeddings table stores (real[]), so a vector straight from the
-// provider and the same vector read back later give the same cosine.
-const vectorCache = new Map<string, { hash: string; vector: Float32Array; revision?: number }>();
+// Keep the database's real[] precision so fresh and stored vectors give the same cosine.
+const VECTOR_CACHE_LIMIT = 30_000;
+const vectorCache = new Map<string, { hash: string; vector: Float32Array; revision?: VectorRevision }>();
 
-export async function vectorsFor(items: Array<{ id: string; text: string; revision?: number }>): Promise<Map<string, Float32Array>> {
+export async function vectorsFor(items: VectorItem[]): Promise<Map<string, Float32Array>> {
   const out = new Map<string, Float32Array>();
-  const missing: Array<{ id: string; text: string; hash: string; revision?: number }> = [];
+  const missing: Array<VectorItem & { hash: string }> = [];
   for (const it of items) {
     const hash = sha256(it.text);
     const cached = vectorCache.get(it.id);
@@ -134,15 +137,18 @@ export async function vectorsFor(items: Array<{ id: string; text: string; revisi
   }
   if (missing.length) {
     const got = await ensureEmbeddings(missing.map((m) => ({ id: m.id, text: m.text })));
+    // The report and reading pools together can exceed the budget on every query. Keep batch
+    // hits in out and evict only one oldest entry per new id, without reordering hits on a scan.
+    const oldest = vectorCache.keys();
     for (const m of missing) {
       const v = got.get(m.id);
       if (!v) continue;
       const vector = Float32Array.from(v);
+      if (vectorCache.size >= VECTOR_CACHE_LIMIT && !vectorCache.has(m.id)) vectorCache.delete(oldest.next().value!);
       vectorCache.set(m.id, { hash: m.hash, vector, revision: m.revision });
       out.set(m.id, vector);
     }
   }
-  if (vectorCache.size > 30_000) vectorCache.clear();
   return out;
 }
 
@@ -163,38 +169,45 @@ const LEXICAL_MIN = 0.25;
 
 /** Both identity candidates and reading context use the same stored vectors (or the lexical fallback). */
 async function similarReports(queryId: string, queryText: string, pool: Array<{ article_id: string; revision?: number }>, minScore: number,
-  texts: (ids: string[]) => Promise<Map<string, string>> = reportTexts): Promise<Map<string, number>> {
+  texts: (ids: string[]) => Promise<Map<string, VectorItem>> = reportTexts): Promise<Map<string, number>> {
   const scores = new Map<string, number>();
   if (!pool.length) return scores;
 
   // One report can support several facts. Score it once, then let each fact use that score.
-  const revisions = new Map<string, number | undefined>();
-  for (const row of pool) revisions.set(row.article_id, row.revision);
+  // Post texts use article revisions, report texts use publication revisions. Equal numbers
+  // across those two sources do not identify the same text.
+  const revisions = new Map<string, VectorRevision | undefined>();
+  for (const row of pool) revisions.set(row.article_id, texts === postTexts && row.revision ? `post:${row.revision}` : row.revision);
   const ids = [...revisions.keys()];
   if (!embeddingsAvailable()) {
     const similarity = lexicalSimilarityTo(queryText);
-    for (const [id, text] of await texts(ids)) {
+    for (const [id, { text }] of await texts(ids)) {
       const s = similarity(text);
       if (s >= LEXICAL_MIN) scores.set(id, s);
     }
     return scores;
   }
 
-  // Fetch texts only for changed revisions. Keep hits even if loading new vectors clears the cache.
-  const cached = new Map<string, Float32Array>();
-  const uncached = ids.filter((id) => {
+  // Keep this batch's hits even if loading misses evicts them. Revision zero requires a hash check.
+  const hits = new Array<Float32Array | undefined>(ids.length);
+  const uncached = ids.filter((id, i) => {
     const hit = vectorCache.get(id);
-    if (!hit || hit.revision !== revisions.get(id)) return true;
-    cached.set(id, hit.vector);
+    if (!hit?.revision || hit.revision !== revisions.get(id)) return true;
+    hits[i] = hit.vector;
     return false;
   });
   const uncachedTexts = await texts(uncached);
-  const missing = uncached.map(id => ({ id, text: uncachedTexts.get(id) ?? "", revision: revisions.get(id) }));
-  const fresh = await vectorsFor([{ id: queryId, text: queryText }, ...missing.filter(item => item.text)]);
+  const inputs: VectorItem[] = [{ id: queryId, text: queryText }];
+  for (const id of uncached) {
+    const item = uncachedTexts.get(id);
+    if (item?.text) inputs.push(item);
+  }
+  const fresh = await vectorsFor(inputs);
   const mine = fresh.get(queryId);
   if (!mine) return scores;
-  for (const id of ids) {
-    const v = fresh.get(id) ?? cached.get(id);
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i]!;
+    const v = hits[i] ?? fresh.get(id);
     if (!v) continue;
     const s = cosine32(mine, v);
     if (s >= minScore) scores.set(id, s);
@@ -202,11 +215,65 @@ async function similarReports(queryId: string, queryText: string, pool: Array<{ 
   return scores;
 }
 
+// A title can reserve one comparison, never decide a merge or raise a cosine.
+export function headlineMatch(title: string) {
+  const clean = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+|,(?=\d{3}(?:\D|$))/g, "").replace(/[^\p{L}\p{N}.]/gu, "");
+  const excluded = /投诉|故障|维权|抽奖|开奖|车主反映|异响|生锈|开裂|召回批次|盘点|汇总/;
+  const a = clean(title);
+  if (a.length < 12 || a.length > 160 || excluded.test(a)) return;
+  const stage = (s: string) => /预告|定档|将于|拟于|即将|公布日期|发布日期|倒计时/.test(s) ? "预告"
+    : /延期|改期|取消|撤回|澄清|否认|辟谣|后续|新一批/.test(s) ? "变更"
+    : /首批交付|首批.*提车/.test(s) ? "首交" : /开启预售|预售价/.test(s) ? "预售" : "";
+  const phase = stage(a);
+  if (phase === "变更") return;
+  const numbers = (s: string): string[] => s.match(/\d+(?:\.\d+)*/g) ?? [];
+  const nums = numbers(a);
+  const pairs = (s: string) => new Set(Array.from({ length: s.length - 1 }, (_, i) => s.slice(i, i + 2)));
+  const left = pairs(a);
+  return (other: string) => {
+    const b = clean(other);
+    if (b.length < 12 || b.length > 160 || excluded.test(b) || stage(b) !== phase) return 0;
+    const rhs = numbers(b);
+    if (nums.length && rhs.length && !nums.every(x => rhs.includes(x)) && !rhs.every(x => nums.includes(x))) return 0;
+    const right = pairs(b);
+    let shared = 0;
+    for (const pair of right) if (left.has(pair)) shared++;
+    const similarity = 2 * shared / (left.size + right.size);
+    return similarity >= 0.76 ? similarity : 0;
+  };
+}
+
 /** The best report of each fact counts; boosted facts (quoted/replied-to posts) are always included. */
-export async function recallFacts(queryId: string, queryText: string, minScore: number, top: number, boost: PoolRow[] = []): Promise<Recalled[]> {
+export async function recallFacts(queryId: string, queryText: string, minScore: number, top: number, boost: PoolRow[] = [],
+  focus?: { title: string; floor: number }): Promise<Recalled[]> {
   const pool = (await recallPool()).filter((r) => r.article_id !== queryId);
   const scores = await similarReports(queryId, queryText, pool, minScore);
-  return bestPerFact([...scoredRows(pool, scores), ...boost.map((r) => toRecalled(r, 1))], top);
+  const ranked = bestPerFact([...boost.map((r) => toRecalled(r, 1)), ...scoredRows(pool, scores)]);
+  if (!focus) return ranked.slice(0, top);
+  return focusCandidates(ranked, scores, top, boost, focus.title, embeddingsAvailable() ? focus.floor : LEXICAL_MIN);
+}
+
+/** Only inspect a bounded set of scored reports. Keep the original identity and vector score. */
+export async function focusCandidates(ranked: Recalled[], scores: Map<string, number>, top: number, boost: PoolRow[],
+  title: string, floor: number): Promise<Recalled[]> {
+  const result = ranked.slice(0, top);
+  const match = headlineMatch(title);
+  if (!match || !scores.size || !top) return result;
+  const ids = [...scores].filter(([, s]) => s >= floor).sort((a, b) => b[1] - a[1]).slice(0, 48).map(([id]) => id);
+  if (!ids.length) return result;
+  const rows = await sql<{ fact_id: number; article_id: string; title: string; lead: string | null }[]>`
+    SELECT fa.fact_id, p.article_id, p.title, left(p.summary, 80) AS lead FROM publications p JOIN fact_articles fa ON fa.article_id=p.article_id
+    WHERE p.article_id=ANY(${ids}) AND fa.role IN ('primary','report') AND ${groupingEvidenceCondition(sql`p.article_id`)}`;
+  const rank = new Map(ranked.map((r,i) => [r.factId, i]));
+  const hit = rows.map(r => ({ ...r, overlap: match(r.title), index: rank.get(r.fact_id) ?? Infinity }))
+    .filter(r => r.overlap && r.index < ranked.length)
+    .sort((a, b) => b.overlap - a.overlap || a.index - b.index || a.article_id.localeCompare(b.article_id))[0];
+  if (hit) {
+    const candidate = ranked[hit.index]!;
+    const slot = hit.index < top ? hit.index : result.findLastIndex(r => !boost.some(b => b.fact_id === r.factId));
+    if (slot >= 0) result[slot] = { ...candidate, headline: { title: hit.title, lead: hit.lead, rank: hit.index + 1, promoted: hit.index >= top } };
+  }
+  return result;
 }
 
 /**
@@ -289,17 +356,23 @@ export async function candidateViews(recalled: Recalled[]): Promise<CandidateVie
     fact_id: number; story_id: number; fact_title: string; subject: string | null; action: string | null; object: string | null; occurred_at: Date | null;
     title: string; summary: string | null; source: string; first_party: boolean; at: Date | null; publicationTime: string | null; members: number; root_fact_id: number;
   }[]>`
+    WITH representatives AS MATERIALIZED (
     SELECT DISTINCT ON (fa.fact_id) fa.fact_id, f.story_id, f.title AS fact_title, f.subject, f.action, f.object, f.occurred_at,
-           p.title, p.summary, s.name AS source, (s.tier = 'T1') AS first_party, p.published_at AS at, a.publication_time AS "publicationTime",
-           (SELECT count(*) FROM fact_articles x WHERE x.fact_id = fa.fact_id AND x.role IN ('primary', 'report') AND ${groupingEvidenceCondition(sql`x.article_id`)}) AS members,
-           ${rootFactOf(sql`f.story_id`)} AS root_fact_id
+           p.title, p.summary, s.name AS source, (s.tier = 'T1') AS first_party, p.published_at AS at, a.publication_time AS "publicationTime"
     FROM fact_articles fa
     JOIN facts f ON f.id = fa.fact_id
     JOIN publications p ON p.article_id = fa.article_id
     JOIN articles a ON a.id = p.article_id
     JOIN sources s ON s.id = p.source_id
     WHERE fa.fact_id = ANY(${ids}) AND fa.role IN ('primary', 'report') AND ${groupingEvidenceCondition(sql`fa.article_id`)}
-    ORDER BY fa.fact_id, (fa.role = 'primary') DESC, p.timeline_at ASC`,
+    ORDER BY fa.fact_id, (fa.role = 'primary') DESC, p.timeline_at ASC
+    ), roots AS MATERIALIZED (
+      SELECT stories.story_id, ${rootFactOf(sql`stories.story_id`)} AS root_fact_id
+      FROM (SELECT DISTINCT story_id FROM representatives) stories
+    )
+    SELECT r.*, roots.root_fact_id,
+           (SELECT count(*) FROM fact_articles x WHERE x.fact_id = r.fact_id AND x.role IN ('primary', 'report') AND ${groupingEvidenceCondition(sql`x.article_id`)}) AS members
+    FROM representatives r LEFT JOIN roots USING (story_id)`,
     sql<SelectedRow[]>`
       SELECT p.fact_id, p.article_id, p.title, p.summary, p.body_mode, p.score, p.timeline_at,
         s.name AS source, s.id AS source_id, (s.tier = 'T1') AS first_party, p.published_at AS at, a.publication_time AS "publicationTime",
@@ -317,6 +390,7 @@ export async function candidateViews(recalled: Recalled[]): Promise<CandidateVie
     const selected = selectedMembers.length ? holdSeatRepresentative(selectedMembers) : null;
     return [{
       factId: r.factId,
+      headline: r.headline,
       storyId: Number(row.story_id),
       factTitle: row.fact_title,
       members: Number(row.members),

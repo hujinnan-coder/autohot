@@ -7,8 +7,9 @@ import { sql } from "../db.ts";
 import { audit } from "../audit.ts";
 import { requestRepublish } from "../jobs/publication.ts";
 import { shutdownSignal } from "../lib/shutdown.ts";
-import { ReceiptUnknownError } from "../providers/receipts.ts";
+import { BudgetExceededError, ReceiptUnknownError } from "../providers/receipts.ts";
 import { getTweet, privateAccountRefusal } from "../providers/socialdata.ts";
+import { SocialDataPausedError, socialCircuitGate } from "../providers/socialdata-circuit.ts";
 import { collectSource } from "./collect.ts";
 import { X_HANDLE, xHandle } from "./account.ts";
 
@@ -28,6 +29,7 @@ export async function followXRenames(opts: { now?: number; pauseMs?: number } = 
   renamed: XRename[];
   privateAccounts: string[];
   unknownLookups: { sourceId: string; receiptId: number }[];
+  paused: boolean;
 }> {
   const now = opts.now ?? Date.now();
   const window = new Date(now).toISOString().slice(0, 10);
@@ -39,20 +41,38 @@ export async function followXRenames(opts: { now?: number; pauseMs?: number } = 
         ORDER BY discovered_at DESC, published_at DESC NULLS LAST LIMIT 3) newest) a
     WHERE s.enabled AND s.kind = 'x_search' AND s.config->>'query' ~* ${X_HANDLE.source} AND a.discovered_at < ${new Date(now - DAY_MS)}
     ORDER BY s.id`;
-  const pause = () => opts.pauseMs === 0 ? null : new Promise((r) => setTimeout(r, opts.pauseMs ?? 4000));
+  // 6.5 s keeps lookups under the 10/minute SocialData budget even while searches are running.
+  const pause = () => opts.pauseMs === 0 ? null : new Promise((r) => setTimeout(r, opts.pauseMs ?? 6500));
   const renamed: XRename[] = [];
   const privateAccounts: string[] = [];
   const unknownLookups: { sourceId: string; receiptId: number }[] = [];
   let lookups = 0;
-  for (const s of quiet) {
+  let paused = false;
+  outer: for (const s of quiet) {
+    if (await socialCircuitGate() === "blocked") { paused = true; break; }
     const from = xHandle({ query: s.query })!;
     let to: string | undefined;
     for (const tweetId of s.tweet_ids) {
       if (lookups++ > 0) await pause();
       try {
-        to = (await getTweet(tweetId, { purpose: "x_rename_check", subject: `source:${s.id}`, window }))?.user.screen_name;
+        // A search burst can take the minute's budget; wait for the next minute instead of failing the run.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            to = (await getTweet(tweetId, { purpose: "x_rename_check", subject: `source:${s.id}`, window }))?.user.screen_name;
+            break;
+          } catch (error) {
+            if (error instanceof BudgetExceededError && attempt < 3 && !shutdownSignal.signal.aborted) {
+              await new Promise((r) => setTimeout(r, opts.pauseMs === 0 ? 0 : 60_000));
+              continue;
+            }
+            throw error;
+          }
+        }
       } catch (error) {
-        if (error instanceof ReceiptUnknownError && !shutdownSignal.signal.aborted) {
+        if (error instanceof SocialDataPausedError) {
+          paused = true;
+          break outer;
+        } else if (error instanceof ReceiptUnknownError && !shutdownSignal.signal.aborted) {
           // Leave the receipt to recovery before spending on another post from this account.
           unknownLookups.push({ sourceId: s.id, receiptId: error.receiptId });
         } else if (privateAccountRefusal(error)) {
@@ -78,5 +98,5 @@ export async function followXRenames(opts: { now?: number; pauseMs?: number } = 
     const read = await collectSource(s.id, { xSince: s.tweet_ids[0] });
     renamed.push({ sourceId: s.id, from, to, found: read.found });
   }
-  return { checked: quiet.length, renamed, privateAccounts, unknownLookups };
+  return { checked: quiet.length, renamed, privateAccounts, unknownLookups, paused };
 }

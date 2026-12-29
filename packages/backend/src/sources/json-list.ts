@@ -4,6 +4,7 @@ import { languageHeaders, requireOk } from "../lib/http-fetch.ts";
 import { JINA_PREFIX, jinaRead } from "../providers/jina.ts";
 import { fetchListing } from "./listing-fetch.ts";
 import { collapseWhitespace, stripTags } from "../lib/text.ts";
+import { normalizeUrl } from "../lib/url.ts";
 import { readPublicationDate, type PublicationDate } from "./dates.ts";
 import { FetchError, type Candidate, type SourceRow } from "./types.ts";
 
@@ -33,21 +34,33 @@ export function renderTemplate(template: string, item: unknown): string | null {
   let missing = false;
   const out = template.replace(/\{(raw:)?([^}]+)\}/g, (_m, raw: string | undefined, path: string) => {
     const v = getPath(item, path);
-    if (v === undefined || v === null || v === "") {
+    const text = typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "";
+    // An unpaired surrogate would make encodeURIComponent abort the entire listing.
+    if (!text.trim() || !text.isWellFormed()) {
       missing = true;
       return "";
     }
-    return raw ? String(v) : encodeURIComponent(String(v)).replace(/%2F/g, "/");
+    return raw ? text : encodeURIComponent(text).replace(/%2F/g, "/");
   });
   return missing ? null : out;
+}
+
+function articleUrl(template: string | undefined, item: unknown, rewrite?: { from: string; to: string }): string | null {
+  const url = template && renderTemplate(template, item);
+  if (!url) return null;
+  // Prefix rules in admitListing run on the listed address. Only the rewritten
+  // destination needs to be HTTP(S), e.g. when a feed lists at:// identifiers.
+  const target = rewrite?.from && rewrite.to && url.startsWith(rewrite.from)
+    ? rewrite.to + url.slice(rewrite.from.length) : url;
+  return normalizeUrl(target) ? url : null;
 }
 
 /** Calendar days and exact epoch/ISO times preserve the source's stated precision. */
 export function toDate(v: unknown, unit: string | undefined, utcOffset: string | undefined): PublicationDate {
   const unknown = { publishedAt: null, publicationTime: null };
-  if (v === null || v === undefined || v === "") return unknown;
-  let text: string;
-  try { text = String(v).trim(); } catch { return unknown; }
+  if (typeof v !== "string" && typeof v !== "number") return unknown;
+  const text = String(v).trim();
+  if (!text) return unknown;
   if (unit === "epoch_ms" || unit === "epoch_s") {
     const date = new Date(Number(text) * (unit === "epoch_s" ? 1000 : 1));
     return Number.isFinite(date.getTime()) ? { publishedAt: date, publicationTime: date.toISOString() } : unknown;
@@ -211,12 +224,12 @@ async function fetchPage(source: SourceRow, section?: number): Promise<Candidate
   const text = embedded && url.startsWith(JINA_PREFIX)
     ? (await jinaRead(url.slice(JINA_PREFIX.length), { purpose: "source_listing", subject: `source:${source.id}`, format: "html", perRead: true })).markdown
     : requireOk(await fetchListing(url, {
-        redirectPolicy: "same-origin",
-        method: c.method ?? "GET",
-        headers: body.headers,
-        body: body.text,
-        timeoutMs: 25_000,
-      })).text();
+      redirectPolicy: "same-origin",
+      method: c.method ?? "GET",
+      headers: body.headers,
+      body: body.text,
+      timeoutMs: 25_000,
+    })).text();
   let data: unknown;
   if (embedded) data = embeddedJson(text, source);
   else {
@@ -242,11 +255,16 @@ async function fetchPage(source: SourceRow, section?: number): Promise<Candidate
   const out: Candidate[] = [];
   for (const item of items) {
     if (c.requireBoolean && getPath(item, c.requireBoolean.path) !== c.requireBoolean.equals) continue;
-    if (c.minNumeric && !(Number(getPath(item, c.minNumeric.path)) >= Number(c.minNumeric.min))) continue;
+    if (c.minNumeric) {
+      const value = getPath(item, c.minNumeric.path);
+      if (typeof value !== "number" && !(typeof value === "string" && value.trim())) continue;
+      const score = Number(value);
+      if (!Number.isFinite(score) || !(score >= Number(c.minNumeric.min))) continue;
+    }
     // A row that names no company takes it from another field; a row missing that field keeps its own title.
     const title = (c.titleTemplate && renderTemplate(c.titleTemplate, item)) || firstString(item, c.titlePaths);
-    const linkedUrl = c.urlTemplate && renderTemplate(c.urlTemplate, item);
-    const url = linkedUrl || (c.urlTemplateFallback && renderTemplate(c.urlTemplateFallback, item));
+    const linkedUrl = articleUrl(c.urlTemplate, item, c.itemUrlPrefixRewrite);
+    const url = linkedUrl ?? articleUrl(c.urlTemplateFallback, item, c.itemUrlPrefixRewrite);
     if (!title || !url) continue;
     const externalId = c.externalIdPath ? getPath(item, c.externalIdPath) : null;
     const summary = firstString(item, c.summaryPaths);

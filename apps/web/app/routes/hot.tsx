@@ -60,6 +60,7 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
     title,
     description: `${lead}查看过去 ${hot?.windowHours ?? 24} 小时的${withSubject("热点")}，按讨论热度、近 6 小时涨幅或首次报道时间筛选事件。`,
     path,
+    markdown: "/md/hot",
     image: "/og/pages/hot.png",
     jsonLd: entries.length ? archiveLd(path, title, entries.map((e) => ({ path: `/story/${e.story.publicId}`, name: e.story.title }))) : undefined,
   });
@@ -154,7 +155,7 @@ function Lead({ e }: { e: HotEntryView }) {
         </div>
         {e.cover ? (
           <div className="order-first overflow-hidden well rounded-panel xl:order-none">
-            <Picture src={e.cover.url} srcSet={e.cover.srcSet} sizes="(min-width: 1280px) calc(28vw - 96px), (min-width: 1024px) calc(58vw - 180px), (min-width: 640px) 568px, calc(100vw - 74px)" width={e.cover.width ?? undefined} height={e.cover.height ?? undefined} alt="" loading="eager" fetchPriority="high" decoding="async" className="aspect-[16/9] size-full object-cover transition-transform duration-500 group-hover:scale-[1.02] xl:aspect-[16/10]" />
+            <Picture src={e.cover.url} srcSet={e.cover.srcSet} sizes="(min-width: 1280px) calc(28vw - 96px), (min-width: 1024px) calc(58vw - 180px), (min-width: 640px) 568px, calc(100vw - 74px)" width={e.cover.width ?? undefined} height={e.cover.height ?? undefined} alt="" loading="eager" fetchPriority="high" decoding="async" className="aspect-[16/9] size-full object-cover transition-transform duration-(--motion-change) motion-safe:group-hover:scale-[1.02] xl:aspect-[16/10]" />
           </div>
         ) : (
           panel && <HeatPanel e={e} />
@@ -307,7 +308,7 @@ export default function HotPage() {
             {hot.computedAt && (
               <>
                 {" · "}
-                <span className="num whitespace-nowrap">{monthDayTime(hot.computedAt)} 更新</span>
+                <time dateTime={hot.computedAt} className="num whitespace-nowrap">{monthDayTime(hot.computedAt)} 更新</time>
               </>
             )}
           </>
@@ -323,7 +324,6 @@ export default function HotPage() {
         <div>
           <div className="flex items-center gap-2 text-[12px] font-semibold tracking-[0.08em] text-hot">
             <span className="relative flex size-2" aria-hidden="true">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-hot opacity-30" />
               <span className="relative inline-flex size-2 rounded-full bg-hot" />
             </span>
             讨论热度
@@ -334,7 +334,7 @@ export default function HotPage() {
         <div className="flex items-center gap-4">
           {hot.computedAt && (
             <p className="text-[12px] text-ink-4">
-              <span className="num">{monthDayTime(hot.computedAt)}</span> 更新 · 北京时间
+              <time dateTime={hot.computedAt} className="num">{monthDayTime(hot.computedAt)}</time> 更新 · 北京时间
             </p>
           )}
           {lead && <ShareActions target={target} />}
@@ -352,56 +352,58 @@ export default function HotPage() {
         </div>
       )}
 
-      {!total ? (
-        <div className="card rounded-sheet">
-          <EmptyState title="暂时没有热点">还没有足够多来源共同讨论的事件。</EmptyState>
-        </div>
-      ) : active.key !== "all" ? (
-        active.rows.length ? <CompactList rows={active.rows} /> : (
+      <div data-results="">
+        {!total ? (
           <div className="card rounded-sheet">
-            <EmptyState title={`暂无${active.label}${active.key === "rising" ? "的事件" : ""}`}>
-              {active.key === "rising" ? "当前没有可与 6 小时前比较、热度涨幅超过 10% 的事件。" : "本期热度榜中，没有在近 6 小时内首次报道的事件。"}
-            </EmptyState>
+            <EmptyState title="暂时没有热点">还没有足够多来源共同讨论的事件。</EmptyState>
           </div>
-        )
-      ) : (
-        <>
-          {lead && (
-            <section aria-label="领先热点" className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:gap-4">
-              <div className={runners.length ? "grid grid-cols-1 lg:col-span-7 lg:row-span-2 xl:col-span-8" : "lg:col-span-12"}>
-                <Lead e={lead} />
-              </div>
-              {runners.map((e) => (
-                <div key={e.story.publicId} className="grid grid-cols-1 lg:col-span-5 xl:col-span-4">
-                  <Runner e={e} />
+        ) : active.key !== "all" ? (
+          active.rows.length ? <CompactList rows={active.rows} /> : (
+            <div className="card rounded-sheet">
+              <EmptyState title={`暂无${active.label}${active.key === "rising" ? "的事件" : ""}`}>
+                {active.key === "rising" ? "当前没有可与 6 小时前比较、热度涨幅超过 10% 的事件。" : "本期热度榜中，没有在近 6 小时内首次报道的事件。"}
+              </EmptyState>
+            </div>
+          )
+        ) : (
+          <>
+            {lead && (
+              <section aria-label="领先热点" className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:gap-4">
+                <div className={runners.length ? "grid grid-cols-1 lg:col-span-7 lg:row-span-2 xl:col-span-8" : "lg:col-span-12"}>
+                  <Lead e={lead} />
                 </div>
-              ))}
-            </section>
-          )}
-
-          {others.length > 0 && (
-            <section aria-label="其余热点" className="mt-6 lg:mt-7">
-              <div className="mb-3 flex items-baseline justify-between px-1">
-                <h2 className="text-[15px] font-semibold text-ink">
-                  继续看 <span className="num font-normal text-ink-4">No.{pad(others[0]!.rank)}–{pad(others[others.length - 1]!.rank)}</span>
-                </h2>
-                <span className="hidden text-[12px] text-ink-4 wide:block">参与者 · 24 小时走势 · 热度指数</span>
-              </div>
-              <ol className="card divide-y divide-line-soft overflow-hidden">
-                {others.map((e) => (
-                  <Row key={e.story.publicId} e={e} />
+                {runners.map((e) => (
+                  <div key={e.story.publicId} className="grid grid-cols-1 lg:col-span-5 xl:col-span-4">
+                    <Runner e={e} />
+                  </div>
                 ))}
-              </ol>
-            </section>
-          )}
-          {hot.more && hot.more.length > 0 && (
-            <section aria-label="更多热点" className="mt-6 lg:mt-7">
-              <h2 className="mb-3 px-1 text-[15px] font-semibold text-ink">更多热点</h2>
-              <CompactList rows={hot.more} />
-            </section>
-          )}
-        </>
-      )}
+              </section>
+            )}
+
+            {others.length > 0 && (
+              <section aria-label="其余热点" className="mt-6 lg:mt-7">
+                <div className="mb-3 flex items-baseline justify-between px-1">
+                  <h2 className="text-[15px] font-semibold text-ink">
+                    继续看 <span className="num font-normal text-ink-4">No.{pad(others[0]!.rank)}–{pad(others[others.length - 1]!.rank)}</span>
+                  </h2>
+                  <span className="hidden text-[12px] text-ink-4 wide:block">参与者 · 24 小时走势 · 热度指数</span>
+                </div>
+                <ol className="card divide-y divide-line-soft overflow-hidden">
+                  {others.map((e) => (
+                    <Row key={e.story.publicId} e={e} />
+                  ))}
+                </ol>
+              </section>
+            )}
+            {hot.more && hot.more.length > 0 && (
+              <section aria-label="更多热点" className="mt-6 lg:mt-7">
+                <h2 className="mb-3 px-1 text-[15px] font-semibold text-ink">更多热点</h2>
+                <CompactList rows={hot.more} />
+              </section>
+            )}
+          </>
+        )}
+      </div>
 
       <details id="hot-method" className="disclosure group/method mt-8 scroll-mt-[calc(var(--bar-h)+16px)] text-[12px] text-ink-4">
         <summary className="flex items-center gap-1.5 py-1 transition-colors hover:text-ink-2">
@@ -410,7 +412,7 @@ export default function HotPage() {
           <span className="ml-auto inline-flex items-center gap-0.5">
             <span className="group-open/method:hidden">了解榜单</span>
             <span className="hidden group-open/method:inline">收起</span>
-            <IconChevronDown size={13} className="transition-transform duration-200 group-open/method:rotate-180" />
+            <IconChevronDown size={13} className="transition-transform duration-(--motion-change) group-open/method:rotate-180" />
           </span>
         </summary>
         <div className="max-w-[760px] space-y-2 pb-2 pl-[21px] pt-2 leading-[1.75] text-ink-3">

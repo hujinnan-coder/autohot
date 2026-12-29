@@ -7,12 +7,12 @@ import { sql, closeDb } from "../packages/backend/src/db.ts";
 import { publishArticleTx } from "../packages/backend/src/publication/publish.ts";
 import { SEAT_COLUMNS, seatDrift, type SeatRow } from "../packages/backend/src/publication/seats.ts";
 import { installModules } from "../packages/backend/src/modules.ts";
-import { SERVER_MODULES } from "@aihot/site/modules/server";
+import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
 
 type Row = SeatRow & { fact_id: number };
 
 const apply = process.argv.includes("--apply");
-installModules(SERVER_MODULES);
+installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
 
 // Every publication with a fact, as the seat rule reads it (SEAT_COLUMNS; the press mark is computed per row).
 const members = await sql<Row[]>`

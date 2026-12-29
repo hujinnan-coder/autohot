@@ -4,7 +4,7 @@
 // rule in SQL, and grouping takes the composite rule from here too. What a publication holds is
 // derived once, at publish time, by publish.ts and rules.ts.
 import { FOREIGN_SOURCE_TAG, HOME_ENTITY_TAGS, HOME_TERMS_PATTERN } from "@aihot/industry/home";
-import { SELECTION } from "@aihot/industry/selection";
+import { COMPLAINT_SOURCE_TAG, SELECTION } from "@aihot/industry/selection";
 import { sql } from "../db.ts";
 
 /**
@@ -20,10 +20,10 @@ export function editorAllowsRecovery(article: ReturnType<typeof sql>) {
   return sql`NOT EXISTS (SELECT 1 FROM editorial_overrides o WHERE o.article_id = ${article} AND o.visibility = 'withdrawn')`;
 }
 
-// Rebuilding publications is asynchronous. Hide an isolated source immediately,
-// including from queries without a sources join. Both source ids are non-null.
+// Source mode changes precede the asynchronous publication rebuild. Only editorial sources
+// have readable item pages. A heat signal can still affect ranking without becoming a citation.
 export function visibleSourceCondition() {
-  return sql`p.source_id NOT IN (SELECT id FROM sources WHERE participation_mode = 'isolated')`;
+  return sql`p.source_id IN (SELECT id FROM sources WHERE participation_mode = 'editorial')`;
 }
 
 /** Listed on public surfaces at `now`: public, pool eligible, and released by then. */
@@ -32,11 +32,20 @@ export function listedCondition(now: Date) {
 }
 
 /**
- * Browsing 全部动态 on every exit (web list, v1 / MCP / Agent, the all RSS): listed and scoring at least
+ * Browsing 全部动态 (including topics, following, v1 / MCP / Agent and RSS): listed and scoring at least
  * the industry's browse floor; searches reach every listed item. An unscored item (the model declined to score it) stays, as it does in the pool.
  */
 export function browsedCondition(now: Date) {
-  return sql`${listedCondition(now)} AND (p.score IS NULL OR p.score >= ${SELECTION.browseFloor})`;
+  return sql`${listedCondition(now)} AND ${browseScoreCondition()}`;
+}
+
+/** For counts that distinguish browse from search within the same already-listed rows. */
+export function browseScoreCondition() {
+  // 投诉源（sources.tags 带「投诉」）单独用更高的浏览门槛，避免海量个案投诉卡在 22 分刷屏；
+  // 用子查询而不是 join，保持这个片段在列表查询和 SELECT 列表里都能直接用。
+  return sql`(p.score IS NULL OR CASE WHEN p.source_id IN (
+    SELECT id FROM sources WHERE ${COMPLAINT_SOURCE_TAG} = ANY(tags)
+  ) THEN p.score >= ${SELECTION.complaintBrowseFloor} ELSE p.score >= ${SELECTION.browseFloor} END)`;
 }
 
 /** Story reports include older editorial material outside the pool, but never withdrawn or not yet released content. */
@@ -71,7 +80,7 @@ export function homeEligibleCondition(coveredFactIds: readonly number[]) {
     THEN ${homeRelevantCondition()} OR p.fact_id = ANY(${[...coveredFactIds]}::bigint[]) ELSE true END`;
 }
 
-/** Selected set as the website shows it (home timeline, reading groups, topics): every selected report. */
+/** Selected set as the website shows it (home timeline and reading groups): every selected report. */
 export function selectedCondition(now: Date) {
   return sql`p.visibility = 'public' AND p.selected AND p.visible_after <= ${now} AND ${visibleSourceCondition()}`;
 }

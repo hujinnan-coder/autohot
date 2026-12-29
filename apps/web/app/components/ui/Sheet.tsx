@@ -14,7 +14,7 @@ const CLOSE_VELOCITY = 0.6; // px per ms
 export const sheetChoice = (on: boolean) => `flex h-12 items-center justify-between text-[16px] transition-colors active:bg-bg-sunk ${on ? "font-semibold text-accent" : "text-ink"}`;
 
 /** The tick that ends the choice in use. */
-export const ChoiceTick = () => <IconCheck size={19} strokeWidth={2.2} />;
+export const ChoiceTick = () => <IconCheck className="anim-pop-in" size={19} strokeWidth={2.2} />;
 
 export function Sheet({ open, onClose, title, children, label, centered = false }: {
   open: boolean;
@@ -37,7 +37,7 @@ export function Sheet({ open, onClose, title, children, label, centered = false 
   useEffect(() => {
     if (!open) return;
     const el = panel.current;
-    if (el) el.style.transform = "";
+    el?.style.removeProperty("--drag");
   }, [open]);
 
   // Dragging down: from the handle and header at any time, from the content when it is at its top.
@@ -47,15 +47,19 @@ export function Sheet({ open, onClose, title, children, label, centered = false 
     const content = body.current;
     const grip = handle.current;
     if (!el || !grip) return;
-    let drag: { y0: number; y: number; t: number; v: number } | null = null;
+    let drag: { y0: number; offset: number; y: number; t: number; v: number } | null = null;
     let frame = 0;
     const paint = () => {
       frame = 0;
-      if (drag) el.style.transform = `translateY(${Math.max(0, drag.y - drag.y0)}px)`;
+      if (drag) el.style.setProperty("--drag", `translateY(${Math.max(0, drag.offset + drag.y - drag.y0)}px)`);
     };
-    const begin = (y: number) => {
-      drag = { y0: y, y, t: performance.now(), v: 0 };
+    const begin = (y: number, t = performance.now()) => {
+      // A new drag can catch a panel on the way in or on its way back from a previous drag.
+      const transform = getComputedStyle(el).transform;
+      const offset = new DOMMatrixReadOnly(transform === "none" ? undefined : transform).m42;
+      drag = { y0: y, offset, y, t, v: 0 };
       el.style.transition = "none";
+      paint();
     };
     const follow = (y: number) => {
       if (!drag) return;
@@ -72,9 +76,9 @@ export function Sheet({ open, onClose, title, children, label, centered = false 
       const moved = drag.y - drag.y0;
       const fast = drag.v > CLOSE_VELOCITY && performance.now() - drag.t < 100;
       drag = null;
-      el.style.transition = "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)";
+      el.style.transition = "";
       if (!cancelled && (moved > CLOSE_DISTANCE || (fast && moved > 12))) close.current();
-      else el.style.transform = "";
+      else el.style.removeProperty("--drag");
     };
     const onGripUp = () => release();
     const cancel = () => release(true);
@@ -91,31 +95,36 @@ export function Sheet({ open, onClose, title, children, label, centered = false 
     grip.addEventListener("pointerup", onGripUp);
     grip.addEventListener("pointercancel", cancel);
 
-    let touchY: number | null = null;
+    let start: { x: number; y: number; t: number } | null = null;
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return onTouchCancel();
-      touchY = content && content.scrollTop <= 0 ? e.touches[0]!.clientY : null;
+      const touch = e.touches[0]!;
+      start = content && content.scrollTop <= 0 ? { x: touch.clientX, y: touch.clientY, t: performance.now() } : null;
     };
     const onTouchMove = (e: TouchEvent) => {
       if (e.touches.length !== 1) return onTouchCancel();
-      if (touchY === null) return;
-      const y = e.touches[0]!.clientY;
+      if (!start) return;
+      const { clientX: x, clientY: y } = e.touches[0]!;
       if (!drag) {
-        if (y - touchY < 6) {
-          if (y < touchY) touchY = null; // scrolling the content up: leave it to the browser
+        const dy = y - start.y;
+        const dx = Math.abs(x - start.x);
+        if (Math.max(dx, Math.abs(dy)) < 6) return;
+        if (dy <= dx || !e.cancelable || (content && content.scrollTop > 0)) {
+          start = null;
           return;
         }
-        begin(touchY);
+        // Measure the first movement from touchstart, including a slow hold before dragging.
+        begin(start.y, start.t);
       }
       e.preventDefault();
       follow(y);
     };
     const onTouchEnd = () => {
-      touchY = null;
+      start = null;
       release();
     };
     const onTouchCancel = () => {
-      touchY = null;
+      start = null;
       cancel();
     };
     content?.addEventListener("touchstart", onTouchStart, { passive: true });
@@ -124,6 +133,8 @@ export function Sheet({ open, onClose, title, children, label, centered = false 
     content?.addEventListener("touchcancel", onTouchCancel);
     return () => {
       cancelAnimationFrame(frame);
+      el.style.transition = "";
+      el.style.removeProperty("--drag");
       grip.removeEventListener("pointerdown", onGripDown);
       grip.removeEventListener("pointermove", onGripMove);
       grip.removeEventListener("pointerup", onGripUp);
@@ -137,7 +148,7 @@ export function Sheet({ open, onClose, title, children, label, centered = false 
 
   if (typeof document === "undefined") return null;
   return createPortal(
-    <Presence show={open} enter="anim-fade-in" exit="anim-fade-out" duration={220}>
+    <Presence show={open} kind="layer">
       <div className={`fixed inset-0 z-[70] flex flex-col justify-end ${centered ? "sm:items-center sm:justify-center sm:p-6" : ""}`}>
         <button type="button" aria-label="关闭" tabIndex={-1} onClick={onClose} className="absolute inset-0 cursor-default bg-[rgba(8,14,15,0.42)]" />
         <div
@@ -147,7 +158,7 @@ export function Sheet({ open, onClose, title, children, label, centered = false 
           aria-labelledby={title ? titleId : undefined}
           aria-label={title ? undefined : label}
           tabIndex={-1}
-          className={`sheet-panel anim-sheet-in relative mx-auto flex max-h-[88dvh] w-full max-w-[640px] flex-col rounded-t-sheet bg-surface shadow-[0_-12px_40px_rgba(0,0,0,0.16)] outline-none ${centered ? "sm:w-auto sm:min-w-[400px] sm:rounded-sheet sm:pb-2" : ""}`}
+          className={`sheet-panel ${centered ? "centered" : ""} relative mx-auto flex max-h-[88dvh] w-full max-w-[640px] flex-col rounded-t-sheet bg-surface shadow-[0_-12px_40px_rgba(0,0,0,0.16)] outline-none ${centered ? "sm:w-auto sm:min-w-[400px] sm:rounded-sheet sm:pb-2" : ""}`}
         >
           <div ref={handle} className="touch-none select-none">
             <span aria-hidden="true" className={`mx-auto mt-[7px] block h-[5px] w-9 rounded-full bg-line-strong ${centered ? "sm:invisible" : ""}`} />

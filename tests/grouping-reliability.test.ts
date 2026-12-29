@@ -11,6 +11,7 @@ import { MODELS } from "@aihot/backend/providers/llm";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { overrideFields, setVisibility } from "@aihot/backend/admin/content";
 import { groupArticle } from "@aihot/backend/events/group";
+import { compareOccurrence } from "@aihot/industry/topic-occurrences";
 import { BatchSchema, batchSchemaFor, PairSchema, verdictsByFact, type CandidateView } from "@aihot/backend/events/relate";
 import { detachFromFact, requestRegroup } from "@aihot/backend/events/corrections";
 import { settleNonEditorial } from "@aihot/backend/jobs/content";
@@ -493,4 +494,88 @@ test("a queued manual regroup cannot claim a newer revision", async () => {
   assert.equal(row!.revision, 2);
   assert.notEqual(row!.regroup_revision, row!.revision);
   assert.equal(provider.hits(), hits);
+});
+
+test("announcements require the same model, stage, time window and figures even without a topic", () => {
+  const item = (title: string, summary = "", day = 1) => ({title, summary, at: new Date(Date.UTC(2026, 11, day))});
+  const compare = compareOccurrence(item("东风日产NX7上市首月大定超1.8万台"));
+  assert.equal(compare(item("东风日产 NX7 上市首月大定突破18000辆")), "same");
+  for (const title of ["东风日产NX7上市首月大定超1.9万台", "东风日产NX7上市首月锁单超1.8万台",
+    "东风日产NX7上市首月大定超1.8万台，5000台现车售罄", "东风日产NX7上市首月大定超1.8万台，同步开启交付"]) {
+    assert.notEqual(compare(item(title)), "same");
+  }
+  assert.notEqual(compare(item("东风日产NX7上市首月大定超1.8万台", "", 4)), "same");
+  const arrival = compareOccurrence(item("奕境X9纯电版首批试驾车已到店，覆盖全国76家门店", "覆盖55城、76家门店"));
+  assert.equal(arrival(item("奕境 X9 首批纯电版试驾车到店，覆盖55城、76家门店")), "same");
+  assert.notEqual(arrival(item("奕境X9首批纯电版试驾车到店，覆盖56城、76家门店")), "same");
+  const stream = compareOccurrence(item("享界V8纯电续航首测直播定档12月28日，挑战深圳–南宁全程0补能", "定档12月28日11:00"));
+  const route = "享界 V8 纯电续航首测直播：深圳至南宁全程0补能挑战";
+  assert.equal(stream(item(route, "将于12月28日11:00开启")), "same");
+  assert.notEqual(stream(item(route, "将于12月28日12:00开启")), "same");
+  assert.notEqual(stream(item(route + "已完成", "将于12月28日11:00开启")), "same");
+  const launch = compareOccurrence(item("星海X6上市，售价12.98万至18.98万元"));
+  assert.equal(launch(item("星海X6正式上市，售价12.98-18.98万元")), "same");
+  assert.notEqual(launch(item("星海X6上市，售价12.98-19.98万元")), "same");
+  assert.notEqual(launch(item("星海X6上市，限时售价12.98-18.98万元")), "same");
+});
+
+test("a same-day equity subscription is not the signing of a strategic partnership", () => {
+  const at = new Date();
+  const deal = { title: "甲方追加投资乙方", summary: "双方已签署战略合作协议，甲方拟以每股3.4港元认购股份。", at };
+  const signing = { title: "甲方与乙方订立五年战略合作框架协议", summary: "深化智能驾驶领域合作。", at };
+  assert.equal(compareOccurrence(deal)(signing), "different");
+  assert.equal(compareOccurrence(signing)(deal), "different");
+  assert.equal(compareOccurrence(deal)({ ...signing, summary: deal.summary }), undefined);
+  assert.equal(compareOccurrence(deal)({ ...signing, title: "甲方追加投资乙方，双方签署五年战略合作框架协议" }), undefined);
+  assert.equal(compareOccurrence(signing)({ ...deal, summary: "签署合作协议，商讨未来投资机会。" }), undefined);
+});
+
+test("fact writes use a corroborated occurrence and veto an otherwise unanimous match to a later milestone", async () => {
+  // Both fixture judges always say SAME_OCCURRENCE. No selected seat or real provider needed.
+  const write = async (suffix: string, title: string) => {
+    const id = await report("milestone-" + suffix);
+    await sql`UPDATE analyses SET title_zh=${title},summary_zh='本次生产线下线的车型为小米SU7，新车已在工厂完成总装。',selected=false
+              WHERE article_id=${id}`;
+    await publishArticle(id);
+    const result = await groupArticle(id);
+    const [row] = await sql`SELECT fact_id FROM fact_articles WHERE article_id=${id} AND role IN ('primary','report')`;
+    assert.ok(row);
+    assert.equal(row.fact_id, result.factId);
+    return { id, fact: row.fact_id };
+  };
+  const first = await write("one", "小米SU7第12万辆量产车下线，生产节奏再度提速");
+  const copy = await write("copy", "小米 SU7 第120000台车下线，工厂传来好消息");
+  const repeat = await write("repeat", "小米SU7第12万辆量产车下线，生产节奏再度提速");
+  const [decision] = await sql`SELECT candidates FROM grouping_decisions WHERE article_id=${repeat.id}`;
+  const trace = decision!.candidates.find((c: { id: number }) => c.id === first.fact)?.headline;
+  assert.equal(trace?.joined, true);
+  assert.equal(trace.shown, false);
+  assert.ok(trace.rank >= 1);
+  const next = await write("next", "小米SU7第13万辆量产车下线，生产节奏再度提速");
+  assert.equal(first.fact, copy.fact);
+  assert.notEqual(first.fact, next.fact);
+  const receipts = await sql`SELECT purpose FROM receipts WHERE subject LIKE ${"article:" + copy.id + "%"} AND purpose IN ('group_article','group_review')`;
+  assert.deepEqual(receipts.map(r => r.purpose), ["group_article"]);
+});
+
+test("a price comparison with an unnamed subject cannot establish a specific model launch", () => {
+  const at = new Date();
+  const comparison = { title: "售价不到竞品 X800 一半的探险车", summary: "主打简单实用。", at };
+  const launch = { title: "全新 K650 探险车售价 8799 美元", summary: "推出 2027 款 K650 探险车，起售价8799美元。", at };
+  assert.equal(compareOccurrence(comparison)(launch), "different");
+  assert.equal(compareOccurrence(launch)(comparison), "different");
+  assert.equal(compareOccurrence({ ...comparison, summary: "主角为 K650" })(launch), undefined);
+  assert.equal(compareOccurrence({ ...comparison, summary: "今天上市" })(launch), undefined);
+});
+
+test("a scheduled OTA and its actual rollout stay separate even on the same date", () => {
+  const at = new Date();
+  const preview = { title: "消息称辅助驾驶系统将迎 OTA 升级", summary: "将在今天发布会上发布一系列成果。", at };
+  const live = { title: "车企发布城市领航，今日开启 OTA", summary: "正式发布城市领航，并开启 OTA 升级，按车型分批次推送。", at };
+  assert.equal(compareOccurrence(preview)(live), "different");
+  assert.equal(compareOccurrence(live)({ ...preview, title: "高管预告 Robotaxi 商业化消息" }), undefined);
+  assert.equal(compareOccurrence(live)(preview), "different");
+  assert.equal(compareOccurrence(live)({ ...preview, title: "消息人士：将发布智能化成果，并进行 OTA 升级" }), "different");
+  assert.equal(compareOccurrence(preview)({ ...live, summary: "预计今日正式发布并开启 OTA。" }), undefined);
+  assert.equal(compareOccurrence(live)({ ...live, title: "城市领航已开启 OTA，后续将分批推送" }), undefined);
 });

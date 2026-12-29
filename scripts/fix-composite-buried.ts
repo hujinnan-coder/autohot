@@ -12,12 +12,12 @@
 import { z } from "zod";
 import { sql, closeDb } from "../packages/backend/src/db.ts";
 import { installModules } from "../packages/backend/src/modules.ts";
-import { SERVER_MODULES } from "@aihot/site/modules/server";
+import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
 import { chatJson } from "../packages/backend/src/providers/llm.ts";
 import { modelFor } from "../packages/backend/src/editorial/models.ts";
 import { groupArticle } from "../packages/backend/src/events/group.ts";
 
-installModules(SERVER_MODULES);
+installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
 
 const BATCH = 15;
 const CLASSIFY_PROMPT_VERSION = "composite-classify";

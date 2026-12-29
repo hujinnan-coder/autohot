@@ -5,7 +5,7 @@ import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { one, sql, withCustomPlans, type Db } from "../db.ts";
 import { cachedByKey, sharedSearch } from "../lib/cache.ts";
 import {
-  categoryCondition, channelCondition, FEED_ITEM_COLUMNS, ITEM_FROM, seatHolders, tagCondition, toFeedItemSummary,
+  browseItems, categoryCondition, channelCondition, FEED_ITEM_COLUMNS, ITEM_FROM, tagCondition,
   type ItemRow,
 } from "./items.ts";
 import { browsedCondition, listedCondition } from "./scope.ts";
@@ -23,9 +23,16 @@ export class SearchBusyError extends Error {
 }
 
 // Search capacity guard: bounded concurrency with a short queue. Overflow answers 503 + Retry-After
-// instead of letting machine traffic drag list browsing down.
-const MAX_CONCURRENT_SEARCHES = 4;
-const MAX_QUEUED_SEARCHES = 8;
+// instead of letting machine traffic drag list browsing down. Operators may tune cold-query limits;
+// defaults stay conservative so cached hot searches absorb bursts before this guard is needed.
+function envLimit(name: string, fallback: number, min: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= min ? value : fallback;
+}
+const MAX_CONCURRENT_SEARCHES = envLimit("SEARCH_MAX_CONCURRENT", 4, 1);
+const MAX_QUEUED_SEARCHES = envLimit("SEARCH_MAX_QUEUED", 8, 0);
 let running = 0;
 const waiters: Array<() => void> = [];
 
@@ -151,7 +158,24 @@ const searchPool = sharedSearch(
   queryPool, (q) => !!q.q?.trim(),
 );
 
+// Completed non-empty searches are reused briefly for equivalent queries (same terms and entity tag,
+// tab and page). A hit takes no search-capacity slot; before reuse the cached rows' public visibility
+// is rechecked on primary key, so withdrawals and source isolation apply immediately even when done
+// by bare SQL that leaves updated_at unchanged. Empty pages are not kept: a query that errors on its
+// search table must never be masked by a cached empty answer. A caller's explicit clock bypasses it.
+const SEARCH_RESULT_TTL_MS = 20_000;
+const SEARCH_RESULT_MAX_KEYS = 300;
 type PoolResults = Omit<PoolResponse, "filters">;
+const searchResults = new Map<string, { at: number; version: string; response: PoolResults }>();
+
+function searchResultKey(query: PoolQuery): string | null {
+  const q = query.q?.trim();
+  if (!q || query.now) return null;
+  const page = Math.min(Math.max(query.page ?? 1, 1), POOL_MAX_PAGES);
+  const tab = query.tab === "relevance" ? "relevance" : "time";
+  return JSON.stringify([query.channel, query.category, query.tag, searchTerms(q), queryEntityTag(q), tab, page]);
+}
+
 export async function loadPool(query: PoolQuery): Promise<PoolResponse> {
   // Equivalent queries share articles, never the text echoed in the page or saved to history.
   const q = query.q?.trim() || null;
@@ -161,7 +185,37 @@ export async function loadPool(query: PoolQuery): Promise<PoolResponse> {
     tab: q && query.tab === "relevance" ? "relevance" : "time",
     ...(terms.length > TERM_LIMIT ? { searchedTerms: terms.slice(0, TERM_LIMIT) } : {}),
   };
-  return { filters, ...await searchPool(query, query.now) };
+  return { filters, ...await poolResults(query) };
+}
+
+async function poolResults(query: PoolQuery): Promise<PoolResults> {
+  const key = searchResultKey(query);
+  if (!key) return searchPool(query, query.now);
+  // New publications and seat changes can supersede a page even if every old row is still listed.
+  // Read the indexed watermarks before searching so a concurrent update invalidates the next hit.
+  const { version } = one(await sql<{ version: string }[]>`
+    SELECT concat_ws(':', (SELECT max(updated_at) FROM publications WHERE eligible),
+                          (SELECT max(seq) FROM selected_ledger)) AS version`);
+  const hit = searchResults.get(key);
+  if (hit?.version === version && Date.now() - hit.at < SEARCH_RESULT_TTL_MS) {
+    const ids = hit.response.items.flatMap((item) => item.sameEvent ? [item.id, item.sameEvent.id] : [item.id]);
+    const listed = new Set((await sql<{ article_id: string }[]>`
+      SELECT p.article_id FROM publications p WHERE p.article_id = ANY(${ids}::text[]) AND ${listedCondition(new Date())}`)
+      .map((row) => row.article_id));
+    if (ids.every((id) => listed.has(id))) {
+      // Most recently used key stays last for FIFO eviction.
+      searchResults.delete(key);
+      searchResults.set(key, hit);
+      return hit.response;
+    }
+  }
+  searchResults.delete(key);
+  const response = await searchPool(query, query.now);
+  if (response.items.length > 0) {
+    if (searchResults.size >= SEARCH_RESULT_MAX_KEYS) searchResults.delete(searchResults.keys().next().value!);
+    searchResults.set(key, { at: Date.now(), version, response });
+  }
+  return response;
 }
 
 async function queryPool(query: PoolQuery, now: Date): Promise<PoolResults> {
@@ -258,9 +312,8 @@ async function queryPool(query: PoolQuery, now: Date): Promise<PoolResults> {
       WHERE ${browsedCondition(now)} AND p.timeline_at >= ${beijingMidnight(today)} ${filters}) AS today_count,
       (SELECT max(p.updated_at) FROM publications p WHERE p.eligible) AS updated_at`);
 
-  const holders = await seatHolders(rows, now);
   return {
-    items: rows.map((r) => (holders.has(r.id) ? { ...toFeedItemSummary(r), reason: null, sameEvent: holders.get(r.id)! } : toFeedItemSummary(r))),
+    items: await browseItems(rows, now),
     page,
     pageCount: Math.min(POOL_MAX_PAGES, Math.max(1, Math.ceil(total / POOL_PAGE_SIZE))),
     total,

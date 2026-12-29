@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { IntentLink } from "../ui/IntentLink";
+import { IntentLink, usePendingPath } from "../ui/IntentLink";
 import { useContainedScroll } from "../ui/Page";
 import { SITE } from "@aihot/site";
 import { RingMark, Wordmark } from "@aihot/site/brand/Logo.tsx";
@@ -23,11 +23,13 @@ export function useChangelogDot(latestVersion: string | null): boolean {
 
 function SideLink({ item, dot, active }: { item: NavItem; dot: boolean; active: boolean }) {
   const Icon = item.icon;
+  const pending = usePendingPath();
   return (
     <IntentLink
       to={item.to}
+      aria-busy={(!active && pending === item.to) || undefined}
       aria-current={active ? "page" : undefined}
-      className={`flex h-10 items-center gap-2.5 rounded-control px-2.5 text-[14px] transition-colors duration-150 touch:h-11 ${
+      className={`flex h-10 items-center gap-2.5 rounded-control px-2.5 text-[14px] transition-colors active:bg-accent/10 aria-busy:bg-accent/10 aria-busy:text-accent touch:h-11 ${
         active ? "bg-accent/10 font-semibold text-ink dark:bg-accent-soft" : "font-medium text-ink-3 hover:bg-bg-sunk hover:text-ink"
       }`}
     >
@@ -47,6 +49,7 @@ function SideLink({ item, dot, active }: { item: NavItem; dot: boolean; active: 
  */
 function Rail({ dot, owner }: { dot: boolean; owner: boolean }) {
   const { pathname } = useLocation();
+  const pending = usePendingPath();
   const { tab, home } = useScreen();
   const [railRef, railOverscroll] = useContainedScroll<HTMLElement>();
   return (
@@ -62,8 +65,9 @@ function Rail({ dot, owner }: { dot: boolean; owner: boolean }) {
             <IntentLink
               key={t.key}
               to={t.to}
+              aria-busy={(!on && pending === t.to) || undefined}
               aria-current={on ? "page" : undefined}
-              className={`relative flex h-14 shrink-0 flex-col items-center justify-center gap-[3px] rounded-control text-[11px] transition-colors duration-150 short:h-12 ${
+              className={`relative flex h-14 shrink-0 flex-col items-center justify-center gap-[3px] rounded-control text-[11px] transition-colors active:bg-accent/10 aria-busy:bg-accent/10 aria-busy:text-accent short:h-12 ${
                 on ? "bg-accent/10 font-semibold text-ink dark:bg-accent-soft" : "font-medium text-ink-3 hover:bg-bg-sunk hover:text-ink"
               }`}
             >

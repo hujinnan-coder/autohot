@@ -60,7 +60,7 @@ export const DEVICE_LABELS: Readonly<Record<Device, string>> = { mobile: "手机
 // AI products fetching a page to answer a question or to train, named apart from search engines' crawlers.
 const AI_AGENTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/OAI-SearchBot/i, "chatgpt-search"], [/ChatGPT-User/i, "chatgpt"], [/GPTBot/i, "openai"],
-  [/Claude-SearchBot/i, "claude-search"], [/Claude-User/i, "claude"], [/ClaudeBot|anthropic/i, "anthropic"],
+  [/Claude-SearchBot/i, "claude-search"], [/Claude-User/i, "claude"], [/ClaudeBot|Claude-Web|anthropic/i, "anthropic"],
   [/Perplexity/i, "perplexity"], [/Bytespider/i, "doubao"], [/Google-Extended|Google-CloudVertexBot/i, "google-ai"],
   [/Applebot-Extended/i, "apple-ai"], [/CCBot/i, "common-crawl"], [/Amazonbot/i, "amazon"], [/meta-externalagent|meta-ai|FacebookBot/i, "meta-ai"],
   [/DuckAssistBot/i, "duckduckgo-ai"], [/YouBot/i, "you"], [/cohere/i, "cohere"], [/MistralAI-User|MistralBot/i, "mistral"],
@@ -300,13 +300,15 @@ function leading(pathname: string, keep: number): string {
 // The api's own exits, by path: what they are for, the address as counted ("" is taken from the request's own)
 // and, when it is, how many of its leading segments are kept.
 const API_EXITS: ReadonlyArray<readonly [RegExp, string, string, number]> = [
-  [/^\/api\/mcp/, "mcp", "/api/mcp", 0], [/^\/api\/v1\/agent(?:\/|$)/, "agent", "", 4], [/^\/api\/v1\//, "api", "", 3],
+  [/^\/api\/mcp$/, "mcp", "/api/mcp", 0], [/^\/api\/v1\/agent(?:\/|$)/, "agent", "", 4], [/^\/api\/v1\//, "api", "", 3],
   [/^\/openapi-v1\.json$/, "api", "/openapi-v1.json", 0], [/^\/items\/[^/]+\/markdown$/, "markdown", "/items/*/markdown", 0],
   [/^\/api\/site\/hot\/markdown$/, "markdown", "/api/site/hot/markdown", 0],
   [/^\/api\/site\/stories\/[^/]+\/markdown$/, "markdown", "/api/site/stories/*/markdown", 0],
   [/^\/api\/site\/reports\/daily\/[^/]+\/markdown$/, "markdown", "/api/site/reports/daily/*/markdown", 0],
-  [/^\/feed\/(?:full\/)?category\//, "rss", "/feed/category/*", 0], [/^\/feed(?:\.xml|\/|$)/, "rss", "", 0], [/^\/(?:rss|rss\.xml|atom\.xml)$/, "rss", "/feed.xml", 0],
-  [/^\/llms\.txt$/, "llms", "/llms.txt", 0], [/^\/sitemap\.xml$|^\/sitemaps\//, "sitemap", "/sitemap.xml", 0], [/^\/robots\.txt$/, "robots", "/robots.txt", 0],
+  [/^\/md\/hot$/, "markdown", "/md/hot", 0], [/^\/md\/(?:story|items|daily|weekly|monthly)\/[^/]+$/, "markdown", "", 2],
+  [/^\/feed\/(?:full\/)?category\//, "rss", "/feed/category/*", 0], [/^\/feed\/topic\/[^/]+\.xml$/, "rss", "/feed/topic/*", 0],
+  [/^\/feed(?:\.xml|\/|$)/, "rss", "", 0], [/^\/(?:rss|rss\.xml|atom\.xml)$/, "rss", "/feed.xml", 0],
+  [/^\/llms(?:-full)?\.txt$/, "llms", "", 1], [/^\/sitemap\.xml$|^\/sitemaps\//, "sitemap", "/sitemap.xml", 0], [/^\/robots\.txt$/, "robots", "/robots.txt", 0],
   [/^\/api\/img-proxy/, "media", "/api/img-proxy", 0], [/^\/og\//, "og", "", 2], [/^\/contact\//, "og", "/contact", 0], [/^\/api\/site\/csp-report$/, "csp", "/api/site/csp-report", 0],
   [/^\/api\/site\//, "site", "", 3], [/^\/api\/health/, "health", "/api/health", 0], [/^\/api\/(?:admin|auth)\//, "admin", "", 3],
   [/^\/api\/ingest/, "ingest", "/api/ingest", 0], [/^\/api\/reader\//, "reader", "", 3],

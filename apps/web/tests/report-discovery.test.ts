@@ -1,17 +1,57 @@
-// Production SSR with a local health stub. Failure case: machine entry points for weekly and monthly
-// reports exist but cannot be found from the access page. The access page and "我的" answer admins only; the
+// Production SSR with local report fixtures. Readers should be able to continue to a published issue or
+// the hot board. The access page and "我的" answer admins only; the
 // signed-in reads here stand in for the admin, and tests check anonymous visitors are sent to sign in.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import * as cheerio from 'cheerio';
 import { MCP_TOOL_NAMES } from '@aihot/contracts/mcp';
-import { SITE } from '@aihot/site';
-import { fakeApi, startWebServer, type WebServer } from './web-server.ts';
+import type { ReportCitation, ReportDetail, ReportKind } from '@aihot/contracts/site';
+import { NAV, SITE } from '@aihot/site';
+import { FIXTURE_AT, fakeApi, startWebServer, type WebServer } from './web-server.ts';
 
 let web: WebServer;
-const api = fakeApi((url) => (url.pathname === '/api/health' ? { ok: true } : url.pathname === '/api/admin/me' ? {} : undefined));
+const dates: Record<ReportKind, string[]> = { daily: ['2026-10-04', '2026-10-03'], weekly: ['2026-W40'], monthly: ['2026-10'] };
+const api = fakeApi(({ pathname }) => {
+  if (pathname === '/api/health') return { ok: true };
+  if (pathname === '/api/admin/me') return {};
+  const match = pathname.match(/^\/api\/site\/reports\/(daily|weekly|monthly)\/(navigation\/)?(.+)$/);
+  if (!match) return;
+  const kind = match[1] as ReportKind;
+  const key = match[3]!;
+  const keys = dates[kind];
+  const i = keys.indexOf(key);
+  if (i < 0) return;
+  if (match[2]) return { items: keys.map((key, n) => ({ key, issueNumber: keys.length - n, title: key })) };
+  const lead: ReportCitation = {
+    itemId: 'lead', title: '新的进展', summary: null, available: true, firstParty: false, publishedAt: FIXTURE_AT,
+    sourceName: 'Fixture', sourceIconUrl: null, sourceUrl: 'https://example.org/news', followUp: '2026-10-03',
+  };
+  return {
+    kind, key, title: key, generatedAt: FIXTURE_AT, issueNumber: keys.length - i, prev: keys[i + 1] ?? null, next: keys[i - 1] ?? null,
+    lead: null, leadItemId: lead.itemId, overview: null, highlights: [], cover: null, metrics: {}, readingMinutes: 1, mentions: [],
+    sections: [{ label: '报道', summary: null, items: [lead, { ...lead, itemId: 'older', followUp: '2025-08-01' }] }],
+    flashes: [{ ...lead, itemId: 'flash' }, { ...lead, itemId: 'withdrawn', available: false }],
+  } satisfies ReportDetail;
+});
 before(async () => { web = await startWebServer(api); });
 after(() => web.stop());
+
+test('only the newest daily offers the enabled hot board, keeping the actual next issue for older readers', async () => {
+  for (const path of ['/daily/2026-10-04', '/daily/2026-10-03', '/weekly/2026-W40', '/monthly/2026-10']) {
+    const response = await fetch(web.origin + path);
+    assert.equal(response.status, 200, web.logs());
+    const $ = cheerio.load(await response.text());
+    const latest = path === '/daily/2026-10-04';
+    const hot = $('article nav a[href="/hot"]');
+    assert.equal(hot.length, latest && !NAV.hidden.includes('/hot') ? 1 : 0, path);
+    if (hot.length) assert.match(hot.text(), /24 小时热点/);
+    if (path === '/daily/2026-10-03') assert.equal($('nav[aria-label="前后日报"] a[href="/daily/2026-10-04"]').length, 1);
+    // Only the live headline and flash may link back to the earlier published daily.
+    const earlier = $('article a').filter((_, a) => $(a).text().includes('回看')).map((_, a) => $(a).attr('href')).get();
+    assert.deepEqual(earlier, latest ? ['/daily/2026-10-03', '/daily/2026-10-03'] : [], path);
+    assert.equal($('article a[href="/daily/2025-08-01"]').length, 0);
+  }
+});
 
 for (const [tab, names] of [
   ['rss', ['/feed/daily.xml', '/feed/weekly.xml', '/feed/monthly.xml']],

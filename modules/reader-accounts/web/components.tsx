@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type InputHTMLAttributes, type Rea
 import { Link } from "react-router";
 import { READER_PAGE_HEADERS, type ReaderPreview } from "@aihot/contracts/reader";
 import { POLICY, SITE } from "@aihot/site";
+import { Presence } from "@aihot/web/components/ui/Presence";
 import { buttonClass } from "@aihot/web/components/ui/Controls";
 
 export { noteReaderSession, readerSessionSeen, ReaderPage, withReturn } from "./shell.tsx";
@@ -98,7 +99,11 @@ export const readerError = (error: unknown) => error instanceof ReaderRequestErr
 export const errorCode = (error: unknown) => error instanceof ReaderRequestError ? error.code : null;
 
 export function Notice({ children }: { children: ReactNode }) {
-  return children ? <p role="alert" className="text-[13px] leading-relaxed text-hot">{children}</p> : null;
+  return (
+    <Presence show={!!children} kind="notice">
+      <p role="alert" className="text-[13px] leading-relaxed text-hot">{children}</p>
+    </Presence>
+  );
 }
 
 export function useReaderAction() {
@@ -186,12 +191,12 @@ export function EmailStep({ complete, bound = false, application = false, button
   }
 
   return (
-    <form method="post" onSubmit={submit} className="card space-y-4 p-5 lg:p-6">
+    <form method="post" aria-busy={busy} onSubmit={submit} className="card space-y-4 p-5 lg:p-6">
       <Field label="邮箱" hint={application ? "用来收验证码和回信" : undefined}
         name="email" type="email" autoComplete="email" autoCapitalize="none" maxLength={254}
         required value={email} onChange={event => { setEmail(event.target.value); setNow(Date.now()); }} readOnly={sent || busy} />
       {bound && <p className="text-[13px] text-ink-3">此邀请码绑定了邮箱</p>}
-      {sent && <Field key={challenge} label="验证码" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />}
+      {sent && <div className="anim-swap-in"><Field key={challenge} label="验证码" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></div>}
       <Notice>{message}</Notice>
       {notice && <div className="text-[13px] leading-relaxed text-ink-3">{notice}</div>}
       <div className="flex flex-wrap gap-2">

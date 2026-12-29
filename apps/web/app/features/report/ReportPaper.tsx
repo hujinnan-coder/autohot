@@ -6,10 +6,11 @@
 // and the neighbours; line parts stories, columns and list rows. Nothing is set in solid ink. Stories
 // sit in rows of two whose rules run across the page, each story as tall as its neighbour.
 import { webModules } from "../../site-modules";
+import { inNav } from "../../components/shell/nav";
 import { IntentLink } from "../../components/ui/IntentLink";
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { REPORT_NAMES, type ReportCitation, type ReportDetail, type ReportNavigationEntry, type StoryDetail } from "@aihot/contracts/site";
+import { REPORT_NAMES, WEIBO_PROFILE, type ReportCitation, type ReportDetail, type ReportNavigationEntry, type StoryDetail } from "@aihot/contracts/site";
 import { monthRange } from "@aihot/contracts/time";
 import { REPORTS, SEO_TITLES, SITE } from "@aihot/site";
 import { linkMentions, type MentionRun } from "@aihot/contracts/mentions";
@@ -24,6 +25,7 @@ import { Nameplate } from "./Nameplate";
 import { IssueDots } from "./IssueDots";
 import { DailyPosterButton } from "../share/ShareActions";
 import { Picture } from "../../components/ui/Picture";
+import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { monthDay } from "../../lib/format.ts";
 import { EDITION, MOTTO, dateLine, dateMark, headline, metricItems, neighbourLabel, reportPath, shortDay } from "./format";
 
@@ -64,6 +66,9 @@ function Masthead({ report, index, quiet, actions }: { report: ReportDetail; ind
             <Nameplate which={report.kind} className={`block h-[44px] w-auto @[520px]:h-[58px] @[880px]:h-[74px] @[1040px]:h-[84px] ${full}`} />
           </h1>
           <p className={`mt-3 text-[11.5px] tracking-[0.36em] text-ink-4 @[880px]:mt-4 @[880px]:text-[12.5px] ${full}`}>{REPORTS.imprint}</p>
+          <p className={`mt-1 text-[12px] text-ink-4 ${full}`}>
+            生成于 <time dateTime={report.generatedAt}>{beijingDate(report.generatedAt)} {beijingTime(report.generatedAt)}</time>（北京时间）
+          </p>
         </div>
         {/* 报眼: the box beside the nameplate, as a Chinese daily sets it: the issue and the date in the
             nameplate's dots, and on wider paper the issue calendar beside them. */}
@@ -126,9 +131,11 @@ function Source({ c, size = 16 }: { c: ReportCitation; size?: number }) {
  * chose: first-hand first, then the best scored), so there is one place to go.
  */
 function Original({ c, className = "" }: { c: ReportCitation; className?: string }) {
+  if (!c.available || !/^https?:\/\//i.test(c.sourceUrl)) return null;
+  const label = WEIBO_PROFILE.test(c.sourceUrl) ? "博主微博主页" : "原文";
   return (
-    <a href={c.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={`阅读${c.sourceName}原文：${c.title}（新标签页）`} className={`${LINK} relative text-[12.5px] text-ink-3 after:absolute after:inset-x-0 after:top-0 after:h-11 ${className}`}>
-      原文 <IconArrowUpRight size={12} />
+    <a href={c.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={`阅读${c.sourceName}${label}：${c.title}（新标签页）`} className={`${LINK} relative text-[12.5px] text-ink-3 after:absolute after:inset-x-0 after:top-0 after:h-11 ${className}`}>
+      {label} <IconArrowUpRight size={12} />
     </a>
   );
 }
@@ -159,6 +166,18 @@ function Related({ items, className = "" }: { items: RelatedReport[]; className?
       ))}
     </ul>
   );
+}
+
+/** An older issue may be outside the navigation. Keep its note without guessing a link. */
+function FollowUp({ date, className = "" }: { date: string; className?: string }) {
+  const earlier = useContext(Linked)?.earlierDaily(date);
+  const label = monthDay(date);
+  const title = `${label}的日报报道过这件事，这里是新进展`;
+  return earlier ? (
+    <Link to={reportPath("daily", date)} title={title} className={`${LINK} text-[12px] text-accent hover:underline ${className}`}>
+      回看{label}日报
+    </Link>
+  ) : <Badge className={className} title={title}>跟进</Badge>;
 }
 
 /** The issue records the count at publication; the expanded list uses the event's public reports. */
@@ -194,17 +213,21 @@ function Coverage({ c, lead = false, dated = false }: { c: ReportCitation; lead?
     <div className={lead ? "order-4 mt-5" : undefined}>
       <div className={`flex flex-wrap items-center gap-y-1 text-ink-3 ${lead ? "gap-x-4 text-[12.5px]" : "gap-x-2 text-[12px]"}`}>
         <Source c={c} size={lead ? 18 : undefined} />
-        {count > 0 && (canExpand ? (
+        {count > 0 && (c.citedDevelopments && c.storyId ? (
+          <IntentLink viewTransition to={`/story/${c.storyId}`} className="shrink-0 text-ink-4 transition-colors hover:text-accent">
+            {`另 ${count} 家报道 · 看这 ${c.citedDevelopments} 条进展`}
+          </IntentLink>
+        ) : canExpand ? (
           <button type="button" aria-expanded={open} aria-controls={id} className="inline-flex shrink-0 items-center gap-0.5 text-ink-4 transition-colors hover:text-accent" onClick={() => {
             setOpen(!open);
             if (!open && reports === null) void load();
           }}>
-            另外 {count} 家也报道了 <IconChevronDown size={13} className={open ? "rotate-180" : undefined} />
+            {`另外 ${count} 家也报道了`} <IconChevronDown size={13} className={open ? "rotate-180" : undefined} />
           </button>
-        ) : <span className="shrink-0 text-ink-4">另外 {count} 家也报道了</span>)}
-        {c.available && c.followUp && <Badge title={`${monthDay(c.followUp)}的日报报道过这件事，这里是新进展`}>跟进</Badge>}
-        {lead && <Original c={c} />}
-        {dated && c.publishedAt && <span className="num ml-auto shrink-0 text-ink-4">{shortDay(c.publishedAt)}</span>}
+        ) : <span className="shrink-0 text-ink-4">{`另外 ${count} 家也报道了`}</span>)}
+        {c.available && c.followUp && <FollowUp date={c.followUp} />}
+        {lead && c.available && <Original c={c} />}
+        {dated && c.available && c.publishedAt && <span className="num ml-auto shrink-0 text-ink-4">{shortDay(c.publishedAt)}{c.undated ? " 收录" : c.historicalTime ? " 刊内记录" : ""}</span>}
       </div>
       {count > 0 && canExpand && (
         <div id={id} hidden={!open}>
@@ -293,11 +316,11 @@ function dekOf(report: ReportDetail, leadStory: ReportCitation | null): string |
   return report.kind === "daily" || !leadStory ? (report.lead?.leadParagraph ?? leadStory?.summary ?? report.overview) : leadStory.summary;
 }
 
-/** The issue's own paragraphs with the names they link, by where each stands (ReportPaper). */
-const Linked = createContext<ReadonlyMap<string, MentionRun[]>>(new Map());
+/** Links already available from the issue's own paragraphs and archive. */
+const Linked = createContext<{ prose: ReadonlyMap<string, MentionRun[]>; earlierDaily: (date: string) => boolean } | null>(null);
 
 function Prose({ slot, text }: { slot: string; text: string }) {
-  const runs = useContext(Linked).get(slot);
+  const runs = useContext(Linked)?.prose.get(slot);
   return runs ? <MentionText runs={runs} /> : text;
 }
 
@@ -488,11 +511,12 @@ const COLUMNS = "@[760px]:columns-2 @[760px]:gap-x-12 @[760px]:[column-rule:1px_
 
 /** Issues change through these links, never by a sideways swipe: on iOS that would fight the edge swipe back. */
 function Neighbours({ report, index }: { report: ReportDetail; index: ReportNavigationEntry[] }) {
+  const showHot = report.kind === "daily" && !report.next && index[0]?.key === report.key && inNav("/hot");
   const titleOf = (key: string) => index.find((e) => e.key === key)?.title ?? `${REPORT_NAMES[report.kind]} · ${key}`;
   const cell = "group flex min-w-0 flex-col py-6";
   const title = "mt-2.5 line-clamp-2 text-[16px] font-bold leading-[1.5] text-ink transition-colors group-hover:text-accent @[880px]:text-[18px]";
   return (
-    <nav aria-label={report.kind === "daily" ? "前后日报" : "前后各期"} className="mt-16 grid grid-cols-2 border-y border-line-strong">
+    <nav aria-label={showHot ? "日报与热点" : report.kind === "daily" ? "前后日报" : "前后各期"} className="mt-16 grid grid-cols-2 border-y border-line-strong">
       {report.prev ? (
         <Link to={reportPath(report.kind, report.prev)} className={`${cell} pr-5 @[880px]:pr-10`}>
           <span className="inline-flex items-center gap-1 text-[12px] text-ink-4">
@@ -509,6 +533,13 @@ function Neighbours({ report, index }: { report: ReportDetail; index: ReportNavi
             {neighbourLabel(report.kind, report.next, "next")} <IconArrowRight size={13} />
           </span>
           <span className={title}>{titleOf(report.next)}</span>
+        </Link>
+      ) : showHot ? (
+        <Link to="/hot" className={`${cell} items-end border-l border-line pl-5 text-right @[880px]:pl-10`}>
+          <span className="inline-flex items-center gap-1 text-[12px] text-ink-4">
+            继续阅读 <IconArrowRight size={13} />
+          </span>
+          <span className={title}>过去 24 小时热点</span>
         </Link>
       ) : (
         <span className="border-l border-line" />
@@ -572,9 +603,10 @@ export function ReportPaper({ report, index, actions }: { report: ReportDetail; 
     ...pages.flatMap((p) => [[`page:${p.id}`, p.summary] as [string, string | null], ...p.items.map((c) => [`story:${p.id}:${keyOf(c)}`, c.available ? c.summary : null] as [string, string | null])]),
   ];
   const runs = linkMentions(slots.map(([, text]) => text), report.mentions);
-  const linked = new Map(slots.map(([slot], i) => [slot, runs[i]]));
+  const prose = new Map(slots.map(([slot], i) => [slot, runs[i]]));
+  const earlierDaily = (date: string) => daily && date < report.key && index.some((e) => e.key === date);
   return (
-    <Linked.Provider value={linked}>
+    <Linked.Provider value={{ prose, earlierDaily }}>
     <article className="@container [overflow-wrap:anywhere]">
       <Masthead report={report} index={index} quiet={quiet} actions={actions} />
       {daily && !quiet && webModules().map(({ name, dailyLinks: Links }) => Links && <Links key={name} report={report} />)}
@@ -619,7 +651,7 @@ export function ReportPaper({ report, index, actions }: { report: ReportDetail; 
                     <span className="text-ink">{f.title}</span>
                   )}
                   {f.available && <span className="ml-2 text-[12px] text-ink-4">{f.sourceName}</span>}
-                  {f.available && f.followUp && <Badge className="ml-2 align-[1px]" title={`${monthDay(f.followUp)}的日报报道过这件事，这里是新进展`}>跟进</Badge>}
+                  {f.available && f.followUp && <FollowUp date={f.followUp} className="ml-2 align-[1px]" />}
                 </span>
               </li>
             ))}

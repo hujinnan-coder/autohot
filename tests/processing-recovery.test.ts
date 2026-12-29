@@ -25,14 +25,16 @@ const SOURCE = `recovery-${T}`;
 let original = true;
 let refuseScore = true;
 const calls: string[] = [];
-let heldFailure: { input: string; asked: ReturnType<typeof gate<void>>; release: ReturnType<typeof gate<void>> } | null = null;
+let heldAnswer: { input: string; asked: ReturnType<typeof gate<void>>; release: ReturnType<typeof gate<void>>; block?: boolean } | null = null;
 const provider = await stub(async (_hit, request) => {
   if (request.url.endsWith("/embeddings")) {
     return { data: (JSON.parse(request.body).input as string[]).map((text, index) => ({ index, embedding: stubEmbedding(text) })) };
   }
-  if (heldFailure && request.body.includes(heldFailure.input)) {
-    heldFailure.asked.open();
-    await heldFailure.release.promise;
+  if (heldAnswer && request.body.includes(heldAnswer.input)) {
+    const held = heldAnswer;
+    held.asked.open();
+    await held.release.promise;
+    if (held.block) return { choices: [{ message: { content: JSON.stringify({ label: "BLOCK", reason: "old verdict" }) } }] };
     return new Reply(400, { error: "old revision refused" });
   }
   const step = analysisStep(request.body);
@@ -366,6 +368,61 @@ test("a paused report can resume analysis and grouping and appear in the public 
   }
 });
 
+test("an analysis dispatched before a revision cannot consume the next revision's work", async () => {
+  await getBoss();
+  const id = await article("dispatch-race", null);
+  const before = provider.hits();
+  await upsertMaterial({ sourceId: SOURCE, url: `https://example.org/${T}/dispatch-race`, title: "Updated title",
+    bodyText: "An updated article for the next evaluation. ".repeat(12), bodyStatus: "ok", via: "fetch", publishedAt: new Date() });
+  const stale = await analyzeArticle(id, { expectedRevision: 1 });
+  assert.equal(stale?.stale, true);
+  assert.equal(provider.hits(), before);
+  const [row] = await sql`SELECT revision, processing_state FROM articles WHERE id = ${id}`;
+  assert.deepEqual([row!.revision, row!.processing_state], [2, "new"]);
+  assert.equal((await processArticle(id)).state, "block");
+});
+
+for (const outcome of ["verdict", "refusal", "verdict after a revision"] as const) {
+  test(`a late ${outcome} cannot override a completed re-evaluation of the same revision`, async () => {
+    await getBoss();
+    const name = `same-revision-${outcome.replaceAll(" ", "-")}`;
+    const id = await article(name, null);
+    const asked = gate();
+    const release = gate();
+    heldAnswer = { input: name, asked, release, block: outcome !== "refusal" };
+    const old = processArticle(id);
+    try {
+      await asked.promise;
+      heldAnswer = null;
+      original = false;
+      refuseScore = false;
+      const requestId = `reevaluate-${tag()}`;
+      const rerunJob = await rerun(id, "analyze", requestId, "test");
+      const [job] = await sql`SELECT data FROM pgboss.job WHERE id = ${rerunJob!.jobId}`;
+      assert.equal((await processArticle(id, job!.data)).state, "pass");
+      const revised = outcome === "verdict after a revision";
+      if (revised) {
+        await upsertMaterial({ sourceId: SOURCE, url: `https://example.org/${T}/${name}`, title: `New text ${T}`,
+          bodyText: "The next revision still awaits its first decision. ".repeat(12), bodyStatus: "ok", via: "fetch", publishedAt: new Date() });
+      }
+      release.open();
+      assert.equal((await old).state, "stale");
+      const [current] = await sql`SELECT processing_state, processing_error, processing_attempts FROM articles WHERE id = ${id}`;
+      assert.deepEqual([current!.processing_state, current!.processing_error, current!.processing_attempts], [revised ? "new" : "analyzed", null, 0]);
+      const decisions = await sql`SELECT relevance FROM analyses WHERE article_id = ${id}`;
+      assert.deepEqual(decisions.map(row => row.relevance), ["pass"]);
+      await publishArticle(id);
+      assert.equal((await sql`SELECT selection_candidate FROM publications WHERE article_id = ${id}`)[0]!.selection_candidate, true);
+    } finally {
+      heldAnswer = null;
+      release.open();
+      await old;
+      original = true;
+      refuseScore = true;
+    }
+  });
+}
+
 test("a temporary provider failure resumes the manual evaluation instead of reinstalling the old verdict", async () => {
   calls.length = 0;
   const id = await article("retry");
@@ -416,18 +473,18 @@ test("a late refusal for an old revision preserves the new revision's completed 
   const id = await article("revision-race");
   const asked = gate();
   const release = gate();
-  heldFailure = { input: `revision-race`, asked, release };
+  heldAnswer = { input: `revision-race`, asked, release };
   const jobId = await queueProcessing(id);
   await wakeAnalysis();
   await asked.promise;
   try {
     await upsertMaterial({ sourceId: SOURCE, url: `https://example.org/${T}/revision-race`, title: `Corrected ${T}`,
       bodyText: "A different corrected article body. ".repeat(30), bodyStatus: "ok", via: "fetch", publishedAt: new Date() });
-    heldFailure = null;
+    heldAnswer = null;
     original = true;
     assert.equal((await processArticle(id)).state, "block");
   } finally {
-    heldFailure = null;
+    heldAnswer = null;
     release.open();
   }
   await waitFor(async () => (await sql`SELECT state FROM pgboss.job WHERE id=${jobId}`)[0]?.state === "completed");

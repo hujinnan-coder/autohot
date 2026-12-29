@@ -11,6 +11,7 @@ import { topicLabel } from "../lib/topic-label";
 import { IconSearch } from "../components/icons";
 import { IntentLink } from "../components/ui/IntentLink";
 import { BrandMark } from "../components/BrandMark";
+import { useChangedValue } from "../lib/motion";
 import { readReturnSnapshot, restoreAnchor, useSaveOnLeave } from "../lib/restore";
 import { PhoneBar } from "../components/shell/PhoneBar";
 import { navUp, TOPICS_NAME } from "../components/shell/nav";
@@ -23,9 +24,11 @@ export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 export async function loader({ request }: { request: Request }) {
   const upstream = new Headers();
   const data = await apiGet<TopicsResponse>("/api/site/topics", { responseHeaders: upstream, signal: request.signal });
-  // The directory displays the definition only for topics without a recent headline.
-  const topics = data.topics.map(t => t.latest?.title != null ? { ...t, definition: "" } : t);
-  return cachedPage(300, { groups: data.groups, topics }, upstream);
+  // Share one order across the visible cards, metadata and local filters. Only ship visible definitions.
+  const topics = data.groups.flatMap(g => data.topics.filter(t => t.group === g.key)
+    .sort((a, b) => b.recent - a.recent || b.total - a.total))
+    .map(t => t.latest?.title != null ? { ...t, definition: "" } : t);
+  return cachedPage(60, { groups: data.groups, topics }, upstream);
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {
@@ -33,11 +36,12 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const { groups, topics } = loaderData;
   const by = groups.map((g) => g.name).join("、");
   const indexed = topics.filter((t) => t.indexable);
-  const named = indexed.slice(0, 6).map((t) => t.name.split(" / ")[0]).join("、");
+  const named = groups.map(g => indexed.find(t => t.group === g.key)?.name.split(" / ")[0]).filter(Boolean).join("、");
+  const description = `按${by}${subjectAfter("追踪", "最新动态")}，共 ${topics.length} 个主题。${named ? `查看${named}等主题的最新动态与重要进展。` : ""}`;
   const base = siteUrl();
   return pageMeta({
     title: SITE.topicsTitle,
-    description: `按${by}${subjectAfter("追踪", "最新动态")}：${named ? `${named}等 ` : ""}${topics.length} 个主题，浏览最新精选与重要进展，持续更新。`,
+    description,
     path: "/topics",
     image: "/og/pages/topics.png",
     jsonLd: [
@@ -47,13 +51,14 @@ export function meta({ loaderData }: Route.MetaArgs) {
         "@id": `${base}/topics#collection`,
         url: `${base}/topics`,
         name: TOPICS_NAME,
+        description,
         inLanguage: SITE.locale,
         isPartOf: { "@id": `${base}/#website` },
-        mainEntity: {
+        mainEntity: indexed.length ? {
           "@type": "ItemList",
           numberOfItems: indexed.length,
           itemListElement: indexed.map((t, i) => ({ "@type": "ListItem", position: i + 1, name: t.name, url: `${base}/topics/${t.slug}` })),
-        },
+        } : undefined,
       },
       breadcrumbLd([{ name: SITE.name, path: "/" }, { name: TOPICS_NAME, path: "/topics" }]),
     ],
@@ -95,7 +100,7 @@ const TopicCard = memo(function TopicCard({ t }: { t: TopicSummary }) {
                 近 30 天 <span className="num font-semibold text-ink-3">{t.recent}</span> 条
               </>
             ) : (
-              "近 30 天暂无新精选"
+              "近 30 天暂无动态"
             )}
           </span>
         </span>
@@ -119,13 +124,13 @@ export default function TopicsPage() {
     setGroup(groups.some(g => g.key === saved.data.group) ? saved.data.group : "");
     restoreAnchor(saved.anchor, saved.scrollY);
   }, [historyKey]);
+  const results = useChangedValue<HTMLDivElement>(group, "results");
   const directory = useMemo(() => {
     const byGroup = new Map(groups.map(g => [g.key, [] as TopicSummary[]]));
     for (const topic of topics) byGroup.get(topic.group)?.push(topic);
     return groups.map(g => ({
       ...g,
-      cards: byGroup.get(g.key)!.sort((a, b) => b.recent - a.recent || b.total - a.total)
-        .map(t => ({ topic: t, name: normalize(t.name), slug: normalize(t.slug) })),
+      cards: byGroup.get(g.key)!.map(t => ({ topic: t, name: normalize(t.name), slug: normalize(t.slug) })),
     }));
   }, [groups, topics]);
   const term = normalize(query);
@@ -139,7 +144,7 @@ export default function TopicsPage() {
         <h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">{TOPICS_NAME}</h1>
         <p className="mt-1.5 text-[13px] leading-relaxed text-ink-3">
           {`按${groups.map((g) => g.name).join("、")}浏览 `}
-          <span className="num">{topics.length}</span> 个主题，追踪最新精选与重要进展。
+          <span className="num">{topics.length}</span> 个主题，查看全部动态中的相关报道。
         </p>
       </header>
       <div className="mt-3 flex flex-col gap-3 lg:flex-row-reverse lg:items-center lg:justify-between">
@@ -152,30 +157,32 @@ export default function TopicsPage() {
         <div role="group" aria-label="主题分组" className="flex flex-wrap gap-1.5">
           {[{ key: "", name: "全部" }, ...groups].map((g) => (
             <button key={g.key} type="button" aria-pressed={group === g.key} onClick={() => setGroup(g.key)}
-              className={`min-h-10 rounded-full px-3 text-[13px] font-medium transition-colors ${group === g.key ? "bg-ink text-bg" : "bg-bg-sunk text-ink-2 hover:text-accent"}`}>
+              className={`pressable min-h-10 rounded-full px-3 text-[13px] font-medium ${group === g.key ? "bg-ink text-bg" : "bg-bg-sunk text-ink-2 hover:text-accent"}`}>
               {g.name}
             </button>
           ))}
         </div>
       </div>
-      {sections.length === 0 && <p role="status" className="py-10 text-center text-[14px] text-ink-3">没有匹配的主题，试试其他名称或分组。</p>}
-      {sections.map((g) => (
-        <section key={g.key} aria-labelledby={`topics-${g.key}`} className="pt-6">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-            <h2 id={`topics-${g.key}`} className="text-[15px] font-bold text-ink">
-              {g.name}
-            </h2>
-            <p className="text-[12px] text-ink-4">{g.blurb}</p>
-          </div>
-          <ul className="mt-3 divide-y divide-line-soft overflow-hidden rounded-card border border-line bg-surface lg:mt-3.5 lg:grid lg:grid-cols-3 lg:gap-3 lg:divide-y-0 lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent xl:grid-cols-4">
-            {g.cards.map(({ topic: t }) => (
-              <li key={t.slug}>
-                <TopicCard t={t} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      <div ref={results}>
+        {sections.length === 0 && <p role="status" className="py-10 text-center text-[14px] text-ink-3">没有匹配的主题，试试其他名称或分组。</p>}
+        {sections.map((g) => (
+          <section key={g.key} aria-labelledby={`topics-${g.key}`} className="pt-6">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+              <h2 id={`topics-${g.key}`} className="text-[15px] font-bold text-ink">
+                {g.name}
+              </h2>
+              <p className="text-[12px] text-ink-4">{g.blurb}</p>
+            </div>
+            <ul className="mt-3 divide-y divide-line-soft overflow-hidden rounded-card border border-line bg-surface lg:mt-3.5 lg:grid lg:grid-cols-3 lg:gap-3 lg:divide-y-0 lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent xl:grid-cols-4">
+              {g.cards.map(({ topic: t }) => (
+                <li key={t.slug}>
+                  <TopicCard t={t} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }

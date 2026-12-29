@@ -15,7 +15,7 @@ import { publicSourceName } from "./rules.ts";
 import type { v1HotTopics, v1Story } from "./stories.ts";
 import { v1Items, type V1ItemsResult } from "./v1.ts";
 
-/** The same answer reaches agents over HTTP and over MCP; only the "ask next" pointers differ. */
+/** Shared content, transport-specific follow-up pointers and optional MCP citation fragments. */
 export type Via = "http" | "mcp";
 export type AgentWindow = "24h" | "7d";
 
@@ -41,9 +41,19 @@ export function stamp(at: string | Date, now = Date.now()): string {
 const linkText = (title: string) => title.replace(/([[\]])/g, "\\$1");
 const category = (key: string | null) => (key && isCategoryKey(key) ? CATEGORY_LABELS[key] : null);
 
-function itemLines(items: V1ItemPayload[]): string[] {
+// Only human-facing links we generated may receive a fixed MCP fragment. In particular,
+// never touch article text, external links, the cached data or the canonical JSON URLs.
+function readerLink(url: string, fragment: string): string {
+  return fragment && url.startsWith(siteUrl("/")) && !url.includes("#") ? url + fragment : url;
+}
+
+function reportLink(links: { aihot?: string | null; original: string }, fragment: string): string {
+  return links.aihot == null ? links.original : readerLink(links.aihot, fragment);
+}
+
+function itemLines(items: V1ItemPayload[], fragment = ""): string[] {
   return items.flatMap((it, i) => [
-    `${i + 1}. [${linkText(it.title)}](${it.links.aihot})`,
+    `${i + 1}. [${linkText(it.title)}](${readerLink(it.links.aihot, fragment)})`,
     `   ${[publicSourceName(it.source.name), it.publishedAt ? `发布于 ${stamp(it.publishedAt)}` : `${SITE.name} 收录于 ${stamp(it.discoveredAt)}`, category(it.category)].filter(Boolean).join(" · ")}`,
     ...(it.summary ? [`   摘要：${it.summary}`] : []),
     ...(it.reason ? [`   ${ITEM_COPY.reasonLabel}：${it.reason}`] : []),
@@ -61,7 +71,7 @@ const BRIEF_HINTS = [
 
 export interface LatestQuery { window: AgentWindow; mode: "selected" | "all"; category: PublicApiCategoryKey | null; limit: number }
 
-export function latestAnswer(res: V1ItemsResult, q: LatestQuery): string {
+export function latestAnswer(res: V1ItemsResult, q: LatestQuery, fragment = ""): string {
   const scope = q.mode === "selected" ? "精选" : "全部公开动态";
   const title = [`${SITE.name} ${scope}`, category(q.category), WINDOW_ZH[q.window]].filter(Boolean).join(" · ");
   if (!res.items.length) {
@@ -71,7 +81,7 @@ export function latestAnswer(res: V1ItemsResult, q: LatestQuery): string {
     ]);
   }
   const more = res.page.hasMore ? (q.limit < 30 ? "后面还有，调大 limit（最多 30）可以多看。" : "后面还有，范围更大时请缩小到某个分类或关键词。") : "";
-  return answer([`# ${title}`, "", `${res.items.length} 条，从新到旧，时间为北京时间。${more}`], itemLines(res.items), BRIEF_HINTS);
+  return answer([`# ${title}`, "", `${res.items.length} 条，从新到旧，时间为北京时间。${more}`], itemLines(res.items, fragment), BRIEF_HINTS);
 }
 
 /** Editorial picks first; only when they have nothing is the whole public pool searched (as MCP always did). */
@@ -82,7 +92,7 @@ export async function searchItems(q: string, window: AgentWindow, cat: PublicApi
   return { res: await load(query("all")), expanded: true };
 }
 
-export function searchAnswer(found: { res: V1ItemsResult; expanded: boolean }, q: { q: string; window: AgentWindow; category: PublicApiCategoryKey | null }): string {
+export function searchAnswer(found: { res: V1ItemsResult; expanded: boolean }, q: { q: string; window: AgentWindow; category: PublicApiCategoryKey | null }, fragment = ""): string {
   const title = [`${SITE.name} 搜索「${q.q}」`, category(q.category), WINDOW_ZH[q.window]].filter(Boolean).join(" · ");
   const { res, expanded } = found;
   if (!res.items.length) {
@@ -93,7 +103,7 @@ export function searchAnswer(found: { res: V1ItemsResult; expanded: boolean }, q
     ]);
   }
   const scope = expanded ? "精选里没有，以下来自全部公开动态（没有进入精选）。" : `以下是 ${SITE.name} 精选里的相关报道。`;
-  return answer([`# ${title}`, "", `${scope}${res.items.length} 条，从新到旧，时间为北京时间。`], itemLines(res.items), [
+  return answer([`# ${title}`, "", `${scope}${res.items.length} 条，从新到旧，时间为北京时间。`], itemLines(res.items, fragment), [
     `只根据这些结果回答：这是 ${SITE.name} 收录的相关报道，不是全网搜索，别说成“全网只有这些”。`,
     ...(expanded ? [`告诉用户这些没有进入 ${SITE.name} 精选。`] : []),
     ...BRIEF_HINTS.slice(1),
@@ -102,7 +112,7 @@ export function searchAnswer(found: { res: V1ItemsResult; expanded: boolean }, q
 
 type HotTopics = Awaited<ReturnType<typeof v1HotTopics>>;
 
-export function hotAnswer(res: HotTopics, limit: number, via: Via): string {
+export function hotAnswer(res: HotTopics, limit: number, via: Via, fragment = ""): string {
   const items = res.items.slice(0, limit);
   if (!items.length) return answer([`# ${SITE.name} 当前热点`, "", "热点榜暂时是空的。"], null, ["如实告诉用户暂时没有热点，可以改看最新精选。"]);
   const data = items.flatMap((t) => {
@@ -110,7 +120,7 @@ export function hotAnswer(res: HotTopics, limit: number, via: Via): string {
     const sources = [...new Set(t.sourceNames.map(publicSourceName))];
     const names = sources.length > 6 ? `${sources.slice(0, 6).join("、")} 等` : sources.join("、");
     return [
-      `第 ${t.rank} 名：[${linkText(t.title)}](${t.links.aihot})`,
+      `第 ${t.rank} 名：[${linkText(t.title)}](${readerLink(t.links.aihot, fragment)})`,
       `   信源：${names}（${t.sourceCount} 个）· 最新进展 ${stamp(t.latestAt)}`,
       via === "http" ? `   来龙去脉：${agentUrl(`/stories/${publicId}`)}` : `   来龙去脉：${T.story}，public_id=${publicId}`,
       "",
@@ -125,7 +135,7 @@ export function hotAnswer(res: HotTopics, limit: number, via: Via): string {
 
 type Story = NonNullable<Awaited<ReturnType<typeof v1Story>>>["story"];
 
-export function storyAnswer(s: Story, limit: number, via: Via): string {
+export function storyAnswer(s: Story, limit: number, via: Via, fragment = ""): string {
   const reports = s.reports.slice(0, limit);
   const neighbours = [...s.storyline, ...s.related];
   const data = [
@@ -133,14 +143,14 @@ export function storyAnswer(s: Story, limit: number, via: Via): string {
     "",
     ...(s.digest ? [`事件综述：${s.digest}`, ""] : []),
     "报道时间线（从新到旧）：",
-    ...reports.map((r, i) => `${i + 1}. ${r.undated ? "收录于 " : ""}${stamp(r.publishedAt)} · ${publicSourceName(r.source.name)}${r.source.firstParty ? "（一手）" : ""} · [${linkText(r.title)}](${r.links.aihot})`),
+    ...reports.map((r, i) => `${i + 1}. ${r.undated ? "收录于 " : ""}${stamp(r.publishedAt)} · ${publicSourceName(r.source.name)}${r.source.firstParty ? "（一手）" : ""} · [${linkText(r.title)}](${readerLink(r.links.aihot, fragment)})`),
     ...(neighbours.length ? ["", "相关事件：", ...neighbours.map((n) => `- ${n.title}：${via === "http" ? agentUrl(`/stories/${n.publicId}`) : `public_id=${n.publicId}`}`)] : []),
   ];
   return answer([
     `# ${SITE.name} 事件：${s.title}`,
     "",
     `${s.status === "active" ? "持续更新" : "历史事件"} · ${s.reportCount} 篇报道 · ${s.sourceCount} 个信源 · ${s.firstReportUndated ? "最早收录" : "首次报道"} ${stamp(s.firstReportAt)}（北京时间）`,
-    `事件页：${s.links.aihot}`,
+    `事件页：${readerLink(s.links.aihot, fragment)}`,
   ], data, [
     "先讲最新进展，再按时间讲清来龙去脉；综述里点明的矛盾或未证实之处要照实说。",
     "标「一手」的是当事公司或本人的发布，引用时优先用它们。",
@@ -164,15 +174,15 @@ export interface DailyReport {
 }
 
 /** A daily entry's note: other sources, the daily it follows, and the event's other developments. */
-function noteLines(note: DailyNote | undefined): string[] {
+function noteLines(note: DailyNote | undefined, fragment = ""): string[] {
   if (!note) return [];
   return [
     ...(note.followUp ? [`   跟进：${note.followUp} 的日报报道过这件事，这里是新进展`] : []),
-    ...note.related.slice(0, 4).map((x) => `   - 相关：[${linkText(x.title)}](${x.link})`),
+    ...note.related.slice(0, 4).map((x) => `   - 相关：[${linkText(x.title)}](${readerLink(x.link, fragment)})`),
   ];
 }
 
-export function dailyAnswer(r: DailyReport, via: Via, notes: Map<string, DailyNote> = new Map()): string {
+export function dailyAnswer(r: DailyReport, via: Via, notes: Map<string, DailyNote> = new Map(), fragment = ""): string {
   const data: string[] = [];
   // The lead is the issue's first entry in its own words: name it, not its summary twice.
   const own = r.sections.some((s) => s.items.some((it) => it.title === r.lead?.title && it.summary === r.lead?.leadParagraph));
@@ -182,7 +192,7 @@ export function dailyAnswer(r: DailyReport, via: Via, notes: Map<string, DailyNo
     s.items.forEach((it, i) => {
       const link = it.links.aihot ?? it.links.original;
       const note = notes.get(link);
-      data.push(`${i + 1}. [${linkText(it.title)}](${link}) · ${publicSourceName(it.source.name)}${note?.otherSources ? ` · 另外 ${note.otherSources} 家也报道了` : ""}`, ...(it.summary ? [`   ${it.summary}`] : []), ...noteLines(note));
+      data.push(`${i + 1}. [${linkText(it.title)}](${reportLink(it.links, fragment)}) · ${publicSourceName(it.source.name)}${note?.otherSources ? ` · 另外 ${note.otherSources} 家也报道了` : ""}`, ...(it.summary ? [`   ${it.summary}`] : []), ...noteLines(note, fragment));
     });
     data.push("");
   }
@@ -190,15 +200,15 @@ export function dailyAnswer(r: DailyReport, via: Via, notes: Map<string, DailyNo
   const listed = new Set(r.sections.flatMap((s) => s.items.map((it) => it.links.aihot ?? it.links.original)));
   const more = (r.highlights ?? []).filter((h) => !listed.has(h.links.aihot ?? h.links.original));
   if (more.length) {
-    data.push("【今日看点】", ...more.flatMap((h) => [`- [${linkText(h.title)}](${h.links.aihot ?? h.links.original}) · ${publicSourceName(h.source.name)}`, ...(h.summary ? [`  ${h.summary}`] : [])]), "");
+    data.push("【今日看点】", ...more.flatMap((h) => [`- [${linkText(h.title)}](${reportLink(h.links, fragment)}) · ${publicSourceName(h.source.name)}`, ...(h.summary ? [`  ${h.summary}`] : [])]), "");
   }
   if (r.flashes.length) {
-    data.push("【快讯】", ...r.flashes.map((f) => `- ${stamp(f.publishedAt)} · [${linkText(f.title)}](${f.links.aihot ?? f.links.original}) · ${publicSourceName(f.source.name)}`), "");
+    data.push("【快讯】", ...r.flashes.map((f) => `- ${stamp(f.publishedAt)} · [${linkText(f.title)}](${reportLink(f.links, fragment)}) · ${publicSourceName(f.source.name)}`), "");
   }
   return answer([
     `# ${SITE.name} 日报 · ${r.date}（${beijingWeekday(r.date)}）`,
     "",
-    `收录北京时间 ${stamp(r.windowStart)} 至 ${stamp(r.windowEnd)} 的动态，${EDITION_WHEN.daily} 发布。日报页：${r.links.aihot}`,
+    `收录北京时间 ${stamp(r.windowStart)} 至 ${stamp(r.windowEnd)} 的动态，${EDITION_WHEN.daily} 发布。日报页：${readerLink(r.links.aihot, fragment)}`,
     ...(data.length ? [] : ["这一期暂时没有可以展示的条目。"]),
   ], data.length ? data : null, [
     "先讲头条，再按栏目挑重点；用户要全文再全部列出。每条是一件事，「相关」是同一件事的其他进展或同一场发布的其他内容。",
@@ -223,7 +233,7 @@ export interface PeriodReport {
   sections: { label: string; summary: string | null; items: { title: string; summary: string; source: { name: string }; links: Links; publishedAt: string | null }[] }[];
 }
 
-export function periodAnswer(r: PeriodReport, kind: "weekly" | "monthly", via: Via): string {
+export function periodAnswer(r: PeriodReport, kind: "weekly" | "monthly", via: Via, fragment = ""): string {
   const name = kind === "weekly" ? "周报" : "月报";
   const key = r.week ?? r.month ?? "";
   const days = r.periodStart && r.periodEnd ? ` ${r.periodStart} 至 ${r.periodEnd} ` : ` ${key} `;
@@ -234,9 +244,8 @@ export function periodAnswer(r: PeriodReport, kind: "weekly" | "monthly", via: V
   for (const s of r.sections) {
     data.push(`【${s.label}】`, ...(s.summary ? [`导读：${s.summary}`] : []));
     s.items.forEach((it, i) => {
-      const link = it.links.aihot ?? it.links.original;
       const when = it.publishedAt ? `（${beijingDate(it.publishedAt).slice(5)}）` : "";
-      data.push(`${i + 1}. [${linkText(it.title)}](${link}) · ${publicSourceName(it.source.name)}${when}`, ...(it.summary ? [`   ${it.summary}`] : []));
+      data.push(`${i + 1}. [${linkText(it.title)}](${reportLink(it.links, fragment)}) · ${publicSourceName(it.source.name)}${when}`, ...(it.summary ? [`   ${it.summary}`] : []));
     });
     data.push("");
   }
@@ -247,7 +256,7 @@ export function periodAnswer(r: PeriodReport, kind: "weekly" | "monthly", via: V
   return answer([
     `# ${SITE.name} ${name} · ${key}`,
     "",
-    `从${days}的日报里选出的重点，${EDITION_WHEN[kind]}（北京时间）发布。${name}页：${r.links.aihot}`,
+    `从${days}的日报里选出的重点，${EDITION_WHEN[kind]}（北京时间）发布。${name}页：${readerLink(r.links.aihot, fragment)}`,
     ...(data.length ? [] : ["这一期暂时没有可以展示的条目。"]),
   ], data.length ? data : null, [
     "先讲头条和总述，再按栏目挑重点；用户要全文再全部列出。",

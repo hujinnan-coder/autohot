@@ -4,9 +4,9 @@ import { closeDb } from "@aihot/backend/db";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { installModules } from "@aihot/backend/modules";
 import { collectSource } from "@aihot/backend/sources/collect";
-import { SERVER_MODULES } from "@aihot/site/modules/server";
+import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
 
-installModules(SERVER_MODULES);
+installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
 try {
   for (const id of process.argv.slice(2)) {
     const started = performance.now();

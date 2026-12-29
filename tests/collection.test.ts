@@ -8,7 +8,8 @@ import { after, before, test } from "node:test";
 import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { stopBoss, QUEUES } from "@aihot/backend/jobs/queue";
-import { collectSource } from "@aihot/backend/sources/collect";
+import { adaptIntervals, collectSource, plannedIntervals } from "@aihot/backend/sources/collect";
+import { previewSource } from "@aihot/backend/admin/sources";
 import { fetchWebList } from "@aihot/backend/sources/web-list";
 import { assertSupportedConfig } from "@aihot/backend/sources/config-keys";
 import { upsertMaterial, identityKeyFor } from "@aihot/backend/content/materials";
@@ -52,6 +53,92 @@ after(async () => {
   }
   await stopBoss();
   await closeDb();
+});
+
+test("reviewed sources stay slow across daily runs and resume on the first fresh insert", async () => {
+  const rss = "rss-overseas-dunya-com";
+  const x = "x-alexa_stjohn";
+  const external = "weibopage-7398980039";
+  const other = `ordinary-${T}`;
+  const server = http.createServer((_, res) => {
+    res.writeHead(200, { "content-type": "application/rss+xml" });
+    res.end(`<rss version="2.0"><channel><title>News</title><item><title>BYD launches a new EV - Dunya</title>
+      <link>https://news.google.com/rss/articles/${T}</link><source url="https://dunya.com">Dunya</source><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const port = (server.address() as { port: number }).port;
+    await sql`INSERT INTO sources (id,name,kind,config,cursor,interval_minutes,next_fetch_at) VALUES
+      (${rss},'Feed','rss',${sql.json({feedUrl: "http://127.0.0.1:" + port + "/?q=site:dunya.com%20BYD"})},${sql.json({initializedAt: new Date().toISOString()})},60,NULL),
+      (${x},'Account','x_search','{"query":"from:alexa_stjohn -filter:replies"}','{"lastTweetId":"111"}',30,NULL),
+      (${external},'Page','external','{}',NULL,240,'2100-01-01'),
+      ('rss-anfac','Slow','rss','{}',NULL,60,NULL),
+      (${other},'Other','rss','{}',NULL,60,NULL)`;
+    const minutes = async (id: string) => (await sql`SELECT interval_minutes FROM sources WHERE id = ${id}`)[0]!.interval_minutes;
+    await adaptIntervals();
+    await adaptIntervals();
+    assert.equal(await minutes(rss), 180);
+    assert.equal(await minutes(x), 120);
+    assert.equal(await minutes(external), 360);
+    assert.equal(await minutes("rss-anfac"), 240);
+    assert.equal(await minutes(other), 60);
+    const add = (sourceId: string, backfill?: string) => upsertMaterial({sourceId, via: "ingest", backfill,
+      url: `https://example.org/${T}/${sourceId}/${backfill ?? "new"}`, title: "New report", publishedAt: new Date()});
+    await add(rss, "import");
+    await adaptIntervals();
+    assert.equal(await minutes(rss), 180);
+    const run = await collectSource(rss);
+    assert.equal(run.status, "ok", run.error);
+    assert.equal(run.created, 1);
+    assert.equal(await minutes(rss), 60);
+    const [timing] = await sql`SELECT extract(epoch FROM next_fetch_at - last_fetch_at)::int AS seconds FROM sources WHERE id = ${rss}`;
+    assert.equal(timing!.seconds, 3600);
+    await add(x);
+    await add(external);
+    assert.equal(await minutes(x), 30);
+    assert.equal(await minutes(external), 240);
+    assert.ok((await sql`SELECT next_fetch_at = '2100-01-01' AS same FROM sources WHERE id = ${external}`)[0]!.same);
+    // A delayed daily catch-up must also advance the read and keep a faster schedule intact.
+    await sql`UPDATE sources SET interval_minutes = 180, next_fetch_at = last_ok_at + interval '3 hours' WHERE id = ${rss}`;
+    await sql`UPDATE articles SET discovered_at = now() - interval '13 days' WHERE source_id = ${rss}`;
+    await adaptIntervals();
+    assert.equal(await minutes(rss), 60);
+    assert.ok((await sql`SELECT next_fetch_at = last_ok_at + interval '1 hour' AS advanced FROM sources WHERE id = ${rss}`)[0]!.advanced);
+    assert.equal(await minutes(x), 30);
+    assert.equal(await minutes(external), 240);
+    await sql`UPDATE articles SET discovered_at = now() - interval '15 days' WHERE source_id = ${rss}`;
+    await adaptIntervals();
+    assert.equal(await minutes(rss), 180);
+    assert.equal((await collectSource(rss)).created, 0);
+    assert.equal(await minutes(rss), 180);
+    await sql`UPDATE sources SET enabled = false WHERE id = ${rss}`;
+    await add(rss);
+    assert.equal(await minutes(rss), 180);
+    assert.ok(!(await plannedIntervals()).some(r => r.id === rss));
+  } finally {
+    server.close();
+  }
+});
+
+test("daily adaptation does not slow a reviewed source while its first report is committing", async () => {
+  const id = "rss-overseas-argaam-com";
+  const idle = "rss-overseas-aporrea-org";
+  await sql`INSERT INTO sources (id,name,kind,interval_minutes,next_fetch_at) VALUES
+    (${id},'Concurrent feed','rss',60,NULL), (${idle},'Idle feed','rss',60,NULL)`;
+  await sql.begin(async tx => {
+    const first = await upsertMaterial({ sourceId: id, via: "ingest", url: `https://example.org/${T}/first`,
+      title: "First report", publishedAt: new Date() }, tx);
+    assert.ok(first.created);
+    // On a second connection both sources must qualify for a slowdown before the lock check.
+    const plan = await plannedIntervals();
+    for (const source of [id, idle]) {
+      const row = plan.find(r => r.id === source);
+      assert.ok(row?.quiet && row.current === 60 && row.target === 180, source);
+    }
+    await adaptIntervals();
+  });
+  const rows = await sql`SELECT id, interval_minutes FROM sources WHERE id IN (${id}, ${idle})`;
+  assert.deepEqual(Object.fromEntries(rows.map(r => [r.id, r.interval_minutes])), { [id]: 60, [idle]: 180 });
 });
 
 test("a blocked L'Argus feed stays enabled with daily checks, then resumes at its normal interval", async () => {
@@ -835,12 +922,20 @@ test("a web_list listing may name its accept header (12365auto answers its own J
     await sql`INSERT INTO sources(id, name, kind, config, tier, participation_mode, next_fetch_at)
       VALUES (${id}, '车质网投诉', 'web_list', ${sql.json({
         url: `${base}/zlts/`, itemSelector: ".tslb_b tr", linkSelector: "td.tsjs a", titleSelector: "td.tsjs a",
-        publishedAtSelector: "td:nth-child(7)", accept: "text/html", allowUrlPrefixes: [`${base}/zlts/`],
+        publishedAtSelector: "td:nth-child(7)", accept: "text/html", minListingIntervalMinutes: 120, allowUrlPrefixes: [`${base}/zlts/`],
       })}, 'T2', 'editorial', '2100-01-01')`;
     const [source] = await sql<import("@aihot/backend/sources/types").SourceRow[]>`SELECT * FROM sources WHERE id = ${id}`;
     const out = await fetchWebList(source);
     assert.deepEqual([out.length, accepts[0]], [1, "text/html"]);
     assert.deepEqual([out[0].title, out[0].url.split("/").pop()], ["海狮06智驾系统故障新款迭代", "1855148.shtml"]);
+    const preview = await previewSource(source);
+    assert.deepEqual([preview.count, preview.items[0]?.url, accepts[1]], [1, out[0].url, "text/html"]);
+    const { accept, ...defaults } = source.config;
+    await previewSource({ ...source, config: defaults });
+    assert.match(accepts[2]!, /text\/html/);
+    assert.doesNotMatch(accepts[2]!, /application\/json/);
+    await assert.rejects(previewSource({ ...source, config: { ...defaults, minListingIntervalMinutes: 14 } }), /minListingIntervalMinutes/);
+    assert.equal(accepts.length, 3, "invalid intervals are rejected before the listing request");
     // 校验：accept 必须含 text/html（配置成纯 JSON 的 accept 正是这次事故的形状）
     assert.throws(() => assertSupportedConfig("web_list", { url: "https://x/", accept: "application/json" }), /不支持的配置项：accept/);
     assert.doesNotThrow(() => assertSupportedConfig("web_list", { url: "https://x/", accept: "text/html" }));
@@ -848,4 +943,17 @@ test("a web_list listing may name its accept header (12365auto answers its own J
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
+});
+
+test("daily adaptation retains first-read priority and leaves other quiet feeds slow", async () => {
+  await sql`INSERT INTO sources(id,name,kind,config,interval_minutes) VALUES
+    ('rss-nyt-automobiles','international','rss','{}',180),
+    ('rss-te','control','rss','{}',180),
+    ('weibo-7902034348','executive','json_list','{}',360),
+    ('web-audi-official-news','paid','web_list','{"url":"https://r.jina.ai/https://example.org","maxListingIntervalMinutes":360}',360)`;
+  await adaptIntervals();
+  await adaptIntervals();
+  const rows = await sql`SELECT id,interval_minutes FROM sources WHERE id IN
+    ('rss-nyt-automobiles','rss-te','weibo-7902034348','web-audi-official-news') ORDER BY id`;
+  assert.deepEqual(rows.map(row=>row.interval_minutes), [60,180,180,60]);
 });

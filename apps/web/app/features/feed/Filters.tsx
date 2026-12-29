@@ -49,6 +49,8 @@ export function CategoryTabs({ base, category, layoutId, className = "" }: { bas
 export function FeedBar({ base, category, channel }: { base: "/" | "/all"; category: CategoryKey | null; channel: ChannelKey }) {
   const [params] = useSearchParams();
   const [sheet, setSheet] = useState(false);
+  const { location: target } = useNavigation();
+  const filtering = target?.pathname === base && new URLSearchParams(target.search).get("category") !== category;
   const scope = (to: string) => hrefWith(to, params, { q: null, tab: null, search: null });
   const filtered = !!category || channel !== "all";
   return (
@@ -73,7 +75,8 @@ export function FeedBar({ base, category, channel }: { base: "/" | "/all"; categ
         }
         actions={
           <>
-            <BarButton label={filtered ? "筛选（已选）" : "筛选"} on={filtered} onClick={() => setSheet(true)}>
+            <BarButton label={filtered ? "筛选（已选）" : "筛选"} on={filtered || filtering} aria-busy={filtering || undefined}
+              className="aria-busy:bg-accent/10" onClick={() => setSheet(true)}>
               <IconFilter size={21} />
               {filtered && <span aria-hidden="true" className="absolute right-[9px] top-[9px] size-[7px] rounded-full bg-accent ring-2 ring-bg" />}
             </BarButton>

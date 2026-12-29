@@ -47,8 +47,16 @@ class UpstreamStatus extends Error {
  * longer has it keeps doing so: production 10-20..10-28, the same images were refused for days and fetched
  * ~1,400 times each at a minute apiece. A timeout, a 5xx or a dropped connection may be gone a minute later.
  */
-export function failureSeconds(error: unknown): number {
+function failureSeconds(error: unknown): number {
   return error instanceof UpstreamStatus && [401, 403, 404, 410].includes(error.status) ? 6 * 3600 : 60;
+}
+
+// Multiple renditions and edges can hit the same failed original. A later hit must not restart its TTL.
+export function remainingFailureSeconds(url: string, error: unknown): number {
+  const failed = failures.get(url);
+  const limit = failureSeconds(error);
+  if (!failed || failed.error !== error) return limit;
+  return Math.max(0, Math.min(limit, Math.ceil((failed.until - Date.now()) / 1000)));
 }
 
 // Responsive candidates and a later lightbox can request the same source in successive turns.

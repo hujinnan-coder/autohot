@@ -6,12 +6,21 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
-import { judgedCandidates, recallFacts } from "@aihot/backend/events/recall";
+import { headlineMatch, judgedCandidates, recallFacts } from "@aihot/backend/events/recall";
 import { lexicalSimilarityTo } from "@aihot/backend/events/relate";
 
 const T = `recall-${tag()}`;
 const title = `${T}新车上市全新版本详细说明`;
 after(closeDb);
+
+test("a member headline can suggest a comparison without conflating revisions or complaints", () => {
+  const match = headlineMatch("特斯拉得州 Robotaxi 车队新增 416 辆 Cybercab，单日增幅 17.0%")!;
+  assert.ok(match("特斯拉Robotaxi车队新增416辆Cybercab"));
+  assert.equal(match("特斯拉Robotaxi车队新增417辆Cybercab"), 0);
+  assert.equal(headlineMatch("一汽奥迪A4L原车倍耐力轮胎开裂明显"), undefined);
+  assert.equal(headlineMatch("特斯拉FSD V15.1.4开始推送")!("特斯拉FSD V15.1.6开始推送"), 0);
+  assert.equal(headlineMatch("极星确定2026年第三季度及前九个月部分业绩发布日期")!("极星公布2026年第三季度及前九个月部分业绩"), 0);
+});
 
 test("lexical recall scores distinct pairs against the smaller set, independently for each report", () => {
   const similarity = lexicalSimilarityTo("新车 新车 新车 上市");

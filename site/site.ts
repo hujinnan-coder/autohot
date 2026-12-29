@@ -18,6 +18,12 @@ export const EDITION_WHEN = {
   monthly: `每月 1 日 ${EDITION_TIMES.monthly}`,
 };
 
+export { PAGE_TRIAL, SHARE_TRIAL } from "./story-trials.ts";
+
+// 本站原创新闻的首发凭据。键为单篇编号，值为所属信源与已核实的本站首次公开时间（UTC ISO）。
+// 仅有转载许可、精选时间、信源首发或聚合综述都不构成凭据。当前没有经过核实的条目。
+export const ORIGINAL_NEWS = new Map<string, { sourceId: string; firstPublishedAt: string }>();
+
 export const SITE = {
   /** 站名：导航、页面标题、分享图、RSS、MCP、后台都用它。 */
   name: "AUTOHOT",
@@ -39,7 +45,7 @@ export const SITE = {
   /** 一句话介绍：搜索引擎、分享卡片、RSS、llms.txt 会用。 */
   description: `从车企官方、行业机构、媒体和社交平台里挑出汽车行业值得看的动态，把同一件事的多篇报道归到一起，${EDITION_WHEN.daily} 出一份日报。`,
   /** llms.txt 里一句话介绍下面的一段详细介绍（选填）。 */
-  llmsIntro: null as string | null,
+  llmsIntro: "查车企或车型时，优先使用中文名称。日报有固定的收录时段，需核对日期。引用事件进展时，请分清原文发布时间和本站收录时间，保留报道出处与事件页链接。",
   /** 一行小字：分享图、海报下方。 */
   tagline: "汽车人每天该知道的事",
   /** 搜索引擎读到的关键词（首页结构化数据）。 */
@@ -48,7 +54,7 @@ export const SITE = {
    * 搜索引擎站长平台的网站验证（选填）：meta 名 → 平台给的验证码，放在首页的 head 里。
    * 比如 "baidu-site-verification": "codeva-…"、"msvalidate.01": "…"。验证通过后也要留着，平台会定期复查。
    */
-  siteVerification: {} as Record<string, string>,
+  siteVerification: { "baidu-site-verification": "codeva-lcjBP0xV1Q", "google-site-verification": "oRwVDz2JZd0sv8QtXZne4aCGY8wsrozDsQypEZek48U", "msvalidate.01": "7B875CF27E2EC3B61F9B077EFFA28098" } as Record<string, string>,
   /** 网站开始收录的年份（结构化数据的时间范围，选填）。 */
   since: null as string | null,
   /** 界面语言（HTML lang、og:locale）。 */
@@ -204,6 +210,8 @@ export const ADMIN = {
 
 /** Agent 接入页的示例。 */
 export const AGENT = {
+  focus: "China auto and EV news in Chinese",
+  example: "比亚迪",
   /** MCP 工具表里“搜索”一行：能搜什么、可以怎么问。 */
   search: { scope: "按品牌、车型、人物或话题搜最近 7 天", ask: "这个品牌最近有什么动静？" },
 };
@@ -312,7 +320,7 @@ export const DEPLOYMENT = {
    * 已实测应由服务器直接连接、不走出网代理（EGRESS_PROXY_URL）的域名，采集和图片共用（选填）。
    * 每次重定向重新按目标域名选路，直连仍检查实际连接地址。
    */
-  directFetchHosts: ["img.12365auto.com", "eletric-vehicles.com", "paper.cnstock.com", "news.cctv.com", "www.lanjinger.com", "rss.mydrivers.com", "news.mydrivers.com", "feeds.content.dowjones.io"] as string[],
+  directFetchHosts: ["img.12365auto.com", "eletric-vehicles.com", "paper.cnstock.com", "news.cctv.com", "www.lanjinger.com", "rss.mydrivers.com", "news.mydrivers.com", "img1.mydrivers.com", "feeds.content.dowjones.io", "21jingji.com", "www.21jingji.com", "m.21jingji.com"] as string[],
   /**
    * 精选评测（scripts/eval-selection.ts）不带参数时用的金标集：文件（相对仓库根目录）、抽样条数、只抽哪一份、门槛扫描范围。
    * null 就用 .data/gold.jsonl 的全部样本（最多 200 条），在 40–90 之间扫描。
@@ -368,11 +376,11 @@ export const SEO_TITLES = {
   /** 热点（/hot）。 */
   hot: `${withSubject("热点榜")}｜过去 24 小时热门事件排行`,
   /** 全部动态（/all），不含搜索和筛选结果。 */
-  all: `${subjectAfter("最新", "动态")}：实时更新`,
+  all: "最新汽车资讯｜按车企、车型查新车与行业动态",
   /** Agent 接入页（/agent）。 */
   agent: `${withSubject("资讯")} API、MCP 与 RSS：接进你的 Agent`,
   /** 关于页（/about）的完整标题，已含站名。 */
-  about: `关于 ${SITE.name}：${SITE.tagline}`,
+  about: `关于 ${SITE.name}｜汽车资讯来源、筛选方式与 MCP 接入`,
   /** 每一期日报、周报、月报页面里给搜索引擎的主标题（报头里隐藏的那一个）；date 是这一期的日期：“11月7日”“10月26日—11月1日”“2026年10月”。 */
   latestReport: (kind: "daily" | "weekly" | "monthly", date: string): string =>
     ({ daily: `${withSubject("日报")}：${subjectAfter("每日", "新闻")}（${date}）`, weekly: `${withSubject("周报")}：一周大事回顾（${date}）`, monthly: `${withSubject("月报")}：${date} 大事回顾` })[kind],

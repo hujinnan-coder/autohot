@@ -11,6 +11,7 @@ import type { Screen } from "@aihot/web/components/shell/screens";
 import { EmptyState } from "@aihot/web/components/ui/Page";
 import { notify } from "@aihot/web/components/ui/Toast";
 import { DayList } from "@aihot/web/features/feed/DayList";
+import { useChangedValue } from "@aihot/web/lib/motion";
 import { pageMeta } from "@aihot/web/lib/seo";
 import { topicLabel } from "@aihot/web/lib/topic-label";
 import { readReturnSnapshot, restoreAnchor, useSaveOnLeave, type ListSnapshot } from "@aihot/web/lib/restore";
@@ -23,7 +24,7 @@ export function meta() {
   return pageMeta({ title: "我的关注", description: `关注几个品牌，把它们在 ${SITE.name} 上的最新动态合成一条信息流。`, path: "/following", noindex: true });
 }
 
-const chip = "inline-flex min-h-10 items-center gap-1 rounded-full px-3 py-1 text-[12.5px] ring-1 transition-colors";
+const chip = "inline-flex min-h-10 items-center gap-1 rounded-full px-3 py-1 text-[12.5px] ring-1 pressable";
 /** 搜索为空时先给读者看的备选个数。 */
 const SUGGEST = 24;
 /** 聚合接口每个主题最多读取 10 页。 */
@@ -96,12 +97,13 @@ export default function FollowingPage() {
     ]);
   }, [topics, following, query]);
 
+  const count = useChangedValue<HTMLSpanElement>(followed.length);
   return (
     <div className="pb-12">
       <PhoneBar back={{ to: "/more", label: "我的" }} title="我的关注" />
       <header className="pb-4 pt-3 lg:pt-1">
         <h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">我的关注</h1>
-        <p className="mt-1.5 text-[13px] text-ink-3">选几个你关心的品牌，把它们的最新动态合成一条信息流。不用登录，关注的品牌只存在这个浏览器里，换设备或清除浏览器数据后不会跟过来。</p>
+        <p className="mt-1.5 text-[13px] text-ink-3">把关注品牌的全部动态按时间排在一起，同一篇报道只显示一次。不用登录，关注的品牌只存在这个浏览器里，换设备或清除浏览器数据后不会跟过来。</p>
         <p className="mt-1.5 text-[13px] text-ink-3">比亚迪集团、吉利系这样的主题是旗下品牌的合订，关注它就不必再单独关注里面的品牌。</p>
       </header>
 
@@ -112,14 +114,14 @@ export default function FollowingPage() {
       ) : (
         <section aria-label="已关注的品牌" className="rounded-card border border-line bg-surface px-4 py-3.5">
           <h2 className="text-[13px] font-semibold text-ink-2">
-            已关注 <span className="num font-normal text-ink-4">{followed.length}/{FOLLOW_LIMIT}</span>
+            已关注 <span ref={count} className="num inline-block font-normal text-ink-4">{followed.length}/{FOLLOW_LIMIT}</span>
           </h2>
           {followed.length === 0 ? (
             <p className="mt-2 text-[13px] text-ink-4">{inactive.length ? "暂时没有可用的关注，仍可添加其他品牌。" : "还没有关注的品牌，从下面选几个。"}</p>
           ) : (
             <ul className="mt-2.5 flex flex-wrap gap-2">
               {followed.map((slug) => (
-                <li key={slug}>
+                <li key={slug} className="anim-swap-in">
                   <button type="button" disabled={pending} onClick={() => onToggle(slug)} {...topicLabel(bySlug.get(slug), `取消关注${bySlug.get(slug)?.name ?? slug}`)} className={`${chip} bg-accent-soft text-accent-ink ring-accent/30 hover:ring-accent dark:text-accent`}>
                     {bySlug.get(slug)?.name ?? slug}
                     <IconClose size={12} />
@@ -214,6 +216,7 @@ function Feed({ slugs, query, historyKey, saved }: { slugs: string[]; query: str
 
   const items = cache.current?.items ?? [];
   // Only reveal the first batch. Appending a page should leave the stories already read in place.
+  const results = useChangedValue<HTMLDivElement>(items.length ? "ready" : null, "results");
   const failed = requestFailed ? slugs.length : 0;
   const hasMore = requestFailed || (cache.current?.hasMore && (pages < MAX_FEED_PAGES || busy));
 
@@ -232,19 +235,19 @@ function Feed({ slugs, query, historyKey, saved }: { slugs: string[]; query: str
       <div className="mt-4 lg:card">
         <EmptyState title={failed === slugs.length ? "动态暂时没读到" : "关注的品牌暂时还没有新动态"}>
           {requestFailed
-            ? <button type="button" onClick={() => setRequest({ pages })} className="transition-colors text-accent">重新加载</button>
+            ? <button type="button" onClick={() => setRequest({ pages })} className="pressable text-accent">重新加载</button>
             : "有新报道时会显示在这里，也可以再关注几个品牌。"}
         </EmptyState>
       </div>
     );
   }
   return (
-    <div className="mt-5" aria-busy={busy}>
+    <div ref={results} className="mt-5" aria-busy={busy}>
       <DayList items={items} />
       {failed > 0 && <p className="mt-3 text-center text-[12.5px] text-ink-4">有 {failed} 个品牌的动态暂时没读到。</p>}
       {hasMore && (
         <div className="mt-5 flex justify-center">
-          <button type="button" disabled={busy} onClick={() => setRequest({ pages: requestFailed ? pages : pages + 1 })} className="transition-colors rounded-full px-5 py-2 text-[13px] font-medium text-ink-2 ring-1 ring-line hover:bg-bg-sunk disabled:opacity-50">
+          <button type="button" disabled={busy} onClick={() => setRequest({ pages: requestFailed ? pages : pages + 1 })} className="pressable rounded-full px-5 py-2 text-[13px] font-medium text-ink-2 ring-1 ring-line hover:bg-bg-sunk disabled:opacity-50">
             {busy ? "加载中…" : requestFailed ? "重新加载" : "加载更多"}
           </button>
         </div>

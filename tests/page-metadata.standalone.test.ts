@@ -133,8 +133,8 @@ test("an event page stands in search once it gathers more than one report", asyn
   assert.equal(several("meta[name=googlebot]").length, 0);
 });
 
-// Chinese readers search issues by the date as they write it ("10月4日 AI 新闻"), not by the key.
-for (const [kind, label, date] of [["daily", "日报", "10月4日"], ["weekly", "周报", "9月28日—10月4日"], ["monthly", "月报", "2026年10月"]] as const) {
+// Chinese readers search issues by the date as they write it ("2026年10月4日 汽车新闻"), not by the key.
+for (const [kind, label, date] of [["daily", "日报", "2026年10月4日"], ["weekly", "周报", "2026年9月28日—10月4日"], ["monthly", "月报", "2026年10月"]] as const) {
   test(`${kind} issue metadata describes its visible lead`, async () => {
     const r = report(kind);
     const $ = await page(`/${kind}/${r.key}`);
@@ -156,7 +156,7 @@ for (const [kind, label, date] of [["daily", "日报", "10月4日"], ["weekly", 
 
 test("a daily without a lead is not headed by a report its highlights were only filled with", async () => {
   const $ = await page(`/daily/${leadless().key}`);
-  const title = `${withSubject("日报")}｜10月5日`;
+  const title = `${withSubject("日报")}｜2026年10月5日`;
   assert.equal($("title").text(), `${title} · ${SITE.name}`);
   assert.equal(structured($).find((entry) => entry["@type"] === "NewsArticle")!.headline, title);
 });
@@ -241,9 +241,9 @@ test("article metadata names its publisher, has a representative image and a dat
   assert.equal(article.isBasedOn, detail.links.original);
   assert.deepEqual(article.author, organization());
   assert.deepEqual(article.publisher, organization());
-  // Without the source's own date the page carries the time it was published here, as the page shows.
+  // A discovery timestamp is not evidence of the source's publication time.
   const undated = structured(await page("/items/metadata-undated")).find((entry) => entry["@type"] === "NewsArticle")!;
-  assert.equal(undated.datePublished, "2026-10-04T07:30:00.000Z");
+  assert.equal("datePublished" in undated, false);
   const modified = "2026-10-04T10:00:00.000Z";
   assert.equal(articleLd({ path: "/items/test", headline: "更正", modifiedAt: modified }).dateModified, modified);
 });

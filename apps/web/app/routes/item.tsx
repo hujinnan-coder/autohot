@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Await, isRouteErrorResponse, Link, useAsyncError, useLoaderData, useNavigate, useNavigationType, useRevalidator, type ClientLoaderFunctionArgs } from "react-router";
 import type { Route } from "./+types/item";
-import { REPORT_NAMES, reportDateLabel, type FeedItemSummary, type SiteItemDetail, type StoryFollowupsResponse } from "@aihot/contracts/site";
+import { REPORT_NAMES, WEIBO_PROFILE, reportDateLabel, type FeedItemSummary, type SiteItemDetail, type StoryFollowupsResponse } from "@aihot/contracts/site";
 import { ITEM_COPY, SITE, withSubject } from "@aihot/site";
 import { linkMentions } from "@aihot/contracts/mentions";
 import { addressRuns } from "@aihot/contracts/addresses";
@@ -63,21 +63,36 @@ export async function clientLoader(args: ClientLoaderFunctionArgs) {
 }
 clientLoader.hydrate = true as const;
 
+const itemSource = (item: SiteItemDetail) => item.channel === "x" && item.x
+  ? `${item.x.authorName} (@${item.x.handle}) · X` : item.source.name;
+
 export function meta({ loaderData }: Route.MetaArgs) {
   if (!loaderData) return [{ title: titled("内容不存在") }, { name: "robots", content: "noindex" }];
   if ("readerPreview" in loaderData) return [{ title: titled(loaderData.readerPreview.title) }, { name: "robots", content: "noindex, nofollow" }];
   const { item } = loaderData;
   if (!item) return [{ title: titled(loaderData.preview.title) }];
+  const source = itemSource(item);
+  const description = item.summary?.trim() || `${item.title} · ${source}`;
+  const correction = item.corrections?.at(-1)?.at;
+  const modified = correction && (!item.publishedAt || Date.parse(correction) >= Date.parse(item.publishedAt)) ? correction : null;
   return pageMeta({
     title: item.title,
-    description: item.summary ?? undefined,
+    description,
     path: `/items/${item.id}`,
+    markdown: item.markdownAvailable ? `/md/items/${item.id}` : undefined,
     image: `/og/items/${item.id}.png`,
     type: "article",
+    publishedTime: item.publishedAt,
+    modifiedTime: modified,
     noindex: !item.indexable,
     googleNoindex: item.googleNoindex,
     jsonLd: [
-      articleLd({ path: `/items/${item.id}`, headline: item.title, description: item.summary, publishedAt: item.publishedAt ?? item.discoveredAt, image: `/og/items/${item.id}.png`, basedOn: item.links.original }),
+      articleLd({
+        path: `/items/${item.id}`, headline: item.title, description, image: `/og/items/${item.id}.png`,
+        publishedAt: item.publishedAt, modifiedAt: modified, corrections: item.corrections?.map(c => c.note),
+        basedOn: item.originalSuppressed || WEIBO_PROFILE.test(item.links.original) ? null : item.links.original,
+        sourceName: source, topics: item.topics, social: item.channel !== "news",
+      }),
       breadcrumbLd([
         { name: SITE.name, path: "/" },
         { name: item.selected ? "精选" : "全部动态", path: item.selected ? "/" : "/all" },
@@ -100,16 +115,19 @@ function ReadingProgress() {
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
+    const resize = new ResizeObserver(schedule);
+    resize.observe(document.body);
     update();
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
     return () => {
       cancelAnimationFrame(frame);
+      resize.disconnect();
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
     };
   }, []);
-  return <div ref={ref} aria-hidden="true" className="fixed inset-x-0 top-0 z-50 h-[2px] origin-left scale-x-0 bg-accent transition-transform duration-150 ease-out" />;
+  return <div ref={ref} aria-hidden="true" className="fixed inset-x-0 top-0 z-50 h-[2px] origin-left bg-accent" style={{ transform: "scaleX(0)" }} />;
 }
 
 /** An outline link: a plain click scrolls in place (above); modifier clicks keep the browser's behaviour. */
@@ -314,9 +332,12 @@ function ItemView({ item, followups }: Loaded) {
   const summaryOnly = item.readingMode === "summary-only";
   const showOutline = item.outline.length >= 3;
   // 微博短帖拿不到 mid 时只有博主主页可去，按钮如实说明去向。
-  const originalIsProfile = /^https:\/\/m\.weibo\.cn\/u\/\d+$/.test(item.links.original);
+  const originalIsProfile = WEIBO_PROFILE.test(item.links.original);
   const originalLabel = isX ? "在 X 查看原推" : originalIsProfile ? "博主微博主页" : "打开原文";
 
+  // Follow-ups count selected facts, not outlets or the number of reports.
+  const selectedFacts = new Set(followups?.items.map(d => d.factId)).size;
+  const eventLink = selectedFacts > 1 && !followups?.more ? `看 ${selectedFacts} 条精选进展和出处` : "事件全部";
   const related = item.relatedStories.filter((s) => s.publicId !== item.story?.publicId);
   const [summaryRuns] = useMemo(() => linkMentions([item.summary], item.mentions), [item.summary, item.mentions]);
   const daily = item.daily && { to: `/daily/${item.daily.key}`, name: dailyName(item.daily) };
@@ -334,7 +355,7 @@ function ItemView({ item, followups }: Loaded) {
   );
   // Keep the source and any qualifications in the public summary when forwarded outside the site.
   const summary = item.summary?.replace(/\s+/g, " ").trim();
-  const source = isX ? `${item.x!.authorName} (@${item.x!.handle}) · X` : item.source.name;
+  const source = itemSource(item);
   const corrections = item.corrections?.map(c => `事实更正 · ${fullDateTime(c.at)} · ${c.note}`) ?? [];
   const description = summary && summary !== item.title ? [`${summaryOnly ? "AI 摘要" : "AI 导读"}：${summary}`] : [];
   const brief = description.length || corrections.length
@@ -407,7 +428,7 @@ function ItemView({ item, followups }: Loaded) {
       )}
       {item.topics.length > 0 && (
         <RailSection title="主题">
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5 touch:gap-y-4.5">
             {item.topics.map((t) => (
               <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} {...topicLabel(t)} className="chip">
                 {t.name}
@@ -418,7 +439,7 @@ function ItemView({ item, followups }: Loaded) {
       )}
       {tags.length > 0 && (
         <RailSection title="标签">
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5 touch:gap-y-4.5">
             {tags.slice(0, 8).map(({ tag, to }) => (
               <Link key={tag} to={to} className="chip">
                 #{tag}
@@ -526,25 +547,6 @@ function ItemView({ item, followups }: Loaded) {
             </p>
           )}
 
-          {item.story && item.storyReports.length > 0 && (
-            <section className="mt-6 border-t border-line pt-4">
-              <div className="mb-2 flex items-baseline justify-between gap-3">
-                <span className="text-[12px] font-semibold text-ink-3">同事件另有 {item.storyReportCount} 篇报道{item.storyReportCount > item.storyReports.length ? `（展示 ${item.storyReports.length} 篇）` : ""}</span>
-                <Link viewTransition to={`/story/${item.story.publicId}`} className="text-[12px] text-ink-4 transition-colors hover:text-accent">事件全部 ›</Link>
-              </div>
-              <ul className="flex flex-col gap-1.5">
-                {item.storyReports.map((r) => (
-                  <li key={r.id} className="text-[14px] leading-[1.6]">
-                    <Link viewTransition to={`/items/${r.id}`} className="text-ink-2 transition-colors hover:text-accent">
-                      {r.title}
-                    </Link>
-                    <span className="ml-2 whitespace-nowrap text-[12px] text-ink-4">{r.sourceName}{r.selected ? " · 精选" : ""}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
           {item.group && item.group.reportCount > 1 && (
             <div className="mt-5">
               <div className="hidden lg:block"><GroupSources group={item.group} parentId={item.id} /></div>
@@ -562,11 +564,12 @@ function ItemView({ item, followups }: Loaded) {
                   <PillTabs
                     size="xs"
                     layoutId="item-body-lang"
+                    className="touch:[&_a]:h-11"
                     label="正文语言"
                     active={lang}
                     items={[
                       { key: "zh", label: "中文", prefetchOnPress: true, replace: true, to: `/items/${item.id}`, onClick: saveLanguageScroll("zh") },
-                      { key: "original", label: "原文", prefetchOnPress: true, replace: true, to: `/items/${item.id}/original`, onClick: saveLanguageScroll("original") },
+                      { key: "original", label: "原文", rel: "nofollow", prefetchOnPress: true, replace: true, to: `/items/${item.id}/original`, onClick: saveLanguageScroll("original") },
                     ]}
                   />
                 )}
@@ -584,13 +587,13 @@ function ItemView({ item, followups }: Loaded) {
           <p className="mt-8 text-[13px] text-ink-4">
             来源：
             <a href={item.links.original} target="_blank" rel="noopener noreferrer" className="text-ink-3 underline decoration-line-strong underline-offset-[3px] hover:text-accent hover:decoration-accent">
-              {isX ? item.x!.authorName : item.source.name}
+              {isX ? item.x!.authorName : item.source.name}{originalIsProfile ? "（博主微博主页）" : ""}
             </a>
             <span> · {hostOf(item.links.original)}</span>
           </p>
 
           {(daily || item.topics.length > 0 || tags.length > 0) && (
-            <div className="mt-4 flex flex-wrap gap-1.5 side:hidden">
+            <div className="mt-4 flex flex-wrap gap-1.5 side:hidden touch:gap-y-4.5">
               {daily && (
                 <Link viewTransition to={daily.to} className="chip">
                   收录于 {daily.name}
@@ -607,6 +610,25 @@ function ItemView({ item, followups }: Loaded) {
                 </Link>
               ))}
             </div>
+          )}
+
+          {item.story && item.storyReports.length > 0 && (
+            <section className="mt-6 border-t border-line pt-4">
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-3">
+                <span className="text-[12px] font-semibold text-ink-3">同事件另有 {item.storyReportCount} 篇报道{item.storyReportCount > item.storyReports.length ? `（展示 ${item.storyReports.length} 篇）` : ""}</span>
+                <Link viewTransition to={`/story/${item.story.publicId}`} className="text-[12px] text-ink-4 transition-colors hover:text-accent">{eventLink} ›</Link>
+              </div>
+              <ul className="flex flex-col gap-1.5">
+                {item.storyReports.map((r) => (
+                  <li key={r.id} className="text-[14px] leading-[1.6]">
+                    <Link viewTransition to={`/items/${r.id}`} className="text-ink-2 transition-colors hover:text-accent">
+                      {r.title}
+                    </Link>
+                    <span className="ml-2 whitespace-nowrap text-[12px] text-ink-4">{r.sourceName}{r.selected ? " · 精选" : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
 
           {item.story && <StoryFollowups followups={followups} story={item.story} currentId={item.id} />}
@@ -642,7 +664,7 @@ function ItemView({ item, followups }: Loaded) {
       <ReaderToolbar
         item={item}
         originalUrl={item.links.original}
-        originalLabel={isX ? "原推" : "原文"}
+        originalLabel={isX ? "原推" : originalIsProfile ? "主页" : "原文"}
         onOutline={showOutline ? () => setOutlineOpen(true) : undefined}
         onShare={share.show}
       />

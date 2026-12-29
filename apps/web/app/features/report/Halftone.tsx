@@ -1,13 +1,13 @@
 // The date in the masthead's 报眼 as a signal board: text drawn on a canvas as a halftone of dots, the
 // accent part in the brand teal and the rest in ink, over a faint grid of unlit dots and the text's own
 // faint silhouette. The dot texture comes from `seed` (the issue), so every
-// issue's board differs. Dots print in from the left on load and light up under the pointer; reduced
+// issue's board differs. Dots take over from the printed date and light up under the pointer; reduced
 // motion gets the still board.
 // The real text stays in the page (for search, screen readers and before the script runs); the canvas
 // covers it once drawn. Mark the accent part of `children` with data-accent.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { watchAppearance } from "../../lib/local-state";
-import { reducedMotion, seededRandom } from "../../lib/motion";
+import { useReducedMotion, seededRandom } from "../../lib/motion";
 
 interface Dot {
   x: number;
@@ -46,10 +46,9 @@ function valueNoise(seed: number) {
 }
 
 const TAU = Math.PI * 2;
-const INTRO_MS = 950;
-const easeOutBack = (p: number) => 1 + 2.2 * (p - 1) ** 3 + 1.2 * (p - 1) ** 2;
 
 export function Halftone({ seed, className = "", children }: { seed: string; className?: string; children: ReactNode }) {
+  const still = useReducedMotion();
   const hostRef = useRef<HTMLSpanElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -61,7 +60,6 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!host || !label || !canvas || !ctx || typeof Path2D === "undefined") return;
-    const still = reducedMotion();
     const hover = matchMedia("(hover: hover) and (pointer: fine)").matches;
     const noise = valueNoise(hashSeed(seed));
     const phase = seededRandom(hashSeed(seed) ^ 0x9e3779b9);
@@ -79,7 +77,6 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
     let pad = 0;
     let reach = 60;
     let colors = { ink: "#000", accent: "#000", idle: "#ccc" };
-    let started = 0;
     let frame = 0;
     let pointer: { x: number; y: number } | null = null;
     let disposed = false;
@@ -216,13 +213,12 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
       return true;
     };
 
-    const draw = (now: number) => {
+    const draw = () => {
       frame = 0;
       if (disposed) return;
-      const t = still ? 1 : Math.min(1, (now - started) / INTRO_MS);
       ctx.clearRect(-pad, -pad, width + 2 * pad, height + 2 * pad);
       if (tint) {
-        ctx.globalAlpha = 0.12 * t;
+        ctx.globalAlpha = 0.12;
         ctx.drawImage(tint, -pad, -pad, width + 2 * pad, height + 2 * pad);
         ctx.globalAlpha = 1;
       }
@@ -245,21 +241,18 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
         ctx.globalAlpha = 1;
       }
 
-      // Lit dots print in from the left, then swell under the pointer.
+      // Draw every glyph before fading out the text underneath.
       for (const c of [0, 1] as const) {
         ctx.fillStyle = c ? colors.accent : colors.ink;
         ctx.beginPath();
         for (const d of lit[c]) {
-          const p = Math.min(1, Math.max(0, (t * 1.5 - (d.x / width) * 0.5) / 0.9));
-          if (p <= 0) continue;
           const k = near(d.x, d.y);
-          const r = d.r * easeOutBack(p) * (1 + 0.55 * k * k);
+          const r = d.r * (1 + 0.55 * k * k);
           ctx.moveTo(d.x + r, d.y);
           ctx.arc(d.x, d.y, r, 0, TAU);
         }
         ctx.fill();
       }
-      if (t < 1) frame = requestAnimationFrame(draw);
     };
 
     const redraw = () => {
@@ -270,7 +263,8 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
       if (!layout()) return;
       readColors();
       paintTint();
-      redraw();
+      cancelAnimationFrame(frame);
+      draw();
     };
 
     const onMove = (e: PointerEvent) => {
@@ -290,7 +284,8 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
     const recolour = () => {
       readColors();
       paintTint();
-      redraw();
+      cancelAnimationFrame(frame);
+      draw();
     };
     let unwatch = () => {};
 
@@ -298,9 +293,8 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
       if (disposed || !layout()) return;
       readColors();
       paintTint();
-      started = performance.now();
+      draw();
       setDrawn(true);
-      redraw();
       resize.observe(host);
       unwatch = watchAppearance((change) => (change === "font" ? rebuild() : recolour()));
       if (hover && !still) {
@@ -317,14 +311,14 @@ export function Halftone({ seed, className = "", children }: { seed: string; cla
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerleave", onLeave);
     };
-  }, [seed]);
+  }, [seed, still]);
 
   return (
     <span ref={hostRef} className={`relative inline-block ${className}`}>
-      <span ref={textRef} className={`transition-opacity duration-300 ${drawn ? "opacity-0" : ""}`}>
+      <span ref={textRef} className={`transition-opacity duration-(--motion-change) ${drawn ? "opacity-0" : ""}`}>
         {children}
       </span>
-      <canvas ref={canvasRef} aria-hidden="true" className={`absolute left-0 top-0 size-0 transition-opacity duration-300 ${drawn ? "opacity-100" : "opacity-0"}`} />
+      <canvas ref={canvasRef} aria-hidden="true" className={`absolute left-0 top-0 size-0 transition-opacity duration-(--motion-change) ${drawn ? "opacity-100" : "opacity-0"}`} />
     </span>
   );
 }

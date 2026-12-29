@@ -24,14 +24,28 @@ let origin: string;
 let chrome: Browser;
 let failNextPage = false;
 let failDetail = false;
+let expiredRequests = 0;
+let cursorRecovered = false;
 
 const api = fakeApi((url, res) => {
   const p = url.pathname;
   if (p === "/api/site/topics") return { groups: [], topics: [] };
-  if (p === "/api/site/hot") return { computedAt: at, windowHours: 48, entries: [] };
+  if (p === "/api/site/hot") return { computedAt: at, windowHours: 24, entries: [] };
   if (p === "/api/site/timeline") {
     const tag = url.searchParams.get("tag");
     const cursor = url.searchParams.get("cursor");
+    if (tag === "expired") {
+      if (cursor === "expired") {
+        expiredRequests++;
+        res.statusCode = 400;
+        return { code: "invalid_cursor" };
+      }
+      // Bound even a broken client that keeps fetching the same rejected cursor.
+      if (expiredRequests > 1 && !cursorRecovered) { res.statusCode = 503; return { code: "unavailable" }; }
+      const fresh = cursorRecovered && cursor === "new";
+      return { filters: { channel: "all", category: null, tag }, cards: [fresh ? card("c2", "后续未读") : card("c1", "已读头条")],
+        nextCursor: fresh ? null : cursorRecovered ? "new" : "expired", hot: null, dayCounts: { "2026-10-04": 2 } };
+    }
     if (tag === "boundary") {
       const n = cursor ? Number(cursor) : 1;
       return { filters: { channel: "all", category: null, tag }, cards: [card(`boundary-${n}`, `批次 ${n}`)], nextCursor: n < 5 ? String(n + 1) : null, hot: null, dayCounts: { "2026-10-04": 5 } };
@@ -115,6 +129,21 @@ test("a page that fails to load offers a retry that keeps the filter", async () 
     failNextPage = false;
     await context.close();
   }
+});
+
+test("an unchanged rejected cursor stops automatic paging and allows a manual retry", async () => {
+  const context = await readerWith(["c1"]);
+  await context.addInitScript(() => window.localStorage.setItem("aihot-unread-only", "true"));
+  const page = await context.newPage();
+  try {
+    await page.goto(`${origin}/?tag=expired`);
+    const retry = page.getByRole("button", { name: "加载失败，点此重试" });
+    await expect(retry).toBeVisible();
+    assert.equal(expiredRequests, 1);
+    cursorRecovered = true;
+    await retry.click();
+    await expect(page.getByRole("link", { name: "后续未读", exact: true })).toBeVisible();
+  } finally { await context.close(); }
 });
 
 test("returning to the list keeps the filter and finds the unread report again", async () => {

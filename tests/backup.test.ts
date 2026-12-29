@@ -160,6 +160,9 @@ test("raw analytics events stay out of the dump, every other table's rows go in"
     SELECT to_regclass('public.analytics_events')::text AS events, to_regclass('public.visitor_states')::text AS visitors`;
   if (events) assert.match(stdout, / TABLE public analytics_events /);
   assert.doesNotMatch(stdout, / TABLE DATA public analytics_events /);
+  assert.match(stdout, / TABLE DATA public receipt_attempts /);
+  assert.match(stdout, / TABLE public receipt_cost_cache /);
+  assert.doesNotMatch(stdout, / TABLE DATA public receipt_cost_cache /);
   assert.match(stdout, / TABLE DATA public feedback /);
   if (visitors) assert.match(stdout, / TABLE DATA public visitor_states /);
 });

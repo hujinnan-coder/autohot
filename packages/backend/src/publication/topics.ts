@@ -1,24 +1,25 @@
 // Topics: stable slugs for companies, models, directions and content forms, defined by the industry
 // pack (industry/topics.json) and read from there when the process starts. Which reports a topic takes
-// is one SQL predicate, `membership`: a direction or a form takes its tags; a company takes the reports
+// is one SQL predicate, `topicMatch`: a direction or a form takes its tags; a company takes the reports
 // it is a subject of, but not those that only mention it — among several subject companies, its name must
-// appear in the Chinese or the original title. Lists and counts read the selected set one report per
-// fact, as v1 and RSS do.
+// appear in the Chinese or the original title. Lists and counts use 全部动态. Only optional module highlights
+// need the richer, selected reports and their facts.
 import type { CategoryKey } from "@aihot/contracts/taxonomy";
 import type {
-  Brand, FeedItemSummary, TopicGroup, TopicGroupKey, TopicLink, TopicPage, TopicSummary, TopicsResponse,
+  Brand, FeedItemSummary, TopicGroup, TopicGroupKey, TopicLink, TopicPage, TopicReports, TopicSummary, TopicsResponse,
 } from "@aihot/contracts/site";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { REPO_ROOT } from "../config.ts";
 import { sql } from "../db.ts";
 import { ENTITIES, entityNames } from "../editorial/vocabulary.ts";
-import { cached, type Cached } from "../lib/cache.ts";
+import { cached } from "../lib/cache.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { serverModules } from "../modules.ts";
-import { FEED_ITEM_COLUMNS, ITEM_FROM, toFeedItemSummary, type ItemRow } from "./items.ts";
+import { browseItems, FEED_ITEM_COLUMNS, ITEM_FROM, type ItemRow } from "./items.ts";
 import { POLICY } from "@aihot/site";
-import { evidenceCondition, listedCondition, ownFactEvidenceCondition, seatedCondition, selectedCondition, storyReportCondition } from "./scope.ts";
+import { occurrenceChanges, type OccurrenceReport } from "@aihot/industry/topic-occurrences";
+import { browsedCondition, browseScoreCondition, compositeCondition, evidenceCondition, listedCondition, ownFactEvidenceCondition, seatedCondition, selectedCondition, storyReportCondition } from "./scope.ts";
 
 export interface Topic {
   slug: string;
@@ -130,10 +131,12 @@ export function topicBrowseLinks() {
 
 /** One membership rule for topic discovery and a single topic's page and count. */
 function topicMatch(tags: ReturnType<typeof sql>, pattern: ReturnType<typeof sql>, model: ReturnType<typeof sql>) {
-  // A social post's original title can contain the entire post, including unrelated models.
-  return sql`p.tags && ${tags} AND (${pattern} IS NULL OR p.title ~* ${pattern} OR (NOT ${model} AND (
-    (${POLICY.xPostIsFullText ? sql`p.channel <> 'x' AND` : sql``} coalesce(p.original_title, '') ~* ${pattern})
-    OR (SELECT count(*) FROM unnest(p.tags) AS e(tag) WHERE e.tag LIKE 'entity:%') = 1)))`;
+  // A sole subject already qualifies its company. Avoid compiling hundreds of alternating brand
+  // patterns in the directory. Models always require the displayed title, never a whole social post.
+  return sql`p.tags && ${tags} AND (${pattern} IS NULL
+    OR (NOT ${model} AND (SELECT count(*) FROM unnest(p.tags) AS e(tag) WHERE e.tag LIKE 'entity:%') = 1)
+    OR p.title ~* ${pattern}
+    OR (NOT ${model} AND ${POLICY.xPostIsFullText ? sql`p.channel <> 'x' AND` : sql``} coalesce(p.original_title, '') ~* ${pattern}))`;
 }
 
 /**
@@ -145,10 +148,14 @@ function topicRows(topics: Topic[]) {
   return sql`jsonb_to_recordset(${sql.json(rows)}::jsonb) AS t(slug text, tags text[], pattern text, model boolean, position int)`;
 }
 
+function directoryMatch() {
+  return topicMatch(sql`t.tags`, sql`t.pattern`, sql`t.model`);
+}
+
 export function topicMembership(topics: Topic[] = TOPICS) {
   return sql`ARRAY(
     SELECT t.slug FROM ${topicRows(topics)}
-    WHERE ${topicMatch(sql`t.tags`, sql`t.pattern`, sql`t.model`)}
+    WHERE ${directoryMatch()}
     ORDER BY t.position)`;
 }
 
@@ -159,8 +166,8 @@ export function inTopic(t: Topic) {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// The selected set by topic, read in one pass and kept a minute (counts may lag by that much; the
-// rows of a page are checked again when read).
+// Optional module highlights keep their selected-only contract. Without such a module we never
+// need to join the facts, analyses or stories for a whole index.
 
 /** A selected report in the topic index: the facts about it that the topic pages and their modules' parts read. */
 export interface TopicMember {
@@ -215,8 +222,7 @@ interface SeatRow {
   topics: string[];
 }
 
-interface TopicIndex {
-  at: Date;
+interface HighlightIndex {
   /** Each topic's reports, newest first. */
   bySlug: Map<string, TopicMember[]>;
   /** What each module's part of the topic pages computed with the index, by the module's name. */
@@ -253,18 +259,20 @@ async function readSeats(now: Date, ids?: string[], topics: Topic[] = TOPICS): P
   }));
 }
 
-async function readIndex(now: Date): Promise<TopicIndex> {
+async function readHighlights(now: Date): Promise<HighlightIndex> {
   const members = (await readSeats(now)).filter((seat) => seat.topics.length > 0);
   const bySlug = new Map(TOPICS.map((t) => [t.slug, [] as TopicMember[]]));
   for (const seat of members) for (const slug of seat.topics) bySlug.get(slug)?.push(seat);
   const parts = serverModules().flatMap((m) => (m.topics?.page?.index ? [{ name: m.name, index: m.topics.page.index }] : []));
-  return { at: now, bySlug, modules: new Map(await Promise.all(parts.map(async (p) => [p.name, await p.index(members, now)] as const))) };
+  return { bySlug, modules: new Map(await Promise.all(parts.map(async (p) => [p.name, await p.index(members, now)] as const))) };
 }
 
-const indexCache = cached(() => readIndex(new Date()), { freshMs: 60_000, maxStaleMs: 60_000 });
+const highlightCache = cached(() => readHighlights(new Date()), { freshMs: 60_000, maxStaleMs: 60_000 });
 
-/** A given `now` reads afresh (tests, a clock other than this minute's). */
-const topicIndex = (now?: Date) => (now ? readIndex(now) : indexCache.get());
+function highlights(now?: Date) {
+  if (!serverModules().some((m) => m.topics?.page)) return null;
+  return now ? readHighlights(now) : highlightCache.get();
+}
 
 const DAY = 86400_000;
 const RECENT_DAYS = 30;
@@ -285,42 +293,134 @@ async function companyBrands(): Promise<Map<string, Brand>> {
   return brands;
 }
 
-const recentCount = (seats: TopicMember[], now: Date) => seats.filter((s) => s.at.getTime() > now.getTime() - RECENT_DAYS * DAY).length;
-
 /** Thin topics keep their page but stay out of the sitemap and search engines. */
 const isIndexable = (total: number, recent: number) => total >= 50 || (total >= 20 && recent > 0);
+const recentSince = (now: Date) => new Date(now.getTime() - RECENT_DAYS * DAY);
+const pageCountOf = (total: number) => Math.max(1, Math.ceil(total / TOPIC_PAGE_SIZE));
 
-/** Reports to look at for a topic's newest one, in case the newest was withdrawn since the index was read. */
-const LATEST_CANDIDATES = 3;
-
-/**
- * Recheck only the reports a page may name: withdrawals and corrections, including the title and
- * membership, take effect even while counts are cached.
- */
-async function currentSeats(ids: string[], now: Date, topics: Topic[] = TOPICS): Promise<Map<string, TopicMember>> {
-  if (ids.length === 0) return new Map();
-  return new Map((await readSeats(now, ids, topics)).map((s) => [s.id, s]));
+interface TopicStats {
+  slug: string;
+  total: number;
+  recent: number;
+  cards: number;
+  /** When its newest report appeared, in every mode; dates the page in the sitemap. */
+  latest?: Date | null;
+  candidates?: string[];
+  revision?: string;
 }
 
-function summarize(t: Topic, seats: TopicMember[], now: Date, brands: Map<string, Brand>, live: Map<string, TopicMember>): TopicSummary {
-  const recent = recentCount(seats, now);
-  const latest = seats.slice(0, LATEST_CANDIDATES).map((s) => live.get(s.id)).find((s) => s?.topics.includes(t.slug));
+// A story (even a sameEvent link) may span several developments. Keep the current fact
+// as the default and never reinterpret an editorial placement, a mention or a roundup.
+const factEvidence = sql`p.fact_id IS NOT NULL AND ${ownFactEvidenceCondition()}`;
+const adjustable = sql`NOT EXISTS (SELECT 1 FROM grouping_overrides o WHERE o.article_id = p.article_id)
+  AND CASE WHEN p.fact_id IS NULL THEN NOT ${compositeCondition()}
+    AND NOT EXISTS (SELECT 1 FROM fact_articles fa WHERE fa.article_id = p.article_id)
+    ELSE EXISTS (SELECT 1 FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id
+      WHERE fa.article_id = p.article_id AND fa.fact_id = p.fact_id AND ${evidenceCondition()} AND NOT fa.manual AND NOT f.manual)
+  END`;
+
+/** Multiple models are eligible only for an explicit directed comparison (e.g. trade-in origin). */
+async function readChanges(now: Date) {
+  const models = TOPICS.filter(t => t.modelOf);
+  if (!models.length) return [];
+  const rows = await sql<Omit<OccurrenceReport, "brand" | "modelName">[]>`
+    WITH directory AS (SELECT t.*, unnest(t.tags) AS tag FROM ${topicRows(models)}),
+    matches AS MATERIALIZED (
+      SELECT p.article_id, min(t.slug) AS model, count(DISTINCT t.slug) > 1 AS multiple
+      FROM publications p CROSS JOIN LATERAL unnest(p.tags) AS e(tag)
+      JOIN directory t ON t.tag = e.tag
+      WHERE p.tags && ${[...new Set(models.flatMap(t => t.tags))]}::text[]
+        AND ${browsedCondition(now)} AND ${directoryMatch()}
+      GROUP BY p.article_id HAVING count(DISTINCT t.slug) = 1 OR
+        (count(DISTINCT t.slug) = 2 AND bool_or(p.title LIKE '%置换%'))
+    )
+    SELECT p.article_id AS id, p.revision, p.fact_id AS fact, p.title, p.timeline_at AS at, m.model, m.multiple,
+      CASE WHEN p.title ~ '续航|动力信息|申报|工信部|购置税|交付|月供|门店|厂家|客服' THEN left(p.summary, 180) END AS summary
+    FROM matches m JOIN publications p ON p.article_id = m.article_id
+    WHERE ${adjustable} ORDER BY p.timeline_at, p.article_id`;
+  return occurrenceChanges(rows.map(r => {
+    const model = findTopic(r.model)!;
+    return { ...r, brand: findTopic(model.modelOf!)!.name, modelName: model.name };
+  }));
+}
+
+// Share the sparse list of exceptions, never a decision about what is still public.
+const changesCache = cached(() => readChanges(new Date()), { freshMs: 45_000, maxStaleMs: 60_000 });
+const currentChanges = (now?: Date) => now ? readChanges(now) : changesCache.get();
+function changes(rows: ReturnType<typeof occurrenceChanges>) {
+  return sql`changes AS MATERIALIZED (
+    SELECT d.id, d.target FROM jsonb_to_recordset(${sql.json(rows)}::jsonb)
+      AS d(id text, revision bigint, fact bigint, target text)
+    JOIN publications p ON p.article_id = d.id AND p.revision = d.revision AND p.fact_id IS NOT DISTINCT FROM d.fact
+    WHERE ${adjustable}
+  )`;
+}
+const changeJoin = sql`LEFT JOIN changes ch ON ch.id = p.article_id`;
+const cardKey = sql`coalesce(ch.target, CASE WHEN ${factEvidence} THEN 'f:' || p.fact_id::text ELSE 'a:' || p.article_id END)`;
+
+/**
+ * Match by tag before checking titles. One article may hit several tags of the same topic.
+ * Keep only counts and three headline candidates per topic in memory, regardless of archive size.
+ * Discovery with its own clock skips the cache and only computes fingerprints for notifications.
+ */
+async function readDirectory(now: Date, mode: "headlines" | "counts" | "revisions") {
+  const rows = await sql<TopicStats[]>`
+    WITH ${changes(await currentChanges(mode === "headlines" ? undefined : now))},
+    directory AS (SELECT t.*, unnest(t.tags) AS tag FROM ${topicRows(TOPICS)}),
+    matches AS (
+      SELECT DISTINCT t.slug, p.article_id, p.timeline_at, ${cardKey} AS card_key
+        ${mode === "revisions" ? sql`, p.revision, p.selected, p.seat` : sql``}
+      FROM publications p ${changeJoin} CROSS JOIN LATERAL unnest(p.tags) AS e(tag)
+      JOIN directory t ON t.tag = e.tag
+      WHERE ${browsedCondition(now)} AND ${directoryMatch()}
+    )
+    SELECT slug, count(*)::int AS total, count(DISTINCT card_key)::int AS cards,
+      count(*) FILTER (WHERE timeline_at > ${recentSince(now)})::int AS recent, max(timeline_at) AS latest
+      ${mode === "headlines" ? sql`, (array_agg(article_id ORDER BY timeline_at DESC, article_id DESC))[1:3] AS candidates` : sql``}
+      ${mode === "revisions" ? sql`, md5(string_agg(concat_ws(':', article_id, revision, selected, seat, card_key), ','
+        ORDER BY timeline_at DESC, article_id DESC)) AS revision` : sql``}
+    FROM matches GROUP BY slug`;
+  return new Map(rows.map((r) => [r.slug, r]));
+}
+
+const directoryCache = cached(() => readDirectory(new Date(), "headlines"), { freshMs: 60_000, maxStaleMs: 60_000 });
+
+type Headline = { title: string; at: Date };
+
+/** Recheck visibility, title and membership before naming any report from the cached directory. */
+async function currentHeadlines(stats: Map<string, TopicStats>) {
+  const ids = [...new Set([...stats.values()].flatMap((t) => t.candidates ?? []))];
+  const result = new Map<string, Headline>();
+  if (!ids.length) return result;
+  const rows = await sql<(Headline & { slug: string })[]>`
+    WITH directory AS (SELECT t.*, unnest(t.tags) AS tag FROM ${topicRows(TOPICS)})
+    SELECT DISTINCT ON (t.slug) t.slug, p.title, p.timeline_at AS at
+    FROM publications p CROSS JOIN LATERAL unnest(p.tags) AS e(tag)
+    JOIN directory t ON t.tag = e.tag
+    WHERE p.article_id = ANY(${ids}::text[]) AND ${browsedCondition(new Date())} AND ${directoryMatch()}
+    ORDER BY t.slug, p.timeline_at DESC, p.article_id DESC`;
+  for (const r of rows) result.set(r.slug, r);
+  return result;
+}
+
+function summarize(t: Topic, stats: Pick<TopicStats, "total" | "recent"> | undefined, brands: Map<string, Brand>, latest?: Headline): TopicSummary {
+  const { total = 0, recent = 0 } = stats ?? {};
   return {
     ...topicLink(t),
     group: t.group,
     definition: t.definition,
     brand: brands.get(t.slug) ?? null,
-    total: seats.length,
+    total,
     recent,
-    indexable: isIndexable(seats.length, recent),
+    indexable: isIndexable(total, recent),
     latest: latest ? { title: latest.title, at: latest.at.toISOString() } : null,
   };
 }
 
 export async function listTopicSummaries(): Promise<TopicsResponse> {
-  const [index, brands] = await Promise.all([topicIndex(), companyBrands()]);
-  const live = await currentSeats(TOPICS.flatMap((t) => index.bySlug.get(t.slug)!.slice(0, LATEST_CANDIDATES).map((s) => s.id)), new Date());
-  return { groups: TOPIC_GROUPS, topics: TOPICS.map((t) => summarize(t, index.bySlug.get(t.slug)!, index.at, brands, live)) };
+  const [stats, brands] = await Promise.all([directoryCache.get(), companyBrands()]);
+  const live = await currentHeadlines(stats);
+  return { groups: TOPIC_GROUPS, topics: TOPICS.map((t) => summarize(t, stats.get(t.slug), brands, live.get(t.slug))) };
 }
 
 export interface TopicCount {
@@ -329,133 +429,201 @@ export interface TopicCount {
   indexable: boolean;
   /** Content identity includes removed reports and module contributions, not just the latest arrival. */
   revision?: string;
-  /** The topic's newest report, the date the page gives search engines for itself. */
+  /** When its newest report appeared: the page's own date for the sitemap. */
   latest?: Date;
 }
 
 /** For discovery: every topic's pages and their current content identity. */
 export async function topicPageCounts(now?: Date, revisions = false): Promise<TopicCount[]> {
-  // A fresh directory for discovery needs only counts. Match by tag first, just as topicsOfStory
-  // does, and count each article once even when more than one of its tags matches the topic.
-  if (now && !revisions) {
-    const since = new Date(now.getTime() - RECENT_DAYS * DAY);
-    const rows = await sql<{ slug: string; total: number; recent: number; latest: Date | null }[]>`
-      WITH directory AS (SELECT t.*, unnest(t.tags) AS tag FROM ${topicRows(TOPICS)})
-      SELECT t.slug, count(DISTINCT p.article_id)::int AS total,
-        count(DISTINCT p.article_id) FILTER (WHERE date_trunc('milliseconds', p.timeline_at) > ${since})::int AS recent,
-        max(p.timeline_at) AS latest
-      FROM publications p JOIN sources s ON s.id = p.source_id
-      CROSS JOIN LATERAL unnest(p.tags) AS e(tag) JOIN directory t ON t.tag = e.tag
-      WHERE ${seatedCondition(now)} AND ${topicMatch(sql`t.tags`, sql`t.pattern`, sql`t.model`)}
-      GROUP BY t.slug`;
-    const counts = new Map(rows.map((r) => [r.slug, r]));
-    return TOPICS.map(({ slug }) => {
-      const { total = 0, recent = 0, latest = null } = counts.get(slug) ?? {};
-      return { slug, pages: Math.max(1, Math.ceil(total / TOPIC_PAGE_SIZE)), indexable: isIndexable(total, recent), ...(latest ? { latest } : {}) };
-    });
-  }
-  const index = await topicIndex(now);
-  const brands = revisions ? await companyBrands() : null;
+  const at = now ?? new Date();
+  const [stats, index, brands] = await Promise.all([
+    now || revisions ? readDirectory(at, revisions ? "revisions" : "counts") : directoryCache.get(),
+    revisions ? highlights(at) : null,
+    revisions ? companyBrands() : null,
+  ]);
   return TOPICS.map((t) => {
-    const seats = index.bySlug.get(t.slug)!;
-    let revision: string | undefined;
+    const { total = 0, recent = 0, cards = 0, revision, latest } = stats.get(t.slug) ?? {};
+    const count: TopicCount = { slug: t.slug, pages: pageCountOf(cards), indexable: isIndexable(total, recent), ...(latest ? { latest } : {}) };
     if (revisions) {
+      const seats = index?.bySlug.get(t.slug) ?? [];
       const current = new Map(seats.map((s) => [s.id, s]));
       const parts = serverModules().flatMap((m) => {
-        const part = m.topics?.page?.read({ topic: t, page: 1, members: seats, index: index.modules.get(m.name), now: index.at });
+        const part = m.topics?.page?.read({ topic: t, page: 1, members: seats, index: index?.modules.get(m.name), now: at });
         return part ? [[m.name, part.part(current)]] : [];
       });
-      revision = sha256(stableJson([t, seats, parts, brands?.get(t.slug) ?? null]));
+      count.revision = sha256(stableJson([t, revision, recent, parts, brands?.get(t.slug) ?? null]));
     }
-    return {
-      slug: t.slug,
-      pages: Math.max(1, Math.ceil(seats.length / TOPIC_PAGE_SIZE)),
-      indexable: isIndexable(seats.length, recentCount(seats, index.at)),
-      ...(seats[0] ? { latest: seats[0].at } : {}),
-      ...(revision ? { revision } : {}),
-    };
+    return count;
   });
 }
 
-const poolCounts = new Map<string, Cached<number>>();
+/** All topic lists break ties the same way, including at a page boundary. */
+const newest = sql`ORDER BY p.timeline_at DESC, p.article_id DESC`;
 
-/** Every listed report of the topic, selected or not (收录). */
-function poolTotal(t: Topic, now?: Date): Promise<number> {
-  const read = async (at: Date) => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM publications p WHERE ${listedCondition(at)} AND ${inTopic(t)}`)[0]?.n ?? 0;
-  if (now) return read(now);
-  let count = poolCounts.get(t.slug);
-  if (!count) poolCounts.set(t.slug, (count = cached(() => read(new Date()), { freshMs: 60_000, maxStaleMs: 60_000 })));
-  return count.get();
+/** RSS and following need only the first few reports, without counting the archive. */
+export function topicReports(now: Date, match: ReturnType<typeof inTopic>, limit: number) {
+  return sql`SELECT p.article_id, p.timeline_at FROM publications p
+    WHERE ${browsedCondition(now)} AND ${match} ${newest} LIMIT ${limit}`;
+}
+
+/** Brand links only name models that currently have a browsable report. */
+async function brandModels(topic: Topic, now: Date) {
+  const models = TOPICS.filter((t) => t.modelOf === topic.slug);
+  if (!models.length) return [];
+  const rows = await sql<{ slug: string }[]>`
+    SELECT t.slug FROM ${topicRows(models)}
+    WHERE EXISTS (SELECT 1 FROM publications p WHERE ${browsedCondition(now)} AND ${directoryMatch()})
+    ORDER BY t.position`;
+  return topicLinks(rows.map((r) => r.slug));
+}
+
+// Following merges a bounded batch from each brand, then groups within that batch.
+type TopicItemRow = ItemRow & { card_key: string };
+
+/** Only link to another visible item in this response. */
+async function topicItems(rows: TopicItemRow[], now: Date) {
+  const items = await browseItems(rows, now);
+  const leads = new Map<string, string>();
+  for (const [i, row] of rows.entries()) {
+    const lead = leads.get(row.card_key);
+    if (lead) items[i]!.sameFactAs = lead;
+    else leads.set(row.card_key, row.id);
+  }
+  return items;
+}
+
+/**
+ * Count and page the same snapshot. Choose one lead per fact before the page boundary.
+ * Only the page's leads need article, translation and media joins.
+ */
+async function readPage(topic: Topic, page: number, now: Date, adjustments: ReturnType<typeof occurrenceChanges>) {
+  type Row = Omit<ItemRow, "id"> & {
+    id: string | null; total: number; recent: number; pool_total: number; cards: number;
+    reports: number; has_selected: boolean;
+    latest_title: string | null; latest_at: Date | null;
+  };
+  const result = await sql<Row[]>`
+    WITH ${changes(adjustments)}, pool AS MATERIALIZED (
+      SELECT p.article_id, p.timeline_at, ${browseScoreCondition()} AS browsable,
+        ${cardKey} AS card_key, (p.selected AND p.seat) AS chosen
+      FROM publications p ${changeJoin} WHERE ${listedCondition(now)} AND ${inTopic(topic)}
+    ), leads AS MATERIALIZED (
+      SELECT DISTINCT ON (card_key) article_id, timeline_at, count(*) OVER fact::int AS reports,
+        count(*) FILTER (WHERE chosen) OVER fact > chosen::int AS has_selected
+      FROM pool WHERE browsable
+      WINDOW fact AS (PARTITION BY card_key)
+      ORDER BY card_key, timeline_at DESC, article_id DESC
+    ), stats AS (
+      SELECT (SELECT count(*)::int FROM leads) AS cards,
+        count(*)::int AS pool_total, count(*) FILTER (WHERE browsable)::int AS total,
+        count(*) FILTER (WHERE browsable AND timeline_at > ${recentSince(now)})::int AS recent
+      FROM pool
+    ), page AS MATERIALIZED (
+      SELECT * FROM leads p ${newest}
+      LIMIT ${TOPIC_PAGE_SIZE} OFFSET ${(page - 1) * TOPIC_PAGE_SIZE}
+    )
+    SELECT stats.*, latest.title AS latest_title, latest.timeline_at AS latest_at, cards.*
+    FROM stats
+    LEFT JOIN publications latest ON latest.article_id = (SELECT p.article_id FROM leads p ${newest} LIMIT 1)
+    LEFT JOIN LATERAL (
+      SELECT ${FEED_ITEM_COLUMNS}, page.reports, page.has_selected ${ITEM_FROM} JOIN page ON page.article_id = p.article_id
+    ) cards ON true
+    ORDER BY cards.timeline_at DESC, cards.id DESC`;
+  const stats = result[0]!;
+  const latest = stats.latest_at ? { title: stats.latest_title!, at: stats.latest_at } : undefined;
+  const rows = result.filter((r): r is Row & { id: string } => r.id !== null);
+  return { stats, latest, rows };
+}
+
+async function pageParts(topic: Topic, page: number, now?: Date) {
+  const index = await highlights(now);
+  if (!index) return {};
+  const at = now ?? new Date();
+  const members = index.bySlug.get(topic.slug)!;
+  const parts = serverModules().flatMap((m) => {
+    const part = m.topics?.page?.read({ topic, page, members, index: index.modules.get(m.name), now: at });
+    return part ? [{ name: m.name, ...part }] : [];
+  });
+  const ids = parts.flatMap((part) => part.recheck);
+  const live = new Map((ids.length ? await readSeats(at, ids, [topic]) : []).map((s) => [s.id, s]));
+  return Object.fromEntries(parts.map((part) => [part.name, part.part(live)]));
 }
 
 export async function loadTopicPage(slug: string, page: number, now?: Date): Promise<TopicPage | null> {
   const topic = findTopic(slug);
-  if (!topic || !Number.isInteger(page) || page < 1) return null;
-  const index = await topicIndex(now);
-  const seats = index.bySlug.get(slug)!;
-  const pageCount = Math.max(1, Math.ceil(seats.length / TOPIC_PAGE_SIZE));
-  if (page > pageCount) return null;
-  const ids = seats.slice((page - 1) * TOPIC_PAGE_SIZE, page * TOPIC_PAGE_SIZE).map((s) => s.id);
+  if (!topic || !Number.isSafeInteger(page * TOPIC_PAGE_SIZE) || !Number.isInteger(page) || page < 1) return null;
   const at = now ?? new Date();
-  // Reports read again before the page names them: the newest few, for the topic's latest one, and the
-  // ones the modules' parts may name.
-  const recheck = seats.slice(0, LATEST_CANDIDATES).map((s) => s.id);
-  const parts = serverModules().flatMap((m) => {
-    const part = m.topics?.page?.read({ topic, page, members: seats, index: index.modules.get(m.name), now: at });
-    return part ? [{ name: m.name, ...part }] : [];
-  });
-  for (const part of parts) recheck.push(...part.recheck);
-  const [rows, pool, brands, live] = await Promise.all([
-    ids.length
-      ? sql<ItemRow[]>`SELECT ${FEED_ITEM_COLUMNS} ${ITEM_FROM} WHERE p.article_id = ANY(${ids}::text[]) AND ${seatedCondition(at)} AND ${inTopic(topic)}
-          ORDER BY p.timeline_at DESC, p.article_id DESC`
-      : [],
-    poolTotal(topic, now),
-    companyBrands(),
-    currentSeats(recheck, at, [topic]),
+  const { stats, latest, rows } = await readPage(topic, page, at, await currentChanges(now));
+  const pageCount = pageCountOf(stats.cards);
+  if (page > pageCount) return null;
+  const [items, brands, modules, models] = await Promise.all([
+    browseItems(rows, at), companyBrands(), pageParts(topic, page, now), brandModels(topic, at),
   ]);
   const groupName = TOPIC_GROUPS.find((g) => g.key === topic.group)?.name ?? "";
-  const models = TOPICS.filter((t) => t.modelOf === topic.slug && index.bySlug.get(t.slug)?.length);
   return {
-    topic: { ...summarize(topic, seats, index.at, brands, live), groupName, poolTotal: pool },
+    topic: { ...summarize(topic, stats, brands, latest), groupName, poolTotal: stats.pool_total },
     ...(topic.modelOf ? { brandTopic: topicLinks([topic.modelOf])[0] } : {}),
-    ...(models.length ? { models: topicLinks(models.map((t) => t.slug)) } : {}),
-    modules: Object.fromEntries(parts.map((part) => [part.name, part.part(live)])),
-    items: rows.map(toFeedItemSummary),
+    ...(models.length ? { models } : {}),
+    modules,
+    items,
+    cardCount: stats.cards,
+    additionalReports: Object.fromEntries(rows.filter(r => r.reports > 1).map(r =>
+      [r.id, { count: r.reports - 1, hasSelected: r.has_selected }])),
     page,
     pageCount,
     pageSize: TOPIC_PAGE_SIZE,
   };
 }
 
-/**
- * Read the first pages of several topics without loadTopicPage's counts, brands or module parts.
- * Membership can lag by the index's 60-second TTL. The shared item projection and seatedCondition
- * still read live content and filter withdrawals, just as on topic pages.
- */
-export async function loadFollowingItems(
-  slugs: string[], pages: number, now?: Date,
-): Promise<{ idsBySlug: Map<string, string[]>; items: FeedItemSummary[]; hasMore: boolean }> {
-  const idsBySlug = new Map<string, string[]>();
-  if (slugs.length === 0) return { idsBySlug, items: [], hasMore: false };
-  const index = await topicIndex(now);
+/** Expand one topic card. Recheck the lead, cursor and results against the same live scope.
+ * Resolve the cursor in SQL so timestamp precision and tie-breaking match the page exactly. */
+export async function loadTopicReports(slug: string, lead: string, after = lead, now?: Date): Promise<TopicReports | null> {
+  const topic = findTopic(slug);
+  if (!topic) return null;
   const at = now ?? new Date();
+  const member = sql`${browsedCondition(at)} AND ${inTopic(topic)}`;
+  const rows = await sql<ItemRow[]>`
+    WITH ${changes(await currentChanges(now))}, anchors AS MATERIALIZED (
+      SELECT p.article_id, ${cardKey} AS card_key, p.timeline_at FROM publications p ${changeJoin}
+      WHERE p.article_id IN (${lead}, ${after}) AND ${member}
+    ), boundary AS (
+      SELECT c.* FROM anchors l JOIN anchors c ON c.card_key = l.card_key
+      WHERE l.article_id = ${lead} AND c.article_id = ${after}
+        AND (c.timeline_at, c.article_id) <= (l.timeline_at, l.article_id)
+    ), candidates AS (
+      SELECT p.article_id FROM boundary b JOIN publications p
+        ON p.fact_id = CASE WHEN b.card_key LIKE 'f:%' THEN substring(b.card_key FROM 3)::bigint END
+      UNION SELECT ch.id FROM changes ch JOIN boundary b ON ch.target = b.card_key
+    ), batch AS MATERIALIZED (
+      SELECT p.article_id FROM boundary c CROSS JOIN candidates x
+      JOIN publications p ON p.article_id = x.article_id ${changeJoin}
+      WHERE ${cardKey} = c.card_key
+        AND (p.timeline_at, p.article_id) < (c.timeline_at, c.article_id) AND ${member}
+      ${newest} LIMIT ${TOPIC_PAGE_SIZE + 1}
+    )
+    SELECT ${FEED_ITEM_COLUMNS} ${ITEM_FROM} JOIN batch ON batch.article_id = p.article_id ${newest}`;
+  if (!rows.length) return null;
+  const items = await browseItems(rows.slice(0, TOPIC_PAGE_SIZE), at);
+  return { items, nextCursor: rows.length > TOPIC_PAGE_SIZE ? items.at(-1)!.id : null };
+}
+
+/** Read one extra id per topic to detect more pages, deduplicate before fetching card data. */
+export async function loadFollowingItems(slugs: string[], pages: number, now?: Date): Promise<{
+  items: FeedItemSummary[]; hasMore: boolean;
+}> {
+  const topics = TOPICS.filter((t) => slugs.includes(t.slug));
+  if (!topics.length) return { items: [], hasMore: false };
   const limit = pages * TOPIC_PAGE_SIZE;
-  const all = new Set<string>();
-  let hasMore = false;
-  for (const slug of slugs) {
-    const seats = index.bySlug.get(slug) ?? [];
-    const ids = seats.slice(0, limit).map((s) => s.id);
-    idsBySlug.set(slug, ids);
-    for (const id of ids) all.add(id);
-    if (seats.length > limit) hasMore = true;
-  }
-  const rows = all.size
-    ? await sql<ItemRow[]>`SELECT ${FEED_ITEM_COLUMNS} ${ITEM_FROM}
-        WHERE p.article_id = ANY(${[...all]}::text[]) AND ${seatedCondition(at)}
-        ORDER BY p.timeline_at DESC, p.article_id DESC`
-    : [];
-  return { idsBySlug, items: rows.map(toFeedItemSummary), hasMore };
+  const at = now ?? new Date();
+  const rows = await sql<(TopicItemRow & { has_more: boolean })[]>`
+    WITH ${changes(await currentChanges(now))}, candidates AS MATERIALIZED (
+      SELECT w.article_id, row_number() OVER (PARTITION BY t.slug ORDER BY w.timeline_at DESC, w.article_id DESC) AS pos
+      FROM ${topicRows(topics)} CROSS JOIN LATERAL (${topicReports(at, directoryMatch(), limit + 1)}) w
+    )
+    SELECT ${FEED_ITEM_COLUMNS}, ${cardKey} AS card_key, EXISTS (SELECT 1 FROM candidates WHERE pos > ${limit}) AS has_more
+    ${ITEM_FROM} ${changeJoin} WHERE p.article_id IN (SELECT article_id FROM candidates WHERE pos <= ${limit})
+    ${newest}`;
+  return { items: await topicItems(rows, at), hasMore: rows[0]?.has_more ?? false };
 }
 
 const STORY_TOPICS = 6;
@@ -475,7 +643,7 @@ export async function topicsOfStory(storyId: number, now = new Date()): Promise<
       SELECT t.*, unnest(t.tags) AS tag FROM ${topicRows(TOPICS)}
     )
     SELECT t.slug FROM reports p CROSS JOIN LATERAL unnest(p.tags) AS e(tag)
-    JOIN directory t ON t.tag = e.tag WHERE ${topicMatch(sql`t.tags`, sql`t.pattern`, sql`t.model`)}
+    JOIN directory t ON t.tag = e.tag WHERE ${directoryMatch()}
     GROUP BY t.slug, t.position ORDER BY count(DISTINCT p.article_id) DESC, t.position LIMIT ${STORY_TOPICS}`;
   return topicLinks(rows.map(r => r.slug));
 }

@@ -97,6 +97,7 @@ function emit(key?: string) {
 }
 function onStorage(event: StorageEvent) {
   if (event.storageArea && event.storageArea !== storage("local")) return;
+  if (event.key === null || event.key === KEYS.theme) unsavedTheme = undefined;
   if (event.key === null || event.key === KEYS.font) unsavedFont = undefined;
   if (event.key === null || event.key === KEYS.unreadOnly) unsavedUnreadOnly = undefined;
   if (event.key === null || event.key === KEYS.read) failedReadBase = undefined;
@@ -346,15 +347,17 @@ export function setFontPreference(pref: FontPreference) {
 }
 
 export type ThemePreference = "light" | "dark" | null;
+let unsavedTheme: ThemePreference | undefined;
 
 export function getThemePreference(): ThemePreference {
+  if (unsavedTheme !== undefined) return unsavedTheme;
   const v = readRaw(KEYS.theme);
   return v === "light" || v === "dark" ? v : null;
 }
 
 export function setThemePreference(pref: ThemePreference) {
-  writeRaw(KEYS.theme, pref);
-  invalidate(KEYS.theme);
+  unsavedTheme = writeRaw(KEYS.theme, pref) ? undefined : pref;
+  emit(KEYS.theme);
 }
 
 export function resolvedTheme(pref: ThemePreference = getThemePreference()): "light" | "dark" {
@@ -370,7 +373,13 @@ const THEME_COLOR = { light: "#faf9f6", dark: "#13191c" } as const;
 
 /** Puts a theme on the page: the document's data-theme and the browser's theme colour. */
 export function applyTheme(theme: "light" | "dark", followsSystem: boolean) {
-  document.documentElement.setAttribute("data-theme", theme);
+  const root = document.documentElement;
+  if (root.dataset.theme !== theme) {
+    // The document cross-fades once. Don't also transition every colour on every offscreen card.
+    root.dataset.paletteChange = "";
+    root.dataset.theme = theme;
+    requestAnimationFrame(() => requestAnimationFrame(() => { delete root.dataset.paletteChange; }));
+  }
   // The two theme-color tags answer the system scheme; a chosen theme sets both to its own colour.
   for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
     const scheme = meta.media.includes("dark") ? "dark" : "light";
@@ -574,6 +583,7 @@ function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: 
     let themeApplied = false;
     if (!getThemePreference() && (incoming.theme === "light" || incoming.theme === "dark")) {
       themeApplied = writeRaw(KEYS.theme, incoming.theme);
+      if (themeApplied) unsavedTheme = undefined;
     }
     const fontApplied = !getFontPreference() && incoming.font === "browser" && writeRaw(KEYS.font, "browser");
     if (fontApplied) unsavedFont = undefined;

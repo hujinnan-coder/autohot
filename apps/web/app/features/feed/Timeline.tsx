@@ -2,7 +2,7 @@
 // Keeps its place across back navigation and loads further pages. There is no "new items" prompt:
 // readers refresh for the latest head — on phones also by tapping the tab again. The paged lists
 // (DayList) share its day header and slot.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { cloneElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigation } from "react-router";
 import { Collapse } from "../../components/ui/Presence";
 import { ToggleChip } from "../../components/ui/Controls";
@@ -13,12 +13,18 @@ import { RingMark } from "@aihot/site/brand/Logo.tsx";
 import { EmptyState } from "../../components/ui/Page";
 import { beijingDate, beijingWeekday, monthDay } from "@aihot/contracts/time";
 import { byBeijingDay, cardTimeLabel, weekdayShort } from "../../lib/format";
+import { useChangedValue } from "../../lib/motion";
 import { isHydrated } from "../../lib/hydration";
 import { setUnreadOnly, useReadSet, useUnreadOnly } from "../../lib/local-state";
 import { filterParams, listPath } from "../../lib/seo";
 import { isReload, readSnapshot, restoreAnchor, saveSnapshot, useSaveOnLeave } from "../../lib/restore";
 
 const AUTO_BATCHES = 3;
+
+function DayCount({ count }: { count: number }) {
+  const ref = useChangedValue<HTMLSpanElement>(count);
+  return <span ref={ref} className="num inline-block">{count}</span>;
+}
 
 interface ListState {
   version: 2;
@@ -38,7 +44,7 @@ function fromResponse(r: TimelineResponse): ListState {
  * ends the row; on phones it sits beside the count unless `asideOnPhone` is false (a control: there the
  * whole bar is the fold button).
  */
-export function DayHeader({ day, today, count, collapsed, onToggle, aside, asideOnPhone = true }: { day: string; today: string; count: number | null; collapsed?: boolean; onToggle?: () => void; aside?: React.ReactNode; asideOnPhone?: boolean }) {
+export function DayHeader({ day, today, count, collapsed, onToggle, aside, asideOnPhone = true }: { day: string; today: string; count: number | null; collapsed?: boolean; onToggle?: React.MouseEventHandler<HTMLButtonElement>; aside?: React.ReactNode; asideOnPhone?: boolean }) {
   const date = monthDay(day, today);
   const weekday = beijingWeekday(day);
   const short = weekdayShort(day);
@@ -51,10 +57,10 @@ export function DayHeader({ day, today, count, collapsed, onToggle, aside, aside
         {asideOnPhone && aside}
         {count !== null && (
           <span>
-            <span className="num">{count}</span> 条
+            <DayCount count={count} /> 条
           </span>
         )}
-        {onToggle && <IconChevronDown size={15} className={`transition-transform duration-200 ${collapsed ? "-rotate-90" : ""}`} />}
+        {onToggle && <IconChevronDown size={15} className={`transition-transform duration-(--motion-change) ${collapsed ? "-rotate-90" : ""}`} />}
       </span>
     </>
   );
@@ -87,7 +93,7 @@ export function DayHeader({ day, today, count, collapsed, onToggle, aside, aside
             aria-label={collapsed ? `展开${date}` : `收起${date}`}
             className="grid size-6 place-items-center justify-self-center rounded-full text-ink-4 transition-colors hover:bg-bg-sunk hover:text-ink"
           >
-            <IconChevronDown size={14} className={`transition-transform duration-200 ${collapsed ? "-rotate-90" : ""}`} />
+            <IconChevronDown size={14} className={`transition-transform duration-(--motion-change) ${collapsed ? "-rotate-90" : ""}`} />
           </button>
         ) : null}
         <span className="text-[13px] text-ink-4">
@@ -95,7 +101,7 @@ export function DayHeader({ day, today, count, collapsed, onToggle, aside, aside
           {count !== null && (
             <>
               {" · "}
-              <span className="num">{count}</span> 条
+              <DayCount count={count} /> 条
             </>
           )}
         </span>
@@ -222,10 +228,14 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
     try {
       const res = await fetch(listPath("/api/site/timeline", { ...filterParams(filters), cursor: s.nextCursor }), { signal: controller.signal });
       if (res.status === 400) {
-        // Cursor no longer fits: start over from the head.
+        // A cached head can still offer the rejected cursor. Stop there for a manual retry,
+        // and count a restart against the automatic limit even if a later page failed.
         const head = await fetch(key, { signal: controller.signal });
         if (!head.ok) throw new Error(String(head.status));
-        if (current()) setState(fromResponse((await head.json()) as TimelineResponse));
+        const page = (await head.json()) as TimelineResponse;
+        if (!current()) return;
+        if (page.nextCursor === s.nextCursor) throw new Error("Cursor did not refresh");
+        setState({ ...fromResponse(page), batches: s.batches + 1 });
         return;
       }
       if (!res.ok) throw new Error(String(res.status));
@@ -256,13 +266,13 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinel.current;
-    if (!el || !state.nextCursor || state.batches >= AUTO_BATCHES) return;
+    if (!el || loadError || !state.nextCursor || state.batches >= AUTO_BATCHES) return;
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) void loadMore();
     }, { rootMargin: "900px 0px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [state.nextCursor, state.batches, loadMore]);
+  }, [state.nextCursor, state.batches, loadMore, loadError]);
 
   const today = beijingDate(Date.now());
   // 只看未读 hides cards read in this browser: an ordinary card by its own id, a reading group by any
@@ -287,20 +297,55 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
     void loadMore();
   }, [unreadOnly, visibleCount, loadingMore, loadError, state.nextCursor, state.batches, loadMore]);
 
-  const toggleDay = (day: string) =>
+  // Keep only the most recently folded long day mounted. Reopening it avoids rebuilding
+  // all its cards. The arrow signals the change without painting a whole day into a layer.
+  // Match the first card by identity so a new result set does not inherit the cache.
+  const [retainedFirst, setRetainedFirst] = useState<TimelineCard | null>(null);
+  const fold = useRef<{ section: HTMLElement; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!fold.current) return;
+    const { section, top } = fold.current;
+    fold.current = null;
+    const delta = section.getBoundingClientRect().top - top;
+    if (delta < -1) window.scrollBy(0, delta);
+  }, [state.collapsed]);
+  const toggleDay = (day: string, button: HTMLButtonElement, keep: TimelineCard | null) => {
+    const section = button.closest("section");
+    if (keep && section) {
+      const top = section.firstElementChild!.getBoundingClientRect().top;
+      if (section.getBoundingClientRect().top < top - 1) fold.current = { section, top };
+    }
+    setRetainedFirst(keep);
+    if (freshCards.size) setFreshCards(new Set());
     setState((s) => ({ ...s, collapsed: s.collapsed.includes(day) ? s.collapsed.filter((d) => d !== day) : [...s.collapsed, day] }));
+  };
 
-  const pictures = firstScreenPictures(initial.cards);
+  const pictures = useMemo(() => firstScreenPictures(initial.cards), [initial.cards]);
   const lead = pictures[0];
 
-  let order = 0;
+  // Folding one date leaves every other date's rows intact.
+  const lists = useMemo(() => {
+    let order = 0;
+    return days.map(({ day, entries: cards }) => cards.map((c) => {
+      const fresh = freshCards.has(c);
+      const delay = fresh ? order++ * 12 : 0;
+      // The card shows when it was published, not when the site received it; a card whose
+      // publication predates its day carries its date (cardTimeLabel).
+      const shownAt = c.item.publishedAt ?? c.anchorAt;
+      return (
+        <TimelineSlot key={c.key} dataKey={c.key} at={shownAt} day={day} fresh={fresh} delay={delay}>
+          <FeedItem item={c.item} priority={c === lead} deferCover={!pictures.includes(c)} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} at={shownAt} atDay={day} />
+        </TimelineSlot>
+      );
+    }));
+  }, [days, freshCards, pictures, lead, filters, readSet, unreadOnly, unreadVisible]);
   const unreadToggle = (
-    <ToggleChip on={unreadOnly} onToggle={() => setUnreadOnly(!unreadOnly)}>
+    <ToggleChip on={unreadOnly} onToggle={() => { setFreshCards(new Set()); setUnreadOnly(!unreadOnly); }}>
       只看未读
     </ToggleChip>
   );
   return (
-    <div className="relative">
+    <div data-results="" className="relative">
       {/* Desktop puts it on the first date row; phones, and a list the filter left empty, keep its own row. */}
       <div className={`mb-2 flex justify-end ${days.length ? "lg:hidden" : ""}`}>{unreadToggle}</div>
 
@@ -320,27 +365,22 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
 
       {days.map(({ day, entries: cards }, dayIndex) => {
         const collapsed = state.collapsed.includes(day);
+        const large = cards.length > 3;
+        const hidden = large && collapsed && retainedFirst === cards[0];
+        const rows = lists[dayIndex]!;
         // The server counts whole days; with the filter on, only the visible cards count.
         const count = unreadOnly ? cards.length : (state.dayCounts[day] ?? cards.length);
         return (
           <section key={day} aria-label={day} className="lg:mb-1">
-            <DayHeader day={day} today={today} count={count} collapsed={collapsed} onToggle={() => toggleDay(day)} aside={dayIndex === 0 ? unreadToggle : undefined} asideOnPhone={false} />
-            <Collapse open={!collapsed}>
-                <ol className="lg:pt-1">
-                  {cards.map((c) => {
-                    const fresh = freshCards.has(c);
-                    const delay = fresh ? order++ * 24 : 0;
-                    // The card shows when it was published, not when the site received it; a card whose
-                    // publication predates its day carries its date (cardTimeLabel).
-                    const shownAt = c.item.publishedAt ?? c.anchorAt;
-                    return (
-                      <TimelineSlot key={c.key} dataKey={c.key} at={shownAt} day={day} fresh={fresh} delay={delay}>
-                        <FeedItem item={c.item} priority={c === lead} deferCover={!pictures.includes(c)} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} at={shownAt} atDay={day} />
-                      </TimelineSlot>
-                    );
-                  })}
+            <DayHeader day={day} today={today} count={count} collapsed={collapsed} onToggle={(e) => toggleDay(day, e.currentTarget, large && !collapsed ? cards[0]! : null)} aside={dayIndex === 0 ? unreadToggle : undefined} asideOnPhone={false} />
+            {(!large || !collapsed || hidden) && (
+              <Collapse open={!collapsed || hidden}>
+                <ol aria-hidden={hidden || undefined} className={hidden ? "timeline-folded" : "lg:pt-1"}>
+                  {/* Hidden cards cannot be scroll anchors. */}
+                  {hidden ? rows.map(row => cloneElement(row, { dataKey: undefined })) : rows}
                 </ol>
-            </Collapse>
+              </Collapse>
+            )}
           </section>
         );
       })}
@@ -354,18 +394,18 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
 /** The foot of a paged list: loading, retry, "加载更多" after a few automatic pages, or the end. */
 function FeedEnd({ loading, error, hasMore, manual, empty, onMore }: { loading: boolean; error: boolean; hasMore: boolean; manual: boolean; empty: boolean; onMore: () => void }) {
   return (
-    <div className="flex justify-center py-6">
+    <div aria-live="polite" className="flex min-h-[84px] items-center justify-center py-6">
       {loading ? (
-        <span className="inline-flex items-center gap-2 text-[12.5px] text-ink-4">
+        <span className="anim-swap-in inline-flex items-center gap-2 text-[12.5px] text-ink-4">
           <RingMark className="size-4 text-accent" spinning /> 正在加载
         </span>
       ) : error ? (
-        <button type="button" onClick={onMore} className="h-9 rounded-full border border-hot/30 px-4 text-[13px] text-hot hover:bg-hot-soft">
+        <button type="button" onClick={onMore} className="pressable anim-swap-in h-9 rounded-full border border-hot/30 px-4 text-[13px] text-hot hover:bg-hot-soft">
           加载失败，点此重试
         </button>
       ) : hasMore ? (
         manual && (
-          <button type="button" onClick={onMore} className="h-9 rounded-full border border-line-strong bg-surface px-5 text-[13px] font-medium text-ink-2 transition-colors hover:border-ink-4 hover:text-ink">
+          <button type="button" onClick={onMore} className="pressable h-9 rounded-full border border-line-strong bg-surface px-5 text-[13px] font-medium text-ink-2 transition-colors hover:border-ink-4 hover:text-ink">
             加载更多
           </button>
         )

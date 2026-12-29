@@ -2,7 +2,7 @@
 // written by (events/digest.ts): its listed evidence. A digest stands while its saved evidence remains
 // public and unchanged; the latest development is the newest listed evidence.
 import { sql } from "../db.ts";
-import { evidenceCondition, listedCondition } from "./scope.ts";
+import { evidenceCondition, listedCondition, storyReportCondition } from "./scope.ts";
 import { digestInputsHash, digestReports } from "./story-evidence.ts";
 
 export interface StoryText {
@@ -18,14 +18,19 @@ export interface StoryText {
   latest: { id: string; title: string; summary: string | null; at: Date } | null;
 }
 
+/** The event page and machine-readable collections use the same evidence at read time (stories st). */
+export function storySummaryEvidence(now: Date) {
+  return sql`SELECT p.article_id, p.summary
+    FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
+    JOIN sources s ON s.id = p.source_id
+    WHERE f.story_id = st.id AND p.summary = st.summary AND ${evidenceCondition()} AND p.eligible AND ${storyReportCondition(now)}`;
+}
+
 export async function storyTexts(storyIds: number[], now = new Date()): Promise<Map<number, StoryText>> {
   if (storyIds.length === 0) return new Map();
   const rows = await sql<{ id: number; digest: string | null; digest_updated_at: Date | null; article_ids: string[] | null; inputs_hash: string | null; version: number | null; current: boolean; summary: string | null; latest_id: string | null; latest_title: string; latest_summary: string | null; latest_at: Date }[]>`
     SELECT st.id, st.digest, st.digest_updated_at, saved.article_ids, saved.inputs_hash, saved.version,
-      CASE WHEN EXISTS (
-        SELECT 1 FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
-        WHERE f.story_id = st.id AND p.summary = st.summary AND ${evidenceCondition()} AND ${listedCondition(now)}
-      ) THEN st.summary END AS summary,
+      CASE WHEN EXISTS (${storySummaryEvidence(now)}) THEN st.summary END AS summary,
       coalesce(st.digest = saved.digest, false) AND NOT EXISTS (
         SELECT 1 FROM unnest(saved.article_ids) AS input(article_id)
         WHERE NOT EXISTS (SELECT 1 FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
@@ -60,4 +65,38 @@ export async function storyTexts(storyIds: number[], now = new Date()): Promise<
       latest: r.latest_id ? { id: r.latest_id, title: r.latest_title, summary: r.latest_summary, at: r.latest_at } : null,
     }];
   }));
+}
+
+/**
+ * Only what a sitemap's story lastmod needs: the digest_updated_at of digests that still stand under
+ * storyTexts' exact rule. Skips the summary-verbatim EXISTS, the latest-report LATERAL and digest texts,
+ * and checks the caller's filtered ids in bounded batches.
+ */
+export async function standingDigestDates(storyIds: number[], now = new Date()): Promise<Map<number, Date | null>> {
+  const out = new Map<number, Date | null>();
+  for (let start = 0; start < storyIds.length; start += 500) {
+    const chunk = storyIds.slice(start, start + 500);
+    if (chunk.length === 0) continue;
+    const rows = await sql<{ id: number; digest_updated_at: Date | null; article_ids: string[] | null; inputs_hash: string | null; current: boolean }[]>`
+      SELECT st.id, st.digest_updated_at, saved.article_ids, saved.inputs_hash,
+        coalesce(st.digest = saved.digest, false) AND NOT EXISTS (
+          SELECT 1 FROM unnest(saved.article_ids) AS input(article_id)
+          WHERE NOT EXISTS (SELECT 1 FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id JOIN publications p ON p.article_id = fa.article_id
+            WHERE f.story_id = st.id AND p.article_id = input.article_id AND ${evidenceCondition()} AND ${listedCondition(now)})
+        ) AS current
+      FROM stories st LEFT JOIN LATERAL (
+        SELECT article_ids, inputs_hash, digest FROM story_digests WHERE story_id = st.id ORDER BY version DESC LIMIT 1
+      ) saved ON true
+      WHERE st.id = ANY(${chunk}::bigint[]) AND st.digest_updated_at IS NOT NULL`;
+    const current = rows.filter(r => r.current && r.inputs_hash && (r.article_ids?.length ?? 0) > 0);
+    const reports = await digestReports(sql, current.map(r => Number(r.id)), now, current.flatMap(r => r.article_ids ?? []));
+    const byStory = Map.groupBy(reports, (report) => Number(report.story_id));
+    for (const r of rows) {
+      const saved = new Set(r.article_ids ?? []);
+      const standing = r.current && saved.size > 0 && !!r.inputs_hash
+        && digestInputsHash((byStory.get(Number(r.id)) ?? []).filter((p) => saved.has(p.id))) === r.inputs_hash;
+      out.set(Number(r.id), standing ? r.digest_updated_at : null);
+    }
+  }
+  return out;
 }

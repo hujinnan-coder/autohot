@@ -22,7 +22,7 @@ import { BROWSER_UA, DEFAULT_UA } from "@aihot/backend/lib/http-fetch";
 import { unsupportedConfig } from "@aihot/backend/sources/config-keys";
 import { fetchDetail, fetchWebList, fromHtml, fromMarkdown } from "@aihot/backend/sources/web-list";
 import { fetchRss } from "@aihot/backend/sources/rss";
-import { fetchJsonList } from "@aihot/backend/sources/json-list";
+import { fetchJsonList, toDate } from "@aihot/backend/sources/json-list";
 import { admitListing, noiseFiltered } from "@aihot/backend/sources/filters";
 import { FetchError } from "@aihot/backend/sources/types";
 
@@ -529,6 +529,41 @@ test("a list API that takes a form is posted as one, and a title template names 
 test("posts embedded in a flight payload keep their own arrays and brackets inside strings", async () => {
   const posts = await fetchJsonList({ id: "test-json", config: { url: `${site}/flight`, mode: "html_json_key", jsonKey: "posts", titlePaths: ["title"], urlTemplate: "https://example.org/blog/{slug}" } } as never);
   assert.deepEqual(posts.map((c) => [c.title, c.url]), [["First [draft] post", "https://example.org/blog/first"], ["Second post", "https://example.org/blog/second"]]);
+});
+
+test("a malformed JSON link field does not discard the following articles", async () => {
+  pages["/slugs.json"] = () => JSON.stringify([0, { toString: null }, "\ud860", "  ", "版 本"].map(slug => ({ title: "Release", slug })));
+  const listing = { url: site + "/slugs.json", titlePaths: ["title"], urlTemplate: "https://example.org/{slug}" };
+  assert.deepEqual((await fetchJsonList(source(listing))).map(item => item.url), ["https://example.org/0", "https://example.org/%E7%89%88%20%E6%9C%AC"]);
+  await assert.rejects(fetchJsonList(source({ ...listing, urlTemplate: "https://example.org/{missing}" })), /no items mapped/);
+});
+
+test("a broken JSON article address uses a valid configured fallback without changing valid links", async () => {
+  const good = "https://example.org/post/?from=a#part";
+  pages["/links.json"] = () => JSON.stringify(["http://[", "/relative", good].map((url, id) =>
+    ({ title: "Release", id, url, date: "2026-11-01" })));
+  const listing = { url: site + "/links.json", titlePaths: ["title"], urlTemplate: "{raw:url}", publishedAtPath: "date" };
+  const items = await fetchJsonList(source({ ...listing, urlTemplateFallback: "https://example.org/{id}", publishedAtForFallbackUrl: true }));
+  assert.deepEqual(items.map(item => [item.url, item.listingDatesOriginal]), [
+    ["https://example.org/0", true], ["https://example.org/1", true], [good, undefined],
+  ]);
+  assert.deepEqual((await fetchJsonList(source(listing))).map(item => item.url), [good]);
+  await assert.rejects(fetchJsonList(source({ ...listing, urlTemplate: "http://[", urlTemplateFallback: "/{id}" })), /no items mapped/);
+});
+
+test("a malformed numeric filter value cannot interrupt a JSON listing", async () => {
+  pages["/scores.json"] = () => JSON.stringify([{ toString: null }, "9", 10, "11", "Infinity", "1e400"].map((score, id) => ({ title: "Release", id, score })));
+  const listing = { url: site + "/scores.json", titlePaths: ["title"], urlTemplate: "https://example.org/{id}", minNumeric: { path: "score", min: 10 } };
+  assert.deepEqual((await fetchJsonList(source(listing))).map(item => item.url), ["https://example.org/2", "https://example.org/3"]);
+});
+
+test("missing JSON epoch fields stay undated without losing an explicit zero", () => {
+  for (const unit of ["epoch_s", "epoch_ms"]) {
+    for (const value of ["  ", [], [null], [1700000020]]) {
+      assert.deepEqual(toDate(value, unit, undefined), { publishedAt: null, publicationTime: null });
+    }
+    for (const zero of [0, "0"]) assert.equal(toDate(zero, unit, undefined).publicationTime, "1970-01-01T00:00:00.000Z");
+  }
 });
 
 test("dates in yyyymmdd and in JSON-LD are read", async () => {

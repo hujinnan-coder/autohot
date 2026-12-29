@@ -3,6 +3,7 @@
 import { tag } from './setup.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { after, before, test } from 'node:test';
 import { sql, closeDb } from '@aihot/backend/db';
 import { stopBoss } from '@aihot/backend/jobs/queue';
@@ -127,6 +128,55 @@ test('near expiry, home visits share one background read without extending the a
   } finally {
     await sql`UPDATE sources SET participation_mode = 'editorial' WHERE id = ${T}`;
   }
+});
+
+test('public JSON and feeds gzip on request, keep the same bytes and never compress a 304', async () => {
+  const minuteAgo = new Date(Date.now() - 60000);
+  for (let i = 0; i < 8; i++) {
+    const extra = (await upsertMaterial({ sourceId: T, url: `https://example.com/${T}-gzip-${i}`, title: `Gzip sample ${i}`,
+      bodyText: '用于压缩测试的公开正文。'.repeat(60), bodyStatus: 'ok', via: 'fetch', publishedAt: minuteAgo, discoveredAt: minuteAgo })).articleId;
+    await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,category,title_zh,summary_zh,score,selected)
+      VALUES(${extra},1,'rule','pass','new-car',${`Gzip sample ${i}`},${'用于压缩测试的摘要。'.repeat(10)},90,true)`;
+    await publishArticle(extra, { releasedAt: minuteAgo });
+  }
+  // limit=30 keeps this warm-up key apart from the home timeline lock test's default limit=20 below.
+  for (const url of ['/api/site/timeline?limit=30', '/api/v1/items', '/feed.xml']) {
+    const plain = await app.inject({ method: 'GET', url, headers: { 'accept-encoding': 'identity' } });
+    assert.equal(plain.statusCode, 200, url);
+    assert.equal(plain.headers['content-encoding'], undefined);
+    assert.ok(Buffer.byteLength(plain.body) >= 1024, `${url}: body too small for gzip`);
+    assert.match(String(plain.headers.vary), /Accept-Encoding/);
+
+    const zipped = await app.inject({ method: 'GET', url, headers: { 'accept-encoding': 'gzip, deflate' } });
+    assert.equal(zipped.statusCode, 200, url);
+    assert.equal(zipped.headers['content-encoding'], 'gzip');
+    assert.ok(gunzipSync(zipped.rawPayload).equals(plain.rawPayload), `${url}: gunzip differs from identity`);
+    assert.equal(zipped.headers.etag, plain.headers.etag);
+
+    const refused = await app.inject({ method: 'GET', url, headers: { 'accept-encoding': 'gzip;q=0, identity;q=1' } });
+    assert.equal(refused.headers['content-encoding'], undefined);
+    assert.ok(refused.rawPayload.equals(plain.rawPayload));
+
+    const conditional = await app.inject({ method: 'GET', url, headers: { 'accept-encoding': 'gzip', 'if-none-match': String(zipped.headers.etag) } });
+    assert.equal(conditional.statusCode, 304, url);
+    assert.equal(conditional.headers['content-encoding'], undefined);
+    assert.equal(conditional.rawPayload.length, 0);
+    assert.equal(conditional.headers.etag, plain.headers.etag);
+  }
+
+  // Reusing the weak validator must not replay another request's snapshot time or page token.
+  const snapshot = async (encoding: string) => {
+    const res = await app.inject({ method: 'GET', url: '/api/v1/selected/snapshot?limit=4', headers: { 'accept-encoding': encoding } });
+    assert.equal(res.statusCode, 200);
+    if (encoding === 'gzip') assert.equal(res.headers['content-encoding'], 'gzip');
+    const body = encoding === 'gzip' ? JSON.parse(gunzipSync(res.rawPayload).toString()) : res.json();
+    return { etag: res.headers.etag, asOf: body.asOf };
+  };
+  const first = await snapshot('gzip');
+  const middle = await snapshot('identity');
+  const last = await snapshot('gzip');
+  assert.equal(first.etag, last.etag);
+  assert.ok(last.asOf >= middle.asOf, 'a compressed snapshot must not go back in time');
 });
 
 test('report, story and hot responses share a one-minute deadline with the pages that read them', async (t) => {

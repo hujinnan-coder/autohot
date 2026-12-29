@@ -10,7 +10,7 @@ import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { publishArticle } from "@aihot/backend/publication/publish";
-import { listTopicSummaries, loadTopicPage } from "@aihot/backend/publication/topics";
+import { TOPIC_PAGE_SIZE, listTopicSummaries, loadFollowingItems, loadTopicPage } from "@aihot/backend/publication/topics";
 import { overrideFields } from "@aihot/backend/admin/content";
 
 const T = tag();
@@ -24,8 +24,8 @@ before(async () => {
   older = await report(1, 3);
   newer = await report(2, 1);
   corrected = await report(3, 2, "xpeng");
-  // All scenarios share this one cold index, then exercise the cache without waiting a minute.
-  await loadTopicPage("zeekr", 1);
+  // Warm the directory before withdrawals and corrections.
+  await listTopicSummaries();
 });
 after(async () => {
   await stopBoss();
@@ -52,6 +52,7 @@ test("a withdrawn report leaves the topic page and the index while the topic ind
 
   await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${newer}`;
   const page = await loadTopicPage("zeekr", 1);
+  assert.equal(page?.topic.total, 1);
   assert.equal(page?.topic.latest?.title, `zeekr 消息 1`, "the page's last update");
   assert.equal((await listTopicSummaries()).topics.find((t) => t.slug === "zeekr")?.latest?.title, `zeekr 消息 1`, "the index page's headline");
   assert.deepEqual(page?.items.map((i) => i.id), [older], "the list (rows were always checked again)");
@@ -75,4 +76,36 @@ test("a correction refreshes named content and its topic membership before the i
   assert.equal(moved?.topic.latest, null, "the old topic headline drops it");
   assert.equal((await listTopicSummaries()).topics.find((t) => t.slug === "xpeng")?.latest, null, "the directory drops the old membership");
   assert.equal((await loadTopicPage("omoda", 1, new Date()))?.items[0]?.id, corrected, "the corrected membership is retained");
+});
+
+test("new reports and withdrawals move the last page immediately even with a warm directory", async () => {
+  const ids: string[] = [];
+  for (let i = 0; i < TOPIC_PAGE_SIZE; i++) ids.push(await report(10 + i, 2, "byd"));
+  await sql`UPDATE publications SET selected = false, visible_after = NULL, timeline_at = now() - interval '2 hours'
+    WHERE article_id = ANY(${ids}::text[])`;
+  assert.equal((await loadTopicPage("byd", 1))?.pageCount, 1);
+  const newest = await report(100, 1, "byd");
+  const first = (await loadTopicPage("byd", 1))!;
+  const last = (await loadTopicPage("byd", 2))!;
+  assert.equal(first.pageCount, 2);
+  assert.equal(last.topic.total, TOPIC_PAGE_SIZE + 1);
+  assert.equal(last.items.length, 1);
+  const expected = [newest, ...ids.sort().reverse()];
+  assert.deepEqual([...first.items, ...last.items].map(item => item.id), expected);
+  assert.deepEqual((await loadFollowingItems(["byd"], 2)).items.map(item => item.id), expected);
+  // A stale source id must not take a slot that disappears when cards join sources.
+  await sql`UPDATE publications SET source_id = ${SOURCE + "-missing"} WHERE article_id = ${newest}`;
+  const complete = await loadTopicPage("byd", 1);
+  assert.equal(complete?.topic.total, TOPIC_PAGE_SIZE);
+  assert.deepEqual(complete?.items.map(item => item.id), ids);
+  const followed = await loadFollowingItems(["byd"], 1);
+  assert.deepEqual(followed.items.map(item => item.id), ids);
+  assert.equal(followed.hasMore, false);
+  await sql`UPDATE publications SET source_id = ${SOURCE} WHERE article_id = ${newest}`;
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${newest}`;
+  assert.equal(await loadTopicPage("byd", 2), null);
+  assert.equal((await loadTopicPage("byd", 1))?.pageCount, 1);
+  await sql`UPDATE sources SET participation_mode = 'isolated' WHERE id = ${SOURCE}`;
+  assert.equal((await loadTopicPage("byd", 1))?.topic.total, 0);
+  assert.deepEqual((await loadFollowingItems(["byd"], 1)).items, []);
 });

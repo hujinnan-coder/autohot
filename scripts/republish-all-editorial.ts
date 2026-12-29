@@ -9,10 +9,10 @@ import { computeHotRanking } from "@aihot/backend/events/hot";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { emit, installModules } from "@aihot/backend/modules";
 import { republishSource } from "@aihot/backend/publication/publish";
-import { SERVER_MODULES } from "@aihot/site/modules/server";
+import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
 
 async function republishAllEditorial() {
-  installModules(SERVER_MODULES);
+  installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
   const sources = await sql<{ id: string }[]>`SELECT id FROM sources WHERE participation_mode = 'editorial'`;
   let reduced = 0;
   for (const s of sources) {

@@ -4,7 +4,7 @@ import type { Route } from "./+types/all";
 import type { PoolResponse, SearchSuggestions } from "@aihot/contracts/site";
 import { SEO_TITLES, SITE, subjectAfter } from "@aihot/site";
 import { beijingTime } from "@aihot/contracts/time";
-import { cachedPage, loadOr404 } from "../lib/api.server";
+import { cachedPage, loadOr404, redirectUrl } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { filterParams, hasFeedFilters, itemListLd, listPath, pageMeta, readFilters } from "../lib/seo";
 import { ActiveFilters, CategoryTabs, FeedBar, SearchField } from "../features/feed/Filters";
@@ -26,7 +26,7 @@ export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 const ALL_TITLE = "全部";
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const url = new URL(request.url);
+  const url = redirectUrl(request);
   if (url.searchParams.get("channel") === "firstParty") {
     for (const key of ["channel", "page", "cursor"]) url.searchParams.delete(key);
     throw redirect(`/all${url.search}`);
@@ -181,7 +181,7 @@ export default function AllPage() {
       </p>}
       {f.q && data.page === 1 && <RelatedResults key={f.q} query={f.q} />}
       {busy && <span role="status" className="sr-only">正在加载搜索结果</span>}
-      <div aria-busy={busy} className={`transition-opacity duration-200 ${busy ? "opacity-50" : ""}`}>
+      <div data-results="" aria-busy={busy} className={`transition-opacity ${busy ? "opacity-75 delay-150" : ""}`}>
         {data.items.length === 0 ? (
           <div className="mt-2 lg:card">
             <EmptyState

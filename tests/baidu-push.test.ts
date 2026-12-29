@@ -177,7 +177,7 @@ test('the report goes first, then pages that answer lasting searches, then stori
   let lasting: string[] = [];
   pages(() => lasting);
   await submitBaiduPush(DAY1);
-  lasting = ['/about-new', '/topics/baidu-topic', '/leaderboard/prices'];
+  lasting = ['/about-new', '/topics/baidu-topic/page/2', '/topics/baidu-topic', '/leaderboard/prices'];
   await material('baidu-older', '2026-10-09T02:10:00Z');
   await material('baidu-older-also', '2026-10-09T02:10:00Z');
   await material('baidu-newer', '2026-10-09T02:20:00Z');
@@ -222,6 +222,7 @@ test('the report goes first, then pages that answer lasting searches, then stori
   assert.ok(at(`/story/${publicId}`) > 0);
   assert.ok(at(`/story/${olderStory}`) < at('/items/baidu-lone-newer'));
   assert.ok(at('/items/baidu-lone-newer') < at('/items/baidu-lone-older'));
+  assert.ok(at('/items/baidu-lone-older') < at('/topics/baidu-topic/page/2'), 'archive growth must not displace new articles');
   assert.ok(at('/items/baidu-lone-older') < at('/about-new'), 'any other page last');
   assert.equal(at('/items/baidu-newer'), -1, 'a report its event page stands for is not pushed');
 });

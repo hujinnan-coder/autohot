@@ -4,6 +4,7 @@
 // Every check of a report is here: a program is not a reader, an address the site does not serve is not a page,
 // and one page view counts once however often its report arrives.
 import { randomUUID } from "node:crypto";
+import { mcpCounter, mcpOperation } from "@aihot/api/http/mcp-observation";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { redactContacts } from "@aihot/backend/lib/privacy";
 import { z } from "zod";
@@ -15,7 +16,7 @@ import { agentOf, aiProduct, classifyApi, classifyPath, classifyReferrer, client
 import { isVisitor, networkAddress, placeOf } from "./geo.ts";
 import { addressKey, navId, sessionId, visitorId } from "./visitor.ts";
 
-export const KIND = { pageview: 1, engage: 2, outbound: 3, search: 4 } as const;
+export const KIND = { pageview: 1, engage: 2, outbound: 3, search: 4, filteredLanding: 5 } as const;
 /** load: a document opened; spa: the router moved to another page; reload: the same document opened again. */
 export const NAV_KIND = { load: 1, spa: 2, reload: 3 } as const;
 /** The longest one page view, or one visit, is taken to last: a tab left open overnight is not reading time. */
@@ -31,8 +32,9 @@ function searchMigrationDay() {
   return sql`(SELECT (applied_at AT TIME ZONE ${BEIJING_TIMEZONE})::date FROM schema_migrations WHERE name = ${SEARCH_MIGRATION})`;
 }
 
-/** One address may send this many reports a minute; a reader sends a handful. */
-const REPORTS_PER_MINUTE = 240;
+/** One address may send this many reports a minute. Raised from 240 so a school, office or carrier NAT
+ *  sharing one public address with many readers is not mistaken for one bot (each reader sends a handful). */
+const REPORTS_PER_MINUTE = 1200;
 const BUFFER_ROWS = 20_000;
 const FLUSH_MS = 2_000;
 const API_FLUSH_MS = 30_000;
@@ -41,11 +43,20 @@ const SEEN_MS = 30 * 60_000;
 
 const UUID = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const PATH = z.string().min(1).max(200);
+const CHANNELS = ["glama", "mcptry", "github", "pages"];
+const LANDING_TAGS = [...CHANNELS, "mcp", ...CHANNELS.map(channel => `mcp-${channel}`)];
+
+/** Never turn arbitrary campaign values into stored data or discard a valid page view over a bad hint. */
+export function landingTag(nav: number, group: string, via: unknown): string | null {
+  return nav === NAV_KIND.load && group !== "internal" && typeof via === "string" && LANDING_TAGS.includes(via) ? via : null;
+}
+
 const report = z.discriminatedUnion("k", [
   // A page view: its own id, how it was opened, where the reader came from and how they read.
   z.object({
     k: z.literal("pv"), p: PATH, id: UUID, n: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     r: z.string().max(500).optional(), w: z.number().int().min(0).max(20_000).optional(), l: z.string().max(16).optional(),
+    via: z.unknown().optional(), restored: z.boolean().optional(),
   }),
   z.object({ k: z.literal("en"), id: UUID, p: PATH, ms: z.number().int().min(0).max(MAX_MS) }),
   z.object({ k: z.literal("ob"), id: UUID, p: PATH, u: z.string().min(8).max(600) }),
@@ -94,7 +105,7 @@ interface Row {
   visitor: Buffer; session: Buffer | null; nav: string | null;
   path: string; ptype: string | null; navKind: number | null;
   refGroup: string | null; refHost: string | null; target: string | null; ms: number | null;
-  device: string; browser: string; bver: string | null; os: string; app: string | null; lang: string | null; screen: string | null;
+  device: string | null; browser: string | null; bver: string | null; os: string | null; app: string | null; lang: string | null; screen: string | null;
   country: string | null; region: string | null; city: string | null; isp: string | null;
 }
 
@@ -177,11 +188,21 @@ export function takeBeacon(input: { ip: string; userAgent: string; host: string 
       const ref = event.n === NAV_KIND.spa ? { group: "internal" as const, host: null } : classifyReferrer(event.r, input.host);
       row.refGroup = ref.group;
       row.refHost = ref.host;
-      // A program loading a page in a browser's name is not a reader either (classify.ts, fetcherPage).
+      const tag = event.restored === true ? null : landingTag(event.n, ref.group, event.via);
+      row.target = event.n === NAV_KIND.load && event.restored === true ? "history" : tag;
       if (fetcherPage(agent, row)) {
-        refused.bot += 1;
-        stranger(input.userAgent);
-        continue;
+        // Some directories suppress the referrer. Keep only the fixed tag and enough to check
+        // subsequent activity, separately from page views. Anyone can append a tag to a URL.
+        if (!tag) {
+          refused.bot += 1;
+          stranger(input.userAgent);
+          continue;
+        }
+        row.kind = KIND.filteredLanding;
+        row.visitor = Buffer.alloc(0); // No reader identifier or device/location breakdown for these.
+        row.device = row.browser = row.bver = row.os = row.app = row.lang = row.screen = null;
+        row.country = row.region = row.city = row.isp = null;
+        row.id = row.nav!; // Day-scoped navigation hash. Replays also collide after a restart.
       }
     } else if (event.k === "en") {
       row.kind = KIND.engage;
@@ -230,7 +251,7 @@ export async function beaconRoute(req: FastifyRequest, reply: FastifyReply): Pro
   if (!fromOwnPage(req)) { refused.origin += 1; return reply.code(204).send(); }
   if (asksNotToBeTracked(req)) return reply.code(204).send();
   const ip = clientIp(req);
-  if (limited(addressKey(ip), REPORTS_PER_MINUTE)) { refused.rate += 1; return reply.code(429).send(); }
+  if (limited(`track:${addressKey(ip)}`, REPORTS_PER_MINUTE)) { refused.rate += 1; return reply.code(429).send(); }
   // The address the page was opened on, as the proxy in front passes it: a referrer on it came from the site.
   const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "").split(",")[0]!.trim();
   takeBeacon({ ip, userAgent: String(req.headers["user-agent"] ?? ""), host, body: req.body });
@@ -241,14 +262,47 @@ export async function beaconRoute(req: FastifyRequest, reply: FastifyReply): Pro
 // Counted per hour, exit, path, status and kind of client, in memory; written as counts. Pages' own documents go
 // through a cache and are not seen here, so this is for the exits a program asks for: the API, the feeds, MCP.
 
-interface ApiHit { hour: Date; exit: string; path: string; status: string; client: string; browser: string; hits: number }
+interface ApiHit { hour: Date; exit: string; path: string; status: string; client: string; browser: string; hits: number; counts?: Record<string, number> }
 const apiHits = new Map<string, ApiHit>();
 
+// Diagnostic only. Keep a fixed vocabulary and no request data. Changing any hourly
+// key would split the historical charts when an older program reads this database.
+let mcpDay = "";
+const mcpBreakdown = new Map<string, { operation: string; status: string; hits: number }>();
+
+const TODAY_LABELS: Record<string, string> = {
+  get: "GET", delete: "DELETE", options: "OPTIONS", initialize: "POST 初始化", discover: "POST 列举工具", call: "POST 调用工具",
+};
+const countedMcp = new WeakSet<FastifyRequest>();
+
+function noteMcp(req: FastifyRequest, code: number, now: Date) {
+  const day = beijingDate(now);
+  if (day !== mcpDay) {
+    mcpBreakdown.clear();
+    mcpDay = day;
+  }
+  const operation = TODAY_LABELS[mcpOperation(req)] ?? (req.method === "POST" ? "其他 POST" : "其他请求");
+  const status = code === 405 ? "405" : statusClass(code);
+  const key = operation + " " + status;
+  const hit = mcpBreakdown.get(key);
+  if (hit) hit.hits += 1;
+  else mcpBreakdown.set(key, { operation, status, hits: 1 });
+}
+
+export function mcpToday(day: string) {
+  return mcpDay === day ? Array.from(mcpBreakdown.values(), (hit) => ({ ...hit })) : [];
+}
+
 /** operations: every api answer, through EngineHooks.requestAnswered. Never throws and never waits. */
-export function noteApiAnswer(req: FastifyRequest, reply: FastifyReply, path: string, now = new Date()): void {
+export function noteApiAnswer(req: FastifyRequest, reply: FastifyReply, path: string, now = new Date(), disconnected = false): void {
   try {
     const where = classifyApi(path);
     if (!where) return;
+    // Fastify observes finish/error, the transport also observes close. Only the first counts.
+    if (where.exit === "mcp") {
+      if (countedMcp.has(req)) return;
+      countedMcp.add(req);
+    }
     // Only a visitor's own request is counted: the web server's own read for a page, and the site's checks from
     // inside, arrive without a visitor's address.
     if (!isVisitor(clientIp(req)) || asksNotToBeTracked(req)) return;
@@ -257,11 +311,24 @@ export function noteApiAnswer(req: FastifyRequest, reply: FastifyReply, path: st
     const client = clientClass(agent, userAgent);
     const browser = client === "browser" ? agent.browser : client === "ai" ? aiProduct(userAgent) ?? "other-ai" : "";
     const hour = new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000);
-    const status = statusClass(reply.statusCode);
+    const interrupted = where.exit === "mcp" && (disconnected || !!reply.raw?.errored);
+    const detail = where.exit === "mcp" ? mcpCounter(req, reply.statusCode, interrupted) : undefined;
+    if (interrupted && !detail) return;
+    // The image proxy distinguishes failed images from backpressure. Keep that distinction across restarts.
+    const status = interrupted ? "aborted" : where.exit === "media" && (reply.statusCode === 502 || reply.statusCode === 503)
+      ? String(reply.statusCode) : statusClass(reply.statusCode);
     const key = `${hour.getTime()}\u0000${where.exit}\u0000${where.path}\u0000${status}\u0000${client}\u0000${browser}`;
-    const hit = apiHits.get(key);
-    if (hit) hit.hits += 1;
-    else apiHits.set(key, { hour, exit: where.exit, path: where.path, status, client, browser, hits: 1 });
+    let hit = apiHits.get(key);
+    if (!hit) {
+      hit = { hour, exit: where.exit, path: where.path, status, client, browser, hits: 0 };
+      apiHits.set(key, hit);
+    }
+    if (!interrupted) hit.hits++;
+    if (detail) {
+      hit.counts ??= {};
+      hit.counts[detail] = (hit.counts[detail] ?? 0) + 1;
+      if (!interrupted) noteMcp(req, reply.statusCode, now);
+    }
     // More kinds of answer than the hour's table holds at once are written at once; none is dropped. One
     // writer at a time: a slow write must not have another queued behind it for every answer that comes.
     if (apiHits.size > 10_000) scheduleApiFlushNow();
@@ -330,7 +397,7 @@ async function flushEvents(): Promise<void> {
       FROM json_to_recordset(${sql.json(plain as never)}::json) AS r(day date, at timestamptz, hour smallint, kind smallint, id uuid, visitor text, session text,
         nav uuid, path text, ptype text, nav_kind smallint, ref_group text, ref_host text, target text, ms integer, device text, browser text, bver text,
         os text, app text, lang text, screen text, country text, region text, city text, isp text)
-      ON CONFLICT (nav) WHERE kind = 1 DO NOTHING`;
+      ON CONFLICT DO NOTHING`;
     } catch (error) {
       console.warn(JSON.stringify({ level: "warn", msg: "traffic: could not write reports", reports: rows.length, error: String(error).slice(0, 200) }));
       // What has not been tried yet waits for the next timer: no new report may come to bring it.
@@ -343,18 +410,36 @@ async function flushEvents(): Promise<void> {
 async function flushApi(): Promise<void> {
   const rows = [...apiHits.values()];
   apiHits.clear();
-  // 500 rows at a time: each binds seven parameters, and one statement binds at most 65,534. A batch the
+  // 500 rows at a time: each binds at most eight parameters, and one statement binds at most 65,534. A batch the
   // database will not take goes back to wait with the counts it still holds; a later batch is not lost with it.
   for (let i = 0; i < rows.length; i += 500) {
     const batch = rows.slice(i, i + 500);
     try {
-      await sql`INSERT INTO analytics_api_hourly ${sql(batch)} ON CONFLICT (hour, exit, path, status, client, browser) DO UPDATE SET hits = analytics_api_hourly.hits + EXCLUDED.hits`;
+      // One statement, one conflict target. Old writers still add to hits without
+      // erasing or duplicating MCP outcomes. Skip all JSON work for ordinary batches.
+      if (!batch.some(row => row.counts)) {
+        await sql`INSERT INTO analytics_api_hourly ${sql(batch)} ON CONFLICT (hour, exit, path, status, client, browser) DO UPDATE SET hits = analytics_api_hourly.hits + EXCLUDED.hits`;
+      } else {
+        const values = batch.map(({ counts, ...row }) => ({ ...row, mcp_counts: counts ? sql.json(counts) : null }));
+        await sql`INSERT INTO analytics_api_hourly ${sql(values)}
+          ON CONFLICT (hour, exit, path, status, client, browser) DO UPDATE SET hits = analytics_api_hourly.hits + EXCLUDED.hits,
+            mcp_counts = CASE WHEN EXCLUDED.mcp_counts IS NULL THEN analytics_api_hourly.mcp_counts
+              WHEN analytics_api_hourly.mcp_counts IS NULL THEN EXCLUDED.mcp_counts
+              ELSE analytics_api_hourly.mcp_counts || (SELECT jsonb_object_agg(k, coalesce((analytics_api_hourly.mcp_counts->>k)::int,0) + n::int)
+                                    FROM jsonb_each_text(EXCLUDED.mcp_counts) AS delta(k,n)) END`;
+      }
     } catch (error) {
       console.warn(JSON.stringify({ level: "warn", msg: "traffic: could not write api counts", counts: rows.length - i, failedBatch: batch.length }));
       for (const row of rows.slice(i)) {
         const kept = apiHits.get(apiKey(row));
-        if (kept) kept.hits += row.hits;
-        else apiHits.set(apiKey(row), row);
+        if (!kept) apiHits.set(apiKey(row), row);
+        else {
+          kept.hits += row.hits;
+          if (row.counts) {
+            kept.counts ??= {};
+            for (const [k, n] of Object.entries(row.counts)) kept.counts[k] = (kept.counts[k] ?? 0) + n;
+          }
+        }
       }
       return;
     }
@@ -442,6 +527,8 @@ const VISIT_COUNTS = "count(*)::int, count(DISTINCT p.visitor)::int, count(DISTI
  *  The day's read page views are a row of their own (`engaged`): those that reported time on the page, which a
  *  reader's page almost always does and a program's next to never, so it is the one count no fetcher inflates. */
 function dayCounts(withTotals: boolean): string {
+  // Only the same constant tags accepted at ingestion, including when counting restored reports.
+  const tags = LANDING_TAGS.map(tag => `('${tag}', '${tag.replace(/^mcp-/, "")}', '${tag === "mcp" || tag.startsWith("mcp-") ? "mcp" : "tag"}')`).join(", ");
   const byPage = PAGE_DIMENSIONS.map(([dim, column]) =>
     `, d_${dim} AS (INSERT INTO analytics_daily SELECT $1, '${dim}', ${column}, count(*)::int, count(DISTINCT visitor)::int, ${ZERO} FROM pv GROUP BY ${column} RETURNING 1)`).join("");
   const byVisit = VISIT_DIMENSIONS.map(([dim, column]) =>
@@ -479,7 +566,66 @@ function dayCounts(withTotals: boolean): string {
       SELECT *, least(greatest((extract(epoch FROM (last_at - first_at)) * 1000)::bigint, dwell_sum), ${MAX_MS}::bigint) AS duration_ms FROM visit
     ), t AS (INSERT INTO analytics_daily
       SELECT $1, 'total', '', (SELECT count(*) FROM pv)::int, (SELECT count(DISTINCT visitor) FROM pv)::int, count(*)::int,
-             count(*) FILTER (WHERE pages = 1)::int, coalesce(sum(duration_ms), 0)::bigint, 0::bigint, 0::int, 0::int FROM session RETURNING 1
+             count(*) FILTER (WHERE pages = 1)::int, coalesce(sum(duration_ms), 0)::bigint, 0::bigint, 0::int, 0::int FROM session RETURNING pv
+    ), tags(name, channel, signal) AS (VALUES ${tags}), sources AS (
+      SELECT p.id, p.visitor, tag.channel, tag.signal,
+             CASE WHEN ref_host ~ '^([a-z0-9-]+[.])*glama[.]ai[.]?$' THEN 'glama'
+                  WHEN ref_host ~ '^([a-z0-9-]+[.])*mcptry[.]com[.]?$' THEN 'mcptry'
+                  WHEN ref_host ~ '^([a-z0-9-]+[.])*github[.]com[.]?$' THEN 'github'
+                  WHEN rtrim(ref_host, '.') = 'hujinnan-coder.github.io' THEN 'pages' END AS observed
+      FROM pv p LEFT JOIN tags tag ON p.target = tag.name
+      WHERE p.nav_kind = ${NAV_KIND.load} AND p.ref_group IS DISTINCT FROM 'internal' AND p.target IS DISTINCT FROM 'history'
+        AND (p.ref_host IS NOT NULL OR p.target IS NOT NULL)
+    ), landings AS MATERIALIZED (
+      SELECT id, visitor, coalesce(observed, channel) || ':' ||
+             CASE WHEN observed <> channel AND channel <> 'mcp' THEN 'conflict'
+                  WHEN signal = 'mcp' THEN 'mcp'
+                  WHEN observed IS NOT NULL THEN 'referrer' ELSE 'tag' END AS key
+      FROM sources WHERE observed IS NOT NULL OR channel IS NOT NULL
+    ), filtered AS MATERIALIZED (
+      SELECT f.id, f.nav, f.path, f.session, f.at, tag.channel || ':' || tag.signal AS key
+      FROM analytics_events f JOIN tags tag ON tag.name = f.target
+      WHERE f.day = $1 AND f.kind = ${KIND.filteredLanding} AND f.nav IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM pv p WHERE p.nav = f.nav)
+    ), entries AS MATERIALIZED (
+      SELECT p.nav, p.path, p.session, p.at, l.key, 'distribution_visit' AS dim
+      FROM landings l JOIN pv p USING (id)
+      UNION ALL SELECT nav, path, session, at, key, 'distribution_filtered' FROM filtered
+    ), next_page AS (
+      -- Only the next navigation in the same tab can be a continuation. Another landing ends it.
+      SELECT nav, at, path, lead(at) OVER w AS next_at, lead(path) OVER w AS next_path,
+             lead(ref_group) OVER w AS next_ref
+      FROM (SELECT nav, session, at, path, ref_group FROM pv
+            UNION ALL SELECT nav, session, at, path, NULL FROM filtered) steps
+      WHERE session IN (SELECT session FROM entries)
+      WINDOW w AS (PARTITION BY session ORDER BY at, nav)
+    ), activity AS (
+      SELECT e.nav, max(a.ms) FILTER (WHERE a.kind = ${KIND.engage}) AS ms,
+             bool_or(a.kind = ${KIND.outbound}) AS outbound
+      FROM entries e JOIN analytics_events a ON a.nav = e.nav AND a.path = e.path
+      WHERE a.day = $1 AND a.kind IN (${KIND.engage}, ${KIND.outbound}) GROUP BY e.nav
+    ), follow AS (INSERT INTO analytics_daily (day, dim, key, pv, dwell_n, sessions, outbound)
+      SELECT $1, e.dim, e.key, count(*)::int, count(*) FILTER (WHERE a.ms >= 10000)::int,
+             count(*) FILTER (WHERE n.next_ref = 'internal' AND n.next_path <> e.path
+               AND n.next_at > e.at AND n.next_at <= e.at + interval '30 minutes')::int,
+             count(*) FILTER (WHERE a.outbound)::int
+      FROM entries e LEFT JOIN activity a USING (nav) LEFT JOIN next_page n USING (nav)
+      GROUP BY e.dim, e.key RETURNING 1
+    ), readers AS (
+      -- Count all pages of a reader's day, including those before a later channel landing and across visits.
+      SELECT visitor, (array_agg(id ORDER BY at, id))[1] AS first_id,
+             min(path) <> max(path) OR coalesce(sum(dwell), 0) >= 10000 OR bool_or(outbound > 0) AS engaged,
+             bool_or(outbound > 0) AS outlinked
+      FROM pv WHERE visitor IN (SELECT visitor FROM landings) GROUP BY visitor
+    ), distribution AS (
+      SELECT key, count(*)::int AS views, count(*) FILTER (WHERE id = first_id)::int AS readers,
+             count(*) FILTER (WHERE id = first_id AND engaged)::int AS engaged,
+             count(*) FILTER (WHERE id = first_id AND outlinked)::int AS outbound
+      FROM landings JOIN readers USING (visitor) GROUP BY key
+    ), dist AS (INSERT INTO analytics_daily (day, dim, key, pv, uv, outbound)
+      SELECT $1::date, 'distribution', 'coverage', pv, 0, 0 FROM t WHERE pv > 0
+      UNION ALL SELECT $1, 'distribution', key, views, readers, 0 FROM distribution
+      UNION ALL SELECT $1, 'distribution_engaged', key, 0, engaged, outbound FROM distribution RETURNING 1
     ), h AS (INSERT INTO analytics_daily
       SELECT $1, 'hour', hour::text, count(*)::int, count(DISTINCT visitor)::int, ${ZERO} FROM pv GROUP BY hour RETURNING 1
     ), p AS (INSERT INTO analytics_daily
@@ -503,10 +649,13 @@ function firstKeptDay(now: Date): string {
   return addDays(beijingDate(now), 1 - RAW_DAYS);
 }
 
-/** The days whose reports are still arriving: what the schedule rolls, today and the one before it. */
+/** The days whose reports are still arriving: reports are dated by their receipt's Beijing day, so only
+ *  the first half hour after midnight can still add to yesterday. The schedule rolls today all day and
+ *  yesterday too during 00:00–00:29. */
 export function pendingDays(now = new Date()): string[] {
   const today = beijingDate(now);
-  return [today, addDays(today, -1)];
+  const time = beijingTime(now);
+  return time >= "00:00" && time < "00:30" ? [today, addDays(today, -1)] : [today];
 }
 
 /** The module's share of the daily retention run: every day past its month is counted in full first, then its
@@ -537,11 +686,18 @@ export async function recentMinutes(minutes: number, now = new Date()): Promise<
     GROUP BY 1 ORDER BY 1`;
 }
 
-/** Readers with a page view in the last `minutes`. */
+/** A time report can arrive long after its page, or without an accepted page at all. */
+export function activeReports(minutes: number, now: Date) {
+  return sql`FROM analytics_events e
+    WHERE e.at > ${new Date(now.getTime() - minutes * 60_000)} AND e.at <= ${now}
+      AND (e.kind = ${KIND.pageview} OR (e.kind = ${KIND.engage} AND EXISTS (
+        SELECT 1 FROM analytics_events p WHERE p.kind = 1 AND p.nav = e.nav AND p.day = e.day AND p.path = e.path)))`;
+}
+
+/** Readers with an accepted page view or activity on one in the last `minutes`. */
 export async function activeReaders(minutes: number, now = new Date()): Promise<number> {
   const [row] = await sql<{ n: number }[]>`
-    SELECT count(DISTINCT visitor)::int AS n FROM analytics_events
-    WHERE kind IN (${KIND.pageview}, ${KIND.engage}) AND at > ${new Date(now.getTime() - minutes * 60_000)} AND at <= ${now}`;
+    SELECT count(DISTINCT visitor)::int AS n ${activeReports(minutes, now)}`;
   return row!.n;
 }
 

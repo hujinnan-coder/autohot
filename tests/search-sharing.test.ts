@@ -96,6 +96,28 @@ test('unrelated completed or rejected searches cannot displace an unfinished sha
   }
 });
 
+test('reused search results skip pool_search and capacity but still obey immediate source isolation', async () => {
+  const first = await loadPool(query);
+  assert.deepEqual(first.items.map(i => i.id), [id]);
+  // Equivalent query text (case and surrounding whitespace) hits the completed entry. Locking the
+  // search table and its capacity proves the hit reads neither pool_search nor search slots.
+  await sql.begin(async tx => {
+    await tx`LOCK TABLE pool_search IN ACCESS EXCLUSIVE MODE`;
+    const hit = await loadPool({ ...query, q: `  ${id.toUpperCase()}  ` });
+    assert.deepEqual(hit.items.map(i => i.id), [id]);
+    assert.equal(hit.filters.q, id.toUpperCase());
+    assert.equal(first.filters.q, id);
+  });
+  // Source isolation is part of listedCondition and must take effect on the very next read.
+  await sql`UPDATE sources SET participation_mode='isolated' WHERE id=${id}`;
+  try {
+    assert.deepEqual((await loadPool(query)).items, []);
+  } finally {
+    await sql`UPDATE sources SET participation_mode='editorial' WHERE id=${id}`;
+  }
+  assert.deepEqual((await loadPool(query)).items.map(i => i.id), [id]);
+});
+
 test('equivalent searches keep the current input even when only the first six terms are used', async () => {
   const first = await loadPool(query);
   const next = await loadPool({ ...query, q: id.toUpperCase() });

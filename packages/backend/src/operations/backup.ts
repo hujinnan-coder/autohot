@@ -220,7 +220,8 @@ export async function runBackup(now = new Date()) {
   // Raw analytics events keep their table but not their rows: the privacy notice keeps them 30 days, a backup
   // lives up to 100, and their daily aggregates and visitor states are tables of their own.
   try {
-    await run("pg_dump", ["--format=custom", "--compress=6", "--no-owner", "--exclude-table-data=analytics_events", "--file", dumpPart, connection.href], { env, maxBuffer: 16 * 1024 * 1024 });
+    await run("pg_dump", ["--format=custom", "--compress=6", "--no-owner", "--exclude-table-data=analytics_events",
+      "--exclude-table-data=receipt_cost_cache", "--file", dumpPart, connection.href], { env, maxBuffer: 16 * 1024 * 1024 });
     await run("pg_restore", ["--list", dumpPart], { maxBuffer: 64 * 1024 * 1024 });
     await rename(dumpPart, dump);
   } catch (error) {

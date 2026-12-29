@@ -19,11 +19,15 @@ test("llms and sitemap build from current topic scope rather than a cached direc
     await sql`INSERT INTO articles (id,source_id,identity_key,url,title,timeline_at,discovered_at)
       VALUES (${id},${source},${id},${`https://example.org/${id}`},'ZEEKR',now(),now())`;
     await sql`INSERT INTO publications (article_id,source_id,title,summary,url,timeline_at,discovered_at,sort_at,selected,eligible,visible_after,tags,channel,category)
-      VALUES (${id},${source},'ZEEKR 发布模型','Summary',${`https://example.org/${id}`},now(),now(),now(),true,true,now() - interval '1 minute',ARRAY['entity:zeekr'],'news','new-car')`;
+      VALUES (${id},${source},'ZEEKR 发布模型','Summary',${`https://example.org/${id}`},now(),now(),now(),false,true,NULL,ARRAY['entity:zeekr'],'news','new-car')`;
   }
   const visible = await topicPageCounts();
   assert.equal(visible.find((topic) => topic.slug === "zeekr")!.indexable, true);
   assert.deepEqual(await topicPageCounts(new Date()), visible, "fresh counts must agree with the full topic directory");
+  const revision = async () => (await topicPageCounts(new Date(), true)).find((t) => t.slug === "zeekr")!.revision;
+  const before = await revision();
+  await sql`UPDATE publications SET revision = revision + 1, title = '更正' WHERE article_id = ${source + "-3"}`;
+  assert.notEqual(await revision(), before, "a correction outside the selection changes discovery");
   await sql`UPDATE publications SET visibility = 'withdrawn' WHERE source_id = ${source}`;
   assert.ok(!(await loadLlmsAvailability()).topics.some((topic) => topic.slug === "zeekr"));
   const sitemap = await app.inject("/sitemaps/topics.xml");

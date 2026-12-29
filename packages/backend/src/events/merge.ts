@@ -5,7 +5,7 @@
 import { sql, type Tx } from "../db.ts";
 import { audit } from "../audit.ts";
 import { enqueue, QUEUES } from "../jobs/queue.ts";
-import { republishTx, settleDeferredSeats } from "../publication/publish.ts";
+import { republishTx, DeferredSeats } from "../publication/publish.ts";
 
 /** The moves of a story merge, in the caller's transaction. Null when missing/already merged, or when grouping would change an editor-confirmed identity. */
 async function mergeStoryTx(tx: Tx, fromId: number, intoId: number, actor: string): Promise<true | null> {
@@ -54,9 +54,8 @@ export class MergeBudgetExceeded extends Error {
  * Null when missing/already merged, or when grouping would change an editor-confirmed identity.
  * With `budgetMs`, for a caller that must not hold the ledger long: no statement of the merge waits
  * longer than a quarter of the budget (15 s at most) for a lock another transaction holds, and once the
- * republishing has run the budget the merge stops and rolls back whole. Each republished report settles
- * seats over every report of its fact and reads its story, so the work grows with the square of the
- * reports: a 1,188-report line ran 24 minutes on 12-26 while source scheduling waited on its row locks.
+ * republishing has run the budget the merge stops and rolls back whole. Before batched settlement,
+ * a 1,188-report line ran 24 minutes on 12-26 while source scheduling waited on its row locks.
  */
 export async function mergeStoryInto(fromId: number, intoId: number, reason: string, actor: string, opts: { budgetMs?: number } = {}): Promise<{ moved: number } | null> {
   if (fromId === intoId) throw new Error("cannot merge a story into itself");
@@ -72,17 +71,22 @@ export async function mergeStoryInto(fromId: number, intoId: number, reason: str
     await tx`SELECT 1 FROM articles WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
     if (!(await mergeStoryTx(tx, fromId, intoId, actor))) return null;
     const articles = await tx<{ article_id: string }[]>`SELECT DISTINCT fa.article_id FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = ${intoId}`;
-    const deadline = opts.budgetMs ? Date.now() + opts.budgetMs : Infinity;
+    const budget = opts.budgetMs;
+    const deadline = budget ? Date.now() + budget : Infinity;
+    const checkBudget = budget ? () => {
+      if (Date.now() > deadline) throw new MergeBudgetExceeded(fromId, intoId, budget);
+    } : undefined;
     // A republication settles the seats of its fact, reading every report of it: a merge moves hundreds of
     // reports of the same few facts (227 on 2026-12-26), so the facts are settled once at the end.
-    const deferred = new Set<number>();
+    const deferred = new DeferredSeats();
     for (const a of articles) {
-      if (Date.now() > deadline) throw new MergeBudgetExceeded(fromId, intoId, opts.budgetMs!);
+      checkBudget?.();
       await republishTx(tx, a.article_id, { deferSeats: deferred });
     }
-    await settleDeferredSeats(tx, deferred);
+    await deferred.settle(tx, checkBudget);
     await enqueue(QUEUES.digest, { storyId: intoId }, { singletonKey: `story:${intoId}` }, tx);
     await audit(actor, "story.merge", `story:${fromId}`, reason, null, { into: intoId }, { db: tx });
+    checkBudget?.();
     return { moved: articles.length };
   });
 }
@@ -169,9 +173,9 @@ export async function mergeFactInto(fromId: number, intoId: number, reason: stri
     }
     // The moved reports are republished in this one transaction: the seats of their facts (before and after
     // the move) are settled once at its end, not once per report.
-    const deferred = new Set<number>();
+    const deferred = new DeferredSeats();
     for (const { article_id } of moved) await republishTx(tx, article_id, { deferSeats: deferred });
-    await settleDeferredSeats(tx, deferred);
+    await deferred.settle(tx);
     await enqueue(QUEUES.digest, { storyId: intoStory }, { singletonKey: `story:${intoStory}` }, tx);
     await audit(actor, "fact.merge", `fact:${fromId}`, reason, null, { into: intoId, moved: moved.length }, { db: tx });
     return { moved: moved.length };

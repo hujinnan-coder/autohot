@@ -121,7 +121,8 @@ export function parseTimeline(html: string, { now = new Date(), uid }: { now?: D
     // 原帖的 mid 取被转原文的「全文」控件：原帖正文里也可能带着指向别的帖子的状态链接。
     const originStatus = statusPath(repost);
     const time = postHeader(article)?.querySelector("span.time") ?? article.querySelector("span.time:not(.weibo-media span)");
-    const publishedAt = parseWeiboDisplayDate(time?.textContent ?? "", now)?.toISOString() ?? null;
+    const displayed = time?.textContent?.trim() ?? "";
+    const publishedAt = parseWeiboDisplayDate(displayed, now)?.toISOString() ?? null;
     const media = postMedia(article);
     const bodyText = postText(article);
     if (!bodyText) return [];
@@ -141,12 +142,74 @@ export function parseTimeline(html: string, { now = new Date(), uid }: { now?: D
       author,
       ...(media.length ? { media } : {}),
       raw: {
+        ...(publishedAt && /刚刚|刚才|前$|ago$|^昨天$|^前天$/iu.test(displayed) ? { weibo_time_estimated: true } : {}),
         ...(verifiedReason ? { verified_reason: verifiedReason } : {}),
         ...(weiboRepost ? { weibo_repost: weiboRepost } : {}),
       },
     }];
   });
   return { items, avatar, profileUid };
+}
+
+// 新浪列表为北京时间。绝对时间不得套用移动页的“跨午夜”纠正。
+function sinaDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(value)) return null;
+  return parseLooseDate(value, WEIBO_UTC_OFFSET);
+}
+
+function sinaMedia(post: Element) {
+  const urls = new Set<string>();
+  for (const img of post.querySelectorAll(".post-text img, .post-repost img, .post-media img, .post-images img, .post-pics img")) {
+    const src = img.getAttribute("data-original") || img.getAttribute("data-src") || img.getAttribute("src") || "";
+    const url = URL.parse(src.startsWith("//") ? "https:" + src : src);
+    if (!url || !/^https?:$/.test(url.protocol) || !/^(?:wx|ww|ws|wxt)\d+\.sinaimg\.cn$/.test(url.host)
+      || url.username || url.password || !/^\/(?:large|original|mw\d+|orj\d+|thumb\d+|bmiddle|small|thumbnail)\/[\w.-]+$/.test(url.pathname)) continue;
+    url.protocol = "https:";
+    url.pathname = url.pathname.replace(/^\/[^/]+\//, "/large/");
+    urls.add(url.href);
+    if (urls.size === 9) break;
+  }
+  return Array.from(urls, url => ({ url, kind: "image" as const }));
+}
+
+// 部分微博访客页只给账号资料。新浪媒体页的详情 ID 就是原微博的 mid，沿用原文 URL 去重。
+export function parseSinaProfile(html: string, account: { uid: string; name: string }, now = new Date()) {
+  const document = contentDocument(html);
+  if (document.title.trim() !== account.name + "的微博_新浪新闻") throw new Error("Sina profile name mismatch");
+  const seen = new Set<string>();
+  const items = Array.from(document.querySelectorAll(".feed a.post-link")).flatMap(link => {
+    const mid = /^\/news\/detail\/([1-9]\d*)\.html$/.exec(link.getAttribute("href") ?? "")?.[1];
+    const author = collapseWhitespace(link.querySelector(".post-head .uname")?.textContent ?? "");
+    if (!mid || seen.has(mid) || author !== account.name) return [];
+    const time = link.querySelector(".post-head .time");
+    time?.querySelector(".src")?.remove();
+    const date = sinaDate(time?.querySelector("time[datetime]")?.getAttribute("datetime")?.trim()
+      || time?.getAttribute("datetime")?.trim() || time?.textContent?.trim() || "");
+    if (!date || date.getTime() > now.getTime() + 60_000) return [];
+    const media = sinaMedia(link);
+    const comment = stripTags(link.querySelector(".post-text")?.innerHTML ?? "").replace(/\u200b/g, "").trim();
+    const repost = link.querySelector(".post-repost");
+    const byline = repost?.querySelector(".orig-name");
+    const originalAuthor = collapseWhitespace(byline?.textContent ?? "").replace(/^@|[：:]$/g, "");
+    byline?.remove();
+    const original = stripTags(repost?.innerHTML ?? "").replace(/\u200b/g, "").trim();
+    const origin = repost?.getAttribute("data-mid") ?? "";
+    const bodyText = [comment, original && "转发原文" + (originalAuthor ? "（@" + originalAuthor + "）" : "") + "：" + original].filter(Boolean).join("\n");
+    if (!bodyText) return [];
+    seen.add(mid);
+    return [{
+      url: WEIBO_ORIGIN + "/status/" + mid,
+      title: truncate(bodyText, 140, "..."),
+      author, bodyText, publishedAt: date.toISOString(),
+      ...(media.length ? { media } : {}),
+      raw: repost ? { weibo_repost: {
+        comment, origin_mid: /^[1-9]\d*$/.test(origin) && origin !== mid ? origin : null,
+        original_author: originalAuthor || null, original_text: original || null,
+      } } : {},
+    }];
+  });
+  if (!items.length) throw new Error("No dated posts on Sina profile");
+  return { items, profileUid: account.uid, avatar: null };
 }
 
 /** 入库去重会去掉 URL 片段，短微博的哈希也放进查询参数。 */

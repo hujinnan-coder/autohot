@@ -1,5 +1,6 @@
 // Shared HTTP helpers: Problem JSON, public API headers, ETag / 304, strict query parsing.
 import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { POLICY } from "@aihot/site";
 import { NO_STORE, PUBLIC_API_CORS } from "@aihot/contracts/http-policy";
@@ -81,6 +82,47 @@ export function etagMatches(header: string | undefined, etag: string): boolean {
   return header.split(",").some((t) => t.trim() === "*" || strip(t) === strip(etag));
 }
 
+/** Gzip only when the client does not refuse it (`gzip;q=0` and a lower-preference `identity` both win). */
+export function acceptsGzip(header: string | undefined): boolean {
+  if (!header) return false;
+  const quality = new Map<string, number>();
+  for (const part of header.toLowerCase().split(",")) {
+    const [coding, param] = part.trim().split(/\s*;\s*/);
+    if (!coding) continue;
+    const q = param === undefined ? 1 : Number(param.match(/^q=([01](?:\.\d{0,3})?)$/)?.[1] ?? "0");
+    quality.set(coding, q);
+  }
+  const gzip = quality.get("gzip") ?? quality.get("*") ?? 0;
+  const identity = quality.get("identity") ?? 0;
+  return gzip > 0 && gzip >= identity;
+}
+
+const MIN_GZIP_BYTES = 1024;
+const gzBodies = new Map<string, Buffer>();
+function gzipBody(etag: string | undefined, text: string): Buffer {
+  // A projection validator can omit request-specific fields such as asOf and nextPage.
+  if (etag === undefined) return gzipSync(Buffer.from(text, "utf8"), { level: 6 });
+  const hit = gzBodies.get(etag);
+  if (hit) return hit;
+  const out = gzipSync(Buffer.from(text, "utf8"), { level: 6 });
+  if (gzBodies.size >= 200) gzBodies.delete(gzBodies.keys().next().value!);
+  gzBodies.set(etag, out);
+  return out;
+}
+
+function sendCompressedText(req: FastifyRequest, reply: FastifyReply, text: string, etag: string | undefined, contentType: string) {
+  if (Buffer.byteLength(text) >= MIN_GZIP_BYTES && acceptsGzip(req.headers["accept-encoding"])) {
+    return reply.header("Content-Encoding", "gzip").header("Content-Type", contentType).send(gzipBody(etag, text));
+  }
+  return reply.header("Content-Type", contentType).send(text);
+}
+
+/** Never let a new response or 304 extend a discovery snapshot's original lifetime. */
+export function discoveryCache(expiresAt: number, browserSeconds = 300, sharedSeconds = 600) {
+  const left = Math.min(sharedSeconds, Math.floor((expiresAt - Date.now()) / 1000));
+  return left > 0 ? `public, max-age=${Math.min(browserSeconds, left)}, s-maxage=${left}, must-revalidate` : "no-store";
+}
+
 /**
  * Sends JSON with a weak ETag; answers 304 with an empty body when If-None-Match matches.
  * `etagOf` names the content the tag stands for when the body also carries per-request values
@@ -91,7 +133,7 @@ export function sendJsonWithEtag(req: FastifyRequest, reply: FastifyReply, body:
   const etag = weakEtag(opts.etagPrefix, text ?? JSON.stringify(opts.etagOf));
   reply.header("ETag", etag).header("Cache-Control", opts.cacheControl).header("Vary", "Accept-Encoding");
   if (etagMatches(req.headers["if-none-match"], etag)) return reply.code(304).send();
-  return reply.header("Content-Type", "application/json; charset=utf-8").send(text ?? JSON.stringify(body));
+  return sendCompressedText(req, reply, text ?? JSON.stringify(body), text === undefined ? undefined : etag, "application/json; charset=utf-8");
 }
 
 /**
@@ -111,7 +153,7 @@ export function sendTextWithEtag(req: FastifyRequest, reply: FastifyReply, text:
   const etag = weakEtag(opts.etagPrefix, text);
   reply.header("ETag", etag).header("Cache-Control", opts.cacheControl).header("Vary", "Accept-Encoding");
   if (etagMatches(req.headers["if-none-match"], etag)) return reply.code(304).send();
-  return reply.header("Content-Type", opts.contentType).send(text);
+  return sendCompressedText(req, reply, text, etag, opts.contentType);
 }
 
 /** A readable alternative for machine readers; search engines index its canonical web page. */

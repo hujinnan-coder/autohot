@@ -11,6 +11,7 @@ import sharp from "sharp";
 import { after, before, test } from "node:test";
 import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
+import { encodeCursor, queryBinding } from "@aihot/backend/lib/cursor";
 import { overrideFields, setVisibility } from "@aihot/backend/admin/content";
 import { updateSource } from "@aihot/backend/admin/sources";
 import { upsertMaterial } from "@aihot/backend/content/materials";
@@ -501,6 +502,34 @@ test("v1 story matches the website's content and fallback ordering", async () =>
     source: { name: r.source.name, firstParty: r.source.firstParty }, publishedAt: r.publishedAt, links: { aihot: `${config.siteUrl}/items/${r.id}` } })));
 });
 
+test("the site pool defaults fractional pages to page one without overlapping results", async () => {
+  for (const page of ["1.01", "1.5", "Infinity"]) {
+    const res = await get(`/api/site/pool?page=${page}`);
+    assert.equal(res.status, 200, res.body);
+    assert.equal(JSON.parse(res.body).page, 1);
+  }
+});
+
+test("the site timeline rejects unusable cursor dates before querying its calendar window", async () => {
+  const b = queryBinding({ c: "all", k: null, t: null });
+  for (const a of [1e100, 8640000000000000, -8640000000000000, 0.5]) {
+    const cursor = encodeCursor("tl2", { a, g: "aanchor", b });
+    const res = await app.inject(`/api/site/timeline?cursor=${cursor}`);
+    assert.deepEqual([res.statusCode, res.json().code], [400, "invalid_cursor"]);
+    assert.match(String(res.headers["cache-control"]), /no-store/);
+  }
+});
+
+test("valid timeline calendar endpoints stay readable when the window expands", async () => {
+  await publishArticle(await article(), released());
+  const b = queryBinding({ c: "all", k: null, t: null });
+  for (const year of ["0001", "9999"]) {
+    const cursor = encodeCursor("tl2", { a: Date.parse(`${year}-01-01T00:00:00Z`), g: "aanchor", b });
+    const res = await get(`/api/site/timeline?cursor=${cursor}`);
+    assert.equal(res.status, 200, year);
+  }
+});
+
 test("the site story rejects unknown timeline options and defaults invalid pages to one", async () => {
   const id = await article();
   await publishArticle(id, released());
@@ -763,6 +792,41 @@ test("browsing 全部动态 on every exit leaves out items below the floor, whic
   assert.deepEqual(ours(found.items.map((i) => i.id)), [id("low")], "web search");
   const searched = await v1Items({ mode: "all", window: "24h", by: "timeline", category: null, q: id("low"), limit: 100, cursor: null }, now);
   assert.deepEqual(ours(searched.items.map((i) => i.id)), [id("low")], "v1 search");
+});
+
+// Complaint sources (sources.tags 带「投诉」) keep ordinary low-score cases out of 全部动态 without hiding
+// their detail pages or search results; a major safety complaint above the higher floor still appears.
+test("complaint sources use their own browse floor while search still reaches low-score complaints", async () => {
+  const source = `${SOURCE}-complaint`;
+  const at = new Date(Date.now() - 3600_000);
+  const floor = SELECTION.complaintBrowseFloor;
+  const scores: Array<[string, number | null]> = [["low", SELECTION.browseFloor], ["near", floor - 1], ["edge", floor], ["unscored", null]];
+  const id = (name: string) => `${T}-complaint-${name}`;
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, tags, next_fetch_at)
+    VALUES (${source}, 'Complaint fixture', 'web_list', 'T2', 'editorial', ${["投诉", "质量"]}, '2100-01-01')`;
+  for (const [name, score] of scores) {
+    await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at, published_at)
+      VALUES (${id(name)}, ${source}, ${id(name)}, ${`https://example.org/${id(name)}`}, ${id(name)}, ${at}, ${at}, ${at})`;
+    await sql`INSERT INTO publications (article_id, title, summary, source_id, channel, url, discovered_at, timeline_at, published_at, sort_at,
+        eligible, selected, visibility, tags, score, search_text)
+      VALUES (${id(name)}, ${id(name)}, 'fixture summary', ${source}, 'news', ${`https://example.org/${id(name)}`}, ${at}, ${at}, ${at}, ${at},
+        true, false, 'public', ${[`${T}-complaint`]}, ${score}, ${id(name)})`;
+    await sql`INSERT INTO pool_search (article_id, direct, body) VALUES (${id(name)}, ${id(name)}, '')`;
+  }
+  const shown = [id("edge"), id("unscored")];
+  const ours = (ids: string[]) => ids.filter((i) => i.startsWith(`${T}-complaint-`)).sort();
+  const now = new Date();
+
+  const pool = await loadPool({ channel: "all", category: null, tag: `${T}-complaint`, now });
+  assert.deepEqual(ours(pool.items.map((i) => i.id)), shown, "web list");
+  assert.equal(pool.total, shown.length, "web page count");
+  const v1 = await v1Items({ mode: "all", window: "24h", by: "timeline", category: null, q: null, limit: 100, cursor: null }, now);
+  assert.deepEqual(ours(v1.items.map((i) => i.id)), shown, "v1 and MCP");
+  const rss = await itemFeed("all", null, { now });
+  assert.ok(rss.includes(id("edge")) && rss.includes(id("unscored")) && !rss.includes(id("near")), "all RSS");
+
+  const found = await loadPool({ channel: "all", category: null, tag: `${T}-complaint`, q: id("near"), now });
+  assert.deepEqual(ours(found.items.map((i) => i.id)), [id("near")], "web search");
 });
 
 test("suppressOriginal keeps compliant Chinese copy selected while withholding raw titles, bodies, X posts, search text, old sync ledger payloads, and raw story evidence", async () => {

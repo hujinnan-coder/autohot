@@ -4,12 +4,12 @@ import { REPORT_NAMES, reportDateLabel, type ReportDetail, type ReportNavigation
 import { SITE, subjectAfter, withSubject } from "@aihot/site";
 import { apiGet, cachedPage, loadOr404 } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
-import { pageMeta, reportDescription, reportLd, reportTitle, titled } from "../lib/seo";
+import { breadcrumbLd, pageMeta, reportDescription, reportLd, reportTitle, titled } from "../lib/seo";
 import { beijingDate } from "@aihot/contracts/time";
 import { ReportLayout } from "../features/report/ReportLayout";
 import { ReportPaper, reportOutline } from "../features/report/ReportPaper";
 import { PhoneShare, ShareActions, shareBrief } from "../features/share/ShareActions";
-import { feedLink, kindFromPath } from "../features/report/format";
+import { feedLink, kindFromPath, reportPath } from "../features/report/format";
 import type { Screen } from "../components/shell/screens";
 
 export const handle: Screen = { tab: "daily", name: "日报" };
@@ -43,9 +43,20 @@ export function meta({ loaderData }: Route.MetaArgs) {
     title: reportTitle(r),
     description,
     path,
+    markdown: `/md/${r.kind}/${r.key}`,
     image: `/og/reports/${r.kind}/${r.key}.png`,
     type: "article",
-    jsonLd: reportLd(r, path, description),
+    publishedTime: r.generatedAt,
+    prev: r.prev ? reportPath(r.kind, r.prev) : null,
+    next: r.next ? reportPath(r.kind, r.next) : null,
+    jsonLd: [
+      reportLd(r, path, description),
+      breadcrumbLd([
+        { name: SITE.name, path: "/" },
+        ...(r.kind === "daily" ? [{ name: "日报合订本", path: "/daily/archive" }] : []),
+        { name: reportTitle(r), path },
+      ]),
+    ],
   }), feedLink(r.kind)];
 }
 

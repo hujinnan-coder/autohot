@@ -18,6 +18,7 @@
 // (isHistorical) founds no event. A report about to open a card is compared with the cards readers
 // already see (cards.ts). Runs serially (queue concurrency 1).
 import { modelFor, modelRoute } from "../editorial/models.ts";
+import { compareOccurrence } from "@aihot/industry/topic-occurrences";
 import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { sql, type Db, type Tx } from "../db.ts";
 import { audit } from "../audit.ts";
@@ -27,9 +28,9 @@ import { asAuxiliary, completeReceipt, failedReceiptId, failureKind } from "../p
 import { embeddingsAvailable } from "../providers/embeddings.ts";
 import { isHistorical, newsCondition } from "../content/materials.ts";
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
-import { groupingPriority } from "../jobs/content.ts";
+import { groupingPriority } from "../jobs/priority.ts";
 import { editorialPolicy } from "../modules.ts";
-import { publishArticleTx, republishTx, settleDeferredSeats } from "../publication/publish.ts";
+import { publishArticleTx, republishTx, DeferredSeats } from "../publication/publish.ts";
 import { isIndependentSelectedSource } from "../publication/rules.ts";
 import { CANDIDATE_COLUMNS, cardHolder, type SeatRow } from "../publication/seats.ts";
 import { groupingEvidenceCondition, latestCompositeCondition } from "../publication/scope.ts";
@@ -39,7 +40,7 @@ import { mergeFactInto, mergeStoryInto } from "./merge.ts";
 import { bestPerFact, candidateViews, cosine32, judgedCandidates, leadingCandidates, RECALL_DAYS, recallFacts, recallFactsByPosts, recallSelectedBackground, relatedPosts, vectorsFor, type CardLine, type Recalled, type CardRow } from "./recall.ts";
 import {
   BATCH_SYSTEM, BATCH_PROMPT_VERSION, batchSchemaFor, PAIR_SYSTEM, PairSchema, RELATE_PROMPT_VERSION, SIGNAL_SYSTEM, SignalSchema, TIE_MIN_CONFIDENCE,
-  batchUser, completeDecisions, firmlyTied, pairUser, reportText, sameOccurrence, signalTarget, signalText, storyForDevelopment, verdictsByFact,
+  batchUser, completeDecisions, headlineClue, firmlyTied, pairUser, reportText, sameOccurrence, signalTarget, signalText, storyForDevelopment, verdictsByFact,
   type CandidateView, type ReadingContext, type Relation, type ReportView, type SelectionValue, type Verdict,
 } from "./relate.ts";
 
@@ -320,7 +321,9 @@ export async function recordSignal(db: Tx, storyId: number, articleId: string, s
     ON CONFLICT (story_id, article_id) DO NOTHING`;
 }
 
-type DecisionCandidate = { id: number; score: number; relation?: Relation; confidence?: number };
+type DecisionCandidate = { id: number; score: number; relation?: Relation; confidence?: number; evidence?: "same" | "different";
+  headline?: { rank: number; promoted: boolean; shown: boolean; joined: boolean };
+};
 
 async function recordDecision(db: Db, articleId: string, factId: number | null, storyId: number | null, verdict: string, candidates: DecisionCandidate[], receiptId: number | null) {
   await db`INSERT INTO grouping_decisions (article_id, fact_id, story_id, verdict, candidates, receipt_id)
@@ -471,15 +474,17 @@ async function publishGroupingTx(tx: Tx, articleId: string, replaces?: CardRepla
   // a stage of a 225-report line (ET5T, 2026-12-26) settled them once per retired report and ran for
   // ten minutes on every attempt, past its job's lease, while fetching waited on the rows. The seats are
   // deferred to one pass per fact at the end, and past its budget the commit gives up whole.
-  const deferred = new Set<number>();
+  const deferred = new DeferredSeats();
   const deadline = Date.now() + SHOW_COMMIT_BUDGET_MS;
+  const checkBudget = () => {
+    if (Date.now() > deadline) throw new ShowBudgetExceeded(articleId, SHOW_COMMIT_BUDGET_MS);
+  };
   const shown = await republishTx(tx, articleId, { deferSeats: deferred });
-  const settle = () => settleDeferredSeats(tx, deferred);
   // A report retires earlier cards only in the commit that shows it.
-  if (!shown?.selected || shown.visibility !== "public") { await settle(); return; }
+  if (!shown?.selected || shown.visibility !== "public") { await deferred.settle(tx, checkBudget); return; }
   const retired = [...(replaces?.ids ?? [])];
   const retire = async (id: string, reason: string) => {
-    if (Date.now() > deadline) throw new ShowBudgetExceeded(articleId, SHOW_COMMIT_BUDGET_MS);
+    checkBudget();
     await retireCardTx(tx, id, reason, { deferSeats: deferred });
   };
   if (replaces) for (const id of replaces.ids) await retire(id, alreadyOnCard(replaces.title));
@@ -491,7 +496,7 @@ async function publishGroupingTx(tx: Tx, articleId: string, replaces?: CardRepla
     await audit("grouping", "content.expire-card", `fact:${stage.fact}`, reason, null, { card: stage.title, retired: ids }, { db: tx });
     retired.push(...ids);
   }
-  await settle();
+  await deferred.settle(tx, checkBudget);
   return retired.length ? retired : undefined;
 }
 
@@ -571,9 +576,9 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
   }
   // publishArticleTx has projected the current material, including an editor's choices and original
   // post copy. Never fill a deliberately empty card summary from the analysis or the body.
-  const [an] = await sql<{ input_revision: number; relevance: string | null; title: string; summary: string | null; category: string | null; output: Record<string, any> | null; composite: boolean; selected: boolean; edited_title: boolean; suppress_original: boolean }[]>`
+  const [an] = await sql<{ input_revision: number; relevance: string | null; title: string; summary: string | null; category: string | null; output: Record<string, any> | null; composite: boolean; selection_candidate: boolean; edited_title: boolean; suppress_original: boolean }[]>`
     SELECT an.input_revision, coalesce(o.fields->>'relevance', an.relevance) AS relevance,
-      p.title, p.summary, p.category, p.suppress_original, an.output, p.selection_candidate AS selected,
+      p.title, p.summary, p.category, p.suppress_original, an.output, p.selection_candidate,
       (o.fields->>'title') IS NOT NULL AS edited_title, ${latestCompositeCondition(sql`${articleId}`)} AS composite
     FROM analyses an JOIN publications p ON p.article_id = an.article_id
     LEFT JOIN editorial_overrides o ON o.article_id = an.article_id
@@ -719,17 +724,33 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
   // Every fact recalled at the recall floor keeps its place in front of the reading context, as before; only
   // the more similar ones are judged. One left out here must not return as coverage the report is measured against.
   const views = await candidateViews(selectedSameUrl ? [] : await recallFacts(articleId,
-    text, RECALL_MIN_COSINE, RECALL_TOP_FACTS, [...referenced, ...(sameUrl ? [sameUrl] : [])]));
+    text, RECALL_MIN_COSINE, RECALL_TOP_FACTS, [...referenced, ...(sameUrl ? [sameUrl] : [])],
+    composite || kept || sameUrl ? undefined : { title, floor: CANDIDATE_MIN_COSINE }));
   // A revision keeps its fact, and that fact's selected report is what lets the revision take its card. The
   // facts its own address and the posts it answers point at are asked whatever their similarity.
   const always = [...(kept ? [kept.factId] : []), ...[...referenced, ...(sameUrl ? [sameUrl] : [])].map((r) => r.fact_id)];
   const judged = judgedCandidates(views, CANDIDATE_MIN_COSINE, always);
+  const compare = compareOccurrence(query);
+  const evidence = new Map(judged.map(c => [c.factId, composite || kept || sameUrl ? undefined : compare(c.report)]));
   // A report outside the selection only counts toward an event, so it is asked about the most similar of these.
-  // What is selected is what the publication shows: an editor's choice comes before the analysis
-  // (publication/publish.ts). A composite is asked about all of them: the events it mentions are all it
-  // contributes, and a quarter of those mentions lie beyond the fifth.
-  const selected = an.selected;
-  const cands = composite || selected ? judged : leadingCandidates(judged, UNSELECTED_TOP_CANDIDATES, always);
+  // Candidate status includes editorial overrides. Admission and the seat are settled after grouping.
+  // A composite needs all candidates because the mentions are its entire contribution.
+  const leaders = composite || an.selection_candidate ? judged : leadingCandidates(judged, UNSELECTED_TOP_CANDIDATES, always);
+  // Reserve a place for corroborated matches without raising the batch size or changing the cosine.
+  const cands = [...leaders];
+  const close = judged.find(c => c.headline);
+  // Conflicting milestones must not prime the judge, even when already in the leaders.
+  if (close && evidence.get(close.factId) === "different") delete close.headline;
+  if (close?.headline && !cands.includes(close)) {
+    const slot = cands.findLastIndex(c => !always.includes(c.factId) && !evidence.get(c.factId));
+    if (slot >= 0) cands[slot] = close;
+  }
+  for (const candidate of judged) {
+    if (evidence.get(candidate.factId) !== "same" || cands.includes(candidate)) continue;
+    const replace = cands.filter(c => !always.includes(c.factId) && evidence.get(c.factId) !== "same")
+      .sort((a, b) => a.score - b.score)[0];
+    if (replace) cands[cands.indexOf(replace)] = candidate;
+  }
   const reading = selectedSameUrl ? [] : await recallSelectedBackground(articleId, text, RECALL_MIN_COSINE, views.map((c) => c.factId));
   let verdicts = new Map<number, Verdict>();
   let selection = NO_SELECTED_COVERAGE;
@@ -811,8 +832,10 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
     storyId = sameUrl.story_id;
   } else {
     if (cands.length) {
-      for (const pick of sameOccurrence(cands, verdicts)) {
-        if (pick.score >= CONFIRM_BELOW_COSINE) {
+      const matches = sameOccurrence(cands, verdicts).filter(c => evidence.get(c.factId) !== "different");
+      const supported = (c: CandidateView) => evidence.get(c.factId) === "same" && verdicts.get(c.factId)!.confidence >= TIE_MIN_CONFIDENCE;
+      for (const pick of matches.sort((a, b) => Number(supported(b)) - Number(supported(a)))) {
+        if (supported(pick) || pick.score >= CONFIRM_BELOW_COSINE) {
           factId = pick.factId;
           break;
         }
@@ -843,6 +866,12 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
   }
 
   const decisionCandidates: DecisionCandidate[] = cands.map((c) => ({
+    headline: c.headline && {
+      rank: c.headline.rank,
+      promoted: c.headline.promoted || (!leaders.includes(c) && evidence.get(c.factId) !== "same"),
+      shown: !!headlineClue(c), joined: false,
+    },
+    evidence: evidence.get(c.factId),
     id: c.factId, score: Math.round(c.score * 1000) / 1000, relation: verdicts.get(c.factId)?.relation, confidence: verdicts.get(c.factId)?.confidence,
   }));
   if (sameUrl) decisionCandidates.push({ id: sameUrl.fact_id, score: 1, relation: "SAME_OCCURRENCE", confidence: 1 });
@@ -864,6 +893,11 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
   const line: CardLine | null = storyId === null ? null
     : { storyId, productKey: (await sql<{ product_key: string | null }[]>`SELECT product_key FROM stories WHERE id = ${storyId}`)[0]?.product_key ?? null };
   const faced = await faceCards(selection, factId, verdict, line);
+  // A different report can hold the seat. It cannot reintroduce a fact ruled out by its primary.
+  if (faced.into?.fact_id && evidence.get(faced.into.fact_id) === "different") {
+    delete faced.into;
+    faced.selection = selection;
+  }
   // 下一阶段：本篇开自己的卡；上一阶段那张卡里的精选报道在本篇公开的同一笔事务里撤出（publishGroupingTx）。
   if (faced.stage && foldsUnder(faced.stage)) stage = { fact: faced.stage.fact_id, title: reader!.view.title };
   if (faced.into && foldsUnder(faced.into)) {
@@ -934,6 +968,8 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
       ON CONFLICT (fact_id, article_id) DO UPDATE SET fuller_source = fact_articles.fuller_source OR EXCLUDED.fuller_source,
         restates_others = fact_articles.restates_others OR EXCLUDED.restates_others`;
     await recordSignal(tx, story, articleId, source, "editorial", observedAt);
+    // A later fact.merge rewrites the decision target but leaves the candidate snapshot intact.
+    for (const c of decisionCandidates) if (c.headline) c.headline.joined = joined && c.id === fact;
     await recordDecision(tx, articleId, fact, story, verdict, decisionCandidates, receipts[0] ?? null);
     await markGrouped(articleId, a, selection, tx);
     for (const id of receipts) await completeReceipt(tx, id);

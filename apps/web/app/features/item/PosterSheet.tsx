@@ -72,7 +72,7 @@ function PosterPreview({ poster, title }: { poster: string; title: string }) {
             <img
               src={src}
               alt={alt}
-              className={`size-full object-contain transition-[opacity,transform] duration-[250ms] ${state === "loaded" ? "scale-100 opacity-100" : "scale-[0.985] opacity-0"}`}
+              className={`size-full object-contain transition-[opacity,scale] duration-(--motion-change) ${state === "loaded" ? "scale-100 opacity-100" : "scale-[0.985] opacity-0"}`}
               onLoad={() => setState("loaded")}
               onError={() => setState("failed")}
             />

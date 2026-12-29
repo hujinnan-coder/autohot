@@ -11,6 +11,7 @@
 // precision 0.93 and recall 0.88 from this similarity up; most of them were history and composites,
 // which no other step ever compared with a card.
 import { modelRoute } from "../editorial/models.ts";
+import { compareOccurrence } from "@aihot/industry/topic-occurrences";
 import { sql, type Db, type Tx } from "../db.ts";
 import { isWeiboPlaceholderUrl } from "../lib/url.ts";
 import { chatJson } from "../providers/llm.ts";
@@ -89,6 +90,7 @@ const viewOf = (r: { title: string; source: string; firstParty: boolean; at: Dat
 
 /** The review model reads the pair the other way round. */
 async function sameNews(reader: Reader, card: CardRow): Promise<boolean> {
+  if (compareOccurrence(reader.view)(card) === "different") return false;
   const subject = `article:${reader.articleId}:card:${card.article_id}`;
   const shown = viewOf(card);
   const first = await chatJson({
@@ -159,6 +161,7 @@ export interface Meeting {
  * report: the next stage is a direction.
  */
 export async function facing(reader: Reader, card: CardRow): Promise<Slot> {
+  if (compareOccurrence(reader.view)(card) === "different") return "SEPARATE";
   const subject = `article:${reader.articleId}:card:${card.article_id}`;
   const user = pairUser(viewOf(card), viewOf(reader.view));
   const read = async (route: "group" | "groupReview", purpose: string) => {
@@ -201,6 +204,7 @@ export async function meetsCard(reader: Reader, ownFact: number | null, line: Ca
  * (站长 2026-12-20：李斌透露要收购英伟达这种量级的才单独成卡). Both models must say it joins.
  */
 async function stanceFolds(reader: Reader, card: CardRow): Promise<boolean> {
+  if (compareOccurrence(reader.view)(card) === "different") return false;
   const subject = `article:${reader.articleId}:stance:${card.article_id}`;
   const user = `${describeReport(viewOf(card), "报道 A")}\n\n${describeReport(viewOf(reader.view), "报道 B")}\n\n报道 B 是否并进报道 A 这张卡？`;
   const read = async (route: "group" | "groupReview", purpose: string) => {

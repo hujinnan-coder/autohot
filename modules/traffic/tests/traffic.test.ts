@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { after, test } from "node:test";
 import type { FastifyReply, FastifyRequest, InjectOptions } from "fastify";
+import { z } from "zod";
+import { MCP_TOOL_NAMES, mcpToolName } from "@aihot/contracts/mcp";
 import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { sha256 } from "@aihot/backend/lib/ids";
@@ -166,8 +168,6 @@ test("a day is counted from its reports: page views, readers, visits, the time t
 
   assert.deepEqual(one("total", ""), { dim: "total", key: "", pv: 7, uv: 4, sessions: 3, bounced: 2, duration_ms: 1_620_000, dwell_ms: 0, dwell_n: 0, outbound: 0 },
     "seven page views by four readers in three visits, two of which saw one page; the long visit took the half hour between its first and last page");
-  assert.deepEqual(one("engaged", ""), { dim: "engaged", key: "", pv: 2, uv: 1, sessions: 1, bounced: 0, duration_ms: 0, dwell_ms: 42_000, dwell_n: 2, outbound: 2 },
-    "the two page views that reported time on them, one reader's in one visit, are the day's read pages");
   assert.deepEqual(one("page", "/"), { dim: "page", key: "/", pv: 2, uv: 2, sessions: 2, bounced: 0, duration_ms: 0, dwell_ms: 12_000, dwell_n: 1, outbound: 0 });
   assert.deepEqual(one("page", `/items/${ITEM}`), { dim: "page", key: `/items/${ITEM}`, pv: 2, uv: 1, sessions: 1, bounced: 0, duration_ms: 0, dwell_ms: 30_000, dwell_n: 1, outbound: 3 });
   assert.deepEqual(by("page"), { "/": 2, "/about": 1, "/all": 1, [`/items/${ITEM}`]: 2, "/hot": 1 });
@@ -201,7 +201,10 @@ test("a day is counted from its reports: page views, readers, visits, the time t
   // Counting the day again from the same reports gives the same day.
   await rollupDay(DAY);
   assert.deepEqual(await read(), rows);
-  assert.deepEqual(pendingDays(NOW), [DAY, "2024-01-08"]);
+  assert.deepEqual(pendingDays(NOW), [DAY]);
+  assert.deepEqual(pendingDays(new Date("2024-01-08T16:00:00.000Z")), [DAY, "2024-01-08"], "Beijing 00:00 still recounts yesterday");
+  assert.deepEqual(pendingDays(new Date("2024-01-08T16:29:59.000Z")), [DAY, "2024-01-08"], "Beijing 00:29:59 is still inside the grace window");
+  assert.deepEqual(pendingDays(new Date("2024-01-08T16:30:00.000Z")), [DAY], "from 00:30 on yesterday is sealed");
 });
 
 test("the back office reads the day: the range, each page by its own title, where visits came from, who the readers are", async () => {
@@ -210,7 +213,6 @@ test("the back office reads the day: the range, each page by its own title, wher
   assert.deepEqual(range.totals, { pv: 7, uv: 4, sessions: 3, bounced: 2, durationMs: 1_620_000 });
   assert.deepEqual(range.previous, { pv: 0, uv: 0, sessions: 0, bounced: 0, durationMs: 0 });
   assert.deepEqual(range.opens, { load: 4, spa: 3, reload: 0 });
-  assert.deepEqual(range.read, { current: 2, previous: 0 }, "the range's page views that reported time on them");
   assert.equal(range.series.length, 7);
   assert.deepEqual(range.series.at(-1), { day: DAY, pv: 7, uv: 4, sessions: 3, bounced: 2, durationMs: 1_620_000 });
   assert.deepEqual(range.series[0], { day: "2024-01-03", pv: 0, uv: 0, sessions: 0, bounced: 0, durationMs: 0 });
@@ -273,7 +275,6 @@ test("the back office reads the day: the range, each page by its own title, wher
   const empty = await overview(7, new Date("2023-11-01T02:30:00Z"));
   assert.deepEqual([empty.totals, empty.series.length, empty.hours, empty.minutes, empty.active, empty.firstDay, empty.opens],
     [{ pv: 0, uv: 0, sessions: 0, bounced: 0, durationMs: 0 }, 7, [], [], { five: 0, fifteen: 0 }, DAY, { load: 0, spa: 0, reload: 0 }]);
-  assert.deepEqual(empty.read, { current: 0, previous: 0 });
 });
 
 test("browser monitoring separates app opens and versions from daily readers, even after retention", async () => {
@@ -346,6 +347,22 @@ test("the api's own answers are counted by the hour: who asked, of what, and how
   assert.deepEqual((await apiUsage(7, new Date("2023-11-01T02:30:00Z"))).hits, 0);
 });
 
+test("media failures survive aggregation without duplicating 5xx or guessing historical causes", async () => {
+  const now = new Date("2031-07-11T02:00:00Z");
+  const path = "/api/img-proxy";
+  const headers = { "x-real-ip": "1.2.3.4", "user-agent": CHROME };
+  for (const statusCode of [502, 502, 503]) {
+    noteApiAnswer({ headers } as unknown as FastifyRequest, { statusCode } as FastifyReply, path, now);
+  }
+  await flushTraffic();
+  await sql`INSERT INTO analytics_api_hourly (hour, exit, path, status, client, browser, hits)
+    VALUES (${now}, 'media', ${path}, '5xx', 'browser', 'chrome', 4)`;
+  const report = await apiUsage(1, now);
+  assert.equal(report.hits, 7);
+  assert.deepEqual(report.statuses.map((s) => [s.key, s.pv]), [["5xx", 7]]);
+  assert.deepEqual(report.mediaErrors, { failed: 2, busy: 1 });
+});
+
 async function adminCookie(): Promise<string> {
   const token = `session-${tag()}`;
   const [user] = await sql<{ id: number }[]>`INSERT INTO admin_users (display_name) VALUES ('流量测试') RETURNING id`;
@@ -362,6 +379,7 @@ const post = (payload: InjectOptions["payload"], headers: Record<string, string>
 });
 
 test("the page's own report is answered at once with nothing to read, is believed from the site's own pages only, and is not itself counted", async () => {
+  const day = beijingDate(new Date());
   const before = trafficHealth();
   const good = await app.inject(post({ v: 1, s: "c".repeat(32), e: [pv(uuid(21), "/daily", 1, { r: "https://www.sogou.com/web?query=x", w: 414 }), { k: "q", id: uuid(21), q: "比亚迪" }] }));
   assert.equal(good.statusCode, 204);
@@ -376,7 +394,7 @@ test("the page's own report is answered at once with nothing to read, is believe
   assert.equal((await app.inject({ method: "POST", url: "/api/site/track", payload: JSON.stringify({ v: 1, e: [pv(uuid(24), "/", 1)] }), headers: { "content-type": "text/plain", "user-agent": CHROME, "x-real-ip": "223.5.5.5", "sec-fetch-site": "same-origin" } })).statusCode, 204, "only JSON is read: the same report as plain text is not");
   // One address sending more than a reader ever does is told to stop; another address is not affected.
   const flood = post({ v: 1, e: [] }, { "x-real-ip": "9.9.9.9" });
-  for (let i = 0; i < 240; i++) assert.equal((await app.inject(flood)).statusCode, 204);
+  for (let i = 0; i < 1200; i++) assert.equal((await app.inject(flood)).statusCode, 204);
   const stopped = await app.inject(flood);
   assert.equal(stopped.statusCode, 429);
   assert.equal(stopped.headers["cache-control"], "no-store");
@@ -388,15 +406,19 @@ test("the page's own report is answered at once with nothing to read, is believe
   assert.equal((await app.inject(post({ v: 1, e: [pv(uuid(25), "/hot", 1)] }, { "x-real-ip": "9.9.9.6", "sec-gpc": "1" }))).statusCode, 204);
   assert.equal((await app.inject(post({ v: 1, e: [pv(uuid(26), "/hot", 1)] }, { "x-real-ip": "9.9.9.6", dnt: "1" }))).statusCode, 204);
 
+  // The flood may outlast the automatic flush. Verify durable events on either side of it.
+  await flushTraffic();
   const health = trafficHealth();
   assert.deepEqual({ ...health, accepted: health.accepted - before.accepted, strangers: health.strangers.slice(0, 1) }, {
-    accepted: 3, waiting: 3,
+    accepted: 3, waiting: 0,
     refused: { rate: 1, origin: 3, bot: 2, shape: 5, path: 2, dup: 1, overflow: 0 },
     strangers: [{ userAgent: ODD, reports: 1 }],
   });
-  await flushTraffic();
+  const days = new Set([day, beijingDate(new Date())]);
+  const navs = (n: number) => sql([...days].map((d) => navId(uuid(n), d)));
+  assert.deepEqual(Array.from(await sql`SELECT path, kind FROM analytics_events WHERE nav IN ${navs(23)}`), [{ path: "/hot", kind: 1 }]);
   const taken = Array.from(await sql<{ path: string; country: string; region: string; city: string; isp: string; session: Buffer; kind: number; target: string | null }[]>`
-    SELECT path, country, region, city, isp, session, kind, target FROM analytics_events WHERE nav = ${navId(uuid(21), beijingDate(new Date()))} ORDER BY kind`);
+    SELECT path, country, region, city, isp, session, kind, target FROM analytics_events WHERE nav IN ${navs(21)} ORDER BY kind`);
   assert.deepEqual(taken, [
     { path: "/daily", country: "CN", region: "浙江省", city: "杭州市", isp: "阿里云", session: taken[0]!.session, kind: 1, target: null },
     { path: "/all", country: "CN", region: "浙江省", city: "杭州市", isp: "阿里云", session: taken[0]!.session, kind: 4, target: "比亚迪" },
@@ -407,9 +429,6 @@ test("the page's own report is answered at once with nothing to read, is believe
   await app.inject({ url: "/api/health" });
   await flushTraffic();
   assert.deepEqual(Array.from(await sql`SELECT exit, path, status, client, browser, hits FROM analytics_api_hourly WHERE path = '/api/health'`), [{ exit: "health", path: "/api/health", status: "2xx", client: "program", browser: "", hits: 1 }]);
-  // The route takes the clock's time, so what it kept is of the real today. It goes once read: a later case that
-  // counts every day would otherwise seal a day that is not its own.
-  await sql`DELETE FROM analytics_events WHERE nav = ${navId(uuid(21), beijingDate(new Date()))}`;
 });
 
 test("the back office's routes answer a signed-in admin and nobody else", async () => {
@@ -432,6 +451,14 @@ test("the back office's routes answer a signed-in admin and nobody else", async 
     assert.equal(res.statusCode, 200, route);
     assert.deepEqual(res.json(), await read(), route);
   }
+  const yesterday = addDays(beijingDate(new Date()), -1);
+  const download = `/api/admin/traffic/api?days=14&to=${yesterday}`;
+  assert.equal((await app.inject(download)).statusCode, 401);
+  const complete = await app.inject({ url: download, headers: { cookie } });
+  assert.equal(complete.statusCode, 200);
+  assert.equal(complete.headers["cache-control"], "no-store");
+  assert.deepEqual(complete.json(), await apiUsage(14, beijingMidnight(yesterday)));
+  assert.equal(complete.json().from, addDays(yesterday, -13));
   const drill = await app.inject({ url: `/api/admin/traffic/pages?date=${DAY}&page=${encodeURIComponent("/")}`, headers: { cookie } });
   assert.equal(drill.statusCode, 200);
   assert.deepEqual((drill.json() as { refs: Array<{ key: string; pv: number }> }).refs.map((r) => [r.key, r.pv]), [["search", 1], ["social", 1]]);
@@ -441,7 +468,8 @@ test("the back office's routes answer a signed-in admin and nobody else", async 
   assert.deepEqual([health.geo, health.rawDays, health.firstDay, health.waiting], [true, 30, DAY, 0]);
   assert.deepEqual(Object.keys(health.refused).sort(), ["bot", "dup", "origin", "overflow", "path", "rate", "shape"]);
   assert.ok(health.accepted > 0 && health.strangers.length > 0);
-  for (const url of ["/api/admin/traffic/overview?days=0", "/api/admin/traffic/overview?days=91", "/api/admin/traffic/browsers?days=91", "/api/admin/traffic/pages?date=2026-13-40", "/api/admin/traffic/pages?date=20261210", "/api/admin/traffic/api?days=x"]) {
+  for (const url of ["/api/admin/traffic/overview?days=0", "/api/admin/traffic/overview?days=91", "/api/admin/traffic/browsers?days=91", "/api/admin/traffic/pages?date=2026-13-40", "/api/admin/traffic/pages?date=20261210", "/api/admin/traffic/api?days=x",
+    "/api/admin/traffic/api?to=2024-02-30", "/api/admin/traffic/api?to=2999-02-01", "/api/admin/traffic/api?to=2000-01-01"]) {
     assert.equal((await app.inject({ url, headers: { cookie } })).statusCode, 400, url);
   }
 });
@@ -526,9 +554,10 @@ test("readers who stopped coming are an incident now; many more than usual is so
   const laterToday = new Date("2024-01-09T03:30:00Z");
   await rollupDay(DAY);
   assert.deepEqual(await todayAgainstLastWeek(laterToday.getTime()), { today: 7, usual: 330, hour: 11, days: 7 });
-  // However stale the day's counts were, the comparison recounts the day first: an hour that is over is in it.
+  // An hour that is over is in the comparison even before the next scheduled count.
   await sql`DELETE FROM analytics_daily WHERE day = ${DAY}`;
-  assert.deepEqual(await todayAgainstLastWeek(laterToday.getTime()), { today: 7, usual: 330, hour: 11, days: 7 }, "recounted inside, not read from the stale counts");
+  assert.deepEqual(await todayAgainstLastWeek(laterToday.getTime()), { today: 7, usual: 330, hour: 11, days: 7 });
+  assert.equal((await sql`SELECT 1 FROM analytics_daily WHERE day = ${DAY}`).length, 0, "the comparison does not write a day's rollup");
   // Before nine in the morning, or without a week counted, nothing is said.
   assert.deepEqual(await trafficAlerts(new Date("2024-01-09T00:30:00Z").getTime()), []);
   assert.deepEqual(await trafficAlerts(new Date("2024-01-05T02:30:00Z").getTime()), []);
@@ -563,6 +592,32 @@ test("readers who stopped coming are an incident now; many more than usual is so
   assert.deepEqual([await trafficAlerts(later.getTime()), await trafficFollowUps(later.getTime()), (await overview(3, later)).firstDay], [[], [], "2024-01-02"]);
 });
 
+test("traffic comparisons use completed Beijing hours and respect restored or sealed counts", async () => {
+  const day = "2024-09-08";
+  const week = Array.from({ length: 7 }, (_, i) => addDays(day, -i - 1));
+  await sql`INSERT INTO analytics_daily ${sql([...week, day].flatMap((date, i) => [
+    { day: date, dim: "total", key: "", pv: i + 1 },
+    { day: date, dim: "hour", key: "0", pv: i + 1 },
+  ]))}`;
+  const midnight = beijingMidnight(day).getTime();
+  const compare = (hour: number) => todayAgainstLastWeek(midnight + hour * 3_600_000);
+  assert.equal(await compare(0), null);
+  assert.deepEqual(await compare(1), { today: 8, usual: 4, hour: 1, days: 7 }, "no raw reports remain");
+  const first = new Date(midnight + 3_599_999);
+  const next = new Date(+first + 1);
+  say(A_IP, CHROME, [{ k: "en", id: uuid(1501), p: "/", ms: 500 }], VISIT_A, first);
+  assert.equal((await compare(1))?.today, 0, "reports without page views count as zero");
+  say(A_IP, CHROME, [pv(uuid(1502), "/hot", 2)], VISIT_A, next);
+  say(A_IP, CHROME, [pv(uuid(1501), "/", 1)], VISIT_A, first);
+  assert.equal((await compare(1))?.today, 1, "the late page view is in the first hour");
+  assert.equal((await compare(2))?.today, 2);
+  assert.equal((await sql`SELECT pv FROM analytics_daily WHERE day = ${day} AND dim = 'total'`)[0]!.pv, 8);
+  assert.equal((await overview(1, new Date(midnight + 7_200_000))).totals.pv, 2, "the admin page still refreshes the day");
+  await sql`INSERT INTO analytics_daily (day, dim, key) VALUES (${day}, 'sealed', '')`;
+  say(A_IP, CHROME, [pv(uuid(1503), "/", 1)], VISIT_A, next);
+  assert.equal((await compare(2))?.today, 2, "a late report cannot change a sealed day");
+});
+
 test("reports outlive their month as the day's counts and nothing more; the api's own counts stay a year", async () => {
   const muchLater = new Date("2099-01-01T02:00:00Z");
   say("223.5.5.5", CHROME, [pv(uuid(600), "/about", 3, { w: 1280 })], undefined, new Date("2024-02-23T02:00:00Z"));
@@ -588,7 +643,7 @@ test("reports outlive their month as the day's counts and nothing more; the api'
   // One reload, without a visit token: counted as a page view and by everything it says, and as no visit.
   assert.deepEqual(Array.from(kept), [
     { dim: "app", key: "", pv: 1 }, { dim: "browser", key: "chrome", pv: 1 }, { dim: "browser_version", key: "chrome 131", pv: 1 }, { dim: "city", key: "杭州市", pv: 1 },
-    { dim: "country", key: "CN", pv: 1 }, { dim: "device", key: "desktop", pv: 1 }, { dim: "hour", key: "10", pv: 1 }, { dim: "isp", key: "阿里云", pv: 1 },
+    { dim: "country", key: "CN", pv: 1 }, { dim: "device", key: "desktop", pv: 1 }, { dim: "distribution", key: "coverage", pv: 1 }, { dim: "hour", key: "10", pv: 1 }, { dim: "isp", key: "阿里云", pv: 1 },
     { dim: "lang", key: "", pv: 1 }, { dim: "nav", key: "3", pv: 1 }, { dim: "os", key: "windows", pv: 1 }, { dim: "page", key: "/about", pv: 1 },
     { dim: "page_ref", key: "/about\tdirect", pv: 1 }, { dim: "region", key: "浙江省", pv: 1 }, { dim: "screen", key: "1280–1439", pv: 1 },
     { dim: "sealed", key: "", pv: 0 }, { dim: "total", key: "", pv: 1 }, { dim: "type", key: "about", pv: 1 },
@@ -778,23 +833,241 @@ test("sparse page views cannot block a day rollup or expiry of raw records", asy
   assert.deepEqual({ ...await count() }, { pv: 2, uv: 2 });
 });
 
-test("a program loading pages in a browser's name is not a reader: the fetcher's first, direct page is turned away, a reader's page in the same browser is kept", async () => {
-  const before = trafficHealth();
-  /** Desktop Chrome on Linux in US English, as the distributed fetcher of December 2026 named itself. */
-  const FETCHER = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
-  const story = `/story/${uuid(900)}`;
-  // One page from each of two addresses, no referrer: as the fetcher reads.
-  assert.equal(say("45.83.10.1", FETCHER, [pv(uuid(901), story, 1, { w: 1366, l: "en-US" })]), 0);
-  assert.equal(say("45.83.10.2", FETCHER, [pv(uuid(902), "/topics/sales", 1, { w: 1366, l: "en-US" })]), 0);
-  // A reader in such a browser: arrived from a link, reading in Chinese, or moving on inside the site.
-  assert.equal(say("45.83.10.3", FETCHER, [pv(uuid(903), story, 1, { r: "https://t.co/x", w: 1366, l: "en-US" })]), 1);
-  assert.equal(say("45.83.10.4", FETCHER, [pv(uuid(904), "/", 1, { w: 1366, l: "zh-CN" })]), 1);
-  assert.equal(say("45.83.10.4", FETCHER, [pv(uuid(905), "/hot", 2)], VISIT_A), 1);
-  const health = trafficHealth();
-  assert.deepEqual([health.accepted - before.accepted, health.refused.bot - before.refused.bot], [3, 2]);
-  assert.equal(health.strangers[0]?.userAgent, FETCHER, "and shown, as a browser that should count but does not");
+test("MCP HTTP diagnostics preserve hourly counts and discard all message data and unrecognised names", async () => {
+  const path = "/api/mcp";
+  const now = new Date("2032-06-18T15:59:59Z");
+  const midnight = new Date("2032-06-18T16:00:00Z");
+  const send = (method: string, statusCode: number, body?: unknown, headers = {}, when = now, url = path) =>
+    noteApiAnswer({ method, body, headers: { "x-real-ip": "1.2.3.4", ...headers } } as unknown as FastifyRequest, { statusCode } as FastifyReply, url, when);
+  const rpc = (method: string) => ({ jsonrpc: "2.0", method, id: "private-id", params: { name: "private-tool", arguments: { query: "private-query" } } });
+  send("GET", 405);
+  send("DELETE", 405);
+  send("DELETE", 403);
+  send("OPTIONS", 204);
+  send("POST", 200, rpc("initialize"));
+  send("POST", 200, rpc("tools/list"));
+  send("POST", 200, rpc("tools/call"));
+  send("POST", 200, rpc("tools/call"));
+  send("POST", 406, rpc("tools/call"));
+  send("POST", 429, rpc("initialize"));
+  send("POST", 500, rpc("tools/list"));
+  send("POST", 400, rpc("private-method"));
+  send("POST", 400, [rpc("tools/call")]);
+  send("POST", 413);
+  send("POST", 200, rpc("tools/call"), { dnt: "1" });
+  send("POST", 200, rpc("tools/call"), { "sec-gpc": "1" });
+  send("POST", 200, rpc("tools/call"), { "x-real-ip": "127.0.0.1" });
   await flushTraffic();
-  const kept = await sql<{ nav: string; ref_group: string | null }[]>`
-    SELECT nav, ref_group FROM analytics_events WHERE nav = ANY(${[navOf(901), navOf(902), navOf(903), navOf(904), navOf(905)]}::uuid[])`;
-  assert.deepEqual(kept.map((r) => r.ref_group).sort(), ["direct", "internal", "social"]);
+  // A historical hourly row has no operation. Never infer it or reclassify 405s in the main totals.
+  await sql`INSERT INTO analytics_api_hourly (hour,exit,path,status,client,browser,hits)
+    VALUES (date_trunc('hour', ${now}::timestamptz) - interval '1 hour','mcp','/api/mcp','4xx','program','',5)`;
+  const report = await apiUsage(1, now);
+  assert.equal(report.hits, 19);
+  assert.deepEqual(report.exits.map((r) => [r.key, r.pv]), [["mcp", 19]]);
+  assert.deepEqual(report.paths.map((r) => [r.key, r.pv]), [[path, 19]]);
+  assert.deepEqual(report.statuses.map((r) => [r.key, r.pv]), [["4xx", 12], ["2xx", 5], ["429", 1], ["5xx", 1]]);
+  assert.deepEqual(report.mcpToday?.map((r) => [r.operation, r.status, r.hits]), [
+    ["GET", "405", 1], ["DELETE", "405", 1], ["DELETE", "4xx", 1], ["OPTIONS", "2xx", 1],
+    ["POST 初始化", "2xx", 1], ["POST 列举工具", "2xx", 1], ["POST 调用工具", "2xx", 2],
+    ["POST 调用工具", "4xx", 1], ["POST 初始化", "429", 1], ["POST 列举工具", "5xx", 1], ["其他 POST", "4xx", 3],
+  ]);
+  assert.doesNotMatch(JSON.stringify(report), /private-|1\.2\.3\.4|tools\//);
+  assert.doesNotMatch(JSON.stringify(report.mcpToday), /initialize/);
+  assert.equal(report.mcp?.accounted, 14);
+  assert.equal(report.mcp?.unclassified, 5);
+  assert.deepEqual((await apiUsage(7, now)).mcpToday, report.mcpToday);
+  assert.deepEqual((await apiUsage(1, midnight)).mcpToday, []);
+  send("POST", 404, rpc("tools/list"), {}, midnight, "/api/mcp-not-a-route");
+  assert.deepEqual((await apiUsage(1, midnight)).mcpToday, []);
+  send("POST", 200, rpc("tools/list"), {}, midnight);
+  assert.deepEqual((await apiUsage(1, midnight)).mcpToday, [{ operation: "POST 列举工具", status: "2xx", hits: 1 }]);
+  assert.equal(report.mcpToday?.length, 11);
+  await flushTraffic();
+  const next = await apiUsage(1, midnight);
+  assert.equal(next.mcp?.accounted, 1);
+  assert.equal(next.mcp?.unclassified, 0, "a lookalike URL cannot inflate MCP traffic");
+});
+
+test("MCP records the SDK callback outcome independently of HTTP 200, caller ids and probe traffic", async () => {
+  const rpc = (method: string, params: object, extra = {}, suffix = "") => app.inject({
+    url: "/api/mcp" + suffix, method: "POST", payload: { jsonrpc: "2.0", id: "same-id", method, params },
+    headers: { host: "localhost", "x-real-ip": A_IP, accept: "application/json, text/event-stream", ...extra },
+  });
+  const latest = { name: MCP_TOOL_NAMES.latest, arguments: { limit: 1 } };
+  const results = await Promise.all([
+    rpc("tools/call", latest, {}, "?utm_source=glama"),
+    rpc("tools/call", { name: MCP_TOOL_NAMES.daily, arguments: { date: "2026-02-31" } }, { referer: "https://mcptry.com/private-ref" }),
+    rpc("tools/call", { name: "private-tool", arguments: { q: "private-arg" } }),
+    rpc("tools/call", { ...latest, arguments: { limit: 99 } }),
+    rpc("tools/call", latest, { "user-agent": "AutoHotReachAudit/1.0" }),
+    rpc("tools/call", latest, { "user-agent": "kube-probe/1.1" }),
+    rpc("ping", {}, { "user-agent": "MCPtry/1.2" }),
+    rpc("tools/list", {}, { referer: "https://github.com" }, "?utm_source=glama"),
+    rpc("tools/list", {}, { referer: "https://glama.ai.example.org" }, "?utm_source=github&utm_source=pages"),
+    rpc("tools/call", latest, { dnt: "1" }),
+    rpc("tools/call", latest, { "sec-gpc": "1" }),
+    rpc("tools/call", latest, { "x-real-ip": "127.0.0.1" }),
+  ]);
+  for (const result of results) assert.equal(result.statusCode, 200, result.body.slice(0, 180));
+  assert.match(results[0]!.body, /"structuredContent"/);
+  for (const result of results.slice(1, 4)) assert.match(result.body, /"error"|"isError":true/);
+  await flushTraffic();
+  await rpc("tools/call", latest, {}, "?utm_source=glama");
+  await rpc("tools/call", latest, { referer: "https://hujinnan-coder.github.io/autohot" });
+  await flushTraffic();
+  const { mcp } = await apiUsage(2);
+  assert.equal(mcp!.accounted, 11);
+  assert.equal(mcp!.unclassified, 0);
+  assert.deepEqual(mcp!.rows.map(r => [r.operation, r.outcome, r.tool, r.channel, r.signal, r.hits].join(":")).sort(), [
+    "call:success:latest:glama:tag:2", "call:tool_error:daily:mcptry:referrer:1", "call:rejected:none:unknown:unknown:2",
+    "call:success:latest:unknown:qa:1", "call:success:latest:unknown:probe:1", "call:success:latest:pages:referrer:1",
+    "ping:answered:none:mcptry:agent:1", "discover:answered:none:unknown:conflict:1", "discover:answered:none:unknown:unknown:1",
+  ].sort());
+  assert.doesNotMatch(JSON.stringify(mcp), /same-id|private-|2026-02-31/);
+});
+
+test("channel rollups count first arrivals once, preserve later arrivals, engagement and coverage after sealing", async () => {
+  const when = new Date("2033-02-08T02:00:00Z");
+  const view = (i: number, more: Record<string, unknown>, n: 1 | 2 | 3 = 1) => pv(uuid(12000 + i), "/daily", n, more);
+  const a = view(1, { via: "mcp-glama" });
+  assert.equal(say(A_IP, CHROME, [a, a], VISIT_A, when), 1);
+  say(B_IP, CHROME, [view(2, { r: "https://github.com/org", via: "glama" })], VISIT_B, when);
+  say(A_IP, IPHONE, [view(3, {})], VISIT_A, when);
+  say(B_IP, IPHONE, [view(4, { via: "pages" }), { k: "en", id: uuid(12004), p: "/daily", ms: 10000 }], VISIT_B, when);
+  say(A_IP, FIREFOX, [view(5, { r: "https://app.glama.ai" })], VISIT_A, when);
+  say(B_IP, FIREFOX, [view(6, { via: "mcp" })], VISIT_B, when);
+  const later = new Date(when.getTime() + 1000);
+  say(A_IP, CHROME, [view(7, { r: "https://mcptry.com" }), ...[1, 2].map(() => ({ k: "ob", id: a.id, p: "/daily", u: LINK }))], VISIT_E, later);
+  say(A_IP, IPHONE, [view(8, { via: "mcp-glama" })], VISIT_A, later);
+  say(A_IP, FIREFOX, [pv(uuid(12009), "/hot", 2)], VISIT_E, later);
+  say(B_IP, FIREFOX, [view(10, { via: "github" }, 2), view(11, { r: "https://github.com" }, 3),
+    view(12, { r: "https://mcptry.com.evil.example", via: "private-value" }), view(13, { r: "https://github.com", restored: true })], VISIT_B, later);
+  await flushTraffic();
+  await rollupDay(beijingDate(when));
+  const { mcp } = await apiUsage(2, when);
+  assert.equal(mcp!.landingDays, 1);
+  assert.deepEqual(mcp!.landings.map(r => [r.channel, r.signal, r.pv, r.first, r.engaged, r.outbound].join(":")).sort(), [
+    "glama:mcp:2:1:1:1", "github:conflict:1:1:0:0", "mcptry:referrer:1:0:0:0", "pages:tag:1:1:1:0", "glama:referrer:1:1:1:0", "mcp:mcp:1:1:0:0",
+  ].sort());
+  await rollupDay(beijingDate(when));
+  await trafficRetention(new Date("2033-04-18T02:00:00Z"));
+  assert.deepEqual((await apiUsage(2, when)).mcp, mcp);
+});
+
+test("a real disconnect during a running module tool survives a failed flush without creating an HTTP response", { timeout: 12000 }, async () => {
+  const start = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+  installModules([traffic, { name: "fixture", on: { exitServed: (_, __, reply) => {
+    reply?.raw.once("close", () => closed.resolve());
+  } }, agent: { abilities: [{
+    path: "/slow", title: "test", ask: "test", answer: async () => "", etagPrefix: "slow", cacheControl: "no-store",
+    mcp: { tool: "slow", use: "for tests", description: "test", input: z.strictObject({}), run: async () => {
+      start.resolve();
+      await release.promise;
+      return { text: "done", structured: {} };
+    } },
+  }] } }]);
+  const local = await buildApp();
+  try {
+    const before = await apiUsage(2);
+    const base = await local.listen({ host: "127.0.0.1", port: 0 });
+    const run = async () => {
+      const cancel = new AbortController();
+      const result = fetch(base + "/api/mcp?utm_source=github", {
+        method: "POST", signal: cancel.signal,
+        headers: { "x-real-ip": A_IP, "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: mcpToolName("slow"), arguments: {} } }),
+      });
+      await start.promise;
+      cancel.abort();
+      await assert.rejects(result, { name: "AbortError" });
+      await closed.promise;
+    };
+    await run();
+    await sql`ALTER TABLE analytics_api_hourly ADD CONSTRAINT interrupt_fail CHECK (status <> 'aborted')`;
+    try {
+      await flushTraffic();
+      assert.deepEqual((await apiUsage(2)).mcp?.interrupted, []);
+    } finally {
+      await sql`ALTER TABLE analytics_api_hourly DROP CONSTRAINT interrupt_fail`;
+    }
+    release.resolve();
+    await flushTraffic();
+    const result = await apiUsage(2);
+    assert.equal(result.hits, before.hits);
+    assert.deepEqual(result.statuses, before.statuses);
+    assert.deepEqual(result.mcp?.rows, before.mcp?.rows);
+    assert.deepEqual(result.mcp?.interrupted, [{ operation: "call", tool: "module", outcome: "unfinished", channel: "github", signal: "tag", hits: 1 }]);
+  } finally {
+    release.resolve();
+    await local.close();
+    installModules([traffic]);
+  }
+});
+
+test("a suppressed referrer keeps only a diagnostic channel, never a page view or an active reader", async () => {
+  const when = new Date("2034-02-08T02:00:00Z");
+  const day = beijingDate(when);
+  const linux = CHROME.replace("Windows NT 10.0; Win64; x64", "X11; Linux x86_64");
+  const first = (i: number, via: string, n: 1 | 2 | 3 = 1) => pv(uuid(13000 + i), "/hot", n, { l: "en-US", via });
+  const a = first(1, "glama");
+  const b = first(2, "mcp-glama");
+  assert.equal(say(A_IP, linux, [a, a, b, first(3, "private-tag"), first(4, "github", 3),
+    { ...first(5, "mcptry"), restored: true }, { ...first(6, "pages"), via: ["glama"] }], VISIT_A, when), 2);
+  assert.equal(say(A_IP, "Googlebot/2.1", [first(7, "mcp")], VISIT_A, when), 0);
+  say(A_IP, linux, [
+    { k: "en", id: a.id, p: "/hot", ms: 9999 }, { k: "en", id: a.id, p: "/daily", ms: 11000 },
+    { k: "en", id: b.id, p: "/hot", ms: 10000 }, { k: "en", id: b.id, p: "/hot", ms: 11000 },
+    ...[1, 2].map(() => ({ k: "ob", id: b.id, p: "/hot", u: LINK })),
+  ], VISIT_A, when);
+  await rollupDay(day);
+  const rows = await sql`SELECT * FROM analytics_events WHERE day = ${day} AND kind = 5`;
+  assert.equal(rows.length, 2);
+  for (const row of rows) {
+    assert.equal(row.visitor.length, 0);
+    assert.equal(row.id, row.nav);
+    assert.deepEqual([row.browser, row.lang, row.country, row.city, row.screen], [null, null, null, null, null]);
+  }
+  assert.equal(await activeReaders(15, when), 0);
+  assert.deepEqual((await browsers(1, when)).active, []);
+  const { mcp } = await apiUsage(1, when);
+  assert.deepEqual(mcp!.landings, []);
+  assert.equal(mcp!.landingDays, 0);
+  assert.deepEqual(mcp!.visits, [
+    { channel: "glama", signal: "mcp", filtered: true, arrivals: 1, tenSeconds: 1, continued: 0, outbound: 1 },
+    { channel: "glama", signal: "tag", filtered: true, arrivals: 1, tenSeconds: 0, continued: 0, outbound: 0 },
+  ]);
+  const [total] = await sql`SELECT pv, uv, sessions FROM analytics_daily WHERE day = ${day} AND dim = 'total'`;
+  assert.deepEqual([total!.pv, total!.uv, total!.sessions], [0, 0, 0]);
+  await rollupDay(day);
+  assert.deepEqual((await apiUsage(1, when)).mcp, mcp);
+  await trafficRetention(new Date("2034-04-18T02:00:00Z"));
+  assert.equal((await sql`SELECT 1 FROM analytics_events WHERE day = ${day}`).length, 0);
+  assert.deepEqual((await apiUsage(1, when)).mcp, mcp);
+});
+
+test("only the next internal page in the same visit credits a channel, independently of reader-day attribution", async () => {
+  const when = new Date("2035-01-01T02:00:00Z");
+  const linux = CHROME.replace("Windows NT 10.0; Win64; x64", "X11; Linux x86_64");
+  const page = (i: number, seconds: number, path: string, via: string | null, visit = VISIT_A, ua = linux) =>
+    say(A_IP, ua, [pv(uuid(14000 + i), path, via ? 1 : 2, { l: "en-US", via })], visit, new Date(+when + seconds * 1000));
+  page(0, 0, "/daily", null);
+  page(1, 1, "/hot", "glama");
+  page(2, 2, "/daily", null, VISIT_B);
+  page(3, 3, "/hot", "mcp-glama");
+  page(4, 4, "/daily", null);
+  page(5, 5, "/hot", "pages");
+  page(6, 6, "/hot", null);
+  page(7, 7, "/hot", "github");
+  page(8, 1808, "/daily", null);
+  page(9, 1810, "/hot", "mcptry", VISIT_E, CHROME);
+  page(10, 1811, "/daily", null, VISIT_E, CHROME);
+  await rollupDay(beijingDate(when));
+  const { mcp } = await apiUsage(1, when);
+  assert.deepEqual(mcp!.visits!.map(v => [v.channel, v.signal, v.filtered, v.continued].join(":")).sort(), [
+    "github:tag:true:0", "glama:mcp:true:1", "glama:tag:true:0", "mcptry:tag:false:1", "pages:tag:true:0",
+  ]);
+  assert.deepEqual(mcp!.landings.map(v => v.channel), ["mcptry"]);
+  assert.equal(await activeReaders(5, new Date(+when + 1812000)), 2);
 });

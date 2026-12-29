@@ -1,27 +1,141 @@
+# Rules are shared across groups; when a crawler matches its own group it ignores `*`, so every
+# explicit group repeats the exact private-path disallows. Public pages, /md/ Markdown readers,
+# /api/v1/ and MCP are open to search and AI crawlers. .data loader payloads are not for indexing.
+# Crawlers that only collect pages to train models are asked not to fetch at all: nobody reads the site
+# through them, and their fetches of the whole site take the origin's narrow line to the public network
+# from the people reading it. Crawlers that fetch for a person's search are welcome (OAI-SearchBot,
+# ChatGPT-User, PerplexityBot, Claude-User, Bytespider, Baiduspider and the search engines' own).
+
 User-agent: *
 Allow: /api/v1/
 Allow: /api/mcp
+Allow: /md/
 Disallow: /api/
 Disallow: /admin/
 Disallow: /agent
 Disallow: /more
 Disallow: /starred
 Disallow: /feedback
+Disallow: /*.data
 
-# Crawlers that only collect pages to train models are asked not to fetch at all: nobody reads the site through
-# them, and their fetches of the whole site take the origin's narrow line to the public network from the people
-# reading it. Crawlers that fetch for a person's search are welcome (OAI-SearchBot, ChatGPT-User, PerplexityBot,
-# Claude-SearchBot, Claude-User, Bytespider, Baiduspider and the search engines' own). GoogleOther is Google's
-# other crawler, for uses other than search.
+User-agent: OAI-SearchBot
+Allow: /api/v1/
+Allow: /api/mcp
+Allow: /md/
+Disallow: /api/
+Disallow: /admin/
+Disallow: /agent
+Disallow: /more
+Disallow: /starred
+Disallow: /feedback
+Disallow: /*.data
+
+User-agent: ChatGPT-User
+Allow: /api/v1/
+Allow: /api/mcp
+Allow: /md/
+Disallow: /api/
+Disallow: /admin/
+Disallow: /agent
+Disallow: /more
+Disallow: /starred
+Disallow: /feedback
+Disallow: /*.data
+
 User-agent: GPTBot
 Disallow: /
+
+User-agent: PerplexityBot
+Allow: /api/v1/
+Allow: /api/mcp
+Allow: /md/
+Disallow: /api/
+Disallow: /admin/
+Disallow: /agent
+Disallow: /more
+Disallow: /starred
+Disallow: /feedback
+Disallow: /*.data
+
+User-agent: Perplexity-User
+Allow: /api/v1/
+Allow: /api/mcp
+Allow: /md/
+Disallow: /api/
+Disallow: /admin/
+Disallow: /agent
+Disallow: /more
+Disallow: /starred
+Disallow: /feedback
+Disallow: /*.data
 
 User-agent: ClaudeBot
 Disallow: /
 
+User-agent: Claude-User
+Allow: /api/v1/
+Allow: /api/mcp
+Allow: /md/
+Disallow: /api/
+Disallow: /admin/
+Disallow: /agent
+Disallow: /more
+Disallow: /starred
+Disallow: /feedback
+Disallow: /*.data
+
+User-agent: Bytespider
+Allow: /api/v1/
+Allow: /api/mcp
+Allow: /md/
+Disallow: /api/
+Disallow: /admin/
+Disallow: /agent
+Disallow: /more
+Disallow: /starred
+Disallow: /feedback
+Disallow: /*.data
+
+User-agent: Baiduspider
+Allow: /api/v1/
+Allow: /api/mcp
+Allow: /md/
+Disallow: /api/
+Disallow: /admin/
+Disallow: /agent
+Disallow: /more
+Disallow: /starred
+Disallow: /feedback
+Disallow: /*.data
+
+User-agent: bingbot
+Allow: /api/v1/
+Allow: /api/mcp
+Allow: /md/
+Disallow: /api/
+Disallow: /admin/
+Disallow: /agent
+Disallow: /more
+Disallow: /starred
+Disallow: /feedback
+Disallow: /*.data
+
+User-agent: Googlebot
+Allow: /api/v1/
+Allow: /api/mcp
+Allow: /md/
+Disallow: /api/
+Disallow: /admin/
+Disallow: /agent
+Disallow: /more
+Disallow: /starred
+Disallow: /feedback
+Disallow: /*.data
+
 User-agent: Google-Extended
 Disallow: /
 
+# GoogleOther is Google's other crawler, for uses other than search.
 User-agent: GoogleOther
 Disallow: /
 
@@ -35,3 +149,4 @@ User-agent: Amazonbot
 Disallow: /
 
 Sitemap: {{siteUrl}}/sitemap.xml
+Sitemap: {{siteUrl}}/sitemaps/google-news.xml

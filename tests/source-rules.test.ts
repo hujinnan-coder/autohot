@@ -138,12 +138,17 @@ test("detail HTML supplies the ordinary extracted body once, while short pages k
 
 test("source drift identifies live auto-selection changes separately from tier and ordinary tag differences", async () => {
   const { sourceDriftOf } = await import("@aihot/backend/sources/drift");
-  const source = { id: "source", kind: "x_search", enabled: true, tier: "T2", tags: ["记者"] };
-  const foreign = { ...source, tags: ["记者", "外文"] };
+  const source = { id: "source", kind: "x_search", enabled: true, tier: "T2", tags: ["个人"] };
+  const foreign = { ...source, tags: ["个人", "外文"] };
   const [allowed] = sourceDriftOf([source], [{ ...foreign, tier: "T1_5" }]).problems;
   assert.equal(allowed?.autoSelection, "unexpectedlyAllowed");
   assert.deepEqual(allowed?.fields?.sort(), ["tags", "tier"]);
   assert.equal(sourceDriftOf([foreign], [source]).problems[0]?.autoSelection, "unexpectedlyBlocked");
+  for (const role of ["记者", "媒体", "高管", "政策"]) {
+    const [ordinary] = sourceDriftOf([{ ...source, tags: [role] }], [{ ...source, tags: [role, "外文"] }]).problems;
+    assert.deepEqual(ordinary?.fields, ["tags"]);
+    assert.equal(ordinary?.autoSelection, undefined);
+  }
   for (const patch of [{ kind: "rss" }, { enabled: false }]) {
     const [ordinary] = sourceDriftOf([{ ...source, ...patch }], [{ ...foreign, ...patch }]).problems;
     assert.deepEqual(ordinary?.fields, ["tags"]);

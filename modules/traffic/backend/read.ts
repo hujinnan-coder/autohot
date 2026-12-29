@@ -4,7 +4,7 @@
 import { addDays, beijingDate, beijingMidnight, beijingTime } from "@aihot/contracts/time";
 import { sql } from "@aihot/backend/db";
 import { findTopic } from "@aihot/backend/publication/topics";
-import { activeReaders, KIND, NAV_KIND, RAW_DAYS, recentMinutes, rollupDay, SEARCH_DAYS, trafficHealth } from "./collect.ts";
+import { activeReaders, activeReports, mcpToday, NAV_KIND, RAW_DAYS, recentMinutes, rollupDay, SEARCH_DAYS, trafficHealth } from "./collect.ts";
 import { AI_LABELS, APP_LABELS, BROWSER_LABELS, CLIENT_LABELS, DEVICE_LABELS, EXIT_LABELS, OS_LABELS, PAGE_TYPES, REF_LABELS, classifyPath, languageLabel, refHostLabel, type RefGroup } from "./classify.ts";
 import { geoLoaded } from "./geo.ts";
 import type { TrafficApi, TrafficAudience, TrafficBrowsers, TrafficOverview, TrafficPages, TrafficRow, TrafficSources, TrafficStatus, TrafficTotals } from "../types.ts";
@@ -232,8 +232,7 @@ export async function browsers(days: number, now = new Date()): Promise<TrafficB
       FROM analytics_daily WHERE day BETWEEN ${from} AND ${to} AND dim IN ('browser', 'browser_version', 'app', 'total')
       GROUP BY 1, 2, 3 ORDER BY stamp, pv DESC, key`,
     sql<{ key: string; uv: number }[]>`
-      SELECT browser AS key, count(DISTINCT visitor)::int AS uv FROM analytics_events
-      WHERE at > ${new Date(now.getTime() - 15 * 60_000)} AND at <= ${now} AND kind IN (${KIND.pageview}, ${KIND.engage})
+      SELECT browser AS key, count(DISTINCT visitor)::int AS uv ${activeReports(15, now)}
       GROUP BY browser ORDER BY uv DESC, browser`,
   ]);
   const byBrowser = new Map<string, TrafficBrowsers["browsers"][number]>();
@@ -268,20 +267,62 @@ export async function apiUsage(days: number, now = new Date()): Promise<TrafficA
   const from = addDays(to, -(days - 1));
   const start = beijingMidnight(from);
   const end = beijingMidnight(addDays(to, 1));
-  const between = sql`hour >= ${start} AND hour < ${end}`;
-  const sum = async (by: "exit" | "client" | "status") => sql<{ key: string; hits: number }[]>`
-    SELECT ${sql.unsafe(by)}::text AS key, sum(hits)::int AS hits FROM analytics_api_hourly WHERE ${between} GROUP BY 1 ORDER BY 2 DESC, 1`;
-  const [exitRows, clientRows, statusRows, pathRows, pairRows, hourRows] = await Promise.all([
-    sum("exit"), sum("client"), sum("status"),
+  const range = sql`hour >= ${start} AND hour < ${end}`;
+  const between = sql`${range} AND hits > 0`;
+  const [summary, clientRows, statusRows, pathRows, pairRows, hourRows] = await Promise.all([
+    // Read the MCP denominator and breakdown in one snapshot, including during a concurrent flush.
+    sql<{ kind: string; key: string; hits: number; firsts: number; engaged: number; outbound: number }[]>`
+      SELECT 'exit' AS kind, exit AS key, sum(hits)::int AS hits, 0 AS firsts, 0 AS engaged, 0 AS outbound
+      FROM analytics_api_hourly WHERE ${between} GROUP BY exit
+      UNION ALL
+      SELECT CASE WHEN status = 'aborted' THEN 'interrupted' ELSE 'mcp' END, r.key, sum(r.value::int)::int, 0, 0, 0
+      FROM analytics_api_hourly CROSS JOIN LATERAL jsonb_each_text(mcp_counts) r
+      WHERE ${range} AND exit = 'mcp' AND mcp_counts IS NOT NULL GROUP BY 1, r.key
+      UNION ALL
+      SELECT 'landing', key, CASE WHEN key = 'coverage' THEN count(*) ELSE sum(pv) END::int,
+             coalesce(sum(uv) FILTER (WHERE dim = 'distribution'), 0)::int,
+             coalesce(sum(uv) FILTER (WHERE dim = 'distribution_engaged'), 0)::int, sum(outbound)::int
+      FROM analytics_daily WHERE day BETWEEN ${from} AND ${to} AND dim IN ('distribution','distribution_engaged')
+      GROUP BY key
+      UNION ALL
+      SELECT dim, key, sum(pv)::int, sum(dwell_n)::int, sum(sessions)::int, sum(outbound)::int
+      FROM analytics_daily WHERE day BETWEEN ${from} AND ${to} AND dim IN ('distribution_visit','distribution_filtered')
+      GROUP BY dim, key ORDER BY 3 DESC, 2, 1`,
+    sql<{ key: string; hits: number }[]>`
+      SELECT client AS key, sum(hits)::int AS hits FROM analytics_api_hourly WHERE ${between} GROUP BY client ORDER BY 2 DESC, 1`,
+    // Keep the historical 5xx total. Old rows have no detail and cannot be assigned to either cause.
+    sql<{ key: string; hits: number; failed: number; busy: number }[]>`
+      SELECT CASE WHEN status IN ('502','503') THEN '5xx' ELSE status END AS key, sum(hits)::int AS hits,
+             coalesce(sum(hits) FILTER (WHERE exit = 'media' AND status = '502'), 0)::int AS failed,
+             coalesce(sum(hits) FILTER (WHERE exit = 'media' AND status = '503'), 0)::int AS busy
+      FROM analytics_api_hourly WHERE ${between} GROUP BY 1 ORDER BY 2 DESC, 1`,
     sql<{ exit: string; path: string; hits: number }[]>`
       SELECT exit, path, sum(hits)::int AS hits FROM analytics_api_hourly WHERE ${between} GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT 120`,
     sql<{ exit: string; client: string; browser: string; hits: number }[]>`
       SELECT exit, client, browser, sum(hits)::int AS hits FROM analytics_api_hourly WHERE ${between} AND client <> 'browser' GROUP BY 1, 2, 3 ORDER BY 4 DESC, 1, 2, 3 LIMIT 60`,
     sql<{ hour: Date; hits: number }[]>`SELECT hour, sum(hits)::int AS hits FROM analytics_api_hourly WHERE ${between} GROUP BY 1 ORDER BY 1`,
   ]);
+  const exitRows = summary.filter(r => r.kind === "exit");
+  const details = (kind: "mcp" | "interrupted") => summary.filter(r => r.kind === kind).map(({ key, hits }) => {
+    const [operation, outcome, tool, channel, signal] = key.split(":") as [string, string, string, string, string];
+    return { operation, outcome, tool, channel, signal, hits };
+  });
+  const rows = details("mcp");
+  const accounted = rows.reduce((n, r) => n + r.hits, 0);
+  const unclassified = (exitRows.find(r => r.key === "mcp")?.hits ?? 0) - accounted;
+  const landingDays = summary.find(r => r.kind === "landing" && r.key === "coverage")?.hits ?? 0;
+  const landings = summary.filter(r => r.kind === "landing" && r.key !== "coverage").map(r => {
+    const [channel, signal] = r.key.split(":") as [string, string];
+    return { channel, signal, pv: r.hits, first: r.firsts, engaged: r.engaged, outbound: r.outbound };
+  });
+  const visits = summary.filter(r => r.kind === "distribution_visit" || r.kind === "distribution_filtered").map(r => {
+    const [channel, signal] = r.key.split(":") as [string, string];
+    return { channel, signal, filtered: r.kind === "distribution_filtered", arrivals: r.hits, tenSeconds: r.firsts, continued: r.engaged, outbound: r.outbound };
+  });
   const hit = (key: string, hits: number, text: string): TrafficRow => ({ ...empty(key), label: text, pv: hits });
   // Hours are folded into Beijing days here, not in SQL: the range may be one day or a season.
   const perDay = new Map<string, number>();
+  const errors = statusRows.find((r) => r.key === "5xx");
   for (const hour of hourRows) perDay.set(beijingDate(hour.hour), (perDay.get(beijingDate(hour.hour)) ?? 0) + hour.hits);
   return {
     from, to,
@@ -289,6 +330,9 @@ export async function apiUsage(days: number, now = new Date()): Promise<TrafficA
     exits: exitRows.map((r) => hit(r.key, r.hits, EXIT_LABELS[r.key] ?? r.key)),
     clients: clientRows.map((r) => hit(r.key, r.hits, CLIENT_LABELS[r.key] ?? r.key)),
     statuses: statusRows.map((r) => hit(r.key, r.hits, r.key)),
+    mcpToday: mcpToday(to),
+    mcp: { days, accounted, unclassified, rows, interrupted: details("interrupted"), landings, visits, landingDays },
+    mediaErrors: { failed: errors?.failed ?? 0, busy: errors?.busy ?? 0 },
     paths: pathRows.map((r) => ({ ...hit(r.path, r.hits, r.path), exit: r.exit, exitLabel: EXIT_LABELS[r.exit] ?? r.exit })),
     byExit: pairRows.map((r) => ({ exit: r.exit, exitLabel: EXIT_LABELS[r.exit] ?? r.exit, client: r.client === "ai" ? `AI · ${AI_LABELS[r.browser] ?? r.browser}` : (CLIENT_LABELS[r.client] ?? r.client), hits: r.hits })),
     series: days <= 2 ? hourRows.map((r) => ({ at: r.hour.toISOString(), hits: r.hits })) : [...perDay].map(([at, hits]) => ({ at, hits })).sort((a, b) => (a.at < b.at ? -1 : 1)),

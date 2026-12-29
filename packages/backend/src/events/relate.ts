@@ -42,7 +42,15 @@ export interface ReportView {
 /** A previously selected report, with its stored source evidence; it has no candidate fact id. */
 export interface ReadingContext { report: ReportView; sourceText: string | null }
 
+export interface HeadlineHit {
+  title: string;
+  lead: string | null;
+  rank: number;
+  promoted: boolean;
+}
+
 export interface CandidateView {
+  headline?: HeadlineHit;
   factId: number;
   storyId: number;
   factTitle: string;
@@ -191,10 +199,18 @@ function selectedCoverage(c: CandidateView, index: number): string {
   return describeReport(c.selectedReport, "已公开精选");
 }
 
+export function headlineClue(c: CandidateView): string | null {
+  const h = c.headline;
+  if (!h || h.title === c.report.title) return null;
+  const lead = h.lead && !c.report.summary?.startsWith(h.lead) ? "｜摘要节选：" + h.lead : "";
+  return `组内相近标题（仅作线索）：${h.title.slice(0, 100)}${lead}`;
+}
+
 export function batchUser(query: ReportView, cands: CandidateView[], queryLabel = "新报道", reading: ReadingContext[] = []): string {
   const list = cands
     .map((c, i) => [
       describeReport(c.report, `候选 ${candidateKey(i)}`, `（该事实已有 ${c.members} 篇报道；事实标题：${c.factTitle}）`),
+      headlineClue(c),
       queryLabel === "新报道" ? selectedCoverage(c, i) : null,
     ].filter(Boolean).join("\n"))
     .join("\n\n");

@@ -76,11 +76,19 @@ test('the party post holds the fact card; press and retellings fold into the eve
   assert.equal((await get(`/api/site/items/${official}`)).json().selected,true,'the outlet stays selected, folded into the event');
   assert.equal((await get(`/api/site/items/${other}`)).json().sameEvent.id,firstOwn);
   for (const id of [rejected,pending,lowValue]) assert.equal((await get(`/api/site/items/${id}`)).json().selected,false);
-  for (const url of ['/feed.xml','/api/v1/agent/latest?limit=30','/api/v1/selected/snapshot?limit=1000','/api/site/topics/tesla']) {
+  for (const url of ['/feed.xml','/api/v1/agent/latest?limit=30','/api/v1/selected/snapshot?limit=1000']) {
     const body=(await get(url)).body;
     // 机器出口只带持卡者：当事人帖（party）持卡，机构稿与转述折进事件。
     for (const id of [firstOwn]) assert.ok(body.includes(id),`${url}: ${id}`);
   }
+  const topic = (await get('/api/site/topics/tesla')).json();
+  const pool = (await get('/api/site/pool')).json();
+  assert.equal(topic.items.length,1);
+  const rest = (await get(`/api/site/topics/tesla/reports?lead=${topic.items[0].id}`)).json();
+  const reports = [...topic.items,...rest.items];
+  assert.deepEqual(reports, pool.items, 'expanding the topic keeps all reports, selection and representative links');
+  assert.equal(reports.find(r => r.id === other).sameEvent.id, firstOwn);
+  assert.equal(reports.find(r => r.id === other).reason, null);
   const changes=(await get(`/api/v1/selected/changes?cursor=${encodeURIComponent(snapshot.cursor)}`)).json().changes;
   for (const id of [firstOwn]) assert.ok(changes.some((c: {op:string;item?:{id:string}})=>c.op==='upsert'&&c.item?.id===id));
   await setVisibility(laterOwn,{visibility:'withdrawn',reason:'test withdrawal',version:0},'test');

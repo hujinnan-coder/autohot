@@ -16,7 +16,7 @@ import { keepCspReport } from "@aihot/backend/operations/csp";
 import { exportMarkdown, loadItemDetail } from "@aihot/backend/publication/detail";
 import { dailyMarkdown, hotMarkdown, storyMarkdown } from "@aihot/backend/publication/markdown";
 import { itemUrl } from "@aihot/backend/publication/links";
-import { loadPool, SearchBusyError } from "@aihot/backend/publication/pool";
+import { loadPool, POOL_MAX_PAGES, SearchBusyError } from "@aihot/backend/publication/pool";
 import { loadTimeline, timelineAccessVersion } from "@aihot/backend/publication/timeline";
 import { loadStoryFollowups } from "@aihot/backend/publication/followups";
 import { loadGroupReports } from "@aihot/backend/publication/groups";
@@ -24,14 +24,15 @@ import { hotSearchLinks, loadHotStrip } from "@aihot/backend/publication/hot";
 import { loadChangelog, siteMeta } from "@aihot/backend/site/meta";
 import { loadContact, loadMakerAvatar } from "@aihot/backend/site/contact";
 import { loadSiteStats } from "@aihot/backend/site/stats";
+import { recentIndexableStories, storyNeighbors, topIndexableTopics, topicStories } from "@aihot/backend/publication/link-hubs";
 import { itemAvailability } from "@aihot/backend/publication/availability";
-import { listTopicSummaries, loadTopicPage, topicBrowseLinks } from "@aihot/backend/publication/topics";
+import { listTopicSummaries, loadTopicPage, loadTopicReports, topicBrowseLinks } from "@aihot/backend/publication/topics";
 import { loadStoryArchive, loadStoryArchiveDay, loadTopicEvents, topicEventsCount } from "@aihot/backend/publication/story-list";
 import { registerFeedback } from "./feedback.ts";
 import { limited } from "./ingest.ts";
 import { loadHot, loadStoryDetail, loadStoryExport, resolveStory } from "@aihot/backend/publication/stories";
 import { listReports, loadReport, reportNavigation, loadReportNavigation, loadReportMonth, type ReportKind } from "@aihot/backend/publication/reports";
-import { clientIp, looseQuery, QueryError, sendJsonWithEtag, sendProblem } from "../http/respond.ts";
+import { clientIp, discoveryCache, looseQuery, QueryError, sendJsonWithEtag, sendProblem } from "../http/respond.ts";
 
 type Handler = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
@@ -270,7 +271,8 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
   app.get("/api/site/pool", siteHandler(async (req, reply) => {
     const q = looseQuery(req);
     const filters = parseFilters(q);
-    const page = Math.min(Math.max(Number(q.page) || 1, 1), 50);
+    const requested = Number(q.page);
+    const page = Number.isSafeInteger(requested) && requested > 0 ? Math.min(requested, POOL_MAX_PAGES) : 1;
     const search = q.q?.trim() ? q.q.trim().slice(0, 200) : null;
     const tab = q.tab === "relevance" ? "relevance" : "time";
     return sendJsonWithEtag(req, reply, await loadPool({ ...filters, q: search, tab, page }), { etagPrefix: "pool", cacheControl: "public, max-age=60, s-maxage=60" });
@@ -327,7 +329,9 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
   }));
 
   app.get("/api/site/topics", siteHandler(async (req, reply) => {
-    return sendJsonWithEtag(req, reply, await listTopicSummaries(), { etagPrefix: "topics", cacheControl: "public, max-age=300, s-maxage=300" });
+    const data = await listTopicSummaries();
+    reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
+    return sendJsonWithEtag(req, reply, data, { etagPrefix: "topics", cacheControl: "public, max-age=60, s-maxage=60" });
   }));
 
   app.get('/api/site/search/suggestions', siteHandler(async (req, reply) => {
@@ -338,6 +342,15 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
     return sendJsonWithEtag(req, reply, body, { etagPrefix: 'suggestions', cacheControl: 'public, max-age=30, s-maxage=30, must-revalidate' });
   }));
 
+  app.get("/api/site/topics/:slug/reports", siteHandler(async (req, reply) => {
+    const { slug } = req.params as { slug: string };
+    const { lead, after } = looseQuery(req);
+    if (!lead || lead.length > 200 || (after !== undefined && (!after || after.length > 200))) throw new BadRequest("invalid report id");
+    const data = await loadTopicReports(slug, lead, after);
+    if (!data) return sendProblem(req, reply, { status: 404, code: "not_found", detail: "topic reports not found" });
+    return sendJsonWithEtag(req, reply, data, { etagPrefix: "topic-reports", cacheControl: "no-store" });
+  }));
+
   app.get("/api/site/topics/:slug", siteHandler(async (req, reply) => {
     const slug = (req.params as { slug: string }).slug;
     const data = await loadTopicPage(slug, Number(looseQuery(req).page ?? 1));
@@ -345,6 +358,7 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
     // The topics the site names (TOPIC_EVENTS) link from their page to all their events.
     const events = await topicEventsCount(slug);
     if (events) data.events = { total: events };
+    reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
     return sendJsonWithEtag(req, reply, data, { etagPrefix: "topic", cacheControl: "public, max-age=60, s-maxage=60" });
   }));
 
@@ -467,5 +481,30 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
     const { key } = req.params as { key: string };
     const report = isValidDate(key) ? await loadReport("daily", key) : null;
     return sendMarkdown(reply, report && dailyMarkdown(report), 60);
+  }));
+
+  // Internal link hubs: indexable story neighbors, recent indexable stories/topics and a topic's stories.
+  app.get("/api/site/story-hubs/neighbors/:publicId", siteHandler(async (req, reply) => {
+    const publicId = (req.params as { publicId: string }).publicId;
+    const found = await resolveStory(publicId);
+    const { value: items, expiresAt } = found.kind === "found" ? await storyNeighbors(found.storyId, 10) : { value: [], expiresAt: Date.now() + 120_000 };
+    reply.header("X-Accel-Expires", `@${Math.floor(Math.min(expiresAt, Date.now() + 120_000) / 1000)}`);
+    return sendJsonWithEtag(req, reply, { items }, { etagPrefix: "story-neighbors", cacheControl: discoveryCache(expiresAt, 120, 120) });
+  }));
+
+  app.get("/api/site/story-hubs/recent", siteHandler(async (req, reply) => {
+    // Use the same inventory as llms.txt. The home page fills 16 slots after excluding the hot strip.
+    const [stories, topics] = await Promise.all([recentIndexableStories(20), topIndexableTopics(18)]);
+    const expiresAt = Math.min(stories.expiresAt, topics.expiresAt);
+    reply.header("X-Accel-Expires", `@${Math.floor(Math.min(expiresAt, Date.now() + 120_000) / 1000)}`);
+    return sendJsonWithEtag(req, reply, { items: stories.value, topics: topics.value }, { etagPrefix: "story-hub-recent", cacheControl: discoveryCache(expiresAt, 60, 120) });
+  }));
+
+  app.get("/api/site/story-hubs/topic/:slug", siteHandler(async (req, reply) => {
+    const slug = (req.params as { slug: string }).slug;
+    if (!/^[a-z0-9-]{1,80}$/.test(slug)) throw new BadRequest("invalid topic slug");
+    const { value: items, expiresAt } = await topicStories(slug, 16);
+    reply.header("X-Accel-Expires", `@${Math.floor(Math.min(expiresAt, Date.now() + 120_000) / 1000)}`);
+    return sendJsonWithEtag(req, reply, { items }, { etagPrefix: "story-hub-topic", cacheControl: discoveryCache(expiresAt, 60, 120) });
   }));
 }

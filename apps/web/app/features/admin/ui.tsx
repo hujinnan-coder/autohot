@@ -2,8 +2,9 @@
 // reason dialog (manual changes always carry a reason for the audit log).
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Presence } from "../../components/ui/Presence";
 import { useModal } from "../../components/ui/modal";
+import { useChangedValue } from "../../lib/motion";
+import { Presence } from "../../components/ui/Presence";
 import { ago, bj } from "./format";
 import { ACTOR_LABEL, AUDIT_ACTION_LABEL } from "./labels";
 import { toast } from "./toast";
@@ -51,11 +52,12 @@ export function AuditActor({ actor }: { actor: string }) {
 }
 
 export function Stat({ label, value, hint, tone }: { label: ReactNode; value: ReactNode; hint?: ReactNode; tone?: "ok" | "warn" | "bad" }) {
+  const number = useChangedValue<HTMLDivElement>(typeof value === "number" || typeof value === "string" ? value : null);
   const color = tone === "bad" ? "text-hot" : tone === "warn" ? "text-amber-ink" : tone === "ok" ? "text-ok" : "text-ink";
   return (
     <div className="rounded-panel bg-surface px-4 py-3.5 ring-1 ring-line">
       <div className="text-[12.5px] text-ink-3">{label}</div>
-      <div className={`num mt-1 text-[22px] font-semibold tracking-tight ${color}`}>{value}</div>
+      <div ref={number} className={`num mt-1 text-[22px] font-semibold tracking-tight ${color}`}>{value}</div>
       {hint && <div className="mt-0.5 text-[12px] text-ink-4">{hint}</div>}
     </div>
   );
@@ -83,7 +85,6 @@ export function Dot({ tone }: { tone: Tone }) {
   const c = tone === "ok" ? "bg-ok" : tone === "warn" ? "bg-amber" : tone === "bad" ? "bg-hot" : tone === "accent" ? "bg-accent" : "bg-ink-4";
   return (
     <span className="relative inline-flex size-2">
-      {tone === "bad" && <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-50 ${c}`} />}
       <span className={`relative inline-flex size-2 rounded-full ${c}`} />
     </span>
   );
@@ -221,12 +222,13 @@ export function Button({
       type="button"
       {...rest}
       disabled={rest.disabled || busy}
-      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-[opacity,background-color,transform] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45 ${
+      aria-busy={busy || undefined}
+      className={`inline-flex relative items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium pressable disabled:pointer-events-none disabled:opacity-45 ${
         size === "sm" ? SMALL_BUTTON : "h-9 px-3.5 text-[13.5px]"
       } ${BTN[tone]} ${className}`}
     >
-      {busy && <span className="size-3 animate-spin rounded-full border-[1.5px] border-current border-r-transparent" />}
-      {children}
+      <span className={`inline-flex items-center gap-1.5 transition-opacity ${busy ? "opacity-0" : ""}`}>{children}</span>
+      {busy && <span aria-hidden="true" className="absolute size-3.5 animate-spin rounded-full border-[1.5px] border-current border-r-transparent" />}
     </button>
   );
 }
@@ -420,16 +422,16 @@ export function ReasonDialog({
         <Button onClick={() => { hidden.current = false; setCollapsed(false); }}>{waiting ? "查看" : "返回编辑"}</Button>
       </div>
     )}
-    <Presence show={open && !collapsed} enter="anim-fade-in" exit="anim-fade-out" duration={220}>
+    <Presence show={open && !collapsed} kind="layer">
       <div className="fixed inset-0 z-[75] flex items-end justify-center p-3 sm:items-center max-lg:bottom-auto max-lg:top-[var(--admin-viewport-top,0px)] max-lg:h-[min(100dvh,var(--admin-viewport-height,100dvh))] max-lg:pt-[max(12px,env(safe-area-inset-top))] max-lg:pb-[max(12px,env(safe-area-inset-bottom))]">
         <div className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={dismiss} />
         <form
           ref={panel}
-          role="dialog"
           tabIndex={-1}
+          role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
-          className="sheet-panel anim-sheet-in relative w-full max-w-lg rounded-sheet bg-raised p-5 shadow-2xl ring-1 ring-line-strong max-lg:flex max-lg:max-h-full max-lg:min-w-0 max-lg:flex-col max-lg:overflow-hidden max-lg:text-left max-lg:outline-none"
+          className="sheet-panel centered relative w-full max-w-lg rounded-sheet bg-raised p-5 shadow-2xl ring-1 ring-line-strong outline-none max-h-[calc(100dvh-24px)] overflow-y-auto overscroll-contain max-lg:flex max-lg:max-h-full max-lg:min-w-0 max-lg:flex-col max-lg:overflow-hidden max-lg:text-left"
           onSubmit={async (e) => {
             e.preventDefault();
             if (waiting || submittingRef.current || confirmDisabled || (requireReason && !reason.trim())) return;

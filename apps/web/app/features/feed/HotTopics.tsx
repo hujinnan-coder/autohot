@@ -36,7 +36,6 @@ export function HotTopics({ entries }: { entries: HotStripEntry[] }) {
       <div className="flex items-center justify-between lg:mb-1">
         <h2 id="hot-topics" className="flex items-center gap-2 text-[14px] font-semibold text-ink">
           <span className="relative flex size-2" aria-hidden="true">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-hot opacity-40" />
             <span className="relative inline-flex size-2 rounded-full bg-hot" />
           </span>
           当前热点
@@ -47,7 +46,7 @@ export function HotTopics({ entries }: { entries: HotStripEntry[] }) {
           </Link>
         )}
         <Link to="/hot" className="group -my-2 -mr-1.5 inline-flex h-10 items-center gap-1 px-1.5 text-[12.5px] text-ink-3 transition-colors hover:text-accent lg:my-0 lg:mr-0 lg:h-auto lg:px-0">
-          完整榜单 <IconArrowRight size={13} className="transition-transform duration-200 group-hover:translate-x-0.5" />
+          完整榜单 <IconArrowRight size={13} className="transition-transform duration-(--motion-change) motion-safe:group-hover:translate-x-0.5" />
         </Link>
       </div>
       <ol>

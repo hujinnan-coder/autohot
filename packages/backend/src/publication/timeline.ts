@@ -341,14 +341,17 @@ interface TimelineWindow {
 }
 
 const DAY = 86_400_000;
+// Beijing midnight of 0001-01-01 falls in UTC year zero, which PostgreSQL cannot read.
+const FIRST_ANCHOR = Date.parse("0001-01-01T00:00:00Z");
+const LAST_ANCHOR = beijingMidnight("9999-12-31").getTime() + DAY - 1;
 /** How far back a first page looks before it has reason to look further. */
-const FIRST_WINDOW_DAYS = 2;
+const FIRST_WINDOW_DAYS = 3;
 
 /**
  * The cards of one page. Only the days the page can lie in are read, not the whole selected set, so the read
  * costs what those days hold and not what the site has ever selected. The window is whole Beijing days
  * (the daily cap keeps a day's cards by every card of that day, and a day's count is every card it kept):
- * the last two for a first page, which has no end (a report dated ahead of today shows, as it always did);
+ * the last three for a first page, which has no end (a report dated ahead of today shows, as it always did);
  * for a later page the day of its cursor to that day's end, whether the cursor left it or not. A page that
  * is not full makes the window reach back twice as far, until the page is full or the window covers the
  * oldest report there is.
@@ -360,7 +363,7 @@ async function queryWindow(q: TimelineQuery, now: Date, limit: number, bound: Bo
   let days = bound ? 1 : FIRST_WINDOW_DAYS;
   let oldest: number | undefined;
   for (;;) {
-    const since = last - (days - 1) * DAY;
+    const since = Math.max(FIRST_ANCHOR, last - (days - 1) * DAY);
     const from = new Date(since);
     const until = bound ? new Date(last + DAY) : null;
     // Read together, so both go out in one round trip: a query goes out when it is awaited.
@@ -373,7 +376,7 @@ async function queryWindow(q: TimelineQuery, now: Date, limit: number, bound: Bo
     // A fact read for its newer reports may hold its card at an older report: that card is not this window's.
     const allCards = capDailyCards(groupCards(await attachStoryPress(members)).filter((c) => c.anchor >= since));
     const cards = before(allCards);
-    if (cards.length > limit || since <= (oldest ?? -Infinity) || (q.reach !== undefined && since <= q.reach)) return { cards, allCards, covered };
+    if (cards.length > limit || since <= (oldest ?? -Infinity) || since === FIRST_ANCHOR || (q.reach !== undefined && since <= q.reach)) return { cards, allCards, covered };
     days *= 2;
   }
 }
@@ -399,7 +402,8 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   let after: Bound | null = null;
   if (q.cursor) {
     const c = decodeCursor<{ a: number; g: string; b: string }>("tl2", q.cursor);
-    if (c.b !== bind || typeof c.a !== "number" || typeof c.g !== "string") throw new InvalidCursorError("cursor does not match this query");
+    if (c.b !== bind || !Number.isSafeInteger(c.a) || c.a < FIRST_ANCHOR || c.a > LAST_ANCHOR
+      || typeof c.g !== "string") throw new InvalidCursorError("cursor does not match this query");
     after = { a: c.a, g: c.g };
   }
 

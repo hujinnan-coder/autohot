@@ -1,7 +1,7 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
 import type { HeatPoint } from "@aihot/contracts/site";
 import { monthDayTime } from "../../lib/format";
-import { useEntrance } from "../../lib/hydration";
+import { useChangedValue } from "../../lib/motion";
 import { PillTabs } from "../../components/ui/Tabs";
 import { areaPath, curvePath, type Pt } from "../hot/curve";
 
@@ -76,7 +76,7 @@ export function HeatChart({ points: all }: { points: HeatPoint[] }) {
   const [hours, setHours] = useState<number>(168);
   const range = ranges.find((r) => r.hours === hours) ?? ranges[ranges.length - 1];
   const points = useMemo(() => inRange(all, range?.hours ?? 168), [all, range]);
-  const entrance = useEntrance();
+  const plot = useChangedValue<SVGSVGElement>(range?.hours ?? null, "results");
   const series = useMemo(() => {
     if (points.length === 0) return [];
     const byHour = new Map(points.map((p) => [Date.parse(p.hour), p]));
@@ -196,7 +196,7 @@ export function HeatChart({ points: all }: { points: HeatPoint[] }) {
               <line key={v} x1="0" x2="100" y1={y(v)} y2={y(v)} stroke={v === 0 ? "var(--line-strong)" : "var(--line-soft)"} vectorEffect="non-scaling-stroke" />
             ))}
           </svg>
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className={`absolute inset-0 size-full overflow-visible text-accent ${entrance ? "anim-reveal" : ""}`} aria-hidden="true">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" ref={plot} className="absolute inset-0 size-full overflow-visible text-accent" aria-hidden="true">
             <defs>
               <linearGradient id={wash} x1="0" x2="0" y1="0" y2="1">
                 <stop offset="0" stopColor="currentColor" stopOpacity="0.2" />
@@ -212,14 +212,14 @@ export function HeatChart({ points: all }: { points: HeatPoint[] }) {
               <span className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent ring-2 ring-surface" style={at(cur)} />
             </>
           ) : (
-            <span className={`pointer-events-none absolute grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-accent/20 ${entrance ? "anim-fade-in" : ""}`} style={{ ...at(last), ...(entrance ? { animationDelay: "650ms" } : {}) }}>
+            <span className="pointer-events-none absolute grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-accent/20" style={at(last)}>
               <span className="size-2.5 rounded-full bg-accent ring-2 ring-surface" />
             </span>
           )}
           {cur && (
             <div
-              className="pointer-events-none absolute top-0 z-10 whitespace-nowrap rounded-control border border-line bg-raised px-2.5 py-1.5 text-[12px] shadow-[var(--shadow-pop)]"
-              style={x(cur.t) > 55 ? { right: `calc(${100 - x(cur.t)}% + 10px)` } : { left: `calc(${x(cur.t)}% + 10px)` }}
+              className="pointer-events-none absolute top-0 z-10 w-48 max-w-full break-words rounded-control border border-line bg-raised px-2.5 py-1.5 text-[12px] shadow-[var(--shadow-pop)]"
+              style={{ left: `clamp(0px, calc(${x(cur.t)}% - 6rem), 100% - 12rem)` }}
             >
               <div className="num text-ink-4">{monthDayTime(new Date(cur.t).toISOString())}</div>
               <div className="text-ink-2">

@@ -143,9 +143,9 @@ export function StarButton({ item, className = "size-[26px]" }: { item: Starrabl
           e.stopPropagation();
           toggle();
         }}
-        className={`relative z-10 inline-flex shrink-0 items-center justify-center rounded-control transition-colors duration-150 ${on ? "text-accent" : "text-ink-4 hover:bg-bg-sunk hover:text-ink-2"} ${className}`}
+        className={`relative z-10 inline-flex shrink-0 items-center justify-center rounded-control transition-colors ${on ? "text-accent" : "text-ink-4 hover:bg-bg-sunk hover:text-ink-2"} ${className}`}
       >
-        <span key={pulse} className={`flex ${pulse ? "anim-bump" : ""}`}>
+        <span key={pulse} className={`flex ${pulse ? "anim-pop-in" : ""}`}>
           <IconBookmark size={16} filled={on} />
         </span>
       </button>

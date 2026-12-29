@@ -12,7 +12,7 @@ const KEYS: Record<SourceRow["kind"], string[]> = {
   web_list: [
     ...COLLECTED, "url", "baseUrl", "parseMode", "htmlPath", "unwrapCdata", "uncompressedListing", "adapter", "cacheToleranceSeconds", "linksStartLine", "preserveUrlFragment",
     "itemSelector", "linkSelector", "titleSelector", "publishedAtSelector", "publishedAtRegex", "publishedAtUtcOffset", "publishedAtDayFirst", "publishedAtPageData",
-    "itemFilterSelector", "listSummarySelector", "listSummaryDropSelector", "maxListingIntervalMinutes",
+    "itemFilterSelector", "listSummarySelector", "listSummaryDropSelector", "maxListingIntervalMinutes", "minListingIntervalMinutes",
   ],
   json_list: [
     ...COLLECTED, "url", "sectionIds", "jsonpCallback", "mode", "method", "headers", "bodyJson", "bodyForm", "jsonKey", "windowVar", "itemsPath", "itemsObjectValues",
@@ -87,6 +87,8 @@ export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string
       || !String(config.url).includes("{section}") || config.mode || config.bodyJson || config.bodyForm || config.method && config.method !== "GET")) out.push(key);
     else if (key === "maxListingIntervalMinutes" && (typeof value !== "number" || !Number.isInteger(value)
       || value < 60 || value > 1440 || !String(config.url).startsWith("https://r.jina.ai/"))) out.push(key);
+    else if (key === "minListingIntervalMinutes" && (typeof value !== "number" || !Number.isInteger(value)
+      || value < 15 || value > 1440)) out.push(key);
     else if (key === "htmlPath" && (typeof value !== "string" || !value.trim())) out.push(key);
     else if (key === "authorFollowersPath" && (typeof value !== "string" || !value.trim())) out.push(key);
     else if (key === "unwrapCdata" && typeof value !== "boolean") out.push(key);

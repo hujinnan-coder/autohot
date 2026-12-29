@@ -144,7 +144,7 @@ async function storyDocument(storyId: number, now: Date, view: DocumentView) {
     latestReport: { id: latest.id },
     developments: progress.map(d => ({ ...d, representative: reportView(d.representative), chain: d.chain.map(reportView) })),
     officialReports: official.map(reportView),
-    timeline: reports.map(reportView),
+    timeline: reports.map(r => view === "export" && r.url ? { ...reportView(r), originalUrl: r.url } : reportView(r)),
     timelinePage,
     related: related.map((r) => ({ publicId: r.public_id, title: r.title, relation: r.relation })),
   };
@@ -237,7 +237,7 @@ async function queryHotCovers({ entries }: HotRanking) {
       WHERE m->>'kind' = 'image' AND coalesce((m->>'width')::numeric, 800) >= 480
         -- 已知极端比例（竖长截图、超宽拼接图）裁进卡片会变形，不选。
         AND (m->>'width' IS NULL OR m->>'height' IS NULL
-          OR (m->>'width')::numeric / (m->>'height')::numeric BETWEEN 0.6 AND 2.8)
+          OR (m->>'width')::numeric / nullif((m->>'height')::numeric, 0) BETWEEN 0.6 AND 2.8)
       LIMIT 1
     ) img
     WHERE p.story_id = ANY(${ids}::bigint[]) AND ${listedCondition(at)} AND NOT p.suppress_original

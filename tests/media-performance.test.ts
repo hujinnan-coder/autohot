@@ -23,6 +23,7 @@ const { toFeedItemSummary, xView } = await import("@aihot/backend/publication/it
 
 let imageHits = 0;
 let failureHits = 0;
+let transientHits = 0;
 let refusalHits = 0;
 let animationHits = 0;
 const png = await sharp({ create: { width: 800, height: 400, channels: 3, background: "#176b75" } }).png().toBuffer();
@@ -59,6 +60,11 @@ const server = createServer(async (req, res) => {
   if (req.url === "/binary-error") { res.writeHead(200, { "content-type": "application/octet-stream" }); return res.end("<html>Image not found</html>"); }
   if (req.url === "/missing-image.png") { res.writeHead(404, { "content-type": "image/png" }); return res.end(png); }
   if (req.url === "/fail") { failureHits++; res.writeHead(502); return res.end(); }
+  if (req.url === "/transient") {
+    if (++transientHits === 1) { res.writeHead(502); return res.end(); }
+    res.writeHead(200, { "content-type": "image/png" });
+    return res.end(png);
+  }
   if (req.url === "/gone") { refusalHits++; res.writeHead(404); return res.end(); }
   if (req.url === "/refused") { refusalHits++; res.writeHead(403); return res.end(); }
   imageHits++;
@@ -572,7 +578,7 @@ test("pending animations expire at caches, then publish the prepared disk rendit
   const params = new URLSearchParams({ u: url, mode: "thumb", exp, sig: signature(url, "thumb", exp) });
   const first = await app.inject({ url: `/api/img-proxy?${params}` });
   assert.equal(first.statusCode, 200);
-  assert.match(String(first.headers["cache-control"]), /max-age=60, s-maxage=60/);
+  assert.match(String(first.headers["cache-control"]), /max-age=600, s-maxage=600/);
   assert.match(String(first.headers.etag), /^"[a-f0-9]+"$/);
   const again = await app.inject({ url: `/api/img-proxy?${params}` });
   assert.deepEqual(again.rawPayload, first.rawPayload);
@@ -714,7 +720,7 @@ test("an AVIF variant is signed as its rendition and serves that rendition until
   assert.equal(waiting.statusCode, 200);
   assert.equal(waiting.headers["content-type"], "image/jpeg");
   assert.deepEqual(waiting.rawPayload, rendition.rawPayload);
-  assert.match(String(waiting.headers["cache-control"]), /max-age=60, s-maxage=60/);
+  assert.match(String(waiting.headers["cache-control"]), /max-age=600, s-maxage=600/);
   const queued = await sql<{ data: Record<string, string> }[]>`SELECT data FROM pgboss.job WHERE name = ${QUEUES.prepareMedia} AND state = 'created'`;
   assert.deepEqual(queued.map((j) => j.data).filter((d) => d.url === url), [{ url, mode: "thumb", format: "avif" }]);
 
@@ -725,7 +731,7 @@ test("an AVIF variant is signed as its rendition and serves that rendition until
   const embedded = await cachedCover(cover);
   assert.equal(embedded, "data:image/avif;base64," + prepared.rawPayload.toString("base64"));
   assert.ok(prepared.rawPayload.length < rendition.rawPayload.length * 0.9);
-  assert.doesNotMatch(String(prepared.headers["cache-control"]), /max-age=60,/);
+  assert.doesNotMatch(String(prepared.headers["cache-control"]), /max-age=600,/);
   assert.notEqual(prepared.headers.etag, waiting.headers.etag);
   const [avif, jpeg] = await Promise.all([sharp(prepared.rawPayload).metadata(), sharp(rendition.rawPayload).metadata()]);
   assert.deepEqual([avif.width, avif.height], [jpeg.width, jpeg.height]);
@@ -737,7 +743,7 @@ test("an AVIF variant is signed as its rendition and serves that rendition until
   assert.equal(await convertAvif(flat, "card"), 0);
   const kept = await app.inject({ url: flatVariant });
   assert.equal(kept.headers["content-type"], "image/webp");
-  assert.doesNotMatch(String(kept.headers["cache-control"]), /max-age=60,/);
+  assert.doesNotMatch(String(kept.headers["cache-control"]), /max-age=600,/);
   const requeued = await sql`SELECT 1 FROM pgboss.job WHERE name = ${QUEUES.prepareMedia} AND state = 'created' AND data->>'url' = ${flat}`;
   assert.equal(requeued.length, 0);
 
@@ -774,4 +780,30 @@ test("web body images offer their responsive set as AVIF variants first; RSS and
   // A publisher's own picture (cleaning keeps it and drops its sources) takes the source; pictures do not nest.
   const publisher = proxyBodyImages('<picture><img src="https://example.org/wide.png" width="1200" height="600"></picture>');
   assert.match(publisher, /^<picture><source type="image\/avif" [^>]+><img\b[^>]+><\/picture>$/);
+});
+
+test("a later rendition cannot restart the edge's minute of failure after the source recovers", async (t) => {
+  const { default: Fastify } = await import("fastify");
+  const { registerMedia } = await import("../apps/api/src/routes/media.ts");
+  const { proxiedImage } = await import("@aihot/backend/media/imgproxy");
+  const app = Fastify();
+  registerMedia(app);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    const url = `${base}/transient`;
+    const thumb = proxiedImage(url, "thumb")!, full = proxiedImage(url, "full")!;
+    assert.equal((await app.inject(thumb)).statusCode, 502);
+    t.mock.timers.tick(59_000);
+    const cached = await app.inject(full);
+    assert.equal(cached.statusCode, 502);
+    assert.equal(cached.headers["cache-control"], "public, max-age=1, s-maxage=1");
+    assert.equal(transientHits, 1);
+    t.mock.timers.tick(1_000);
+    const healed = await app.inject(full);
+    assert.equal(healed.statusCode, 200);
+    assert.equal((await sharp(healed.rawPayload).metadata()).width, 800);
+    assert.equal(transientHits, 2);
+  } finally {
+    await app.close();
+  }
 });

@@ -9,7 +9,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { EDITION } from "../report/format";
 import { watchAppearance } from "../../lib/local-state";
-import { reducedMotion, seededRandom } from "../../lib/motion";
+import { useReducedMotion, seededRandom } from "../../lib/motion";
 
 export interface RiverSource {
   name: string;
@@ -23,7 +23,7 @@ export const STAGES = [0, 0.25, 0.5, 0.75, 1] as const;
 const STEP = 3;
 const KIND: Record<string, string> = { x_search: "X 账号", rss: "RSS", web_list: "网页", mp_account: "公众号", json_list: "接口" };
 const FLASH_MS = 900;
-const INTRO_MS = 1800;
+const INTRO_MS = 480;
 /** Slow in, slow out: the river starts gently, crosses, and settles. */
 const easeInOut = (u: number) => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, u)))) / 2;
 
@@ -282,6 +282,7 @@ export function SignalRiver({
   className?: string;
   children?: ReactNode;
 }) {
+  const still = useReducedMotion();
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
@@ -304,7 +305,6 @@ export function SignalRiver({
     const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
     const layer = document.createElement("canvas");
     const lctx = layer.getContext("2d")!;
-    const still = reducedMotion();
 
     let L: Layout | null = null;
     let col = readColors(probe);
@@ -327,7 +327,11 @@ export function SignalRiver({
       const w = wrap.clientWidth;
       const h = wrap.clientHeight;
       if (w < 10 || h < 10) return;
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      const scale = Math.min(2, window.devicePixelRatio || 1);
+      if (L?.w === w && L.h === h && dpr === scale) return;
+      hover = null;
+      label.hidden = true;
+      dpr = scale;
       for (const c of [canvas, layer]) {
         c.width = Math.round(w * dpr);
         c.height = Math.round(h * dpr);
@@ -337,6 +341,7 @@ export function SignalRiver({
       pulses = [];
       lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       paintStatic(lctx, L, col);
+      draw(performance.now());
     };
 
     const draw = (now: number) => {
@@ -456,13 +461,15 @@ export function SignalRiver({
 
     const place = (x: number, y: number, title: string, note: string) => {
       const [t, n] = label.children as unknown as [HTMLElement, HTMLElement];
-      t.textContent = title;
-      n.textContent = note;
-      n.hidden = !note;
+      if (!L) return;
+      if (t.textContent !== title || n.textContent !== note) {
+        t.textContent = title;
+        n.textContent = note;
+        n.hidden = !note;
+      }
       label.hidden = false;
-      const w = label.offsetWidth;
-      const left = Math.min(Math.max(8, x + 14), wrap.clientWidth - w - 8);
-      const top = Math.max(8, y + 16);
+      const left = Math.max(8, Math.min(x + 14, L.w - label.offsetWidth - 8));
+      const top = Math.max(8, Math.min(y + 16, L.h - label.offsetHeight - 8));
       label.style.transform = `translate(${left}px, ${top}px)`;
     };
 
@@ -513,10 +520,7 @@ export function SignalRiver({
       redraw();
     };
 
-    const resize = new ResizeObserver(() => {
-      build();
-      redraw();
-    });
+    const resize = new ResizeObserver(build);
     const recolour = () => {
       col = readColors(probe);
       if (L) paintStatic(lctx, L, col);
@@ -533,7 +537,6 @@ export function SignalRiver({
     };
 
     build();
-    draw(performance.now());
     schedule();
     resize.observe(wrap);
     seen.observe(wrap);
@@ -552,12 +555,12 @@ export function SignalRiver({
       wrap.removeEventListener("pointermove", onMove);
       wrap.removeEventListener("pointerleave", onLeave);
     };
-  }, [sources]);
+  }, [sources, still]);
 
   return (
     <div ref={wrapRef} className={`relative ${className}`}>
       <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 size-full" />
-      <div ref={labelRef} hidden className="pointer-events-none absolute left-0 top-0 z-10 max-w-[240px] rounded-control bg-surface px-2.5 py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.08)] ring-1 ring-line">
+      <div ref={labelRef} hidden className="pointer-events-none absolute left-0 top-0 z-10 max-w-[min(240px,calc(100%-16px))] rounded-control bg-surface px-2.5 py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.08)] ring-1 ring-line">
         <div className="truncate text-[12.5px] font-semibold text-ink" />
         <div className="mt-0.5 truncate text-[11.5px] text-ink-4" />
       </div>

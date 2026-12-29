@@ -83,6 +83,26 @@ for (const kind of kinds) {
   });
 }
 
+test("the weekly calendar keeps valid issues when the final Sunday falls beyond year 9999", () => {
+  const { cells } = periodGrid("weekly", "9999-W01", [
+    { key: "9999-W52", issueNumber: 52 }, { key: "9999-W51", issueNumber: 51 },
+  ], 1);
+  assert.equal(cells.find(c => c.key === "9999-W01")?.state, "current");
+  assert.equal(cells.find(c => c.key === "9999-W51")?.state, "issue");
+  assert.ok(!cells.some(c => c.key === "9999-W52"));
+  const ordinary = periodGrid("weekly", "2026-W53", [], 53);
+  assert.match(ordinary.cells.find(c => c.state === "current")!.label, /12\.28—01\.03/);
+});
+
+test("the daily calendar uses the actual weekday and leap year for zero-padded years", () => {
+  for (const [key, weekday] of [["0099-02-01", "日"], ["0000-02-29", "二"]] as const) {
+    const { heads, cells, columns } = periodGrid("daily", key, [], 1);
+    const current = cells.findIndex(c => c.key === key && c.state === "current");
+    assert.ok(current >= 0, key);
+    assert.equal(heads![current % columns], weekday, key);
+  }
+});
+
 test("the daily archive counts every issue, as the masthead numbers them", async () => {
   const response = await fetch(`${web.origin}/daily/archive`);
   assert.equal(response.status, 200, web.logs());
@@ -97,7 +117,16 @@ test("the newest issue is reached at its own address, and the way there is left 
     assert.equal(way.headers.get("location"), own);
     // A cached answer would keep naming today's issue after tomorrow's is out.
     assert.match(way.headers.get("cache-control") ?? "", /no-store/, kind);
-    const page = await fetch(`${web.origin}/${kind}`);
+    for (const source of ["glama", "github", "mcptry", "pages"]) {
+      const link = await fetch(`${web.origin}/${kind}?utm_source=${source}&token=private`, { redirect: "manual" });
+      assert.equal(link.headers.get("location"), `${own}?utm_source=${source}`);
+      assert.match(link.headers.get("cache-control") ?? "", /no-store/);
+    }
+    for (const invalid of ["glama&utm_source=pages", "other", "github%26token%3Dprivate"]) {
+      const link = await fetch(`${web.origin}/${kind}?utm_source=${invalid}`, { redirect: "manual" });
+      assert.equal(link.headers.get("location"), own);
+    }
+    const page = await fetch(`${web.origin}/${kind}?utm_source=glama`);
     assert.ok(page.redirected, `${kind}: the reader is sent on`);
     assert.equal(new URL(page.url).pathname, own);
     const tag = /<link[^>]*rel="canonical"[^>]*>/.exec(await page.text())?.[0];

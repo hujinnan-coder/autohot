@@ -4,14 +4,14 @@ import { sql, closeDb } from "../packages/backend/src/db.ts";
 import { readerWeiboLink } from "../packages/backend/src/publication/links.ts";
 import { publishArticle } from "../packages/backend/src/publication/publish.ts";
 import { installModules } from "../packages/backend/src/modules.ts";
-import { SERVER_MODULES } from "@aihot/site/modules/server";
+import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
 
 const apply = process.argv.includes("--apply");
 const limitIndex = process.argv.indexOf("--limit");
 const limitArg = limitIndex >= 0 ? process.argv[limitIndex + 1] ?? "" : process.argv.find(arg => arg.startsWith("--limit="))?.slice("--limit=".length);
 const limit = limitArg === undefined ? undefined : Number(limitArg);
 if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error("--limit must be a positive integer");
-installModules(SERVER_MODULES);
+installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
 
 try {
   // last_seq is the article's latest ledger entry. A removal has no link to update.

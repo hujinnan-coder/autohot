@@ -1,17 +1,23 @@
 // Discovery and static files: sitemap, llms.txt, the site's public files (robots.txt, security.txt, the web
 // manifest, the OpenAPI document), icons, the IndexNow key and the about page's contact codes.
+import { readdirSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { Worker } from "node:worker_threads";
 import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { EDITION_TIMES, SITE } from "@aihot/site";
 import { CONTACT_ALIASES, PUBLIC_INTERFACE_VERSION } from "@aihot/contracts/http-policy";
 import { PUBLIC_API_CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
 import { REPO_ROOT, config } from "@aihot/backend/config";
-import { applyPublicHeaders, etagMatches, sendTextWithEtag } from "../http/respond.ts";
+import { isValidDate } from "@aihot/contracts/time";
+import { applyPublicHeaders, discoveryCache, etagMatches, sendPageMarkdown, sendTextWithEtag } from "../http/respond.ts";
 import { loadSitemap } from "@aihot/backend/publication/sitemap";
 import { llmsTxt, loadLlmsAvailability } from "@aihot/backend/publication/llms";
+import { llmsFullTxt } from "@aihot/backend/publication/llms-full";
+import { exportMarkdown } from "@aihot/backend/publication/detail";
+import { dailyMarkdown, hotMarkdown, periodicMarkdown, storyMarkdown } from "@aihot/backend/publication/markdown";
+import { isPeriodKey, loadReport } from "@aihot/backend/publication/reports";
+import { loadHot, loadStoryExport, resolveStory } from "@aihot/backend/publication/stories";
 import { loadContact } from "@aihot/backend/site/contact";
 
 const PUBLIC = path.join(REPO_ROOT, "site/public");
@@ -107,20 +113,7 @@ export async function sendFile(req: FastifyRequest, reply: FastifyReply, file: s
   return sendEntry(req, reply, entry, { type: opts.type ?? TYPES[path.extname(file)] ?? "application/octet-stream", cacheControl: opts.cacheControl, publicApi: opts.publicApi });
 }
 
-// Rechecking thousands of digests and serializing the XML must never block reader requests.
-// loadSitemap coalesces all sections into one rebuild and keeps the original cache deadline.
-function buildInWorker(at: Date): Promise<Record<string, string>> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("../sitemap-worker.ts", import.meta.url), {
-      workerData: at, env: { ...process.env, DATABASE_POOL_MAX: "1" },
-    });
-    worker.once("message", resolve);
-    worker.once("error", reject);
-    worker.once("exit", (code) => reject(new Error(`Sitemap worker exited before returning files (${code})`)));
-  });
-}
-
-export function registerStatic(app: FastifyInstance) {
+function warmSitemap(app: FastifyInstance) {
   // Start after listen without delaying readiness. One timer follows the snapshot deadline,
   // including when a restarted process picked up a still-fresh file.
   const ahead = 60_000;
@@ -129,8 +122,8 @@ export function registerStatic(app: FastifyInstance) {
   const warm = async () => {
     let delay: number;
     try {
-      const { expiresAt } = await loadSitemap(buildInWorker, ahead);
-      delay = Math.max(0, expiresAt - Date.now() - ahead);
+      const { expiresAt } = await loadSitemap(ahead);
+      delay = Math.max(30_000, expiresAt - Date.now() - ahead);
     } catch (error) {
       app.log.warn({ err: error }, "sitemap refresh failed");
       delay = 30_000;
@@ -142,10 +135,13 @@ export function registerStatic(app: FastifyInstance) {
     await warming;
     clearTimeout(timer);
   });
+}
 
+export function registerStatic(app: FastifyInstance, warm = false) {
+  if (warm) warmSitemap(app);
   const sendSitemap = async (req: FastifyRequest, reply: FastifyReply, file: string) => {
     try {
-      const { files, expiresAt } = await loadSitemap(buildInWorker);
+      const { files, expiresAt } = await loadSitemap();
       const xml = Object.hasOwn(files, file) ? files[file] : undefined;
       if (xml === undefined) return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
       const seconds = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
@@ -159,10 +155,82 @@ export function registerStatic(app: FastifyInstance) {
   app.get<{ Params: { file: string } }>("/sitemaps/:file", (req, reply) => sendSitemap(req, reply, req.params.file));
 
   app.get("/llms.txt", async (req, reply) => {
-    const text = llmsTxt(await loadLlmsAvailability());
+    const resources = await loadLlmsAvailability();
+    const text = llmsTxt(resources);
     applyPublicHeaders(reply, { cors: false });
     // Cached like /openapi-v1.json: a release that adds an ability is described everywhere within minutes.
-    return sendTextWithEtag(req, reply, text, { etagPrefix: "llms", cacheControl: "public, max-age=300, must-revalidate", contentType: "text/plain; charset=utf-8" });
+    return sendTextWithEtag(req, reply, text, { etagPrefix: "llms", cacheControl: discoveryCache(resources.expiresAt), contentType: "text/plain; charset=utf-8" });
+  });
+
+  app.get("/llms-full.txt", async (req, reply) => {
+    const { text, expiresAt } = await llmsFullTxt();
+    const cacheControl = discoveryCache(expiresAt);
+    applyPublicHeaders(reply, { cors: false });
+    return sendTextWithEtag(req, reply, text, { etagPrefix: "llms-full", cacheControl, contentType: "text/plain; charset=utf-8" });
+  });
+
+  // Inline Markdown readers (not /api/, which robots.txt disallows, and not Content-Disposition: attachment),
+  // so AI search fetchers and LLM agents can read them directly from <link rel="alternate" type="text/markdown">.
+  const markdown404 = (reply: FastifyReply) => reply.code(404).header("Cache-Control", "public, max-age=60").type("text/plain; charset=utf-8").send("Not found");
+
+  app.get("/md/story/:publicId", async (req, reply) => {
+    const publicId = (req.params as { publicId: string }).publicId;
+    if (!/^[a-zA-Z0-9-]{1,80}$/.test(publicId)) return markdown404(reply);
+    const found = await resolveStory(publicId);
+    if (found.kind === "merged") {
+      return reply.code(308).header("Location", `/md/story/${found.target}`).header("Cache-Control", "public, max-age=300").send();
+    }
+    if (found.kind !== "found") return markdown404(reply);
+    const story = await loadStoryExport(found.storyId);
+    if (!story) return markdown404(reply);
+    return sendPageMarkdown(req, reply, storyMarkdown(story).body, {
+      path: `/story/${story.publicId}`, etagPrefix: "md-story", cacheControl: "public, max-age=60, s-maxage=120",
+    });
+  });
+
+  app.get("/md/hot", async (req, reply) => {
+    const hot = await loadHot();
+    const md = hotMarkdown(hot, { includeEmpty: true });
+    return sendPageMarkdown(req, reply, md.body, {
+      path: "/hot", etagPrefix: "md-hot", cacheControl: "public, max-age=60, s-maxage=60",
+    });
+  });
+
+  app.get("/md/daily/:key", async (req, reply) => {
+    const { key } = req.params as { key: string };
+    const report = isValidDate(key) ? await loadReport("daily", key) : null;
+    if (!report) return markdown404(reply);
+    return sendPageMarkdown(req, reply, dailyMarkdown(report).body, {
+      path: `/daily/${key}`, etagPrefix: "md-daily", cacheControl: "public, max-age=60, s-maxage=300",
+    });
+  });
+
+  app.get("/md/weekly/:key", async (req, reply) => {
+    const { key } = req.params as { key: string };
+    const report = isPeriodKey("weekly", key) ? await loadReport("weekly", key) : null;
+    if (!report) return markdown404(reply);
+    return sendPageMarkdown(req, reply, periodicMarkdown(report, "weekly").body, {
+      path: `/weekly/${key}`, etagPrefix: "md-weekly", cacheControl: "public, max-age=60, s-maxage=300",
+    });
+  });
+
+  app.get("/md/monthly/:key", async (req, reply) => {
+    const { key } = req.params as { key: string };
+    const report = isPeriodKey("monthly", key) ? await loadReport("monthly", key) : null;
+    if (!report) return markdown404(reply);
+    return sendPageMarkdown(req, reply, periodicMarkdown(report, "monthly").body, {
+      path: `/monthly/${key}`, etagPrefix: "md-monthly", cacheControl: "public, max-age=60, s-maxage=300",
+    });
+  });
+
+  app.get("/md/items/:id", async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return markdown404(reply);
+    const md = await exportMarkdown(id);
+    if (!md) return markdown404(reply);
+    return sendPageMarkdown(req, reply, md.body, {
+      path: `/items/${id}`, etagPrefix: "md-item", cacheControl: "public, max-age=60, s-maxage=120",
+    });
   });
 
   // The site's public files (site/public/), placeholders filled in; one the site does not have is a 404.
@@ -171,6 +239,12 @@ export function registerStatic(app: FastifyInstance) {
   // Cached as long as the icons it names: every page links it, so a day's lifetime was a request per reader a day.
   app.get("/manifest.webmanifest", (req, reply) => sendFile(req, reply, path.join(PUBLIC, "manifest.webmanifest"), { cacheControl: ICON_CACHE, fill: true }));
   app.get("/openapi-v1.json", (req, reply) => sendFile(req, reply, path.join(PUBLIC, "openapi-v1.json"), { cacheControl: "public, max-age=300, must-revalidate", publicApi: true, fill: true }));
+
+  // WeChat ownership proofs share IndexNow's URL format. Serve only installed files, byte for byte.
+  for (const file of readdirSync(PUBLIC, { withFileTypes: true })) {
+    if (!file.isFile() || !/^[0-9a-f]{32}\.txt$/.test(file.name) || file.name === `${config.indexNowKey}.txt`) continue;
+    app.get(`/${file.name}`, (req, reply) => sendFile(req, reply, path.join(PUBLIC, file.name), { cacheControl: "no-store" }));
+  }
 
   // IndexNow proves the key by a file at the site root named after it (INDEXNOW_KEY).
   if (config.indexNowKey) {

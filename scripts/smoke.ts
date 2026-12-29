@@ -1,6 +1,7 @@
 // Opens the site's main pages and machine exits and checks each answers: the whole-site check after a
 // deploy, and CI's check of the built site on an empty database.
 //   node scripts/smoke.ts [--base http://localhost:3000]
+import { readdirSync, readFileSync } from "node:fs";
 import { SITE } from "@aihot/site";
 
 const at = process.argv.indexOf("--base");
@@ -35,7 +36,8 @@ let failed = 0;
 async function check(path: string, expect: (res: Response, body: string) => string | null, status = 200) {
   try {
     const res = await fetch(base + path, { redirect: "manual", headers: PULL_HEADERS, signal: AbortSignal.timeout(30_000) });
-    const body = res.headers.get("content-type")?.startsWith("image/") ? "" : await res.text();
+    // Preserve a leading BOM: ownership verification requires the exact text.
+    const body = res.headers.get("content-type")?.startsWith("image/") ? "" : Buffer.from(await res.arrayBuffer()).toString("utf8");
     const problem = res.status !== status ? `HTTP ${res.status}, expected ${status}`
       : status === 200 && /\/purchase-tax\b/i.test(body) ? "发现已下线的购车计算器链接"
       : expect(res, body);
@@ -56,6 +58,16 @@ const newest = entry?.status === 301 ? entry.headers.get("location") : null;
 if (newest?.startsWith("/daily/")) PAGES[PAGES.indexOf("/daily")] = newest;
 for (const path of PAGES) await check(path, (_res, body) => (body.includes(SITE.name) || body.includes(htmlName) ? null : `the page does not name ${SITE.name}`));
 for (const [path, type] of MACHINE) await check(path, (res) => (type.test(res.headers.get("content-type") ?? "") ? null : `content-type ${res.headers.get("content-type")}`));
+// A new API image can lose an installed ownership proof while all ordinary pages still work.
+const publicDir = new URL("./public/", import.meta.resolve("@aihot/site"));
+for (const file of readdirSync(publicDir, { withFileTypes: true })) {
+  if (!file.isFile() || !/^[0-9a-f]{32}\.txt$/.test(file.name)) continue;
+  const expected = readFileSync(new URL(file.name, publicDir), "utf8");
+  await check(`/${file.name}`, (res, body) => {
+    if (!res.headers.get("content-type")?.startsWith("text/plain")) return "expected text/plain";
+    return body === expected ? null : "ownership verification text differs";
+  });
+}
 for (const path of [
   "/purchase-tax", "/purchase-tax/", "/purchase-tax?price=339000", "/purchase-tax.data",
   "/assets/purchase-tax-BAmAlhTk.js", "/assets/purchase-tax-D-b4-E_o.js", "/assets/purchase-tax-DnbeWxKB.js",

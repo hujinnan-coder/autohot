@@ -18,43 +18,76 @@ const KEY = "baidu-push.state";
 type State = { known: string[]; day: string; remain: number | null };
 type Entry = Awaited<ReturnType<typeof loadDiscoveryEntries>>[number];
 
-// A new site's quota is a handful of URLs a day: a report issue or a story stands for a whole day's or a
-// whole event's coverage, so they go before single articles; within each, newer first, and among stories one
-// whose digest stands before one without: the digest is the page's own text, the rest being a list of reports
-// (站长 2026-12-27). A new model-board
-// page (a model, a board's prices) or topic answers searches for months and comes a few a week, so it goes
-// right after the report instead of waiting behind each day's news for good. Stories carry no date in the
-// full inventory, which lists them newest first; the sort is stable and keeps that order.
-const RANK: [RegExp, number][] = [[/^\/(daily|weekly|monthly)\//, 0], [/^\/leaderboard\//, 1], [/^\/topics\//, 2], [/^\/story\//, 3], [/^\/items\//, 4]];
-const rank = (loc: string) => RANK.find(([pattern]) => pattern.test(loc))?.[1] ?? 5;
 const time = (e: Entry) => e.newsAt?.getTime() ?? e.lastmod?.getTime() ?? 0;
+const newest = (a: Entry, b: Entry) => time(b) - time(a);
 const STORY = "/story/";
 
 /** The new stories whose digest stands, as their pages show it: storyTexts reads the evidence it was written from. */
-async function standingDigests(fresh: Entry[], now: Date): Promise<Set<string>> {
-  const ids = fresh.flatMap((e) => (e.loc.startsWith(STORY) ? [e.loc.slice(STORY.length)] : []));
+async function standingDigests(stories: Entry[], now: Date): Promise<Set<string>> {
+  const ids = stories.flatMap((e) => (e.loc.startsWith(STORY) ? [e.loc.slice(STORY.length)] : []));
   if (ids.length === 0) return new Set();
   const rows = await sql<{ id: number; public_id: string }[]>`SELECT id, public_id::text FROM stories WHERE public_id = ANY(${ids}::uuid[])`;
   const texts = await storyTexts(rows.map((r) => r.id), now);
   return new Set(rows.filter((r) => texts.get(r.id)?.digest).map((r) => STORY + r.public_id));
 }
 
+async function newPages(entries: Entry[], known: Set<string>, now: Date) {
+  // Use the issue key, not the date of an edit. A known current issue still prevents an
+  // older issue of the same series taking its place. /daily/archive is not an issue.
+  const latest = new Map<string, string>();
+  for (const { loc } of entries) {
+    const kind = /^\/(daily|weekly|monthly)\/\d{4}-/.exec(loc)?.[1];
+    if (kind && loc > (latest.get(kind) ?? "")) latest.set(kind, loc);
+  }
+  const current = new Set(latest.values());
+  const issues: Entry[] = [], boards: Entry[] = [], topics: Entry[] = [], stories: Entry[] = [];
+  const archives: Entry[] = [], articles: Entry[] = [], topicArchives: Entry[] = [], other: Entry[] = [];
+  for (const e of entries) {
+    if (known.has(e.loc)) continue;
+    if (current.has(e.loc)) issues.push(e);
+    else if (e.loc.startsWith("/leaderboard/")) boards.push(e);
+    else if (/^\/topics\/[^/]+$/.test(e.loc)) topics.push(e);
+    else if (e.loc.startsWith("/story/")) stories.push(e);
+    else if (e.loc.startsWith("/topics/")) topicArchives.push(e);
+    else if (/^\/(daily|weekly|monthly)\//.test(e.loc)) archives.push(e);
+    else if (e.loc.startsWith("/items/")) articles.push(e);
+    else other.push(e);
+  }
+  // The complete inventory already orders undated stories by latest activity. Give
+  // each new topic a turn alongside a story, then let either use any spare places.
+  const result = issues.sort(newest).concat(boards.sort(newest));
+  topics.sort(newest);
+  // Among stories one whose digest stands goes before one without: the digest is the page's own text, the
+  // rest being a list of reports (站长 2026-12-27).
+  const digested = await standingDigests(stories, now);
+  stories.sort((a, b) => Number(digested.has(b.loc)) - Number(digested.has(a.loc)) || newest(a, b));
+  for (let i = 0; i < topics.length || i < stories.length; i++) {
+    if (topics[i]) result.push(topics[i]!);
+    if (stories[i]) result.push(stories[i]!);
+  }
+  return result.concat(archives.sort(newest), articles.sort(newest), topicArchives.sort(newest), other.sort(newest));
+}
+
 export async function submitBaiduPush(now = new Date()) {
   const [row] = await sql<{ value: State }[]>`SELECT value FROM settings WHERE key = ${KEY}`;
+  const today = beijingDate(now);
+  const token = config.baiduPushToken;
+  const enabled = config.baiduPushEnabled && !!token;
+  // Only a confirmed zero for this Beijing day can skip inventory. No fresh count is known until
+  // we read it again (including on a dry run); the saved progress still names exactly what was accepted.
+  if (enabled && row?.value.day === today && row.value.remain === 0) {
+    return { status: "quota" as const, urls: 0, more: null, sample: [] };
+  }
   const entries = await loadDiscoveryEntries(now);
   if (!row) {
     await save({ known: entries.map((e) => e.loc), day: "", remain: null });
     return { status: "baseline" as const, urls: 0, more: false };
   }
   const known = new Set(row.value.known);
-  const fresh = entries.filter((e) => !known.has(e.loc));
+  const fresh = await newPages(entries, known, now);
   if (!fresh.length) return { status: "empty" as const, urls: 0, more: false };
-  const digested = await standingDigests(fresh, now);
-  fresh.sort((a, b) => rank(a.loc) - rank(b.loc) || Number(digested.has(b.loc)) - Number(digested.has(a.loc)) || time(b) - time(a));
-  const token = config.baiduPushToken;
-  if (!config.baiduPushEnabled || !token) return { status: "disabled" as const, urls: 0, more: true };
+  if (!enabled) return { status: "disabled" as const, urls: 0, more: true };
 
-  const today = beijingDate(now);
   let remain = row.value.day === today ? row.value.remain : null;
   // Paths that left the inventory are dropped, so the list stays as long as the inventory; one that comes
   // back later (a page withdrawn and restored) is new to Baidu again. Progress is saved after every reply,

@@ -152,6 +152,22 @@ test("a use's pace speeds its sources up, never slows the news pipeline's pace a
   assert.equal(minutes["quiet"], 360, "a quiet paid listing can wait longer without changing the others");
 });
 
+test("a busy listing's minimum interval survives daily adaptation", async () => {
+  const id = `uses-floor-${T}`;
+  await sql`
+    INSERT INTO sources (id, name, kind, config, participation_mode, interval_minutes)
+    VALUES (${id}, 'floor', 'web_list', ${sql.json({ url: `https://example.com/list-${T}`, minListingIntervalMinutes: 120 })}, 'editorial', 120)`;
+  const at = new Date(Date.now() - 3600_000);
+  for (let i = 0; i < 60; i++) {
+    const aid = `${id}-${i}`;
+    await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at, published_at)
+      VALUES (${aid}, ${id}, ${aid}, ${`https://example.com/list-${T}/${i}`}, ${aid}, ${at}, ${at}, ${at})`;
+  }
+  await adaptIntervals();
+  const [row] = await sql<{ interval_minutes: number }[]>`SELECT interval_minutes FROM sources WHERE id = ${id}`;
+  assert.equal(row?.interval_minutes, 120, "daily adaptation must not pull a busy complaint listing back to 15 minutes");
+});
+
 test("the source list shows health and the failure reason, failing sources first", async () => {
   const prefix = `healthcheck-${T}`;
   await sql`INSERT INTO sources (id, name, kind, health, fail_count, last_error) VALUES

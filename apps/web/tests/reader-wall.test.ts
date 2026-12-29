@@ -34,6 +34,7 @@ function fixture(wall: boolean) {
         { ...PREVIEW, title: "不显示的第三条样例" },
       ] }) : Response.json({}, { status: 404 });
     }
+    if (path === "/api/reader/preview/story/merged") return Response.json({ mergedInto: "b" }, { status: 308 });
     if (path === "/api/reader/preview/a" || path === "/api/reader/preview/story/b") {
       return Response.json({ ...PREVIEW, body: PRIVATE, score: "评分机密标记" });
     }
@@ -133,6 +134,10 @@ async function checkOpenWall(read: ReadPage, calls: ReturnType<typeof fixture>["
   }
   await checkPreview(await read("/items/a?from=share"), "/items/a?from=share");
   await checkPreview(await read("/story/b?order=asc&filter=selected"), "/story/b?order=asc&filter=selected");
+  const merged = await read("/story/merged?utm_source=pages&token=private");
+  assert.equal(merged.status, 308);
+  assert.equal(merged.headers.get("Location"), "/story/b?utm_source=pages");
+  privatePage(merged);
   assert.equal(calls.filter(call => call.path === "/api/site/items/a").length, 0);
 
   const beforeActive = calls.filter(call => call.path === "/api/reader/session").length;

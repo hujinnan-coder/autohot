@@ -9,6 +9,7 @@ import { pageMeta } from "../lib/seo";
 import { setChangelogSeen } from "../lib/local-state";
 import { AsideCard, ReadingLayout } from "../components/ui/Page";
 import { Select } from "../components/ui/Controls";
+import { useChangedValue, scrollBehavior } from "../lib/motion";
 import { PillTabs } from "../components/ui/Tabs";
 import { IconChevronRight } from "../components/icons";
 import { Inline, dateHeading } from "../features/changelog/text";
@@ -183,6 +184,7 @@ export default function ChangelogPage() {
     </>
   );
 
+  const changes = useChangedValue<HTMLDivElement>(kind, "results");
   return (
     <>
     <PhoneBar back={{ to: "/more", label: "我的" }} title="更新日志" />
@@ -211,7 +213,7 @@ export default function ChangelogPage() {
             const target = e.target.value ? document.getElementById(`d-${e.target.value}`) : null;
             e.target.value = "";
             // Where the index on the side takes a click, the jump takes the keyboard: the focus comes along.
-            target?.scrollIntoView();
+            target?.scrollIntoView({ behavior: scrollBehavior() });
             target?.focus({ preventScroll: true });
           }}
         >
@@ -222,7 +224,7 @@ export default function ChangelogPage() {
           })}
         </Select>
       </div>
-      <div className="space-y-4">
+      <div ref={changes} className="space-y-4">
         {[...groups.entries()].map(([date, releases]) => {
           if (SITE_FEATURE && releases.some((r) => r.feature)) return <FeatureDay key={date} date={date} releases={releases} Drawing={SITE_FEATURE} />;
           return <Day key={date} id={`d-${date}`} date={date} releases={releases} />;

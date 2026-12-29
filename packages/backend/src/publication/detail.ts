@@ -1,7 +1,7 @@
 // Item detail and Markdown export, both behind the same visibility and licence rules.
 import type { OutlineEntry, SiteItemDetail, StoryRef } from "@aihot/contracts/site";
 import { ITEM_COPY, SITE } from "@aihot/site";
-import { markdownText } from "./markdown.ts";
+import { markdownOriginal, markdownText } from "./markdown.ts";
 import { bodyToMarkdown } from "../content/markdown.ts";
 import { withCover, type Cover } from "../content/cover.ts";
 import { sql } from "../db.ts";
@@ -10,7 +10,7 @@ import { proxyBodyImages } from "../media/imgproxy.ts";
 import { textToHtml } from "../content/sanitize.ts";
 import { xArticleBody } from "../content/posts.ts";
 import { eventPageCondition, exportTranslation, isChineseBody, ITEM_COLUMNS, ITEM_FROM, seatHolders, showsPost, thinPageCondition, toItemSummary, publicOriginalTitle, xView, type ItemRow } from "./items.ts";
-import { evidenceCondition, listedCondition } from "./scope.ts";
+import { evidenceCondition, listedCondition, releasedCondition } from "./scope.ts";
 import { itemUrl, siteUrl } from "./links.ts";
 import { hasItemPage, publicSourceName } from "./rules.ts";
 import { tagTopics, topicLinks, topicMembership } from "./topics.ts";
@@ -60,7 +60,7 @@ async function loadRow(id: string, now = new Date()): Promise<DetailRow | null> 
       a.body_html, a.body_text, a.body_status, a.cover, tr.body_html AS tr_html, tr.complete AS tr_complete,
       ${topicMembership()} AS topics, ${thinPageCondition()} AS thin, ${eventPageCondition(now)} AS event_page
     ${ITEM_FROM}
-    WHERE p.article_id = ${id}`;
+    WHERE p.article_id = ${id} AND ${releasedCondition(now)}`;
   return row ?? null;
 }
 
@@ -109,6 +109,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
   if (row.visibility === "summary-only") {
     const item: SiteItemDetail = {
       ...summary,
+      ...(row.suppress_original ? { originalSuppressed: true } : {}),
       selected: false,
       score: null,
       category: null,
@@ -210,6 +211,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
   const sameEvent = holders.get(row.id) ?? null;
   const item: SiteItemDetail = {
     ...summary,
+    ...(row.suppress_original ? { originalSuppressed: true } : {}),
     ...(row.corrections?.length ? { corrections: row.corrections.map(({ at, note }) => ({ at, note })) } : {}),
     x,
     weibo: row.channel === "weibo" ? { author: row.author ?? summary.source.name } : null,
@@ -251,17 +253,19 @@ export async function exportMarkdown(id: string): Promise<{ filename: string; bo
   const row = await loadRow(id);
   if (!row || !markdownAvailable(row)) return null;
   const lines: string[] = [];
-  lines.push(`# ${row.title}`, "", "> 标题、摘要或译文可能由 AI 生成，请对照原文核实。", "");
-  const originalTitle = publicOriginalTitle(row);
-  if (originalTitle) lines.push(`> 原标题：${originalTitle}`, "");
-  lines.push(`- 来源：${publicSourceName(row.source_name)}`);
+  lines.push(`# ${markdownText(row.title)}`, "", "> 标题、摘要或译文可能由 AI 生成，请对照原文核实。", "");
+  const originalTitle = !row.suppress_original && publicOriginalTitle(row);
+  if (originalTitle) lines.push(`> 原标题：${markdownText(originalTitle)}`, "");
+  lines.push(`- 来源：${markdownText(publicSourceName(row.source_name))}`);
   // Without a reliable date from the original, the time it was collected says so.
   lines.push(row.published_at ? `- 发布时间：${row.published_at.toISOString()}` : `- 收录时间：${row.discovered_at.toISOString()}`);
   lines.push(`- ${SITE.name}：${itemUrl(row.id)}`);
-  lines.push(`- 原文：${row.url}`, "");
+  const original = !row.suppress_original && markdownOriginal(row.url);
+  if (original) lines.push(`- ${original.profile ? "博主主页" : "原文"}：${original.url}`);
+  lines.push("");
   for (const { at, note } of row.corrections ?? []) lines.push(`> 事实更正 · ${at} · ${markdownText(note)}`, "");
-  if (row.summary) lines.push("## 摘要", "", row.summary, "");
-  if (row.selected && row.seat && row.reason) lines.push(`## ${ITEM_COPY.reasonLabel}`, "", row.reason, "");
+  if (row.summary) lines.push("## 摘要", "", markdownText(row.summary), "");
+  if (row.selected && row.seat && row.reason) lines.push(`## ${ITEM_COPY.reasonLabel}`, "", markdownText(row.reason), "");
   if (showsPost(row) && row.x_post) {
     const post = xView(row);
     if (row.x_article_html) {
@@ -279,7 +283,7 @@ export async function exportMarkdown(id: string): Promise<{ filename: string; bo
     const q = post?.quoted;
     if (q?.text) lines.push(`## 引用 @${q.handle ?? ""}`, "", ...String(q.text).split("\n").map((l) => `> ${l}`), "", ...(q.url ? [q.url, ""] : []));
     if (q?.text && q.translation) lines.push("### 引用中文译文", "", ...q.translation.split("\n").map((l) => `> ${l}`), "");
-  } else if (row.body_mode === "full" && row.body_html) {
+  } else if (!row.suppress_original && row.body_mode === "full" && row.body_html) {
     const translation = exportTranslation(row);
     if (translation) lines.push("## 正文 · 中文译文", "", bodyToMarkdown(withCover(translation, row.cover, row.body_html), row.url), "");
     lines.push(isChineseBody(row) ? "## 正文" : "## 正文 · 原文", "", bodyToMarkdown(withCover(row.body_html, row.cover, row.body_html), row.url), "");

@@ -2,9 +2,9 @@ import { Link, redirect, useLoaderData } from "react-router";
 import { SITE } from "@aihot/site";
 import type { Route } from "./+types/home";
 import type { TimelineResponse } from "@aihot/contracts/site";
-import { documentCover, cachedPage, loadOr404 } from "../lib/api.server";
+import { apiGet, documentCover, cachedPage, loadOr404, redirectUrl } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
-import { filterParams, hasFeedFilters, itemListLd, listPath, pageMeta, readFilters, siteLd } from "../lib/seo";
+import { archiveLd, filterParams, hasFeedFilters, itemListLd, listPath, pageMeta, readFilters, siteLd } from "../lib/seo";
 import { inNav } from "../components/shell/nav";
 import type { Screen } from "../components/shell/screens";
 import { Timeline } from "../features/feed/Timeline";
@@ -16,7 +16,7 @@ export { pageHeaders as headers } from "../lib/api.server";
 export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 
 export async function loader({ request, context }: Route.LoaderArgs) {
-  const url = new URL(request.url);
+  const url = redirectUrl(request);
   if (url.searchParams.get("channel") === "firstParty") {
     for (const key of ["channel", "page", "cursor"]) url.searchParams.delete(key);
     throw redirect(`/${url.search}`);
@@ -29,23 +29,40 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const params = filterParams(filters);
   // The CDN can fill its HTML cache from a crawler that sends no document-specific Accept header.
   const path = listPath("/api/site/timeline", { ...params, cover: "inline" });
-  const { inline, ...data } = await loadOr404<TimelineResponse & { inline?: string }>(path, { responseHeaders: upstream, signal: request.signal });
+  const plainHome = !hasFeedFilters(filters);
+  const [timelineResult, hubData] = await Promise.all([
+    loadOr404<TimelineResponse & { inline?: string }>(path, { responseHeaders: upstream, signal: request.signal }),
+    plainHome
+      ? apiGet<{ items: Array<{ publicId: string; title: string }>; topics: Array<{ slug: string; name: string }> }>("/api/site/story-hubs/recent", { signal: request.signal, responseHeaders: upstream }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const { inline, ...data } = timelineResult;
+  const shown = new Set(inNav("/hot") ? data.hot?.map((entry) => entry.storyPublicId) : []);
+  const hubs = {
+    items: (hubData?.items ?? []).filter((s) => !shown.has(s.publicId)).slice(0, 16),
+    topics: hubData?.topics ?? [],
+  };
   if (inline) context.set(documentCover, inline);
   // A minute at most, here and on /all: new selections must not wait longer at the edge or in a browser.
-  return cachedPage(60, { data, filters }, upstream);
+  return cachedPage(60, { data, filters, hubs }, upstream);
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {
   const path = listPath("/", loaderData ? filterParams(loaderData.filters) : {});
   const titles = loaderData?.data.cards.map((c) => c.item.title) ?? [];
   const tags = pageMeta({ path, noindex: hasFeedFilters(loaderData?.filters), jsonLd: path === "/" ? [...siteLd(), itemListLd("/", "精选", titles)] : undefined });
+  const recent = loaderData?.hubs.items;
+  if (path === "/" && recent?.length) {
+    const entries = recent.map(s => ({ path: `/story/${s.publicId}`, name: s.title }));
+    tags.push({ "script:ld+json": archiveLd("/", "近期事件追踪", entries) });
+  }
   // Webmaster platforms look for their verification tag on the home page only.
   if (path !== "/") return tags;
   return [...tags, ...Object.entries(SITE.siteVerification).map(([name, content]) => ({ name, content }))];
 }
 
 export default function Home() {
-  const { data, filters } = useLoaderData<typeof loader>();
+  const { data, filters, hubs } = useLoaderData<typeof loader>();
   const title = filters.tag ? `#${filters.tag}` : "精选";
   return (
     <div className="pb-6">
@@ -73,6 +90,40 @@ export default function Home() {
           </p>
         </section>
       ) : <Timeline initial={data} filters={data.filters} />}
+
+      {(hubs.items.length > 0 || hubs.topics.length > 0) && (
+        <section aria-label="事件追踪与主题导航" className="card mt-8 p-5 lg:p-6">
+          {hubs.items.length > 0 && (
+            <>
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="text-[16px] font-[650] text-ink">近期事件追踪</h2>
+                <Link to="/hot" className="text-[12.5px] text-accent hover:underline">查看热点榜 ›</Link>
+              </div>
+              <ul className="mt-3 grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+                {hubs.items.map((s) => (
+                  <li key={s.publicId} className="min-w-0 border-b border-line-soft py-2.5">
+                    <Link viewTransition to={`/story/${s.publicId}`} className="block truncate text-[14px] font-medium text-ink-2 transition-colors hover:text-accent">
+                      {s.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {hubs.topics.length > 0 && (
+            <div className="mt-5">
+              <h2 className="text-[15px] font-[650] text-ink">热门主题</h2>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {hubs.topics.map((t) => (
+                  <Link key={t.slug} viewTransition to={`/topics/${t.slug}`} className="chip">
+                    {t.name}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -1,14 +1,14 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link, type LinkProps } from "react-router";
-import { IntentLink } from "./IntentLink";
+import { IntentLink, usePendingPath } from "./IntentLink";
 import { useEntrance } from "../../lib/hydration";
-import { reducedMotion } from "../../lib/motion";
+import { animateFrom, reducedMotion, useChangedValue } from "../../lib/motion";
 
 /** Where each switch's thumb sat when it last left, relative to its track. */
 const thumbs = new Map<string, { left: number; width: number; at: number }>();
 
 function placeOf(el: HTMLElement) {
-  const tab = el.parentElement!.getBoundingClientRect();
+  const tab = el.getBoundingClientRect();
   const track = el.closest("[data-pill-track]")?.getBoundingClientRect();
   return { left: tab.left - (track?.left ?? 0), width: tab.width, at: Date.now() };
 }
@@ -25,17 +25,20 @@ function Thumb({ id }: { id: string }) {
     if (!el) return;
     const now = placeOf(el);
     const prev = thumbs.get(id);
-    if (entrance && !reducedMotion() && prev && now.at - prev.at < 1000 && (prev.left !== now.left || prev.width !== now.width) && el.animate) {
-      el.animate(
-        [{ transform: `translateX(${prev.left - now.left}px)`, width: `${prev.width}px` }, { transform: "translateX(0)", width: `${now.width}px` }],
-        { duration: 300, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
-      );
+    if (entrance && !reducedMotion() && prev?.width && now.width && now.at - prev.at < 1000 && (prev.left !== now.left || prev.width !== now.width)) {
+      animateFrom(el, { transform: `translateX(${prev.left - now.left}px) scaleX(${prev.width / now.width})` });
     }
+    // Read the thumb itself, including its in-flight transform, before React detaches it.
     return () => {
       thumbs.set(id, placeOf(el));
     };
   }, [id, entrance]);
-  return <span ref={ref} className="absolute inset-0 rounded-full bg-surface shadow-[var(--shadow-thumb)] ring-1 ring-line dark:bg-raised" />;
+  return <span ref={ref} className="absolute inset-0 origin-left rounded-full bg-surface shadow-[var(--shadow-thumb)] ring-1 ring-line dark:bg-raised" />;
+}
+
+function TabCount({ count, active }: { count: number; active: boolean }) {
+  const ref = useChangedValue<HTMLSpanElement>(count);
+  return <span ref={ref} className={`num text-[0.86em] font-normal transition-colors ${active ? "text-ink-3" : "text-ink-4"}`}>{count}</span>;
 }
 
 export interface TabItem {
@@ -43,6 +46,7 @@ export interface TabItem {
   label: ReactNode;
   /** Link target; tabs without one call onSelect. */
   to?: string;
+  rel?: string;
   /** Prefetch the page when the reader presses the tab (IntentLink). */
   prefetchOnPress?: boolean;
   replace?: boolean;
@@ -81,6 +85,7 @@ export function PillTabs({
   fill?: boolean;
   className?: string;
 }) {
+  const pending = usePendingPath();
   const links = items.some((t) => t.to);
   const Track = links ? "nav" : "div";
   return (
@@ -99,14 +104,14 @@ export function PillTabs({
               {on && <Thumb id={layoutId} />}
               <span className="relative inline-flex items-center gap-1">
                 {t.label}
-                {t.count !== undefined && t.count !== null && <span className={`num text-[0.86em] font-normal ${on ? "text-ink-3" : "text-ink-4"}`}>{t.count}</span>}
+                {t.count !== undefined && t.count !== null && <TabCount count={t.count} active={on} />}
               </span>
             </>
           );
-          const cls = `relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-full font-medium outline-offset-1 transition-colors duration-150 active:scale-[0.98] ${SIZES[size]} ${on ? "text-ink" : "text-ink-3 hover:text-ink"}`;
+          const cls = `relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-full font-medium outline-offset-1 transition-colors active:opacity-75 aria-busy:bg-accent/10 aria-busy:text-accent ${SIZES[size]} ${on ? "text-ink" : "text-ink-3 hover:text-ink"}`;
           const TabLink = t.prefetchOnPress ? IntentLink : Link;
           return t.to ? (
-            <TabLink key={t.key} to={t.to} replace={t.replace} preventScrollReset={!t.resetScroll} onClick={t.onClick} aria-current={on ? "page" : undefined} className={cls}>
+            <TabLink key={t.key} to={t.to} rel={t.rel} replace={t.replace} preventScrollReset={!t.resetScroll} onClick={t.onClick} aria-current={on ? "page" : undefined} aria-busy={(!on && pending === t.to) || undefined} className={cls}>
               {inner}
             </TabLink>
           ) : (

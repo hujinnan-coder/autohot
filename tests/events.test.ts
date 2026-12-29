@@ -12,7 +12,8 @@ import { upsertMaterial } from "@aihot/backend/content/materials";
 import { consolidate, consolidateProductKeys, linkRelatedStories, liveStory } from "@aihot/backend/events/consolidate";
 import { groupArticle } from "@aihot/backend/events/group";
 import { mergeFactInto, mergeStoryInto, MergeBudgetExceeded } from "@aihot/backend/events/merge";
-import { candidateViews } from "@aihot/backend/events/recall";
+import { reportText } from "@aihot/backend/events/relate";
+import { candidateViews, recallFacts } from "@aihot/backend/events/recall";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { resolveStory } from "@aihot/backend/publication/stories";
@@ -1039,4 +1040,46 @@ test("stories that reports keep tying together without merging list each other a
     pairRelation = null;
     answerAll = false;
   }
+});
+
+test("recall keeps cached and newly loaded reports attached to their own facts", async () => {
+  const first = await newFact(), second = await newFact(first.story), third = await newFact(first.story);
+  const oldTitle = randomText(), newTitle = randomText(), otherTitle = randomText();
+  const shared = await report("cached-shared", oldTitle, oldTitle);
+  const other = await report("cached-other", otherTitle, otherTitle);
+  await sql`INSERT INTO fact_articles (fact_id, article_id, role)
+    VALUES (${first.fact}, ${shared}, 'primary'), (${second.fact}, ${shared}, 'report'), (${third.fact}, ${other}, 'primary')`;
+  const matches = async (title: string) => {
+    const rows = await recallFacts(randomUUID(), reportText(title, title), 0.95, 1000);
+    return new Set(rows.filter(r => r.storyId === first.story).map(r => r.factId));
+  };
+  assert.deepEqual(await matches(oldTitle), new Set([first.fact, second.fact]));
+  // Only the shared report changes. The other one must still match from the same batch.
+  await sql`UPDATE publications SET title = ${newTitle}, summary = ${newTitle}, revision = revision + 1
+    WHERE article_id = ${shared}`;
+  assert.deepEqual(await matches(otherTitle), new Set([third.fact]));
+  assert.deepEqual(await matches(newTitle), new Set([first.fact, second.fact]));
+  assert.deepEqual(await matches(oldTitle), new Set());
+});
+
+test("recall follows a same-revision re-evaluation of a shared report before its first publication", async () => {
+  const first = await newFact(), second = await newFact(first.story);
+  const { articleId } = await upsertMaterial({
+    sourceId: SOURCE, url: `https://example.com/events-${T}-unpublished`, title: randomText(), publishedAt: new Date(), via: "fetch",
+  });
+  await sql`INSERT INTO fact_articles (fact_id, article_id, role)
+    VALUES (${first.fact}, ${articleId}, 'primary'), (${second.fact}, ${articleId}, 'report')`;
+  const analyze = (title: string) => sql`INSERT INTO analyses (article_id, input_revision, origin, title_zh, output)
+    VALUES (${articleId}, 1, 'rule', ${title}, ${sql.json({ scope: "single" })})`;
+  const matches = async (title: string) => {
+    const rows = await recallFacts(randomUUID(), reportText(title, null), 0.95, 1000);
+    return new Set(rows.filter(r => r.storyId === first.story).map(r => r.factId));
+  };
+  const original = randomText(), revised = randomText();
+  const both = new Set([first.fact, second.fact]);
+  await analyze(original);
+  assert.deepEqual(await matches(original), both);
+  await analyze(revised);
+  assert.deepEqual(await matches(original), new Set());
+  assert.deepEqual(await matches(revised), both);
 });

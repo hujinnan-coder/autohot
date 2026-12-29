@@ -5,14 +5,14 @@
 import { sql, closeDb } from "../packages/backend/src/db.ts";
 import { republishTx } from "../packages/backend/src/publication/publish.ts";
 import { installModules } from "../packages/backend/src/modules.ts";
-import { SERVER_MODULES } from "@aihot/site/modules/server";
+import { SELECTION_POLICY_MODULE, SERVER_MODULES } from "@aihot/site/modules/server";
 import { BEIJING_TIMEZONE, beijingIso } from "@aihot/contracts/time";
 import { guardedFetch } from "../packages/backend/src/lib/http-fetch.ts";
 
 const sourceId = process.argv[2]!;
 const listingUrl = process.argv[3]!;
 const apply = process.argv.includes("--apply");
-installModules(SERVER_MODULES);
+installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
 
 const [source] = await sql<{ config: { publishedAtUtcOffset?: string } }[]>`SELECT config FROM sources WHERE id = ${sourceId}`;
 if (!source) { console.error("no source"); process.exit(1); }

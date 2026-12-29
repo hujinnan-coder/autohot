@@ -813,3 +813,39 @@ test("the explicit price exception keeps the weighted score but prevents automat
     assert.equal(scoresSelect(scores, threshold), true);
   }
 });
+
+test("only a grounded single focus can overturn a composite label, without fabricating a fact", async () => {
+  const titleZh = "理想i6第23万辆量产车下线，首月交付突破20000辆";
+  const summaryZh = "理想i6第23万辆量产车正式下线。10月28日上市的理想i6首月交付突破20000辆。";
+  const input = (await loadAnalyzeInput(await article("FOCUS", { bodyText: summaryZh })))!;
+  const check = (bodyText: string, summary = summaryZh, quotes?: string[], title = titleZh) => {
+    const a = { ...input, title, bodyText };
+    const structure = normalizeStructure(StructureSchema.parse({
+      scope: "composite", scopeQuotes: quotes, fact: null, category: "new-car", tags: [], subjects: ["li-auto"],
+    }), a);
+    return normalizeAnalysis({ prefilter: null, scores: null,
+      structure: { ...structure, model: "fixture", receiptId: 1, reused: false },
+      writing: { titleZh: title, summaryZh: summary, kind: "summarize", model: "fixture", receiptIds: [], reused: false, reasonZh: null },
+    }, a);
+  };
+  const main = check(summaryZh);
+  assert.equal(main.scope, "single");
+  assert.equal(main.fact, null);
+  assert.equal(check(summaryZh.replace("。10月", "。同时，10月")).scope, "single");
+  assert.equal(check(summaryZh + "此外，公司发布新车，定价20万元。").scope, "composite");
+  assert.equal(check(summaryZh, summaryZh, ["第23万辆量产车正式下线", "首月交付突破20000辆"]).scope, "composite");
+  assert.equal(check(summaryZh.replace("23万","24万")).scope, "composite");
+  assert.equal(check(summaryZh + "同时宣布新车累计订单超过5万辆。").scope, "composite");
+  assert.equal(check(summaryZh + "小米SU7也在同日上市。").scope, "composite");
+  assert.equal(check(summaryZh, "本周新车盘点，理想i6第23万辆量产车下线。").scope, "composite");
+  assert.equal(check("", summaryZh).scope, "unknown");
+  const launch = "问界新M7正式上市，售价28.98万元起，全系标配800V平台。";
+  assert.equal(check(launch, launch, undefined, launch).scope, "single");
+  assert.equal(check(launch + "首小时大定破5800辆。", launch, undefined, launch).scope, "composite");
+  const offer = "蔚来ET5T上市，限时售价21.98万至25.98万元";
+  const range = "蔚来ET5T正式上市，共4款配置，限时先享价21.98万至25.98万元。";
+  assert.equal(check(range, range, undefined, offer).scope, "single");
+  assert.equal(check(range.replace("25.98", "26.98"), range, undefined, offer).scope, "composite");
+  assert.equal(check(range + "次月又宣布延长活动。", range, undefined, offer).scope, "composite");
+  assert.equal(check(range + "品牌累计销量破300万辆。", range, undefined, offer).scope, "composite");
+});

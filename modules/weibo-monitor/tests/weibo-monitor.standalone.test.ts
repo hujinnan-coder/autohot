@@ -8,10 +8,56 @@ import { accounts, initialDueAccounts, nextDueAt, tickTime } from "../backend/ac
 import { classifyPostStatus } from "../backend/link-check.ts";
 import { matchMblog, matchRepost } from "../backend/resolve-links.ts";
 import { keepIndustryPost, readPublicTimeline, TIMELINE_CHROME } from "../backend/scan.ts";
-import { parseTimeline, parseWeiboDate, parseWeiboDisplayDate, selectFirstScanItems, weiboUrlForIngest } from "../backend/timeline.ts";
+import { parseSinaProfile, parseTimeline, parseWeiboDate, parseWeiboDisplayDate, selectFirstScanItems, weiboUrlForIngest } from "../backend/timeline.ts";
 
 const profile = readFileSync(new URL("../fixtures/sample-profile.html", import.meta.url), "utf8");
 const renderedAt = new Date("2026-11-28T11:00:00+08:00");
+
+test("Sina profiles keep the original Weibo status, author and Beijing time without counters or duplicate links", () => {
+  const account = { uid: "123", name: "测试车联" };
+  const post = `<a class="post-link" href="/news/detail/5377910820834364.html"><article>
+    <div class="post-head"><div class="uname">测试车联</div><div class="time">2026-12-19 18:48<span class="src">来自 微博网页版</span></div></div>
+    <div class="post-text">新车 <b>上市</b>\u200b</div><div class="post-actions">36</div></article></a>`;
+  const page = (body: string) => `<html><head><title>测试车联的微博_新浪新闻</title></head><body><div class="feed">${body}</div></body></html>`;
+  const now = new Date("2026-12-19T19:00:00+08:00");
+  const read = (body: string, expected = account) => parseSinaProfile(page(body), expected, now);
+  const result = read(post + post + post.replace("测试车联", "其他账号").replace("4364", "4365"));
+  assert.equal(result.profileUid, "123");
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0]!.url, "https://m.weibo.cn/status/5377910820834364");
+  assert.equal(result.items[0]!.publishedAt, "2026-12-19T10:48:00.000Z");
+  assert.equal(result.items[0]!.bodyText, "新车 上市");
+  assert.equal(result.items[0]!.author, account.name);
+  const withDate = (value: string) => post.replace('class="time"', `class="time" datetime="${value}"`);
+  assert.equal(read(withDate("  ")).items[0]!.publishedAt, "2026-12-19T10:48:00.000Z");
+  assert.equal(read(post.replace("2026-12-19 18:48", '<time datetime="">2026-12-19 18:48</time>')).items[0]!.publishedAt, "2026-12-19T10:48:00.000Z");
+  for (const invalid of ["2026-02-30T00:01:15.123Z", "2026-12-19T11:01:00.001Z", "2026-12-19 18:48.123", "2026-12-19T18:48:00+25:00"]) {
+    assert.throws(() => read(withDate(invalid)), /No dated posts/);
+  }
+  assert.throws(() => read(post, { ...account, name: "其他账号" }));
+  assert.throws(() => read(post.replace("2026-12-19 18:48", "")));
+  assert.throws(() => read("登录后查看更多"));
+});
+
+test("Sina distinguishes quoted text from the comment, skips avatars and respects explicit offsets", () => {
+  const html = `<html><head><title>车评的微博_新浪新闻</title></head><body><div class="feed">
+    <a class="post-link" href="/news/detail/234.html"><div class="post-head"><img src="https://wx1.sinaimg.cn/large/avatar.jpg">
+    <span class="uname">车评</span><time class="time" datetime="2026-01-01T00:01:15+08:00">昨天</time></div>
+    <div class="post-text">看好</div><div class="post-repost" data-mid="567"><span class="orig-name">@厂家：</span>量产
+    <img data-src="//wx2.sinaimg.cn/mw690/car.jpg"><img src="https://wx2.sinaimg.cn/large/car.jpg">
+    <img src="https://wx2.sinaimg.cn.invalid/large/bad.jpg"></div></a></div></body></html>`;
+  const read = (s: string) => parseSinaProfile(s, { uid: "123", name: "车评" }, renderedAt).items[0]!;
+  const item = read(html);
+  assert.equal(item.publishedAt, "2025-12-31T16:01:15.000Z");
+  assert.equal(read(html.replace("15+08:00", "15.123+08:00")).publishedAt, "2025-12-31T16:01:15.123Z");
+  assert.equal(read(html.replace("15+08:00", "15.5")).publishedAt, "2025-12-31T16:01:15.500Z");
+  assert.equal(item.bodyText, "看好\n转发原文（@厂家）：量产");
+  assert.deepEqual(item.raw.weibo_repost, { comment: "看好", origin_mid: "567", original_author: "厂家", original_text: "量产" });
+  assert.deepEqual(item.media, [{ kind: "image", url: "https://wx2.sinaimg.cn/large/car.jpg" }]);
+  assert.equal(read(html.replace(' data-mid="567"', "").replace("@厂家：", "")).raw.weibo_repost?.origin_mid, null);
+  assert.throws(() => read(html.replace("2026-01-01", "2026-02-30")));
+  assert.throws(() => read(html.replace("2026-01-01", "2027-01-01")));
+});
 
 test("Weibo timestamps use the supplied offset, including across a year boundary", () => {
   assert.equal(parseWeiboDate("Thu Nov 05 07:35:12 +0800 2026")?.toISOString(), "2026-11-04T23:35:12.000Z");
@@ -33,6 +79,8 @@ test("a public profile must identify the expected author and contain dated posts
 
 test("reads the posts, page author and signed avatar from a hydrated profile", () => {
   const { items, avatar } = parseTimeline(profile, { now: renderedAt });
+  assert.ok(items.some(item => "weibo_time_estimated" in item.raw));
+  assert.ok(items.some(item => item.publishedAt && !("weibo_time_estimated" in item.raw)));
   const statusPosts = items.filter(item => !item.url.includes("#"));
   const shortPosts = items.filter(item => item.url.includes("#"));
   assert.ok(items.length >= 9);
@@ -347,7 +395,7 @@ test("profile intervals run from the tick", () => {
   assert.equal(nextDueAt("fast", tick).toISOString(), "2026-11-21T01:50:00.000Z");
   assert.equal(nextDueAt("mid", tick).toISOString(), "2026-11-21T03:50:00.000Z");
   assert.equal(nextDueAt("eightHour", tick).toISOString(), "2026-11-21T07:50:00.000Z");
-  assert.equal(nextDueAt("rest", tick).toISOString(), "2026-11-21T11:50:00.000Z");
+  assert.equal(nextDueAt("rest", tick).toISOString(), "2026-11-21T23:50:00.000Z");
 });
 
 test("initial due times spread all configured accounts evenly across their tier intervals", () => {
@@ -371,7 +419,9 @@ test("initial due times spread all configured accounts evenly across their tier 
       assert.ok(gap >= Math.floor(spacing) && gap <= Math.ceil(spacing));
     }
   }
-  assert.deepEqual(accounts.get("weibopage-1243861097"), { uid: "1243861097", name: "李想", tier: "rest" });
+  assert.deepEqual(accounts.get("weibopage-1243861097"), {
+    uid: "1243861097", name: "李想", tier: "rest", source: { tier: "T2", tags: ["高管", "微博"] },
+  });
 });
 
 test("only the two answers that mean readers lost the post withdraw it", () => {

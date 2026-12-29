@@ -186,3 +186,22 @@ test('failed requests and failed inventories never acknowledge a batch', async (
   assert.deepEqual(after!.value, before!.value);
   assert.equal(batches.length, 1);
 });
+
+test('sitemap and notification dates agree when a cited selection lacks its release time', async () => {
+  const at = new Date('2026-10-09'), changed = new Date('2026-10-05');
+  const id = 'undated-citation';
+  await material(id);
+  await sql`UPDATE publications SET visible_after = NULL WHERE article_id = ${id}`;
+  await sql`INSERT INTO reports (kind,key,window_start,window_end,content,generated_at,updated_at)
+    VALUES ('daily','2026-10-02','2026-10-01','2026-10-02',${sql.json({ highlights: [{ itemId: id }] })},${changed},${changed})`;
+  for (const limits of [undefined, { urls: 100 }]) {
+    const entries = await loadDiscoveryEntries(at, limits);
+    assert.ok(!entries.some(e => e.loc === `/items/${id}`));
+    assert.deepEqual(entries.find(e => e.loc === '/daily/2026-10-02')?.lastmod, changed);
+  }
+  await sql`UPDATE publications SET visible_after = ${changed} WHERE article_id = ${id}`;
+  for (const limits of [undefined, { urls: 100 }]) {
+    const entries = await loadDiscoveryEntries(at, limits);
+    assert.deepEqual(entries.find(e => e.loc === '/daily/2026-10-02')?.lastmod, changed, 'the issue keeps its own update date after a citation is released');
+  }
+});

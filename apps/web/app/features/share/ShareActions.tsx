@@ -29,7 +29,7 @@ export function DailyPosterButton({ issue, title }: { issue: string; title: stri
   );
 }
 
-type Target = { title: string; brief?: string } & (
+type Target = { title: string; brief?: string; progress?: string } & (
   | { kind: "item"; id: string; markdownAvailable: boolean }
   | { kind: "story" | "daily" | "weekly" | "monthly"; id: string }
   | { kind: "hot"; path: string }
@@ -102,11 +102,12 @@ function useShareActions(target: Target, size: number) {
   const subBoard = target.kind === "hot" && path !== "/hot";
   const actions: Action[] = [{ label: "分享链接", icon: <IconShare size={size} />, onSelect: share }];
   if (poster) actions.push({ label: subBoard ? "生成总榜海报" : "生成分享海报", icon: <IconImage size={size} />, onSelect: () => setPosterOpen(true) });
-  if (target.brief) {
-    const label = target.kind === "item" || target.kind === "story" ? "摘要" : "要点";
+  const briefLabel = target.kind === "item" || target.kind === "story" ? "摘要" : "要点";
+  for (const [label, text] of [["进展", target.progress], [briefLabel, target.brief]] as const) {
+    if (!text) continue;
     const copyBrief = async () => {
       try {
-        await copyText(`${target.brief}\n${siteUrl()}${path}`);
+        await copyText(`${text}\n${siteUrl()}${path}`);
         notify(`${label}和链接已复制`);
       } catch {
         notify("复制失败，请尝试分享链接");

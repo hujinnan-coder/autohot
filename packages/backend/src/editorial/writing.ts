@@ -124,9 +124,24 @@ export function renderContext(a: AnalyzeInputArticle, opts: { annotateQuoted?: b
 /** The prefilter's user message: the context as a JSON string (the prompt was tuned on this form). */
 export const prefilterUser = (a: AnalyzeInputArticle) => JSON.stringify(renderContext(a));
 
+/** Normalized text for comparing a feed excerpt with its title. */
+const titleEchoKey = (text: string) => text.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+
+/** A failed fetch whose excerpt is only a copy of the title carries no evidence beyond the title.
+ *  Google News bridge entries (body_status=unconfirmed, excerpt=title) otherwise slipped past the
+ *  empty-material gate and were scored on the headline alone (站长 2026-12-28 点名). */
+function isTitleEchoExcerpt(a: AnalyzeInputArticle): boolean {
+  if (a.bodyStatus !== "unconfirmed" || !a.excerpt?.trim()) return false;
+  const title = titleEchoKey(a.title ?? "");
+  const excerpt = titleEchoKey(a.excerpt);
+  if (!title || !excerpt) return false;
+  return title === excerpt || title.includes(excerpt) || (excerpt.includes(title) && excerpt.length <= title.length * 1.5);
+}
+
 /** No text beyond the title: no body, feed excerpt, post or quoted text. */
 export function missingEvidence(a: AnalyzeInputArticle): boolean {
-  return !a.bodyText?.trim() && !a.excerpt?.trim() && !String(a.xPost?.text ?? "").trim() && !String(a.xPost?.quoted?.text ?? "").trim();
+  return (!a.bodyText?.trim() && !a.excerpt?.trim() && !String(a.xPost?.text ?? "").trim() && !String(a.xPost?.quoted?.text ?? "").trim())
+    || isTitleEchoExcerpt(a);
 }
 
 export const understandUser = (a: AnalyzeInputArticle) =>

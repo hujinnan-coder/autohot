@@ -3,6 +3,7 @@
 //; its address from SITE_URL.
 import type { MetaDescriptor } from "react-router";
 import { REPORT_NAMES, reportDateLabel, type ReportDetail, type StoryDetail, type TimelineFilters } from "@aihot/contracts/site";
+import { isoWeekRange, monthDay } from "@aihot/contracts/time";
 import { isCategoryKey, isChannelKey } from "@aihot/contracts/taxonomy";
 import { SITE, subjectAfter, withSubject } from "@aihot/site";
 
@@ -34,6 +35,10 @@ export interface PageMetaInput {
   googleNoindex?: boolean;
   nofollow?: boolean;
   type?: "website" | "article";
+  publishedTime?: string | null;
+  modifiedTime?: string | null;
+  prev?: string | null;
+  next?: string | null;
   jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
 }
 
@@ -103,6 +108,10 @@ export function pageMeta(input: PageMetaInput): MetaDescriptor[] {
   // Baidu's mobile search knows a page that adapts itself by this declaration; without it the site reads as a PC one.
   tags.push({ name: "applicable-device", content: "pc,mobile" });
   if (input.markdown) tags.push({ tagName: "link", rel: "alternate", type: "text/markdown", href: `${base}${input.markdown}` });
+  if (input.publishedTime) tags.push({ property: "article:published_time", content: input.publishedTime });
+  if (input.modifiedTime) tags.push({ property: "article:modified_time", content: input.modifiedTime });
+  if (input.prev) tags.push({ tagName: "link", rel: "prev", href: `${base}${input.prev}` });
+  if (input.next) tags.push({ tagName: "link", rel: "next", href: `${base}${input.next}` });
   if (input.noindex || input.googleNoindex) tags.push({ name: "robots", content: input.nofollow ? "noindex, nofollow" : "noindex, follow" });
   // Search results and Discover may show an indexable page's picture large, as they do for news sites.
   else tags.push({ name: "robots", content: "max-image-preview:large" });
@@ -120,6 +129,12 @@ export function organizationLd() {
     name: SITE.organization.name,
     url: base,
     logo: `${base}/icon.png`,
+    sameAs: [
+      "https://github.com/hujinnan-coder/autohot",
+      "https://hujinnan-coder.github.io/autohot/",
+      "https://glama.ai/mcp/connectors/tech.autohot/news",
+      "https://www.skills.sh/hujinnan-coder/autohot/autohot-news",
+    ],
     ...(founder ? {
       founder: {
         "@type": "Person",
@@ -214,13 +229,17 @@ export function itemListLd(path: string, name: string, titles: string[]) {
 }
 
 /** An item page: the site's reading of a third-party report, based on (not claiming) the original. */
-export function articleLd(input: { path: string; headline: string; description?: string | null; publishedAt?: string | null; modifiedAt?: string | null; image?: string | null; basedOn?: string | null; section?: string[] }) {
+export function articleLd(input: {
+  path: string; headline: string; description?: string | null; publishedAt?: string | null; modifiedAt?: string | null;
+  image?: string | null; basedOn?: string | null; section?: string[]; sourceName?: string; social?: boolean;
+  topics?: StoryDetail["topics"]; corrections?: string[];
+}) {
   const base = siteUrl();
   const url = `${base}${input.path}`;
   const description = input.description?.trim();
   return {
     "@context": "https://schema.org",
-    "@type": "NewsArticle",
+    "@type": input.social ? "Article" : "NewsArticle",
     "@id": `${url}#article`,
     isPartOf: { "@id": `${base}/#website` },
     mainEntityOfPage: { "@type": "WebPage", "@id": url },
@@ -232,10 +251,17 @@ export function articleLd(input: { path: string; headline: string; description?:
     ...(input.modifiedAt ? { dateModified: input.modifiedAt } : {}),
     ...(input.image ? { image: new URL(input.image, base).href } : {}),
     ...(input.section?.length ? { articleSection: input.section } : {}),
+    ...(input.topics?.length ? { about: input.topics.map((t) => ({ "@type": "Thing", name: t.name, url: `${base}/topics/${t.slug}` })) } : {}),
+    ...(input.corrections?.length ? { correction: input.corrections } : {}),
     isAccessibleForFree: true,
-    author: siteOrganization(),
+    // A social post may be displayed in its author's own words.
+    ...(!input.social ? { author: siteOrganization() } : {}),
     publisher: siteOrganization(),
     ...(input.basedOn ? { isBasedOn: input.basedOn } : {}),
+    ...(input.basedOn && input.sourceName ? { citation: {
+      "@type": "CreativeWork", url: input.basedOn, creditText: input.sourceName,
+      ...(input.publishedAt ? { datePublished: input.publishedAt } : {}),
+    } } : {}),
   };
 }
 
@@ -253,13 +279,26 @@ export function archiveLd(path: string, name: string, entries: Array<{ path: str
   };
 }
 
+// Archive snippets and shared titles outlive the current year. An ISO week may begin in December
+// of the previous calendar year, so date both ends by the actual days.
+function issueDate({ kind, key }: ReportDetail) {
+  if (kind === "monthly") return reportDateLabel(kind, key);
+  if (kind === "weekly") {
+    const { start, end } = isoWeekRange(key)!;
+    if (start.slice(0, 4) !== end.slice(0, 4)) {
+      return `${start.slice(0, 4)}年${monthDay(start)}—${monthDay(end, start)}`;
+    }
+  }
+  return `${key.slice(0, 4)}年${reportDateLabel(kind, key)}`;
+}
+
 /** An issue's Chinese date and actual editorial lead, falling back only to a still-public visible highlight. */
 export function reportTitle(report: ReportDetail): string {
   // Without a lead, the first highlight the issue carries as an entry heads it; the reports a thin daily's
   // highlights were filled with are not its news.
   const entries = new Set(report.sections.flatMap((s) => s.items.map((i) => i.itemId)));
   const lead = report.lead?.title.trim() || report.highlights.find((item) => item.available && entries.has(item.itemId))?.title.trim();
-  const name = `${withSubject(REPORT_NAMES[report.kind])}｜${reportDateLabel(report.kind, report.key)}`;
+  const name = `${withSubject(REPORT_NAMES[report.kind])}｜${issueDate(report)}`;
   return lead ? `${name}：${lead}` : name;
 }
 
@@ -269,7 +308,7 @@ export function reportTitle(report: ReportDetail): string {
  * overview. Null when the issue has neither.
  */
 export function reportDescription(r: ReportDetail): string | null {
-  const date = reportDateLabel(r.kind, r.key);
+  const date = issueDate(r);
   if (r.kind === "daily") {
     const titles = [...new Set([r.lead?.title, ...r.highlights.filter((h) => h.available).map((h) => h.title)]
       .map((t) => t?.trim()).filter((t): t is string => !!t))];
@@ -289,7 +328,18 @@ export function reportDescription(r: ReportDetail): string | null {
 
 /** One report issue: an editorial round-up by the site (no personal byline), sections as its sections. */
 export function reportLd(r: ReportDetail, path: string, description: string) {
-  return articleLd({
+  // Only cite links that this issue actually presents. In particular, an unavailable highlight
+  // or a historical citation without a current article cannot provide an active reference.
+  const sources = new Set<string>();
+  const base = siteUrl();
+  for (const section of r.sections) {
+    for (const c of section.items) {
+      if (c.available && c.itemId && !c.historicalTime && /^https?:\/\//i.test(c.sourceUrl)) {
+        sources.add(`${base}/items/${c.itemId}`);
+      }
+    }
+  }
+  const article = articleLd({
     path,
     headline: reportTitle(r),
     description,
@@ -297,16 +347,23 @@ export function reportLd(r: ReportDetail, path: string, description: string) {
     image: `/og/reports/${r.kind}/${r.key}.png`,
     section: r.sections.map((s) => s.label),
   });
+  return { ...article, ...(sources.size ? { citation: [...sources].slice(0, 12) } : {}) };
+}
+
+/** The latest report may be outside the requested timeline page. Never borrow the first row's source or date. */
+export function latestStoryReport(story: StoryDetail) {
+  return story.timeline.find(r => r.id === story.latestReport?.id && r.title === story.latest && r.publishedAt === story.latestAt);
 }
 
 /** The event page collects public reports; their publication times do not date the page itself. */
 export function storyLd(story: StoryDetail) {
   const base = siteUrl();
   const url = `${base}/story/${story.publicId}`;
-  const description = story.digest ?? story.summary ?? story.excerpt?.text;
+  const description = story.digest || story.summary || (story.excerpt ? `摘自${story.excerpt.sourceName} · ${story.excerpt.text}` : story.latest);
   const updated = [story.latestAt, story.digest ? story.digestUpdatedAt : null]
     .filter((at): at is string => !!at).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
-  const reports = [...story.timeline].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  const reports = story.timeline;
+  const latest = latestStoryReport(story);
   return {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
@@ -316,13 +373,21 @@ export function storyLd(story: StoryDetail) {
     ...(description ? { description } : {}),
     inLanguage: SITE.locale,
     isPartOf: { "@id": `${base}/#website` },
+    isAccessibleForFree: true,
+    image: `${base}/og/stories/${story.publicId}.png`,
+    ...(story.topics?.length ? { about: story.topics.map((t) => ({ "@type": "Thing", name: t.name, url: `${base}/topics/${t.slug}` })) } : {}),
     publisher: siteOrganization(),
     ...(updated ? { dateModified: updated } : {}),
+    ...(story.latest && story.latestReport ? { citation: {
+      "@type": "CreativeWork", name: story.latest, url: `${base}/items/${story.latestReport.id}`,
+      ...(latest ? { creditText: latest.source.name } : {}),
+      ...(latest && !latest.undated ? { datePublished: latest.publishedAt } : {}),
+    } } : {}),
     ...(reports.length ? {
       mainEntity: {
         "@type": "ItemList",
         name: "报道时间线",
-        itemListOrder: "https://schema.org/ItemListOrderDescending",
+        itemListOrder: story.timelinePage.order === "asc" ? "https://schema.org/ItemListOrderAscending" : "https://schema.org/ItemListOrderDescending",
         numberOfItems: reports.length,
         itemListElement: reports.map((report, index) => ({ "@type": "ListItem", position: index + 1, name: report.title })),
       },
