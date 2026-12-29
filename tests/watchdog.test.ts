@@ -6,12 +6,15 @@ import { after, beforeEach, test } from "node:test";
 import { beijingAt } from "@aihot/contracts/time";
 import { closeDb, sql } from "@aihot/backend/db";
 import { markStop, noteStopRequested, noteUncleanExit, startHeartbeat } from "@aihot/backend/operations/heartbeat";
-import { checkApiHeartbeat, checkWorkerHeartbeat } from "@aihot/backend/operations/watch";
+import { checkAlertHeartbeat, checkApiHeartbeat, checkWorkerHeartbeat, startWorkerWatchdog } from "@aihot/backend/operations/watch";
 import { sendAlert } from "@aihot/backend/notify/feishu";
 
 const T = tag();
 const DAYTIME = beijingAt("2026-10-20", "12:00").getTime();
-const keys = ["heartbeat.worker", "heartbeat.api", "heartbeat.api:3001", "watchdog.worker", "watchdog.api", "watchdog.observed.worker", "watchdog.observed.api", "alerts.unclean-exit.worker"];
+const keys = [
+  "heartbeat.worker", "heartbeat.api", "heartbeat.api:3001", "alerts.unclean-exit.worker", "alerts.state",
+  "watchdog.worker", "watchdog.api", "watchdog.alerts", "watchdog.observed.worker", "watchdog.observed.api", "watchdog.observed.alerts",
+];
 const envNames = ["FEISHU_APP_ID", "FEISHU_APP_SECRET", "FEISHU_ALERT_CHAT_ID", "FEISHU_ALERT_WEBHOOK_URL", "FEISHU_INTERNAL_CHAT_ID", "FEISHU_INTERNAL_ENABLED", "WEBHOOK_HUB_URL"];
 const savedEnv = new Map(envNames.map((name) => [name, process.env[name]]));
 const attempts: string[] = [];
@@ -49,7 +52,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   return realFetch(`${provider.url}${url.pathname}${url.search}`, init);
 }) as typeof fetch;
 
-async function heartbeat(stale: boolean, role = "worker", now = DAYTIME, value: { v?: number; clean?: boolean; stopRequestedAt?: string } = {}) {
+async function heartbeat(stale: boolean, role = "worker", now = DAYTIME, value: { v?: number; clean?: boolean; startedAt?: string; stopRequestedAt?: string; stoppedAt?: string } = {}) {
   const at = new Date(now - (stale ? 61 * 60_000 : 0));
   await sql`INSERT INTO settings(key,value,updated_by,updated_at) VALUES(${`heartbeat.${role}`},${sql.json(value)},'test',${at})
     ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at`;
@@ -62,6 +65,7 @@ async function watchdog(role: string) {
 
 beforeEach(async () => {
   await sql`DELETE FROM settings WHERE key=ANY(${keys})`;
+  await sql`DELETE FROM job_runs WHERE job='ops.alerts'`;
   attempts.length = 0;
   hooked.length = 0;
   hookedAt.length = 0;
@@ -133,6 +137,94 @@ test("a missing first heartbeat alerts once after grace and recovers on the firs
   await heartbeat(false, "worker", DAYTIME + 36 * 60_000);
   await checkWorkerHeartbeat(DAYTIME + 36 * 60_000);
   assert.match(attempts[1]!, /已恢复/);
+});
+
+const minute = 60_000;
+async function completedScan(at: number) {
+  await sql`INSERT INTO job_runs(job, started_at, finished_at, status)
+            VALUES ('ops.alerts', ${new Date(at - minute)}, ${new Date(at)}, 'ok')`;
+}
+
+test("the API timer notices a stalled scan even with a healthy worker and partial alert updates", async t => {
+  await completedScan(DAYTIME - 59 * minute);
+  await sql`INSERT INTO job_runs(job, status, finished_at) VALUES
+    ('ops.alerts', 'running', NULL), ('ops.alerts', 'failed', ${new Date(DAYTIME)}),
+    ('ops.alerts', 'skipped', ${new Date(DAYTIME)}), ('ops.digest', 'ok', ${new Date(DAYTIME)})`;
+  await sql`INSERT INTO settings(key, value, updated_at) VALUES ('alerts.state', '{}', ${new Date(DAYTIME)})`;
+  await heartbeat(false, "worker", DAYTIME + 4 * minute);
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: DAYTIME });
+  const timer = startWorkerWatchdog();
+  try {
+    t.mock.timers.tick(5 * minute);
+    await t.waitFor(async () => assert.equal((await watchdog("alerts"))?.state, "down"));
+    assert.equal(attempts.length, 1);
+    assert.match(attempts[0]!, /自动巡检没有按时完成/);
+  } finally {
+    clearInterval(timer);
+  }
+});
+
+test("no scan history starts a single grace period, overlapping checks alert and recover once", async () => {
+  const check = async (minutes: number) => {
+    const now = DAYTIME + minutes * minute;
+    await heartbeat(false, "worker", now, { startedAt: new Date(DAYTIME - 120 * minute).toISOString() });
+    await Promise.all([checkAlertHeartbeat(now), checkAlertHeartbeat(now)]);
+  };
+  await check(0);
+  await check(30);
+  await check(60);
+  assert.equal(attempts.length, 0);
+  await check(61);
+  await check(70);
+  assert.equal(attempts.length, 1);
+  assert.equal((await watchdog("alerts"))?.since, new Date(DAYTIME).toISOString());
+  await completedScan(DAYTIME + 71 * minute);
+  await check(72);
+  await check(131);
+  assert.equal(attempts.length, 2, "the interval starts from completion, not when the scan began");
+  assert.match(attempts[1]!, /已恢复：网站自动巡检/);
+  await check(132);
+  assert.equal(attempts.length, 3);
+});
+
+test("absent, silent and stopped workers are left to the worker watchdog; restarts cannot keep extending grace", async () => {
+  await completedScan(DAYTIME - 120 * minute);
+  await checkAlertHeartbeat(DAYTIME);
+  await heartbeat(false, "worker", DAYTIME - 5 * minute);
+  await checkAlertHeartbeat(DAYTIME);
+  await heartbeat(false, "worker", DAYTIME, { stopRequestedAt: new Date(DAYTIME).toISOString() });
+  await checkAlertHeartbeat(DAYTIME);
+  await heartbeat(false, "worker", DAYTIME, { stoppedAt: new Date(DAYTIME).toISOString() });
+  await checkAlertHeartbeat(DAYTIME);
+  for (const minutes of [0, 30, 60, 65, 70]) {
+    const now = DAYTIME + minutes * minute;
+    await heartbeat(false, "worker", now, { startedAt: new Date(now).toISOString() });
+    await checkAlertHeartbeat(now);
+    assert.equal(attempts.length, minutes <= 60 ? 0 : 1);
+  }
+});
+
+test("a scan incident stays quiet at night and only a successful scan can close a delivered alert", async () => {
+  const night = +beijingAt("2026-10-21", "02:00");
+  const morning = +beijingAt("2026-10-21", "08:05");
+  await completedScan(night - 90 * minute);
+  await heartbeat(false, "worker", night);
+  await checkAlertHeartbeat(night);
+  assert.equal(attempts.length, 0);
+  await heartbeat(false, "worker", morning);
+  failing = true;
+  await assert.rejects(checkAlertHeartbeat(morning), /synthetic send failure/);
+  failing = false;
+  await checkAlertHeartbeat(morning);
+  assert.equal(attempts.length, 2);
+  await completedScan(night + 24 * 60 * minute);
+  await heartbeat(false, "worker", night + 24 * 60 * minute);
+  await checkAlertHeartbeat(night + 24 * 60 * minute);
+  assert.equal(attempts.length, 2);
+  await completedScan(morning + 24 * 60 * minute);
+  await heartbeat(false, "worker", morning + 24 * 60 * minute);
+  await checkAlertHeartbeat(morning + 24 * 60 * minute);
+  assert.match(attempts[2]!, /已恢复：网站自动巡检/);
 });
 
 test("a recovery and another outage at night give distinct incidents and ordered morning messages", async () => {

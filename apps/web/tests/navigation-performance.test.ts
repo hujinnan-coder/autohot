@@ -374,6 +374,28 @@ test('topic directory filters by group and model locally without losing the bran
   } finally { await page.close(); }
 });
 
+test("a phone model suggestion and the search result keep the same topic when switching order", async () => {
+  const page = await chrome.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    await visit(page, origin + "/");
+    await page.getByRole("button", { name: "搜索", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "搜索" });
+    const query = "小米 su7";
+    await dialog.getByRole("searchbox").fill(query);
+    await expect(dialog.getByRole("link", { name: "小米 SU7" })).toHaveAttribute("href", "/topics/xiaomi-su7");
+    await dialog.getByRole("searchbox").press("Enter");
+    const related = page.getByRole("navigation", { name: /相关主题/ });
+    await expect(related.getByRole("link", { name: /小米 SU7/ })).toHaveAttribute("href", "/topics/xiaomi-su7");
+    await expect(related.getByRole("link", { name: /小米汽车/ })).toHaveCount(0);
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { q: query });
+    const relevance = page.getByRole("link", { name: /按相关度/ });
+    await relevance.click();
+    await expect(relevance).toHaveAttribute("aria-current", "page");
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { q: query, tab: "relevance" });
+    await expect(related.getByRole("link", { name: /小米 SU7/ })).toHaveAttribute("href", "/topics/xiaomi-su7");
+  } finally { await page.close(); }
+});
+
 test('following keeps candidate brands beside their group and identifies the group after following it',async()=>{
   const page = await chrome.newPage({viewport:{width:390,height:844}});
   try {

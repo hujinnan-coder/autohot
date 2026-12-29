@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { loadPool, publicMatchCondition, searchTerms } from "@aihot/backend/publication/pool";
+import { v1Items } from "@aihot/backend/publication/v1";
 
 const T = `relevance-${tag()}`;
 const now = new Date("2026-01-01T12:00:00Z");
@@ -60,6 +61,96 @@ test("company relevance retains tag-only candidates, boosts and unique totals", 
   assert.equal(company.total, 4, "the text-and-tag candidate counts once");
   const multi = await loadPool(query("tesla qy"));
   assert.deepEqual(multi.items.map(item => item.id), [id("company-text")], "only the whole company alias expands the candidates");
+});
+
+test("a model wins over its brand alias, with the same spelling, comparison and release boundaries in both orders", async () => {
+  const tags = ["entity:xiaomi"];
+  await add("brand", "小米汽车工厂", "", { title: "小米汽车工厂", tags, age: 1 });
+  await add("other", "小米yu7交付", "", { title: "小米YU7交付", tags, age: 2 });
+  await add("compare", "小米su7与yu7对比", "", { title: "小米SU7与YU7对比", tags, age: 3 });
+  await add("short", "su7交付", "", { title: "SU7交付", tags, age: 4 });
+  await add("body-only", "小米测试", "小米 su7 实测", { title: "小米测试", tags, age: 5 });
+  await add("longer", "小米su70", "", { title: "小米SU70", tags, age: 6 });
+  await add("pending", "小米su7", "", { title: "小米SU7", tags, future: true });
+  await add("removed", "小米su7", "", { title: "小米SU7", tags, visibility: "withdrawn" });
+  for (const tab of ["time", "relevance"] as const) {
+    const wanted = ["compare", "short", ...(tab === "relevance" ? ["body-only"] : [])].map(id);
+    for (const q of ["小米 SU7", "小米su7", "小米　Su7", "SU7"]) {
+      const result = await loadPool({ ...query(q), tab });
+      assert.deepEqual(result.items.map(i => i.id), wanted, tab + " " + q);
+      assert.equal(result.total, wanted.length);
+    }
+    const yu = await loadPool({ ...query("小米 YU7"), tab });
+    assert.deepEqual(yu.items.map(i => i.id), ["other", "compare"].map(id));
+    for (const q of ["小米", "小米汽车", "Xiaomi"]) {
+      const brand = await loadPool({ ...query(q), tab });
+      assert.equal(brand.total, 6);
+      assert.ok(brand.items.some(i => i.id === id("short")));
+    }
+    assert.equal((await loadPool({ ...query("小米 SU7"), tab, category: "company" })).total, 0);
+  }
+  const api = await v1Items({ q: "小米 SU7", mode: "all", window: "24h", by: "timeline", category: null, limit: 10, cursor: null }, now);
+  assert.deepEqual(api.items.map(i => i.id), ["compare", "short", "body-only"].map(id));
+  // Old full-text index pending refresh after the source withdrew its permission.
+  await sql`UPDATE publications SET body_mode = 'full' WHERE article_id = ${id("body-only")}`;
+  assert.deepEqual((await loadPool(query("小米 SU7"))).items.map(i => i.id), ["compare", "short"].map(id));
+});
+
+test("a shared model code keeps its brand in comparisons, and a bare code can find either brand", async () => {
+  const tags = ["entity:aito", "entity:geely"];
+  await add("mixed", "问界m7与银河m8对比", "", { title: "问界M7与银河M8对比", tags });
+  await add("m8", "问界新m8", "", { title: "问界新 M8", tags: ["entity:aito"] });
+  await add("m70", "问界m70", "", { title: "问界M70", tags: ["entity:aito"] });
+  await add("m80", "银河m80", "", { title: "银河M80", tags: ["entity:geely"] });
+  for (const tab of ["time", "relevance"] as const) {
+    for (const [q, expected] of Object.entries({
+      "问界 M8": ["m8"], "问界M7": ["mixed"], "M7": ["mixed"], "银河 M8": ["mixed"], "吉利银河M8": ["mixed"], "M8": ["mixed", "m8"],
+    })) {
+      const result = await loadPool({ ...query(q), tab });
+      assert.deepEqual(result.items.map(i => i.id).sort(), expected.map(id).sort(), tab + " " + q);
+      assert.equal(result.total, expected.length);
+    }
+  }
+  const api = await v1Items({ q: "问界 M8", mode: "all", window: "24h", by: "published", category: null, limit: 10, cursor: null }, now);
+  assert.deepEqual(api.items.map(i => i.id), [id("m8")]);
+});
+
+test("search finds a verified trim with or without a space and keeps unrelated letter and digit endings out", async () => {
+  for (const [base, trim, wrong] of [["YU7", "GT", "Ultra"], ["SU7", "Ultra", "GT"], ["SU7", "Pro", "GT"]]) {
+    const marker = id("trim-" + base + "-" + trim);
+    const titles = [`小米${base}${trim}实测`, `${base}${trim}交付`, `${base} ${trim}首发`, `${base}上市`,
+      `${base}0`, `${base}X`, `${base}L`, `${base}T`, `${base}${trim}X`, `${base}${wrong}`, `A${base}${trim}`];
+    for (const [i, title] of titles.entries()) {
+      await add(`trim-${base}-${trim}-${i}`, title.toLowerCase(), "", { title, tags: [marker, "entity:xiaomi"] });
+    }
+    for (const q of [base, `小米 ${base}`, `${base}${trim}`, `小米 ${base} ${trim}`]) {
+      const wanted = titles.slice(0, q.endsWith(trim) ? 3 : 4).sort();
+      for (const tab of ["time", "relevance"] as const) {
+        const result = await loadPool({ ...query(q), tag: marker, tab });
+        assert.deepEqual(result.items.map(i => i.title).sort(), wanted, tab + " " + q);
+        assert.equal(result.total, wanted.length);
+      }
+      const api = await v1Items({ q, mode: "all", window: "24h", by: "timeline", category: null, limit: 40, cursor: null }, now);
+      assert.deepEqual(api.items.filter(i => i.id.startsWith(marker)).map(i => i.title).sort(), wanted, q);
+    }
+  }
+});
+
+test("compact model queries keep the brand, ranking and decimal boundary", async () => {
+  const marker = id("compact");
+  for (const [suffix, title] of [
+    ["zoom", "相机支持3.7X变焦"], ["bare", "单独报道7X"], ["car", "极氪7X发布"],
+    ["spaced", "特斯拉Model Y发布"], ["compact", "特斯拉ModelY交付"],
+  ]) await add("compact-" + suffix, title.toLowerCase(), "", { title, tags: [marker] });
+  for (const tab of ["time", "relevance"] as const) {
+    const find = async (q: string) => (await loadPool({ ...query(q), tag: marker, tab })).items.map(i => i.title);
+    assert.deepEqual(await find("极氪7X"), ["极氪7X发布"]);
+    assert.deepEqual(await find("极氪 7X"), ["极氪7X发布"]);
+    assert.deepEqual((await find("7X")).sort(), ["极氪7X发布", "单独报道7X"].sort());
+    const tesla = await find("特斯拉 Model Y");
+    assert.equal(tesla.length, 2);
+    assert.deepEqual(await find("特斯拉ModelY"), tesla);
+  }
 });
 
 test("relevance retains combined filters and literal LIKE characters", async () => {

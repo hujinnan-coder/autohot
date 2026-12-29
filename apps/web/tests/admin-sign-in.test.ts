@@ -70,6 +70,7 @@ test("RSS address and advanced JSON stay in sync, and a merge gets a live target
         history: [], runs: [], items: [], stats: { total: 0, last7d: 0, selected: 0 }, useLabels: {},
       };
       case "/api/admin/content/fixture": return {
+        figureIssues: [],
         article: { id: "fixture", source_id: "rss-fixture", source_name: "示例信源", title: "示例报道", source_kind: "rss", url: "https://example.test/article", revision: 1, body_status: "ok", processing_state: "analyzed" },
         membership: [{ fact_id: 1, fact_title: "示例事实", story_id: 10, story_title: "当前事件", role: "primary" }],
         discoveries: [], revisions: [], analyses: [], ledger: [], decisions: [], deliveries: [], history: [],
@@ -368,6 +369,7 @@ for (const phone of [false, true]) {
   test(`admin editing on ${phone ? "a phone" : "a computer"}`, { skip: !ADMIN && "this site has no admin pages" }, async (t) => {
     const at = "2026-12-15T10:00:00.000Z";
     const later = "2026-12-15T10:01:00.000Z";
+    const issues = [{ field: "标题", kind: "车价", reason: "价格类型不一致", copy: "指导价19.98万元", original: "预售价19.98万元" }];
     const feedback = { id: 1, content: "首条反馈", created_at: at, updated_at: at, status: "new", kind: "suggestion", note: "" };
     const source = {
       name: "编辑中的信源", created_at: at, updated_at: at, enabled: true, tags: [], uses: [], interval_minutes: 10,
@@ -428,7 +430,14 @@ for (const phone of [false, true]) {
           items: [{ id: "test", title: "上报样例", discovered_at: at, processing_state: "ok" }],
         };
       }
+      if (path === "figure-review") return { checked: 2, items: [
+        { id: "test", title: "一条报道", source: "测试信源", issues },
+        { id: "image", title: "销量图表", source: "测试信源", issues: [
+          { field: "摘要", kind: "数量", reason: "文字材料不足", copy: "交付2万辆", original: null },
+        ] },
+      ] };
       if (path === "content/test") return {
+        figureIssues: issues,
         article: { id: "test", title: "一条报道", source_id: "a", source_name: "测试信源", url: "https://example.org/a", discovered_at: at, timeline_at: at },
         membership: [{ fact_id: 1, story_id: 1, story_public_id: "original", story_title: "原事件" }],
         discoveries: [], revisions: [], analyses: [], decisions: [], history: [], deliveries: [], ledger: [],
@@ -545,6 +554,25 @@ for (const phone of [false, true]) {
         await expect(config).toHaveValue(draft);
         await button("采用新值").click();
         await expect(config).toHaveValue(/from:another/);
+      });
+
+      await t.test("an editor can compare numbers and reach the correction page without submitting changes", async () => {
+        const before = writes.length;
+        await open("content");
+        await expect(page.getByText("价格类型不一致", { exact: false })).toBeVisible();
+        await expect(page.getByText("指导价19.98万元", { exact: true })).toBeVisible();
+        await expect(page.getByText("预售价19.98万元", { exact: true })).toBeVisible();
+        const missing = page.getByText("文字材料不足 · 1 篇需查看原文或配图");
+        await expect(page.getByText("交付2万辆")).toBeHidden();
+        await missing.click();
+        await expect(page.getByText("交付2万辆")).toBeVisible();
+        await missing.click();
+        await page.getByRole("listitem").filter({ hasText: "指导价19.98万元" }).filter({
+          has: page.getByRole("link", { name: "一条报道 测试信源" }),
+        }).getByRole("link", { name: "打开详情核对" }).click();
+        await expect(button("人工修正")).toBeVisible();
+        await expect(page.getByText("预售价19.98万元", { exact: true })).toBeVisible();
+        assert.equal(writes.length, before);
       });
 
       await t.test("15 validates a merge by number, link and title before confirming", async () => {

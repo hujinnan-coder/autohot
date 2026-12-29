@@ -216,6 +216,19 @@ export interface AdminContentSearch {
   rows: AdminContentRow[];
 }
 
+export interface AdminFigureIssue {
+  field: string;
+  kind: string;
+  reason: string;
+  copy: string;
+  original: string | null;
+}
+
+export interface AdminFigureReview {
+  checked: number;
+  items: Array<{ id: string; title: string; source: string; issues: AdminFigureIssue[] }>;
+}
+
 /** The publications row of an item, as the publish step wrote it. */
 export interface AdminPublication {
   article_id: string;
@@ -269,6 +282,7 @@ export interface AdminMergeOptions {
 }
 
 export interface AdminContentChain {
+  figureIssues: AdminFigureIssue[];
   article: {
     id: string; source_id: string; url: string; identity_key: string; title: string; author: string | null; language: string | null;
     published_at: Timestamp | null; published_at_claim: string | null; discovered_at: Timestamp; timeline_at: Timestamp; backfill: boolean;
