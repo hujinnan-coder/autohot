@@ -3,7 +3,7 @@
 // see one story. Stories that stay apart though reports keep tying them list each other as related
 // events (linkRelatedStories, hourly).
 import { modelRoute } from "../editorial/models.ts";
-import { beijingDate } from "@aihot/contracts/time";
+import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { sql } from "../db.ts";
 import { chatJson } from "../providers/llm.ts";
 import { completeReceipt } from "../providers/receipts.ts";
@@ -340,9 +340,9 @@ async function enqueueStoryMerge(fromId: number, intoId: number, reason: string,
 }
 
 async function overnightWindow(): Promise<boolean> {
-  const [row] = await sql<{ h: number }[]>`SELECT EXTRACT(HOUR FROM now() AT TIME ZONE 'Asia/Shanghai')::int AS h`;
-  const h = Number(row?.h ?? 12);
-  return h >= 1 && h < 6;
+  const [row] = await sql<{ instant: Date }[]>`SELECT now() AS instant`;
+  const time = beijingTime(row.instant);
+  return "01:00" <= time && time < "06:00";
 }
 
 export interface KeyConsolidation {
