@@ -131,6 +131,31 @@ test("an author's card among the article's paragraphs is not the article; an aut
 const pictures = (html: string) => cheerio.load(html)("img").map((_, img) => cheerio.load(img)("img").attr("src") ?? "").get();
 const count = (srcs: string[], file: string) => srcs.filter((src) => src.includes(file)).length;
 
+test("a header profile and preference widget do not displace the cover or the gallery's section link", () => {
+  const gallery = (id: string) => `<div><div data-article-gallery="dialog-${id}" data-gallery-id="slides-${id}">
+    <section id="slides-${id}"><figure><img src="/one.jpg"></figure><figure><img src="/two.jpg"></figure></section>
+    <section><img src="/thumb.jpg"></section><section><figure><img src="/one.jpg"></figure><button>Close</button></section>
+  </div></div>`;
+  const read = (id: string) => readable(`<html><head><title>Road test</title><meta property="og:image" content="/cover.jpg"></head>
+    <body><article><header><h1>Road test</h1></header>
+      <div><a href="/author/reporter/"><picture><img src="/wp%2Fauthors%2Fme.jpg" width="90" height="90"></picture></a>
+        <p>About the reporter</p><p>${prose}</p></div>
+      <section class="article-body"><p>${prose}</p>
+        <div class="google-addus"><span>Add to favorites</span><a href="https://www.google.com/preferences/source?q=example.org">Follow</a></div>
+        <h2 id="handling">Handling</h2>${gallery(id)}<p>The road test continues. ${prose}</p>
+      </section></article></body></html>`, "https://publisher.example/review/");
+  const article = read("123")!;
+  assert.equal(article.cover?.url, "https://publisher.example/cover.jpg");
+  assert.doesNotMatch(article.html, /reporter|favorites|Follow|thumb.jpg|me.jpg|Close/);
+  const $ = cheerio.load(article.html);
+  assert.equal($("h2").next().find("a").attr("href"), "https://publisher.example/review/#handling");
+  assert.match($("h2").next().text(), /2 photos/);
+  assert.match(article.text, /road test continues/);
+  assert.equal(read("456")!.html, article.html, "transient carousel IDs do not revise the article");
+  const standalone = extract('<figure><img src="/normal.jpg"><figcaption>Another photo</figcaption></figure>');
+  assert.equal(count(pictures(standalone.html), "normal.jpg"), 1);
+});
+
 test("a figure in a box among the paragraphs stays with its caption: a caption crediting a linked source, figures side by side", () => {
   const substack = '<div class="captioned-image-container"><figure><a class="image-link image2 is-viewable-img can-restack" target="_blank" href="https://publisher.example/datacenter-model/"><div class="image2-inset"><picture><source type="image/webp" srcset="https://cdn.publisher.example/campus.webp 1456w"><img src="https://cdn.publisher.example/campus.png" width="1456" height="1014" alt="" class="sizing-normal"></picture><div class="image-link-expand"><div class="pencraft pc-display-flex"><button type="button" class="icon-container restack-image"><svg></svg></button><button type="button" class="icon-container view-image"><svg></svg></button></div></div></div></a><figcaption class="image-caption"><span>Source: Envision, </span><a href="https://publisher.example/datacenter-model/">Datacenter Model</a></figcaption></figure></div>';
   const quarto = '<div class="quarto-figure quarto-figure-center"><figure class="figure"><p><img src="images/looking-at-data.jpeg" class="img-fluid figure-img" alt="A chalkboard that reads: always be looking at data."></p><figcaption>Find all the eval memes on my <a href="../memes/">memes page</a>.</figcaption></figure></div>';

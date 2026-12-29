@@ -711,6 +711,16 @@ const AUTHOR_CARD_CHARS = 1000;
  * and a longer box whatever its name, stay.
  */
 function dropAuthorCards(document: Doc) {
+  // Some articles put a profile between the headline and an explicit body, outside the paragraph
+  // flow. The profile link wraps the portrait, even when the box itself has no byline class.
+  for (const body of document.querySelectorAll('article > .article-body, article > [itemprop="articleBody"]')) {
+    for (let box = body.previousElementSibling; box; ) {
+      const previous = box.previousElementSibling;
+      if (box.localName === "div" && box.querySelector('a[href*="/author/"] img, a[rel~="author"] img')
+          && !box.querySelector("h1, figure") && collapsed(box.textContent).length < AUTHOR_CARD_CHARS) box.remove();
+      box = previous;
+    }
+  }
   const flows = new Set<El>();
   for (const paragraph of document.querySelectorAll("p")) if (paragraph.parentElement) flows.add(paragraph.parentElement);
   for (const flow of flows) {
@@ -718,6 +728,30 @@ function dropAuthorCards(document: Doc) {
       if (box.localName === "p" || !namesAuthor(box) || !box.querySelector("img, picture")) continue;
       if (collapsed(box.textContent).length < AUTHOR_CARD_CHARS) box.remove();
     }
+  }
+}
+
+/** A publisher's gallery has a main carousel, thumbnails and a second copy for the lightbox.
+ * Its generated ids change on every request. Keep a link to the enclosing section and count only
+ * the primary slides. Embedded editorial photos outside that widget remain ordinary figures. */
+function keepGalleryLinks(document: Doc, url: string) {
+  for (const gallery of document.querySelectorAll("article [data-article-gallery][data-gallery-id]")) {
+    const main = document.getElementById(gallery.getAttribute("data-gallery-id")!);
+    if (!main || !gallery.contains(main) || unseen(gallery) || unseen(main)) continue;
+    const photos = new Set([...main.querySelectorAll("figure img[src]")].map(img => img.getAttribute("src")).filter(Boolean));
+    if (!photos.size) continue;
+    const wrapper = gallery.parentElement!;
+    const box = wrapper.localName === "div" && wrapper.children.length === 1 && !unseen(wrapper) ? wrapper : gallery;
+    const heading = box.previousElementSibling;
+    const target = URL.parse(url);
+    if (!target || !heading?.matches("h2[id], h3[id], h4[id]") || !heading.id) continue;
+    target.hash = heading.id;
+    const link = document.createElement("a");
+    link.setAttribute("href", target.href);
+    link.textContent = `View original gallery (${photos.size} ${photos.size === 1 ? "photo" : "photos"})`;
+    const line = document.createElement("p");
+    line.append(link);
+    box.replaceWith(line);
   }
 }
 
@@ -817,6 +851,10 @@ export function readableDocument(document: Doc, url: string, rules: PageRules = 
   dropDarkThemeVersions(document);
   keepAsidesAmongParagraphs(document);
   dropAuthorCards(document);
+  for (const link of document.querySelectorAll('article a[href^="https://www.google.com/preferences/source?"]')) {
+    (link.closest('div[class*="google-addus"]') ?? link).remove();
+  }
+  keepGalleryLinks(document, url);
   keepMediaAmongParagraphs(document);
   dropLayoutClasses(document);
   // After the names that only say "media" or set overflow are gone, which would count against a box of figures.

@@ -597,6 +597,18 @@
   background: var(--bg-sunk);
 }
 .prose figure { margin: 1.5em 0; }
+/* A photo set shares one caption. Keep the first frame in the text and let the
+   other frames open the same full-size viewer as any other article image. */
+.prose figure:has(> picture:first-child + picture + picture):has(> figcaption):not(:has(> :not(picture, figcaption))) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  & > picture { display: block; min-width: 0; flex: 1 1 0; }
+  & > picture:first-child, & > figcaption { flex-basis: 100%; }
+  & > picture img { width: 100%; }
+  & > picture:not(:first-child) img { aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-mark); }
+  & > figcaption { margin-top: 0; }
+}
 .prose figcaption { font-size: 13px; color: var(--ink-4); text-align: center; margin-top: 0.6em; }
 .prose figcaption > :is(b, strong):first-child { margin-right: 0.5em; }
 /* A figure whose picture did not come through and that is left with only words (a chart's own
