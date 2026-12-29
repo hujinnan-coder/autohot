@@ -20,7 +20,7 @@ interface Figure {
 }
 
 const quantity = /(?<![\d.])(?:(?:RMB|CNY|人民币|[¥￥])\s*)?(\d{1,10}(?:\.\d{1,5})?)(?:\s*[-~–—至到]\s*(\d{1,10}(?:\.\d{1,5})?))?\s*(万)?\s*(元|辆|台|公里|千米|km(?![a-z])|yuan\b|vehicles?\b|cars?\b|units?\b|起(?=售|步|[,。;\s]|$)|(?<=万)(?![亿人次家套个]))|(?:RMB|CNY|人民币|[¥￥])\s*(\d{1,10}(?:\.\d{1,5})?)(?![\d.万])/gi;
-const joinedTrim = new RegExp([...MODEL_SEARCH_TRIMS].map(([base, trim]) => base + "(?=" + trim + "(?![a-z0-9]))").join("|"), "gi");
+const joinedTrim = new RegExp([...MODEL_SEARCH_TRIMS].map(([base, trims]) => base + "(?=(?:" + trims.join("|") + ")(?![a-z0-9]))").join("|"), "gi");
 
 function contextOf(kind: Kind, left: string, right: string): Context {
   // 括号常列出市场成员或排除项，例如“欧洲（含英国）”“销量（不含出口）”。

@@ -116,12 +116,12 @@ test("a shared model code keeps its brand in comparisons, and a bare code can fi
 });
 
 test("search finds a verified trim with or without a space and keeps unrelated letter and digit endings out", async () => {
-  for (const [base, trim, wrong] of [["YU7", "GT", "Ultra"], ["SU7", "Ultra", "GT"]]) {
-    const marker = id("trim-" + base);
+  for (const [base, trim, wrong] of [["YU7", "GT", "Ultra"], ["SU7", "Ultra", "GT"], ["SU7", "Pro", "GT"]]) {
+    const marker = id("trim-" + base + "-" + trim);
     const titles = [`小米${base}${trim}实测`, `${base}${trim}交付`, `${base} ${trim}首发`, `${base}上市`,
-      `${base}0`, `${base}X`, `${base}${trim}X`, `${base}${wrong}`, `A${base}${trim}`];
+      `${base}0`, `${base}X`, `${base}L`, `${base}T`, `${base}${trim}X`, `${base}${wrong}`, `A${base}${trim}`];
     for (const [i, title] of titles.entries()) {
-      await add(`trim-${base}-${i}`, title.toLowerCase(), "", { title, tags: [marker, "entity:xiaomi"] });
+      await add(`trim-${base}-${trim}-${i}`, title.toLowerCase(), "", { title, tags: [marker, "entity:xiaomi"] });
     }
     for (const q of [base, `小米 ${base}`, `${base}${trim}`, `小米 ${base} ${trim}`]) {
       const wanted = titles.slice(0, q.endsWith(trim) ? 3 : 4).sort();

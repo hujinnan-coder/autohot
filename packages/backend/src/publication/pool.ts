@@ -94,14 +94,16 @@ for (const topic of TOPICS) {
   // A base model includes its verified trim, but a trim query stays specific. These
   // search spellings do not change membership in the public topic directory.
   const base = topic.aliases.find(name => MODEL_SEARCH_TRIMS.has(name));
-  const trim = base && MODEL_SEARCH_TRIMS.get(base);
+  const trims = base ? MODEL_SEARCH_TRIMS.get(base) : undefined;
   // Decimal zoom factors like 3.7X are not the model 7X.
-  const family = trim ? { ...topic, pattern: bounded(`${base}(?:${trim})?`) }
+  const family = trims ? { ...topic, pattern: bounded(`${base}(?:${trims.join("|")})?`) }
     : topic.aliases.some(name => /^\d+[a-z]+$/i.test(name)) ? { ...topic, pattern: "(?<![0-9][.])" + topic.pattern } : topic;
-  const version = trim ? { ...topic, pattern: bounded(`${base}[[:space:]]*${trim}`) } : null;
+  for (const trim of trims ?? []) {
+    const version = { ...topic, pattern: bounded(`${base}[[:space:]]*${trim}`) };
+    for (const name of topic.aliases) registerModel(name + " " + trim, version);
+  }
   for (const name of topic.aliases) {
     registerModel(name, family);
-    if (version) registerModel(name + " " + trim, version);
     const code = /(?:^|\s)([a-z0-9]+)$/i.exec(name)?.[1];
     if (code && /[0-9]/.test(code) && /[a-z]/i.test(code)) {
       modelCodes.set(code.toLowerCase(), code === base ? family.pattern! : bounded(code));
