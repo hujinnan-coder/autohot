@@ -80,12 +80,24 @@ function Toggle({ open, onToggle, children }: { open: boolean; onToggle: () => v
 
 type ReportRowProps = { report: GroupReport; read: boolean };
 
+function EditionNote({ report }: { report: GroupReport }) {
+  const edition = report.sameTitle;
+  if (!edition) return null;
+  return (
+    <span className="mt-1 block whitespace-normal break-words text-[12px] text-ink-3">
+      同源同题 · {monthDayTime(report.timelineAt)} · {edition.differentSummary ? "摘要不同" : "摘要相同"}
+      {edition.differentSummary && <span className="mt-0.5 block">{edition.summary || "此稿无摘要"}</span>}
+    </span>
+  );
+}
+
 function DesktopRow({ report: r, read }: ReportRowProps) {
   return (
     <li className="flex items-baseline gap-2 py-1.5 text-[13px]">
       <span className="w-[108px] shrink-0 truncate text-ink-4">{r.source.name}</span>
       <Link viewTransition to={`/items/${r.id}`} className={`min-w-0 flex-1 truncate hover:text-accent ${readTone(read, "text-ink-2")}`}>
         {r.title}
+        <EditionNote report={r} />
       </Link>
       <a href={r.originalUrl} target="_blank" rel="noopener noreferrer" aria-label="打开原文" className="shrink-0 text-ink-4 hover:text-accent">
         <IconArrowUpRight size={13} />
@@ -102,6 +114,7 @@ function PhoneRow({ report: r, read }: ReportRowProps) {
           {r.source.name} · <span className="num">{monthDayTime(r.timelineAt)}</span>
         </span>
         <span className={`mt-0.5 line-clamp-2 text-[15px] leading-[1.5] ${readTone(read, "text-ink-2")}`}>{r.title}</span>
+        <EditionNote report={r} />
       </Link>
       <a href={r.originalUrl} target="_blank" rel="noopener noreferrer" aria-label="打开原文" className="-mr-2 grid size-11 shrink-0 place-items-center rounded-full text-ink-4 active:bg-bg-sunk">
         <IconArrowUpRight size={16} />

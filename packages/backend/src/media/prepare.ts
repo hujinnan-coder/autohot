@@ -8,6 +8,7 @@ import { AVIF_MODE_SUFFIX } from "@aihot/contracts/site";
 import { loadItemDetail } from "../publication/detail.ts";
 import { toFeedItemSummary } from "../publication/items.ts";
 import { loadItemOgCard } from "../publication/og.ts";
+import { publicMedia } from "../publication/media.ts";
 import { renderOg } from "./og.ts";
 import { logError } from "../lib/log-error.ts";
 
@@ -33,6 +34,7 @@ export async function prepareArticleMedia(articleId: string): Promise<{ renditio
   const renditions = proxiedRenditions([card, zh.item, original.item]);
   for (const { url, mode } of renditions) {
     try {
+      if (!await publicMedia(url, mode)) continue;
       const image = await produceImage(url, mode);
       if (image.type === "image/gif") animatedSaved += await convertAnimated(url, mode);
       if ((AVIF_MODES as readonly string[]).includes(mode)) avifSaved += await convertAvif(url, mode);

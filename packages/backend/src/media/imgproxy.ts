@@ -2,7 +2,7 @@
 // already cached in full RSS and readers keep working: /api/img-proxy?u=&mode=&exp=&sig=
 // sig = hex(HMAC-SHA256(IMG_PROXY_SIGN_SECRET, `${u}|${mode}|${exp}`)), sent as its first 16 hex
 // digits (64 bits): the random digits cannot be compressed, and the full 64 made up about a tenth
-// of a compressed list page. A full-length signature from an older URL is still accepted. A mode with
+// of a compressed list page. A mode with
 // the AVIF suffix (card-avif) is that rendition's AVIF variant and carries the rendition's signature.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as cheerio from "cheerio";
@@ -14,9 +14,8 @@ import { AVIF_MODE_SUFFIX, avifCandidates } from "@aihot/contracts/site";
 import { AVIF_MODES, IMAGE_WIDTHS, RESPONSIVE_MODES, type ProxyMode, type ResponsiveImageKind } from "./renditions.ts";
 export type { ProxyMode } from "./renditions.ts";
 
-// A URL keeps its expiry for a three-day bucket, so the edge and browsers reuse one copy of an image
-// across days instead of rotating every address at one daily boundary (08:00 Beijing, right before the
-// morning peak); it stays valid for between 48 hours and 120 hours. Avatars (source icons and authors'
+// A URL keeps its expiry for a three-day bucket, so readers can revalidate one copy of an image
+// across days. It stays valid for between 48 hours and 120 hours. Avatars (source icons and authors'
 // pictures) are a small set that appears on every visit: they keep one address for 30 days, so a
 // returning reader's browser still has them instead of downloading them again each day.
 const WINDOW_SECONDS = 3 * 24 * 3600;
@@ -80,6 +79,30 @@ export function verifyProxyRequest(params: { u?: string; mode?: string; exp?: st
   return { ok: true, url: u, mode: rendition, avif };
 }
 
+const BODY_IMAGE = /<img\b([^>]*)>/gi;
+const VIDEO_POSTER = /<video\b([^>]*?)\sposter="([^"]+)"/gi;
+
+function imageSource(attrs: string) {
+  const src = attrs.match(/\ssrc="([^"]+)"/i);
+  if (!src) return null;
+  if (isNonArticleImage(src[1]!, attrs.match(/\bwidth="([^"]+)"/i)?.[1], attrs.match(/\bheight="([^"]+)"/i)?.[1])) return false;
+  return { attr: src[0], url: src[1]!.replace(/&amp;/g, "&") };
+}
+
+/** Match exactly what proxyBodyImages signs, never a link or the text of a removed picture. */
+export function bodyReferencesMedia(html: string, url: string): boolean {
+  for (const [, attrs] of html.matchAll(BODY_IMAGE)) {
+    const source = imageSource(attrs!);
+    if (source && source.url === url) return true;
+  }
+  for (const [, , poster] of html.matchAll(VIDEO_POSTER)) {
+    if (poster!.replace(/&amp;/g, "&") === url) return true;
+  }
+  if (!isXVideoUrl(url) || !/<video\b/i.test(html)) return false;
+  const $ = cheerio.load(html, null, false);
+  return $("video[src], video > source[src]").toArray().some(el => $(el).attr("src") === url);
+}
+
 /**
  * Rewrites images, video posters and X MP4s in safe body HTML to signed proxy URLs. Feed readers keep
  * items for days, so full RSS asks for a longer signature than a page.
@@ -87,11 +110,11 @@ export function verifyProxyRequest(params: { u?: string; mode?: string; exp?: st
 export function proxyBodyImages(html: string, absolute = false, lifetimeSeconds = LIFETIME_SECONDS): string {
   const now = Date.now();
   const rewritten = html
-    .replace(/<img\b([^>]*)>/gi, (tag: string, attrs: string, at: number, whole: string) => {
-      const src = attrs.match(/\ssrc="([^"]+)"/i);
-      if (!src) return tag;
-      if (isNonArticleImage(src[1]!, attrs.match(/\bwidth="([^"]+)"/i)?.[1], attrs.match(/\bheight="([^"]+)"/i)?.[1])) return "";
-      const decoded = src[1]!.replace(/&amp;/g, "&");
+    .replace(BODY_IMAGE, (tag: string, attrs: string, at: number, whole: string) => {
+      const src = imageSource(attrs);
+      if (src === null) return tag;
+      if (!src) return "";
+      const decoded = src.url;
       const proxied = proxiedImage(decoded, "full", absolute, now, lifetimeSeconds);
       // Width descriptors change an image's natural CSS size. Only use them for a body image with
       // an explicit display width: unknown and small pictures must retain their intrinsic size.
@@ -103,14 +126,14 @@ export function proxyBodyImages(html: string, absolute = false, lifetimeSeconds 
       const sizes = ' sizes="(min-width: 1536px) 760px, (min-width: 1024px) calc(100vw - 524px), (min-width: 640px) 608px, calc(100vw - 32px)"';
       const responsive = candidates ? ` srcset="${candidates.replace(/&/g, "&amp;")}"${sizes}` : "";
       const source = proxied ? ` src="${proxied.replace(/&/g, "&amp;")}"${responsive} loading="lazy" decoding="async"` : "";
-      const img = `<img${attrs.replace(src[0], source)}>`;
+      const img = `<img${attrs.replace(src.attr, source)}>`;
       if (!candidates || !proxied) return img;
       // Browsers without AVIF skip the source and load the img's own candidates. A publisher's own
       // picture (cleaning keeps it and drops its sources) takes the source: pictures do not nest.
       const avif = `<source type="image/avif" srcset="${avifCandidates(candidates).replace(/&/g, "&amp;")}"${sizes}>`;
       return /<picture\b[^>]*>\s*$/i.test(whole.slice(Math.max(0, at - 200), at)) ? `${avif}${img}` : `<picture class="contents">${avif}${img}</picture>`;
     })
-    .replace(/<video\b([^>]*?)\sposter="([^"]+)"/gi, (_m, pre: string, src: string) => {
+    .replace(VIDEO_POSTER, (_m, pre: string, src: string) => {
       const proxied = proxiedImage(src.replace(/&amp;/g, "&"), "thumb", absolute, now, lifetimeSeconds);
       return proxied ? `<video${pre} poster="${proxied.replace(/&/g, "&amp;")}"` : `<video${pre}`;
     });

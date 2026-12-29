@@ -116,6 +116,8 @@ export interface GroupInfo {
 }
 
 export interface TimelineCard {
+  /** Only for cards representing a fact. The home page previews its visible siblings. */
+  storyPublicId?: string;
   key: string;
   anchorAt: string;
   item: FeedItemSummary;
@@ -158,7 +160,9 @@ export interface TimelineResponse {
 }
 
 export interface PoolResponse {
-  filters: TimelineFilters & { q: string | null; tab: "time" | "relevance"; searchedTerms?: string[] };
+  filters: TimelineFilters & { q: string | null; tab: "time" | "relevance"; searchedTerms?: string[]; fields?: string[] };
+  /** Only the pool requests the field picker. Slugs come from the existing direction topics. */
+  fieldOptions?: { slug: string; name: string }[];
   items: FeedItemSummary[];
   page: number;
   pageCount: number;
@@ -228,6 +232,7 @@ export interface SiteItemDetail extends ItemSummary {
 
 /** A fact's public reports under the list's filters: what "另外 N 家也报道了" opens. */
 export interface GroupReport {
+  sameTitle?: { differentSummary: boolean; summary: string | null };
   id: string;
   title: string;
   source: SourceRef;

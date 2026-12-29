@@ -234,28 +234,28 @@ export function toItemSummary(row: ItemRow, avatar: "avatar" | "avatar-48" = "av
   };
 }
 
-function feedCover(row: ItemRow, weiboImage: MediaView | undefined): FeedItemSummary["cover"] {
+type CardImages = Pick<ItemRow, "selected" | "suppress_original" | "channel" | "body_mode" | "cover" | "media">;
+
+/** 与热点卡一致。已知宽度至少 480，极端比例的竖长截图或超宽拼接图不裁进封面框。 */
+export function cardImage(m: MediaItem): boolean {
+  return !!m && m.kind === "image" && (m.width ?? 800) >= 480 && !extremeAspect(m);
+}
+
+function feedCover(row: CardImages, weiboImage: MediaView | undefined): FeedItemSummary["cover"] {
   if (!row.selected || row.suppress_original || (row.channel === "x" && !showsPost(row))) return null;
   if (weiboImage) return { url: weiboImage.url, srcSet: weiboImage.srcSet };
   const picture = (source: string | undefined) => {
     const url = proxiedImage(source, "thumb");
     return url ? { url, srcSet: proxiedImageSet(source, "hero") ?? undefined } : null;
   };
-  // 与热点卡一致：已知宽度至少 480，缺失宽度时按 800 处理；已知极端比例的图（竖长截图、超宽拼接图）
-  // 裁进封面框会变形，跳过——优先后面的合格图，全是极端比例时宁可不配图。
-  const eligible = (m?: MediaItem) => !!m && m.kind === "image" && (m.width ?? 800) >= 480
-    && !(m.width && m.height && (m.width / m.height < 0.6 || m.width / m.height > 2.8));
   return picture(row.cover && !extremeAspect(row.cover) ? row.cover.url : undefined)
-    ?? picture(row.media?.find(eligible)?.url);
+    ?? picture(row.media?.find(cardImage)?.url);
 }
 
-/** Project the shared public article into the exact fields a site card renders. */
-export function toFeedItemSummary(row: ItemRow): FeedItemSummary {
-  // Feed bylines show a 16px icon, including on 3× screens.
-  const item = toItemSummary(row, "avatar-48");
-  const x = showsPost(row) ? xView(row, true) : null;
+/** Also used when checking whether a summary card still lends a picture to the proxy. */
+export function feedPictures(row: CardImages) {
   const weiboMedia: MediaView[] = [];
-  if (item.channel === "weibo" && !row.suppress_original) {
+  if (row.channel === "weibo" && !row.suppress_original) {
     for (const m of row.media ?? []) {
       if (m.kind !== "image") continue;
       const view = mediaView(m, "card", true);
@@ -265,7 +265,15 @@ export function toFeedItemSummary(row: ItemRow): FeedItemSummary {
       if (weiboMedia.length === 3) break;
     }
   }
-  const cover = feedCover(row, weiboMedia[0]);
+  return { weiboMedia, cover: feedCover(row, weiboMedia[0]) };
+}
+
+/** Project the shared public article into the exact fields a site card renders. */
+export function toFeedItemSummary(row: ItemRow): FeedItemSummary {
+  // Feed bylines show a 16px icon, including on 3× screens.
+  const item = toItemSummary(row, "avatar-48");
+  const x = showsPost(row) ? xView(row, true) : null;
+  const { weiboMedia, cover } = feedPictures(row);
   return {
     id: item.id, title: item.title, summary: item.summary ?? (x?.text || null), reason: item.reason,
     source: item.source, publishedAt: item.publishedAt, timelineAt: item.timelineAt,

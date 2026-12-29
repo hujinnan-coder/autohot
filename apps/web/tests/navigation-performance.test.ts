@@ -83,10 +83,12 @@ const api=fakeApi((url,res,req)=>{
   }
   if(p==='/api/site/pool'){
     const page=Number(url.searchParams.get('page')||1);
+    const fieldOptions = [{slug:'smart-driving',name:'智能驾驶'}, {slug:'battery',name:'动力电池'}, {slug:'chips',name:'汽车芯片'}];
+    const fields = fieldOptions.filter(f => url.searchParams.get('fields')?.split(',').includes(f.slug)).map(f => f.slug);
     const q = url.searchParams.get('q'), category = url.searchParams.get('category'), tab = url.searchParams.get('tab') ?? 'time';
     const words = q?.split(/\s+/) ?? [];
-    const empty = q === "仅见正文" && !!category;
-    return {filters:{channel:url.searchParams.get('channel')??'all',category,tag:url.searchParams.get('tag'),q,tab,searchedTerms:words.length>6?words.slice(0,6):undefined},
+    const empty = q === "仅见正文" && (!!category || fields.length > 0);
+    return {fieldOptions,filters:{channel:url.searchParams.get('channel')??'all',category,tag:url.searchParams.get('tag'),fields,q,tab,searchedTerms:words.length>6?words.slice(0,6):undefined},
       items:empty?[]:[{...item,title:'全部第 '+page+' 页'}],page,pageCount:empty?0:3,total:empty?0:3,todayCount:1,freshness:at};
   }
   if(p==='/api/site/items/navigation-fixture')return detail;
@@ -660,6 +662,66 @@ test('returning to an admin-only guide after logout revalidates before displayin
     await expect(page).toHaveURL(/\/api\/auth\/login\?return=%2Fagent%3Ftab%3Drss/);
     await expect(page.locator('#agent-panel')).toHaveCount(0);
   }finally{failing='';await page.close();}
+});
+
+for (const width of [390, 1366]) test(`pool directions survive sharing, history, search and paging at ${width}px`, async () => {
+  const phone = width === 390;
+  const page = await (phone ? safari : chrome).newPage({ viewport: {width, height: 844}, hasTouch: phone });
+  const scope = page.getByRole("button", { name: /阅读范围/ });
+  const selected = "smart-driving,chips";
+  const params = () => Object.fromEntries(new URL(page.url()).searchParams);
+  try {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: (text: string) => { (window as { copied?: string }).copied = text; } } });
+    });
+    await visit(page, origin + "/all?category=tech&page=2");
+    await scope.click();
+    const picker = page.getByRole("dialog", { name: "阅读范围" });
+    for (const name of ["汽车芯片", "智能驾驶"]) await picker.getByRole("button", { name }).click();
+    await picker.getByRole("button", { name: "应用 2 个方向" }).click();
+    await expect(scope).toContainText("智能驾驶、汽车芯片");
+    assert.deepEqual(params(), { category: "tech", fields: selected });
+    await page.getByRole("link", { name: "下一页" }).click();
+    await expect(page.getByRole("link", { name: "全部第 2 页", exact: true })).toBeVisible();
+    assert.deepEqual(params(), { category: "tech", fields: selected, page: "2" });
+    await page.goBack();
+    await expect(page.getByRole("link", { name: "全部第 1 页", exact: true })).toBeVisible();
+    await expect(scope).toContainText("智能驾驶、汽车芯片");
+    if (phone) {
+      const tabs = page.getByRole("navigation", { name: "看精选或全部" });
+      await expect(tabs.getByRole("link", { name: "精选" })).toHaveAttribute("href", "/?category=tech");
+      await expect(tabs.getByRole("link", { name: "全部" })).toHaveAttribute("href", /fields=smart-driving%2Cchips/);
+      await page.getByRole("button", { name: "搜索", exact: true }).click();
+      await expect(page.getByRole("button", { name: "移除搜索条件：自选方向（2）" })).toBeVisible();
+    }
+    const input = page.getByRole("searchbox");
+    await input.fill("小米");
+    await input.press("Enter");
+    await page.getByRole("link", { name: /按相关度/ }).click();
+    await expect(page.getByRole("link", { name: /按相关度/ })).toHaveAttribute("aria-current", "page");
+    assert.deepEqual(params(), { category: "tech", fields: selected, q: "小米", tab: "relevance" });
+    await page.getByRole("button", { name: "复制链接", exact: true }).click();
+    const copied = await page.evaluate(() => (window as { copied?: string }).copied);
+    assert.equal(copied, page.url());
+    await visit(page, origin + "/all?fields=battery");
+    await expect(scope).toContainText("动力电池");
+    await visit(page, origin + "/all?tag=EV");
+    await expect(scope).toContainText("全部方向");
+    await visit(page, origin + "/all");
+    await expect(scope).toContainText("智能驾驶、汽车芯片");
+    assert.deepEqual(params(), { fields: selected });
+    await visit(page, copied!);
+    await expect(scope).toContainText("智能驾驶、汽车芯片");
+    await page.getByRole("button", { name: "清除范围" }).click();
+    await expect(scope).toContainText("全部方向");
+    assert.deepEqual(params(), { category: "tech", q: "小米", tab: "relevance" });
+    await visit(page, origin + "/all");
+    await expect(scope).toContainText("全部方向");
+    await visit(page, origin + "/all?fields=chips&q=仅见正文");
+    await page.getByRole("link", { name: "去掉筛选，搜索全部动态" }).click();
+    await expect(scope).toContainText("全部方向");
+    assert.deepEqual(params(), { q: "仅见正文" });
+  } finally { await page.close(); }
 });
 
 for (const width of [390, 1366]) test(`search keeps the reader's own words, filters and full-text scope at ${width}px`, async () => {

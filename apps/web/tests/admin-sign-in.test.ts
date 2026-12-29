@@ -382,6 +382,8 @@ for (const phone of [false, true]) {
       monthlyCNY: 100, usdCny: null, openingUnpriced: 1, openingCNY: 1, settledCNY: 10, reservedCNY: 2,
       blockers: [{ service: "x", model: "usd", reason: "rate" }, { service: "y", model: "model-y", reason: "unpriced" }],
     };
+    const gap = { story: "s1", title: "车辆召回", participants: 3, focus: "召回", label: "待核实", version: 0,
+      reports: [{ id: "test", title: "扩大范围", source: "测试信源" }] };
     const writes: Record<string, unknown>[] = [];
     const failed = Promise.withResolvers<void>();
     const preview = Promise.withResolvers<void>();
@@ -393,6 +395,11 @@ for (const phone of [false, true]) {
         for await (const chunk of req) body += chunk;
         const input = body ? JSON.parse(body) : {};
         writes.push({ path, ...input });
+        if (path === "daily-gaps") {
+          gap.label = input.label;
+          gap.version++;
+          return { label: gap.label };
+        }
         if (path === "feedback/1") {
           if (input.version !== feedback.updated_at) { res.statusCode = 409; return { detail: "反馈已更新" }; }
           Object.assign(feedback, input);
@@ -430,6 +437,8 @@ for (const phone of [false, true]) {
           items: [{ id: "test", title: "上报样例", discovered_at: at, processing_state: "ok" }],
         };
       }
+      if (path === "daily-gaps") return { editions: ["2026-12-15", "2026-12-14"],
+        date: url.searchParams.get("date") ?? "2026-12-15", items: url.searchParams.has("date") ? [] : [gap] };
       if (path === "figure-review") return { checked: 2, items: [
         { id: "test", title: "一条报道", source: "测试信源", issues },
         { id: "image", title: "销量图表", source: "测试信源", issues: [
@@ -573,6 +582,21 @@ for (const phone of [false, true]) {
         await expect(button("人工修正")).toBeVisible();
         await expect(page.getByText("预售价19.98万元", { exact: true })).toBeVisible();
         assert.equal(writes.length, before);
+      });
+
+      await t.test("daily review records only a decision and loads another issue on request", async () => {
+        await open("content");
+        await page.getByRole("link", { name: "日报补漏" }).click();
+        await expect(page.getByRole("link", { name: /扩大范围/ })).toHaveAttribute("href", "/admin/content/test");
+        const mark = page.getByRole("button", { name: "记录结论" });
+        await expect(mark).toBeDisabled();
+        await page.getByLabel("复盘结论 · 车辆召回").selectOption("重复报道");
+        await mark.click();
+        await expect(page.getByText("0 件待核实 · 共 1 件")).toBeVisible();
+        assert.deepEqual(writes.at(-1), { path: "daily-gaps", date: "2026-12-15", story: "s1", version: 0, label: "重复报道" });
+        await page.getByLabel("日报日期").selectOption("2026-12-14");
+        await page.getByRole("button", { name: "查看该期" }).click();
+        await expect(page.getByText("这期没有符合条件的事件。")).toBeVisible();
       });
 
       await t.test("15 validates a merge by number, link and title before confirming", async () => {

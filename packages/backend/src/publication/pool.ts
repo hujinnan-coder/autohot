@@ -182,17 +182,30 @@ export function publicMatchCondition(terms: string[]) {
   return model ? sql`AND (${topicHit(model)} OR (TRUE ${text}))` : text;
 }
 
+const fields = TOPICS.filter(t => t.group === "field");
+export const POOL_FIELDS = fields.map(({ slug, name }) => ({ slug, name }));
+
+// A direction may cover several tags (e.g. batteries also includes solid-state batteries).
+// Overlap is an OR within the picker, AND with the independent category, channel and tag.
+function poolFilters(f: PoolQuery) {
+  const selected = f.fields;
+  const tags = selected?.length ? fields.filter(t => selected.includes(t.slug)).flatMap(t => t.tags) : null;
+  return sql`${channelCondition(f.channel)} ${categoryCondition(f.category)} ${tagCondition(f.tag)}
+    ${tags ? sql`AND p.tags && ${tags}::text[]` : sql``}`;
+}
+
 /** The listed items under the filters, up to the pages the pool offers. */
-async function listedCount(f: TimelineFilters, now: Date): Promise<number> {
+async function listedCount(f: PoolQuery, now: Date): Promise<number> {
   return Number(one(await sql<{ n: number }[]>`
     SELECT count(*) AS n FROM (SELECT 1 FROM publications p WHERE ${browsedCondition(now)}
-      ${channelCondition(f.channel)} ${categoryCondition(f.category)} ${tagCondition(f.tag)} LIMIT ${POOL_MAX_PAGES * POOL_PAGE_SIZE}) t`).n);
+      ${poolFilters(f)} LIMIT ${POOL_MAX_PAGES * POOL_PAGE_SIZE}) t`).n);
 }
 
 /** Without a search the total only sets the page count: it is reused for 30 seconds per filter. */
-const poolTotal = cachedByKey((f: TimelineFilters) => JSON.stringify([f.channel, f.category, f.tag]), (f) => listedCount(f, new Date()), { freshMs: 30_000, maxStaleMs: 30_000, maxKeys: 200 });
+const poolTotal = cachedByKey((f: PoolQuery) => JSON.stringify([f.channel, f.category, f.tag, f.fields]), (f) => listedCount(f, new Date()), { freshMs: 30_000, maxStaleMs: 30_000, maxKeys: 200 });
 
 export interface PoolQuery extends TimelineFilters {
+  fields?: string[];
   q?: string | null;
   tab?: "time" | "relevance";
   page?: number;
@@ -201,7 +214,7 @@ export interface PoolQuery extends TimelineFilters {
 
 // Identical searches share their read before taking search capacity.
 const searchPool = sharedSearch(
-  (q: PoolQuery) => JSON.stringify([q.channel, q.category, q.tag, q.q, q.tab, q.page]),
+  (q: PoolQuery) => JSON.stringify([q.channel, q.category, q.tag, q.fields, q.q, q.tab, q.page]),
   queryPool, (q) => !!q.q?.trim(),
 );
 
@@ -220,7 +233,7 @@ function searchResultKey(query: PoolQuery): string | null {
   if (!q || query.now) return null;
   const page = Math.min(Math.max(query.page ?? 1, 1), POOL_MAX_PAGES);
   const tab = query.tab === "relevance" ? "relevance" : "time";
-  return JSON.stringify([query.channel, query.category, query.tag, searchTerms(q), queryTopic(q)?.slug, tab, page]);
+  return JSON.stringify([query.channel, query.category, query.tag, query.fields, searchTerms(q), queryTopic(q)?.slug, tab, page]);
 }
 
 export async function loadPool(query: PoolQuery): Promise<PoolResponse> {
@@ -229,10 +242,11 @@ export async function loadPool(query: PoolQuery): Promise<PoolResponse> {
   const terms = q ? splitTerms(q) : [];
   const filters: PoolResponse["filters"] = {
     channel: query.channel, category: query.category, tag: query.tag, q,
+    ...(query.fields?.length ? { fields: query.fields } : {}),
     tab: q && query.tab === "relevance" ? "relevance" : "time",
     ...(terms.length > TERM_LIMIT ? { searchedTerms: terms.slice(0, TERM_LIMIT) } : {}),
   };
-  return { filters, ...await poolResults(query) };
+  return { filters, ...(query.fields ? { fieldOptions: POOL_FIELDS } : {}), ...await poolResults(query) };
 }
 
 async function poolResults(query: PoolQuery): Promise<PoolResults> {
@@ -272,7 +286,7 @@ async function queryPool(query: PoolQuery, now: Date): Promise<PoolResults> {
   const terms = q ? searchTerms(q) : [];
   const topic = q ? queryTopic(q) : null;
   const subject = topic ? topicHit(topic) : null;
-  const filters = sql`${channelCondition(query.channel)} ${categoryCondition(query.category)} ${tagCondition(query.tag)}`;
+  const filters = poolFilters(query);
   const offset = (page - 1) * POOL_PAGE_SIZE;
   const cap = POOL_MAX_PAGES * POOL_PAGE_SIZE;
 
@@ -299,7 +313,7 @@ async function queryPool(query: PoolQuery, now: Date): Promise<PoolResults> {
       // can make PostgreSQL scan every toasted body instead. Keep other searches inline so short
       // terms, additional terms and selective publication filters retain their existing plans.
       const splitFields = terms.length === 1 && /[\p{L}\p{N}]{3}/u.test(terms[0]!)
-        && (!query.channel || query.channel === "all") && !query.category && !query.tag;
+        && (!query.channel || query.channel === "all") && !query.category && !query.tag && !query.fields?.length;
       const partScore = terms.reduce(
         (acc, t) => sql`${acc} + (CASE WHEN ${like(sql`ps.direct`, t)} THEN 3 ELSE 0 END) + (CASE WHEN ${like(sql`ps.body`, t)} THEN 1 ELSE 0 END)`,
         sql`0`,

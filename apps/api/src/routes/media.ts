@@ -9,6 +9,7 @@ import { ImageQueueFull } from "@aihot/backend/media/gate";
 import { ImageBudgetExceeded, produceAvif, produceImage, remainingFailureSeconds } from "@aihot/backend/media/images";
 import { AVIF_MODE_SUFFIX } from "@aihot/contracts/site";
 import { LONGEST_CACHE_SECONDS, X_VIDEO_MODE, verifyProxyRequest } from "@aihot/backend/media/imgproxy";
+import { avatarMode, publicMedia } from "@aihot/backend/publication/media";
 import { etagMatches, looseQuery, QueryError } from "../http/respond.ts";
 
 function imageCacheControl(exp: string, limit: number): string {
@@ -37,6 +38,17 @@ export function registerMedia(app: FastifyInstance) {
         .type("text/plain; charset=utf-8").send(malformed ? "invalid query\n" : "forbidden\n");
     }
     reply.header("X-Img-Proxy-Sig", "valid");
+    const allowed = async () => {
+      try {
+        if (await publicMedia(verdict.url, verdict.mode)) return true;
+        reply.code(410).header("Cache-Control", "no-store").send();
+      } catch (error) {
+        req.log.warn({ err: error }, "img-proxy visibility unavailable");
+        reply.code(503).header("Cache-Control", "no-store").header("Retry-After", "60").send();
+      }
+      return false;
+    };
+    if (!await allowed()) return reply;
     try {
       const { body, type, pendingAnimation, pendingAvif } = await (verdict.avif ? produceAvif : produceImage)(verdict.url, verdict.mode);
       const pending = pendingAnimation || pendingAvif;
@@ -55,11 +67,14 @@ export function registerMedia(app: FastifyInstance) {
       // A validator describes the actual representation, including a GIF replaced by prepared WebP.
       // It is deliberately checked after signature verification and image preparation.
       const etag = `"${createHash("sha256").update(type).update("\0").update(body).digest("hex")}"`;
-      // A queued fallback is cached for 10 minutes rather than 1: hot covers otherwise send every edge
-      // back to the origin every minute. ETag still distinguishes it once the rendition is ready.
+      // A withdrawal can commit during a cold fetch or a queue wait. Recheck before
+      // issuing any bytes or validator. Only avatars can skip future revalidation.
+      if (!await allowed()) return reply;
+      const cache = avatarMode(verdict.mode) ? imageCacheControl(q.exp!, pending ? 600 : LONGEST_CACHE_SECONDS)
+        : "public, no-cache, max-age=0, s-maxage=0, must-revalidate";
       reply
         .header("Content-Type", type)
-        .header("Cache-Control", pending && !queued ? "no-store" : imageCacheControl(q.exp!, pending ? 600 : LONGEST_CACHE_SECONDS))
+        .header("Cache-Control", pending && !queued ? "no-store" : cache)
         .header("ETag", etag)
         .header("X-Content-Type-Options", "nosniff")
         .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");

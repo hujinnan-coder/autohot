@@ -84,8 +84,10 @@ export function SearchOverlay() {
   for (const key of removed) params.delete(key);
   const { category, channel, tag } = filterParams(readFilters(params));
   const tab = params.get("tab") === "relevance" ? "relevance" : null;
-  const scope = { channel, category, tag, tab };
-  const labels = { category: category && CATEGORY_LABELS[category], channel: channel && CHANNEL_LABELS[channel], tag: tag && "#" + tag, tab: tab && "含正文" };
+  const fields = pathname === "/all" ? params.get("fields") : null;
+  const scope = { channel, category, tag, fields, tab };
+  const labels = { category: category && CATEGORY_LABELS[category], channel: channel && CHANNEL_LABELS[channel], tag: tag && "#" + tag,
+    fields: fields && fields !== "all" && `自选方向（${new Set(fields.split(",")).size}）`, tab: tab && "含正文" };
   const [failed, setFailed] = useState(false);
   const [more, setMore] = useState<SearchSuggestions | null>(null);
 

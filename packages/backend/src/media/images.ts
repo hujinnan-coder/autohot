@@ -10,6 +10,7 @@ import { guardedFetch, type GuardedResponse } from "../lib/http-fetch.ts";
 import { AVIF_MODE_SUFFIX } from "@aihot/contracts/site";
 import { IMAGE_WIDTHS } from "./renditions.ts";
 import { verifyProxyRequest, X_VIDEO_MODE } from "./imgproxy.ts";
+import { publicMedia } from "../publication/media.ts";
 import { isXVideoUrl } from "../lib/video-url.ts";
 import { luma, ssim } from "./similarity.ts";
 import { recordUpstream, upstreamAllowed } from "./upstream.ts";
@@ -208,7 +209,9 @@ export async function cachedCover(src: string): Promise<string | null> {
   const lead = await readFile(cacheFile(url, "feed-cover")).catch(() => null);
   const avif = lead ?? await readFile(cacheFile(url, "thumb" + AVIF_MODE_SUFFIX)).catch(() => null);
   const bytes = avif ?? await readFile(cacheFile(url, "thumb")).catch(() => null);
-  if (!bytes || bytes.length > INLINE_LIMIT) return null;
+  // A cached timeline can outlive the publication. Omit the optional inline
+  // bytes if its current visibility cannot be confirmed.
+  if (!bytes || bytes.length > INLINE_LIMIT || !await publicMedia(url, "thumb").catch(() => false)) return null;
   if (avif) return "data:image/avif;base64," + bytes.toString("base64");
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "data:image/jpeg;base64," + bytes.toString("base64");
   return null;

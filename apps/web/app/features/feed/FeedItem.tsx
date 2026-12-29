@@ -7,7 +7,7 @@ import { shortAddresses } from "@aihot/contracts/addresses";
 import { Link } from "react-router";
 import { IntentLink } from "../../components/ui/IntentLink";
 import { Picture } from "../../components/ui/Picture";
-import type { GroupInfo, FeedItemSummary, TimelineFilters } from "@aihot/contracts/site";
+import type { GroupInfo, FeedItemSummary, TimelineFilters, TimelineCard } from "@aihot/contracts/site";
 import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import { ITEM_COPY } from "@aihot/site";
 import { SameEventBadge, SelectedBadge } from "../../components/ui/Badge";
@@ -23,6 +23,7 @@ const FEED_COVER_SIZES = "(min-width: 700px) 168px, (min-width: 640px) 608px, ca
 export interface FeedItemProps {
   item: FeedItemSummary;
   group?: GroupInfo | null;
+  progress?: TimelineCard[];
   filters?: TimelineFilters;
   read?: boolean;
   /** Show category and tags under the text (全部动态, topics, search). */
@@ -54,7 +55,7 @@ function NearbyCover({ children, className = "feed-cover" }: { children: ReactEl
   return near ? children : <><span ref={slot} className={`${className} [@media(scripting:none)]:hidden`} aria-hidden="true" /><noscript>{children}</noscript></>;
 }
 
-export const FeedItem = memo(function FeedItem({ item, group, filters, read = false, showTags = false, at, atDay, deferCover, priority = false }: FeedItemProps) {
+export const FeedItem = memo(function FeedItem({ item, group, progress, filters, read = false, showTags = false, at, atDay, deferCover, priority = false }: FeedItemProps) {
   const cover = item.channel === "news" && item.cover && (
     <Picture inlineCover src={item.cover.url} srcSet={item.cover.srcSet} alt="" sizes={FEED_COVER_SIZES}
       loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined}
@@ -135,6 +136,21 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
             《{item.sameEvent.title}》
           </Link>
         </p>
+      )}
+      {progress && (
+        <details className="relative z-10 mt-2 text-[13px]">
+          <summary className="w-fit cursor-pointer py-1 font-medium text-accent">同一事件当天另有 {progress.length} 条进展</summary>
+          <ul className="mt-1 space-y-1 border-l border-line pl-3">
+            {progress.map(({ key, anchorAt, item: related }) => (
+              <li key={key}>
+                <Link viewTransition to={`/items/${related.id}`} className="block py-1 text-ink-2 hover:text-accent">
+                  <span className="mr-2 text-ink-4">{cardTimeLabel(related.publishedAt ?? anchorAt, atDay)} · {related.source.name}</span>
+                  {related.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {group && showSources && (
         <div className="mt-2 hidden lg:block">

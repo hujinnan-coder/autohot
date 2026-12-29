@@ -479,7 +479,10 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
   const cards: TimelineCard[] = planned.flatMap(({ id, key, anchorAt, group }) => {
     const row = rows.get(id);
     if (!row) return [];
-    return [{ key, anchorAt, item: toFeedItemSummary(row), group }];
+    return [{
+      key, anchorAt, item: toFeedItemSummary(row), group,
+      ...(key.startsWith("f") && row.story_public_id ? { storyPublicId: row.story_public_id } : {}),
+    }];
   });
 
   // Day header counts for the days on this page, over every card of those days.

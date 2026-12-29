@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { sql, closeDb } from '@aihot/backend/db';
 import { loadPool } from '@aihot/backend/publication/pool';
+import type { PoolResponse } from '@aihot/contracts/site';
 import { sharedSearch } from '@aihot/backend/lib/cache';
 import { buildApp } from '../apps/api/src/app.ts';
 
@@ -132,4 +133,53 @@ test('equivalent searches keep the current input even when only the first six te
     assert.equal(filters.q, q);
     assert.deepEqual(filters.searchedTerms, ending ? terms : undefined);
   }
+});
+
+test('pool directions match any of their tags without sharing counts or search hits across scopes', async () => {
+  const marker = 'field' + tag();
+  const samples = [
+    ['drive', ['智能驾驶']], ['chip', ['汽车芯片']], ['both', ['智能驾驶', '汽车芯片']],
+    ['cell', ['固态电池']], ['none', []], ['removed', ['智能驾驶']],
+  ] as const;
+  for (const [suffix, tags] of samples) {
+    const key = marker + suffix;
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
+      VALUES(${key},${id},${key},${'https://example.org/' + key},${key},now(),now())`;
+    await sql`INSERT INTO publications(article_id,source_id,url,title,search_text,tags,category,channel,
+      discovered_at,timeline_at,sort_at,eligible,selected,visibility)
+      VALUES(${key},${id},${'https://example.org/' + key},${suffix},${marker},${[marker, ...tags]},
+        ${suffix === 'drive' ? 'new-car' : 'tech'},'news',now(),now(),now(),true,false,
+        ${suffix === 'removed' ? 'withdrawn' : 'public'})`;
+    await sql`INSERT INTO pool_search(article_id,direct,body) VALUES(${key},${marker},'')`;
+  }
+  const read = async (params: string) => {
+    const result = await app.inject('/api/site/pool?tag=' + marker + params);
+    assert.equal(result.statusCode, 200);
+    return result.json<PoolResponse>();
+  };
+  const names = (page: PoolResponse) => page.items.map(i => i.title).sort();
+  const legacy = await read('&category=tech');
+  assert.deepEqual(names(legacy), ['both', 'cell', 'chip', 'none']);
+  assert.equal(legacy.fieldOptions, undefined);
+  assert.equal(legacy.filters.fields, undefined);
+  const all = await read('&fields=all');
+  assert.equal(all.total, 5);
+  assert.ok(all.fieldOptions?.some(f => f.slug === 'chips' && f.name === '汽车芯片'));
+  const together = await read('&fields=chips,smart-driving,chips');
+  assert.deepEqual(together.filters.fields, ['smart-driving', 'chips']);
+  assert.deepEqual(names(together), ['both', 'chip', 'drive']);
+  assert.equal(together.total, 3);
+  assert.equal(together.todayCount, 3);
+  assert.equal((await read('&fields=battery')).total, 1);
+  assert.deepEqual(names(await read('&fields=smart-driving&category=tech')), ['both']);
+  assert.equal((await read('&fields=chips&channel=x')).total, 0);
+  for (const tab of ['time', 'relevance']) {
+    const scoped = (fields: string) => read('&q=' + marker + '&tab=' + tab + '&fields=' + fields);
+    const [drive, chips] = await blocked(() => Promise.all([scoped('smart-driving'), scoped('chips')]));
+    assert.deepEqual(names(drive), ['both', 'drive']);
+    assert.deepEqual(names(chips), ['both', 'chip']);
+    assert.deepEqual(names(await scoped('battery')), ['cell']);
+    assert.deepEqual(names(await scoped('smart-driving,chips')), ['both', 'chip', 'drive']);
+  }
+  assert.equal((await app.inject('/api/site/pool?fields=chips,xiaomi')).statusCode, 400);
 });
