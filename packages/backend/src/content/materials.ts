@@ -398,7 +398,8 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
     return unchanged;
   }
 
-  const media = m.media ? sql.json(m.media as never) : null;
+  // An empty media array from a listing view never erases stored pictures (see updatePresentation).
+  const media = m.media?.length ? sql.json(m.media as never) : null;
   await reviseMaterial(db, existing!.id, {
     set: sql`title = ${title}, author = coalesce(${m.author ?? null}, author), language = coalesce(${m.language ?? null}, language),
       source_updated_at = ${m.sourceUpdatedAt ?? null}, excerpt = coalesce(${m.excerpt ?? null}, excerpt),
@@ -428,7 +429,9 @@ export async function updatePresentation(
   if (!a) return false;
   const oldXHtml = typeof a.x_article?.html === "string" ? a.x_article.html : null;
   const html = next.html ?? a.body_html;
-  const media = next.media ?? a.media;
+  // An empty media array means this view saw no pictures, not that the article has none: page
+  // extraction is the authority, so an empty array never erases the pictures already stored.
+  const media = next.media?.length ? next.media : a.media;
   const xHtml = next.xArticleHtml ?? oldXHtml;
   const cover = a.cover ?? next.cover ?? null;
   const xPost = next.xPost ?? a.x_post;

@@ -16,6 +16,7 @@ import { extractArticleBody, extractFromUrl } from "@aihot/backend/content/extra
 import { articleCover } from "@aihot/backend/content/cover";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { collectSource } from "@aihot/backend/sources/collect";
+import { fetchRss } from "@aihot/backend/sources/rss";
 import { exportMarkdown, loadItemDetail } from "@aihot/backend/publication/detail";
 import { itemFeed } from "@aihot/backend/publication/feeds";
 import { stopBoss } from "@aihot/backend/jobs/queue";
@@ -30,6 +31,7 @@ const pages: Record<string, string> = {
   "/news/story": article("Story", "/images/story.jpg"),
   "/news/logo": article("Logo", "/brand/og.png?v=3"),
   "/news/pictured": article("Pictured", "/images/pictured.jpg", `<p>${prose}</p><figure><img src="/images/chart.png" alt="Chart"></figure><p>${prose}</p>`),
+  "/news/erased": article("Erased", "/images/erased.jpg", `<p>${prose}</p><figure><img src="/images/erased-chart.png" alt="Erased chart"></figure><p>${prose}</p>`),
   "/news/fed": article("Fed", "/images/fed.jpg"),
   "/news/detail": article("Detail", "/images/detail.jpg"),
   "/news/later": article("Later", "/images/later.jpg"),
@@ -203,4 +205,27 @@ test("the page, Markdown and full RSS show the cover above a body without pictur
   assert.ok(other.kind === "found" && !(other.item.body?.original ?? "").includes(proxied), "a body with its own picture shows that instead");
   assert.doesNotMatch((await exportMarkdown(pictured))!.body, /cover\.jpg/);
   assert.ok(item(pictured) && !item(pictured).includes(proxied));
+});
+
+test("an rss view without pictures never erases the pictures a page extraction stored", async () => {
+  const sourceId = `cover-erase-${T}`;
+  await sql`INSERT INTO sources (id, name, kind, tier, participation_mode, next_fetch_at) VALUES (${sourceId}, 'Cover erase', 'rss', 'T1', 'editorial', '2100-01-01')`;
+  const { articleId } = await upsertMaterial({ sourceId, url: `${base}/news/erased`, title: "Erased story", bodyStatus: "pending", via: "fetch" });
+  assert.equal(await extractArticleBody(articleId), "ok");
+  const [withMedia] = await sql`SELECT media FROM articles WHERE id = ${articleId}`;
+  assert.equal((withMedia!.media as unknown[]).length, 1, "page extraction stores the body's picture");
+
+  // The same feed reports the entry again: a listing view without pictures (an empty media array,
+  // as a feed with neither enclosures nor body images reads) is no statement that the article has
+  // none. 12-29 快科技: every later fetch wiped the extracted pictures off every article.
+  await upsertMaterial({ sourceId, url: `${base}/news/erased`, title: "Erased story", bodyStatus: "pending", via: "fetch", media: [] });
+  const [after] = await sql`SELECT media, body_html FROM articles WHERE id = ${articleId}`;
+  assert.equal((after!.media as unknown[]).length, 1, "an empty feed media view must not erase stored pictures");
+  assert.match(after!.body_html, /erased-chart\.png/, "the extracted body also stays");
+});
+
+test("a feed entry whose body has no pictures carries no media key at all", async () => {
+  const read = await fetchRss({ id: `cover-feed-read-${T}`, kind: "rss", participation_mode: "editorial", uses: [], config: { feedUrl: `${base}/feed` }, cursor: {} } as never, { force: true });
+  assert.equal(read.candidates.length, 1);
+  assert.equal("media" in read.candidates[0]!, false, "no empty array: silence means the feed saw no pictures, not that there are none");
 });

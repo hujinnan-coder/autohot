@@ -90,7 +90,7 @@ function atomLink(links: unknown, base: URL): string | null {
   return invalid ? null : "";
 }
 
-function imagesFrom(html: string, base: string): Array<{ kind: "image"; url: string }> {
+export function imagesFrom(html: string, base: string): Array<{ kind: "image"; url: string }> {
   const out: Array<{ kind: "image"; url: string }> = [];
   for (const m of html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)) {
     try {
@@ -222,6 +222,8 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
       const bodyHtmlRaw = contentEncoded || (summaryIsBody && !video ? description : "");
       const bodyHtml = bodyHtmlRaw ? sanitizeBody(feedGalleries(bodyHtmlRaw, link), link) : null;
       const enclosure = enclosures.find((e) => /^image\//.test(e?.["@type"] ?? ""));
+      // A feed view without pictures carries no media key at all: an empty array would claim the
+      // article has none and would erase the pictures a page extraction stored earlier (12-29 快科技).
       const media = [
         ...(enclosure ? [{ kind: "image" as const, url: enclosure["@url"]! }] : []),
         ...(bodyHtml ? imagesFrom(bodyHtml, link) : []),
@@ -234,7 +236,7 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
         ...readPublicationDate((text(it.pubDate) || text(it["dc:date"]) || text(it.published)).replace(/星期[一二三四五六日天]/, ""), source.config.publishedAtUtcOffset),
         ...feedText(bodyHtml, description ? stripTags(description) : null, source, !mediaFile && !video && !subscriptionPage),
         ...(videoExcerpt ? { excerpt: videoExcerpt } : {}),
-        media: media.slice(0, 6),
+        ...(media.length ? { media: media.slice(0, 6) } : {}),
         categories: arr(it.category).map((c) => text(c)).filter(Boolean),
         raw: { guid: guid || null },
       });
@@ -263,6 +265,7 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
       const plainBody = atomPlainText(body);
       const bodyHtmlRaw = plainBody === null ? text(body) : escapeXml(plainBody);
       const bodyHtml = bodyHtmlRaw ? sanitizeBody(feedGalleries(bodyHtmlRaw, entryUrl), entryUrl) : null;
+      const images = bodyHtml ? imagesFrom(bodyHtml, entryUrl) : [];
       out.push({
         url: entryUrl,
         title,
@@ -272,7 +275,7 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
         sourceUpdatedAt: parseDate(text(e.updated)),
         ...feedText(bodyHtml, summary, source, !video, plainBody),
         ...(videoExcerpt ? { excerpt: videoExcerpt } : {}),
-        media: bodyHtml ? imagesFrom(bodyHtml, entryUrl) : [],
+        ...(images.length ? { media: images } : {}),
         categories: arr(e.category).map((c: any) => c?.["@term"] ?? text(c)).filter(Boolean),
         raw: { id: text(e.id) || null },
       });
