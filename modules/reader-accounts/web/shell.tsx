@@ -41,7 +41,8 @@ export function SharedPreview({ preview, returnTo }: { preview: ReaderPreview; r
       </article>
       <p className="mt-6 text-[14px] leading-relaxed text-ink-3">这一条只给你看了标题和摘要，往下的部分，留给受邀的人。</p>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Link to={withReturn("/register", returnTo)} className={buttonClass("primary", "lg")}>凭邀请码入座</Link>
+        <Link to={withReturn("/login", returnTo)} className={buttonClass("primary", "lg")}>登录后继续阅读</Link>
+        <Link to={withReturn("/register", returnTo)} className={buttonClass("secondary", "lg")}>凭邀请码入座</Link>
         <Link to={withReturn("/apply", returnTo)} className={buttonClass("secondary", "lg")}>申请入座</Link>
       </div>
     </ReaderPage>

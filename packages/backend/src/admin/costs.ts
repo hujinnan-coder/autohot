@@ -21,7 +21,11 @@ const budgetInput = z.object({ monthlyCNY: budgetAmount, monthlyUSD: budgetAmoun
  * The hard cap is a limit or nothing: a zero would read as "spend nothing", which is what pausing is
  * for. Bounded to what an attempt's column can hold, and a rate to what no currency has left.
  */
-const hardCapInput = z.object({ monthlyCNY: z.number().positive().max(99_999_999).nullish(), usdCny: z.number().positive().max(10_000).nullish() });
+const hardCapInput = z.object({
+  monthlyCNY: z.number().positive().max(99_999_999).nullish(),
+  usdCny: z.number().positive().max(10_000).nullish(),
+  recalculate: z.boolean().optional(),
+});
 /** Rates are kept to the millionth: one that would be stored as another number is refused, not quietly changed. */
 const sixDecimals = (value: number) => Math.round(value * 1e6) / 1e6 === value;
 const tokenPrice = z.number().nonnegative().max(99_999_999.999999).refine(sixDecimals, "最多 6 位小数").nullable().default(null);
@@ -79,8 +83,8 @@ const hardCapOpeningKey = "cost.hardCap.opening";
  * Calls whose tokens no price covers cannot be put in a figure and are counted apart. The total is CNY
  * at the rate about to be saved; a spend in another currency waits for its rate.
  */
-async function spendBeforeCap(tx: Db, start: Date, end: Date, usdCny: number | null): Promise<{ cny: number; unpriced: number }> {
-  const rows = await tx<CostRow[]>`
+function openingRows(tx: Db, start: Date, end: Date) {
+  return tx<CostRow[]>`
     WITH usage AS (
       SELECT a.service, a.model, ${attemptCostTotals(deepseekServices())}
       FROM receipt_attempts a
@@ -89,11 +93,18 @@ async function spendBeforeCap(tx: Db, start: Date, end: Date, usdCny: number | n
       GROUP BY a.service, a.model, a.currency
     )
     SELECT u.*, ${usagePrices} FROM usage u`;
+}
+
+const needsOpeningPrice = (row: CostRow) => !chargedSpend(row) && !estimateWithTokens(row) &&
+  (Number(row.tokens_in_uncosted) > 0 || Number(row.tokens_out_uncosted) > 0);
+
+async function spendBeforeCap(tx: Db, start: Date, end: Date, usdCny: number | null): Promise<{ cny: number; unpriced: number }> {
+  const rows = await openingRows(tx, start, end);
   const totals = new Map<string, number>();
   let unpriced = 0;
   for (const row of rows) {
     addAttemptSpend(totals, row);
-    if (!chargedSpend(row) && !estimateWithTokens(row) && (Number(row.tokens_in_uncosted) > 0 || Number(row.tokens_out_uncosted) > 0)) unpriced += row.calls;
+    if (needsOpeningPrice(row)) unpriced += row.calls;
   }
   let cny = 0;
   for (const { amount, currency } of spendAmounts(totals)) {
@@ -124,7 +135,10 @@ export async function updateCostHardCap(input: unknown, actor: string, now?: num
     const [row] = await tx<{ value: HardCapSettings }[]>`SELECT value FROM settings WHERE key = ${hardCapKey}`;
     const before = row?.value ?? null;
     const value: HardCapSettings = { monthlyCNY: next.monthlyCNY ?? null, usdCny: next.usdCny ?? null };
-    await tx`INSERT INTO settings (key, value, updated_by) VALUES (${hardCapKey}, ${tx.json(value as never)}, ${actor})
+    if (next.recalculate && (!value.monthlyCNY || before?.monthlyCNY !== value.monthlyCNY || (before.usdCny ?? null) !== value.usdCny)) {
+      throw new Conflict("上限或汇率已变化，请核对后再重算。");
+    }
+    if (!next.recalculate) await tx`INSERT INTO settings (key, value, updated_by) VALUES (${hardCapKey}, ${tx.json(value as never)}, ${actor})
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
     const opening = value.monthlyCNY === null ? null : await (async () => {
       const spent = await spendBeforeCap(tx, start, end, value.usdCny);
@@ -143,6 +157,7 @@ export async function updateCostHardCap(input: unknown, actor: string, now?: num
       await tx`DELETE FROM settings WHERE key = ${hardCapOpeningKey}`;
     }
     const notes = opening ? [
+      next.recalculate && "按当前上限重算",
       `本月开启前已花 ¥${opening.cny}`,
       opening.unpriced && `${opening.unpriced} 次调用没有单价、未计入`,
       opening.unbounded && `${opening.unbounded} 笔未结束的旧请求没有上界、未计入`,
@@ -343,9 +358,20 @@ async function hardCapOverview(localServices: string[], now: number): Promise<Ad
       ? price.per_request == null
       : price.input_per_mtok == null || (!embedding && price.output_per_mtok == null));
     const reason = unpriced ? "unpriced" : price.currency !== "CNY" && (price.currency !== "USD" || usdCny === null) ? "rate" : null;
-    if (reason && !blockers.some((b) => b.service === service && b.model === model && b.reason === reason)) blockers.push({ service, model, reason });
+    const priceModel = perRequest ? null : model;
+    if (reason && !blockers.some((b) => b.service === service && b.model === priceModel && b.reason === reason)) blockers.push({ service, model: priceModel, reason });
   }
   const active = monthlyCNY !== null;
+  const openingUnpriced = active && opening[0]?.value.month === thisMonth ? opening[0].value.unpriced ?? 0 : 0;
+  if (openingUnpriced) {
+    // The missing rate may belong to a model last used well before the 24-hour checks above.
+    const range = monthRange(thisMonth)!;
+    for (const row of await openingRows(sql, beijingMidnight(range.start), beijingMidnight(addDays(range.end, 1)))) {
+      if (blockers.some(b => b.service === row.service && b.model === row.model)) continue;
+      const reason = needsOpeningPrice(row) ? "unpriced" : !usdCny && estimateWithTokens(row)?.currency === "USD" ? "rate" : null;
+      if (reason) blockers.push({ service: row.service, model: row.model, reason });
+    }
+  }
   const pace = active ? await spendPace(new Date(now)) : null;
   return {
     monthlyCNY, usdCny,
@@ -355,7 +381,7 @@ async function hardCapOverview(localServices: string[], now: number): Promise<Ad
       mode: pace.emergency ? "emergency" : pace.coreOnly ? "core" : pace.tight ? "tight" : pace.conserve ? "conserve" : "normal",
     },
     openingCNY: active ? month.openingCNY : 0,
-    openingUnpriced: active && opening[0]?.value.month === thisMonth ? opening[0].value.unpriced ?? 0 : 0,
+    openingUnpriced,
     settledCNY: active ? month.settledCNY : 0, reservedCNY: active ? month.reservedCNY : 0,
     refused: refusal[0]?.value.month === thisMonth ? refusal[0].value : null,
     blockers,

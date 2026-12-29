@@ -81,7 +81,11 @@ const api=fakeApi((url,res,req)=>{
   }
   if(p==='/api/site/pool'){
     const page=Number(url.searchParams.get('page')||1);
-    return {filters:{channel:url.searchParams.get('channel')??'all',category:url.searchParams.get('category'),tag:url.searchParams.get('tag'),q:url.searchParams.get('q'),tab:'time'},items:[{...item,title:'全部第 '+page+' 页'}],page,pageCount:3,total:3,todayCount:1,freshness:at};
+    const q = url.searchParams.get('q'), category = url.searchParams.get('category'), tab = url.searchParams.get('tab') ?? 'time';
+    const words = q?.split(/\s+/) ?? [];
+    const empty = q === "仅见正文" && !!category;
+    return {filters:{channel:url.searchParams.get('channel')??'all',category,tag:url.searchParams.get('tag'),q,tab,searchedTerms:words.length>6?words.slice(0,6):undefined},
+      items:empty?[]:[{...item,title:'全部第 '+page+' 页'}],page,pageCount:empty?0:3,total:empty?0:3,todayCount:1,freshness:at};
   }
   if(p==='/api/site/items/navigation-fixture')return detail;
   if(p==='/api/site/items/navigation-fixture/original')return {...detail,body:{zh:null,original:'<p>Original fixture</p>',zhKind:null,complete:true},bodyLanguage:'original'};
@@ -570,4 +574,32 @@ test('returning to an admin-only guide after logout revalidates before displayin
     await expect(page).toHaveURL(/\/api\/auth\/login\?return=%2Fagent%3Ftab%3Drss/);
     await expect(page.locator('#agent-panel')).toHaveCount(0);
   }finally{failing='';await page.close();}
+});
+
+for (const width of [390, 1366]) test(`search keeps the reader's own words, filters and full-text scope at ${width}px`, async () => {
+  const query = width === 390 ? "SU7 a b c d e 甲" : "su7 a b c d e 乙";
+  const page = await chrome.newPage({ viewport: { width, height: 844 }, hasTouch: width < 500 });
+  try {
+    await visit(page, origin + "/all?category=new-car&channel=news&tag=EV&tab=relevance&q=" + encodeURIComponent(query));
+    await expect(page).toHaveTitle(new RegExp(query));
+    await expect(page.getByText("本次只检索前 6 个词", { exact: false })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("aihot-recent-searches") ?? "[]"))).toEqual([query]);
+    const phone = width === 390;
+    if (phone) await page.getByRole("button", { name: query, exact: true }).click();
+    const input = page.getByRole("searchbox", { name: /正文/ });
+    await expect(input).toHaveValue(query);
+    await input.fill("仅见正文");
+    if (phone) {
+      const dialog = page.getByRole("dialog", { name: "搜索" });
+      await expect(dialog.getByText("最近搜索")).not.toBeVisible();
+      await expect(dialog.getByRole("button", { name: "移除搜索条件：#EV" })).toBeVisible();
+      await dialog.getByRole("button", { name: "搜索“仅见正文”" }).click();
+    } else await input.press("Enter");
+    const clear = page.getByRole("link", { name: "去掉筛选，搜索全部动态" });
+    await expect(clear).toBeVisible();
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { category: "new-car", channel: "news", tag: "EV", tab: "relevance", q: "仅见正文" });
+    await clear.click();
+    await expect(page.getByRole("link", { name: "全部第 1 页", exact: true })).toBeVisible();
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { q: "仅见正文", tab: "relevance" });
+  } finally { await page.close(); }
 });

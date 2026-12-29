@@ -2,16 +2,14 @@ import { SITE } from "@aihot/site";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Route } from "./+types/source";
-import { REPLACEABLE_SOURCE_KINDS, type AdminSource, type AdminSourceDetail, type AdminSourcePreview, type AdminSourceUpdate } from "@aihot/contracts/admin";
+import { canPreviewSource, REPLACEABLE_SOURCE_KINDS, type AdminSource, type AdminSourceDetail, type AdminSourcePreview, type AdminSourceUpdate } from "@aihot/contracts/admin";
 import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
+import { useEditDraft } from "../../features/admin/edit";
+import { chargeNotice, templateFor, useSourcePreview } from "../../features/admin/source-preview";
 import { bj, duration, num } from "../../features/admin/format";
 import { HEALTH_LABEL, KIND_LABEL, MODE_LABEL, PROCESSING_LABEL, RUN_STATUS_LABEL, SELECTION_CLASS_LABEL, sourceErrorLabel, TIER_LABEL, VISIBILITY_LABEL } from "../../features/admin/labels";
 import { AdminPage, AuditAction, AuditActor, Badge, Button, Card, DataTable, Dot, Empty, Field, FormActions, healthTone, Input, Json, KV, ReasonDialog, Select, Stat, Textarea, Time } from "../../features/admin/ui";
-
-
-/** X runs: pages read, and older stretches still to read (backlog) or given up (dropped). */
-
 
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -21,6 +19,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 export const meta: Route.MetaFunction = ({ loaderData }) => [{ title: `${loaderData?.source.name ?? "信源"} · ${SITE.name} 后台` }];
 
 type Draft = Pick<AdminSource, "name" | "kind" | "interval_minutes" | "tier" | "selection_class" | "participation_mode" | "uses" | "signal_group_id" | "owner_entity_id" | "site_fulltext" | "syndicate_fulltext"> & { tags: string; config: string };
+
+const LABELS: Record<keyof Draft, string> = {
+  name: "名称", kind: "采集方式", interval_minutes: "采集间隔", tier: "等级", selection_class: "类别", participation_mode: "参与方式",
+  uses: "其他用途", signal_group_id: "讨论分组", owner_entity_id: "运营主体", site_fulltext: "站内全文", syndicate_fulltext: "接口全文", tags: "标签", config: "采集配置",
+};
 
 function draftOf(s: AdminSource): Draft {
   return {
@@ -50,18 +53,26 @@ function configObject(text: string): Record<string, unknown> | null {
 }
 
 export default function SourceDetail({ loaderData }: Route.ComponentProps) {
+  return <SourceEditor key={loaderData.source.id} loaderData={loaderData} />;
+}
+
+function SourceEditor({ loaderData }: { loaderData: AdminSourceDetail }) {
   const { source: s, runs, items, stats, history, useLabels } = loaderData;
-  const { run, pending } = useAdminAction();
-  const [draft, setDraft] = useState<Draft>(() => draftOf(s));
-  const [draftFor, setDraftFor] = useState(s.updated_at);
-  const [preview, setPreview] = useState<AdminSourcePreview | null>(null);
+  const { run, pending, busy } = useAdminAction();
+  const { draft, setDraft, differences, reset } = useEditDraft(s, draftOf, LABELS);
+  const { preview, showPreview, clearPreview } = useSourcePreview(s.id, draft);
+  const [configs, setConfigs] = useState<Record<string, string>>({});
+  function switchKind(kind: string) {
+    setConfigs({ ...configs, [draft.kind]: draft.config });
+    const config = configs[kind] ?? (kind === s.kind ? draftOf(s).config : templateFor(kind));
+    setDraft({ ...draft, kind, config });
+    setConfigError(null);
+  }
+  const external = s.kind === "external";
+  const received = s.last_ok_at ?? items[0]?.discovered_at;
+  const charge = chargeNotice(draft.kind, draft.config);
   const [dialog, setDialog] = useState<null | "save" | "toggle">(null);
   const [configError, setConfigError] = useState<string | null>(null);
-  if (draftFor !== s.updated_at) {
-    // The source changed (our own save or someone else's): start from the saved state.
-    setDraft(draftOf(s));
-    setDraftFor(s.updated_at);
-  }
   const base = `/api/admin/sources/${encodeURIComponent(s.id)}`;
 
   const patch = (): AdminSourceUpdate["patch"] | null => {
@@ -118,23 +129,24 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
       subtitle={<span className="font-mono text-[12px]">{s.id}</span>}
       actions={
         <>
-          <Button
+          {charge && <p className="basis-full text-[12.5px] text-amber-ink">{charge}</p>}
+          {canPreviewSource(draft.kind) && <Button
+            disabled={busy}
             busy={pending === "preview"}
             onClick={async () => {
               const p = patch();
               if (!p) return;
-              const r = changes && (REPLACEABLE_SOURCE_KINDS as readonly string[]).includes(draft.kind)
-                ? await run<AdminSourcePreview>("POST", "/api/admin/sources/preview", { id: s.id, kind: draft.kind, config: p.config ?? s.config, participation_mode: draft.participation_mode }, { label: "preview", revalidate: false })
-                : await run<AdminSourcePreview>("POST", `${base}/preview`, undefined, { label: "preview", revalidate: false });
-              if (r) setPreview(r);
+              await showPreview(changes
+                ? run<AdminSourcePreview>("POST", "/api/admin/sources/preview", { id: s.id, kind: draft.kind, config: p.config ?? s.config, participation_mode: draft.participation_mode }, { label: "preview", revalidate: false })
+                : run<AdminSourcePreview>("POST", `${base}/preview`, undefined, { label: "preview", revalidate: false }));
             }}
           >
             预览当前配置
-          </Button>
-          <Button busy={pending === "fetch"} onClick={() => run("POST", `${base}/fetch`, undefined, { label: "fetch", success: "已加入采集队列" })}>
-            立即采集
-          </Button>
-          <Button tone={s.enabled ? "danger" : "primary"} onClick={() => setDialog("toggle")}>
+          </Button>}
+          {!external && <Button disabled={busy} busy={pending === "fetch"} onClick={() => run("POST", `${base}/fetch`, undefined, { label: "fetch", success: "已加入检查队列" })}>
+            {s.kind === "mp_account" ? "检查公众号更新" : changes ? "按已保存配置采集" : "立即采集"}
+          </Button>}
+          <Button disabled={busy} tone={s.enabled ? "danger" : "primary"} onClick={() => setDialog("toggle")}>
             {s.enabled ? "暂停" : "恢复"}
           </Button>
         </>
@@ -142,14 +154,14 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
     >
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat
-          label="健康"
+          label={external ? "上报" : "健康"}
           value={
             <span className="inline-flex items-center gap-2 text-[18px]">
               <Dot tone={s.enabled ? healthTone(s.health) : "muted"} />
-              {s.enabled ? HEALTH_LABEL[s.health] ?? s.health : "已暂停"}
+              {s.enabled ? external ? "接收中" : HEALTH_LABEL[s.health] ?? s.health : "已暂停"}
             </span>
           }
-          hint={s.fail_count ? `连续失败 ${s.fail_count} 次` : `上次成功 ${s.last_ok_at ? bj(s.last_ok_at) : "—"}`}
+          hint={external ? undefined : s.fail_count ? `连续失败 ${s.fail_count} 次` : `上次成功 ${s.last_ok_at ? bj(s.last_ok_at) : "—"}`}
         />
         <Stat label="累计条目" value={num(stats.total)} />
         <Stat label="近 7 天" value={num(stats.last7d)} />
@@ -158,7 +170,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
       {s.last_error && s.health !== "ok" && <div className="mb-5 rounded-card bg-hot-soft px-4 py-3 text-[13px] text-hot ring-1 ring-hot/20">{errorLabel && <>{errorLabel}。 </>}{s.last_error}</div>}
 
       {preview && (
-        <Card className="mb-5" title={`预览：${preview.count} 条（${preview.ms}ms，未入库）`} right={<button onClick={() => setPreview(null)}>收起</button>}>
+        <Card className="mb-5" title={`预览：${preview.count} 条（${preview.ms}ms，未入库）`} right={<button onClick={clearPreview}>收起</button>}>
           {preview.items.length ? (
             <ul className="space-y-2.5">
               {preview.items.map((i) => (
@@ -175,23 +187,24 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
         </Card>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-5">
-          <Card title="设置" right={<span>版本 {bj(s.updated_at, true)}</span>}>
-            <div className="grid gap-4 sm:grid-cols-2">
+          {differences}
+          <Card title="设置" right={<span>最近更新 {bj(s.updated_at, true)}</span>}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="名称">
                 <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
               </Field>
               {(REPLACEABLE_SOURCE_KINDS as readonly string[]).includes(s.kind) && (
                 <Field label="采集方式" hint="调整后保留信源与历史内容；请填写对应的完整配置并预览">
-                  <Select value={draft.kind} onChange={(e) => { setDraft({ ...draft, kind: e.target.value }); setPreview(null); }}>
+                  <Select value={draft.kind} onChange={e => switchKind(e.target.value)}>
                     {REPLACEABLE_SOURCE_KINDS.map(kind => <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>)}
                   </Select>
                 </Field>
               )}
-              <Field label="采集间隔（分钟）">
+              {!external && <Field label="采集间隔（分钟）">
                 <Input type="number" min={1} max={1440} value={draft.interval_minutes} onChange={(e) => setDraft({ ...draft, interval_minutes: Number(e.target.value) })} />
-              </Field>
+              </Field>}
               <Field label="参与方式" hint="氛围只作热点讨论证据，不单独成为内容">
                 <Select value={draft.participation_mode} onChange={(e) => setDraft({ ...draft, participation_mode: e.target.value })}>
                   {Object.entries(MODE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -262,16 +275,16 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
             </div>
             <FormActions className="mt-4 flex items-center justify-end gap-2">
               {changes > 0 && <span className="text-[12.5px] text-ink-3">{changes} 项改动未保存</span>}
-              <Button tone="ghost" disabled={!changes} onClick={() => setDraft(draftOf(s))}>还原</Button>
-              <Button tone="primary" disabled={!changes} onClick={() => patch() && setDialog("save")}>保存</Button>
+              <Button tone="ghost" disabled={!changes && !differences} onClick={() => { reset(); setConfigs({}); setConfigError(null); }}>还原</Button>
+              <Button tone="primary" disabled={busy || !changes || !!differences} onClick={() => patch() && setDialog("save")}>保存</Button>
             </FormActions>
           </Card>
 
-          <Card title="最近条目" pad={false}>
+          <Card title={external ? "最近接收的上报" : "最近条目"} pad={false}>
             <DataTable
               rows={items}
               rowKey={(r) => r.id}
-              empty="还没有采集到内容"
+              empty={external ? "还没有收到上报" : "还没有采集到内容"}
               columns={[
                 {
                   key: "t",
@@ -288,6 +301,12 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
         </div>
 
         <div className="space-y-5">
+          {external ? <Card title="上报状态">
+            {received ? <>
+              <p className="text-sm text-ink-2">最近接收 · {bj(received, true)}</p>
+              {items[0] && <Link className="mt-2 block text-sm text-accent" to={`/admin/content/${items[0].id}`}>{items[0].title_zh || items[0].title}</Link>}
+            </> : <Empty>等待上报方第一次推送</Empty>}
+          </Card> : <>
           <Card title="状态">
             <KV
               items={[
@@ -323,6 +342,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
               ]}
             />
           </Card>
+          </>}
           <Card title="修改记录">
             {history.length ? (
               <ul className="space-y-3 text-[12.5px]">
@@ -343,27 +363,34 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
       <ReasonDialog
         open={dialog === "save"}
         title="保存信源设置"
-        description={`${draft.kind !== s.kind ? `采集方式由 ${KIND_LABEL[s.kind]} 调整为 ${KIND_LABEL[draft.kind]}，保留历史内容。` : ""}将修改：${Object.keys(patchPreview(draft, s)).join("、") || "无"}`}
+        description={`${draft.kind !== s.kind ? `采集方式由 ${KIND_LABEL[s.kind]} 调整为 ${KIND_LABEL[draft.kind]}，保留历史内容。` : ""}将修改${Object.keys(patchPreview(draft, s)).map(k => LABELS[k as keyof Draft]).join("、")}`}
         busy={pending === "save"}
         onClose={() => setDialog(null)}
         onSubmit={async (reason) => {
           const p = patch();
           if (!p) return false;
-          const body: AdminSourceUpdate = { patch: p, version: new Date(s.updated_at).toISOString(), reason };
-          const r = await run("PATCH", base, body, { label: "save", success: "已保存" });
+          const previous = Object.fromEntries(Object.keys(p).map(k => [k, s[k as keyof AdminSource]]));
+          if (p.config) previous.kind = s.kind;
+          const body: AdminSourceUpdate = { patch: p, previous, version: new Date(s.updated_at).toISOString(), reason };
+          const r = await run<AdminSource>("PATCH", base, body, { label: "save", success: "已保存", onConflict: () => setDialog(null) });
+          if (r?.id === s.id) {
+            // PostgreSQL can reorder JSON or preserve a publication boundary on replacement.
+            setDraft(current => current === draft ? draftOf(r) : current);
+            setConfigs({});
+          }
           return r !== null;
         }}
       />
       <ReasonDialog
         open={dialog === "toggle"}
         title={s.enabled ? "暂停这个信源" : "恢复这个信源"}
-        description={s.enabled ? "暂停后不再采集，已有内容和历史保留。" : "恢复后会立即排队采集一次。"}
+        description={external ? "此操作只更改上报状态，保留已有内容和配置草稿。" : s.enabled ? "暂停后不再采集，已有内容和配置草稿保留。" : "恢复后会按已保存的配置重新采集。"}
         danger={s.enabled}
         confirmLabel={s.enabled ? "暂停" : "恢复"}
         busy={pending === "toggle"}
         onClose={() => setDialog(null)}
         onSubmit={async (reason) => {
-          const r = await run("PATCH", base, { patch: { enabled: !s.enabled }, version: new Date(s.updated_at).toISOString(), reason }, { label: "toggle", success: s.enabled ? "已暂停" : "已恢复" });
+          const r = await run("PATCH", base, { patch: { enabled: !s.enabled }, previous: { enabled: s.enabled }, version: new Date(s.updated_at).toISOString(), reason }, { label: "toggle", success: s.enabled ? "已暂停" : "已恢复", onConflict: () => setDialog(null) });
           return r !== null;
         }}
       />

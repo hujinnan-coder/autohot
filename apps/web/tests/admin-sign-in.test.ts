@@ -74,7 +74,10 @@ test("RSS address and advanced JSON stay in sync, and a merge gets a live target
         membership: [{ fact_id: 1, fact_title: "示例事实", story_id: 10, story_title: "当前事件", role: "primary" }],
         discoveries: [], revisions: [], analyses: [], ledger: [], decisions: [], deliveries: [], history: [],
       };
-      case "/api/admin/stories/21": return { title: "另一场发布会", reportCount: 5 };
+      case "/api/admin/stories/merge-options": return {
+        from: { id: 10, publicId: "current", title: "当前事件", reports: 1, merged: false },
+        matches: url.searchParams.get("q") === "21" ? [{ id: 21, publicId: "next", title: "另一场发布会", reports: 5, merged: false }] : [],
+      };
     }
   });
   const browser = await chromium.launch();
@@ -99,12 +102,12 @@ test("RSS address and advanced JSON stay in sync, and a merge gets a live target
   await visit(page, `${web.origin}/admin/content/fixture`);
   await page.getByRole("button", { name: "把这个事件并入…" }).click();
   const dialog = page.getByRole("dialog", { name: "合并事件" });
-  const target = dialog.getByLabel(/并入的目标事件编号/);
+  const target = dialog.getByLabel("并入哪个事件");
   await target.fill("21");
-  await expect(dialog.getByText("另一场发布会 · 5 篇报道")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: /另一场发布会.*5 篇报道/ })).toBeVisible();
   await target.fill("9999");
-  await expect(dialog.getByText("没有这个事件")).toBeVisible();
-  await expect(dialog.getByText("另一场发布会 · 5 篇报道")).toBeHidden();
+  await expect(dialog.getByText(/找不到目标事件/)).toBeVisible();
+  await expect(dialog.getByRole("link", { name: /另一场发布会.*5 篇报道/ })).toBeHidden();
 });
 
 /** The admin's API as far as signing in and out goes: the session is the cookie, and nothing else is kept. */
@@ -281,6 +284,54 @@ test("public tools are reachable without a session check on phones and narrow de
   }
 });
 
+test("a feedback response clears only the submitted draft and keeps the original article on return", async t => {
+  const web = await startWebServer(api());
+  t.after(() => web.stop());
+  const browser = await chromium.launch({ channel: "chromium" });
+  t.after(() => browser.close());
+  for (const width of [390, 1366]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    const open = (article: string) => visit(page, `${web.origin}/feedback?from=/items/${article}`);
+    const input = page.locator("textarea");
+    const submit = page.getByRole("button", { name: "发送反馈" });
+    await open("a");
+    await input.fill("第一句");
+    await open("b");
+    await expect(input).toHaveValue("第一句");
+    await expect(page.getByText("关联页面 · /items/a")).toBeVisible();
+    const held = Promise.withResolvers<void>();
+    await page.route("**/api/site/feedback", async route => {
+      await held.promise;
+      await route.fulfill({ json: { id: 12 } });
+    });
+    const sent = page.waitForRequest("**/api/site/feedback");
+    await submit.click();
+    const body = (await sent).postData()!;
+    await input.fill("第一句，补充一句");
+    held.resolve();
+    assert.match(body, /第一句/);
+    assert.match(body, /name="pageUrl"\s+\/items\/a\s/);
+    assert.doesNotMatch(body, /补充一句/);
+    await expect(page.getByText(/之后的修改尚未发送/)).toBeVisible();
+    await open("b");
+    await expect(input).toHaveValue("第一句，补充一句");
+    await page.locator('input[type="file"]').setInputFiles({ name: "draft.png", mimeType: "image/png", buffer: await input.screenshot() });
+    await expect(page.getByText(/截图仅保留在当前页面/)).toBeVisible();
+    await page.getByRole("button", { name: "移除关联页面" }).click();
+    await open("b");
+    await expect(page.getByAltText("截图预览")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "移除关联页面" })).toHaveCount(0);
+    await submit.click();
+    await expect(page.getByText("收到了，谢谢你")).toBeVisible();
+    await open("b");
+    await expect(input).toHaveValue("");
+    await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error("full"); }; });
+    await input.fill("存储已满");
+    await expect(page.getByText(/本机无法保存草稿/)).toBeVisible();
+    await page.close();
+  }
+});
+
 test('a direct visit to "我的" requires signing in and the tab follows the session', { skip: !ADMIN && "this site has no admin pages" }, async () => {
   const browser = await chromium.launch();
   const web = await startWebServer(api());
@@ -311,3 +362,249 @@ test('a direct visit to "我的" requires signing in and the tab follows the ses
     await browser.close();
   }
 });
+
+// A slow or conflicting write must not lose the form, or make a sent request look reversible.
+for (const phone of [false, true]) {
+  test(`admin editing on ${phone ? "a phone" : "a computer"}`, { skip: !ADMIN && "this site has no admin pages" }, async (t) => {
+    const at = "2026-12-15T10:00:00.000Z";
+    const later = "2026-12-15T10:01:00.000Z";
+    const feedback = { id: 1, content: "首条反馈", created_at: at, updated_at: at, status: "new", kind: "suggestion", note: "" };
+    const source = {
+      name: "编辑中的信源", created_at: at, updated_at: at, enabled: true, tags: [], uses: [], interval_minutes: 10,
+      health: "ok", tier: "T2", participation_mode: "editorial", config: { query: "from:original" },
+      selection_class: null, owner_entity_id: null, signal_group_id: null, site_fulltext: false, syndicate_fulltext: false,
+    };
+    const original = { id: 1, publicId: "original", title: "原事件", reports: 5, merged: false };
+    const target = { id: 2, publicId: "target", title: "目标事件", reports: 7, merged: false };
+    const hardCap = {
+      monthlyCNY: 100, usdCny: null, openingUnpriced: 1, openingCNY: 1, settledCNY: 10, reservedCNY: 2,
+      blockers: [{ service: "x", model: "usd", reason: "rate" }, { service: "y", model: "model-y", reason: "unpriced" }],
+    };
+    const writes: Record<string, unknown>[] = [];
+    const failed = Promise.withResolvers<void>();
+    const preview = Promise.withResolvers<void>();
+    const sent = Promise.withResolvers<void>();
+    const web = await startWebServer(fakeApi(async (url, res, req) => {
+      const path = url.pathname.replace(/^\/api\/admin\//, "");
+      if (req.method !== "GET" && url.pathname.startsWith("/api/admin/")) {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const input = body ? JSON.parse(body) : {};
+        writes.push({ path, ...input });
+        if (path === "feedback/1") {
+          if (input.version !== feedback.updated_at) { res.statusCode = 409; return { detail: "反馈已更新" }; }
+          Object.assign(feedback, input);
+        }
+        if (path === "feedback/1/erase") { await failed.promise; res.statusCode = 500; return { detail: "删除失败" }; }
+        if (path === "content/test/rerun") await sent.promise;
+        if (path === "sources/x_search") {
+          if (input.patch.config && input.previous.config.query !== source.config.query) {
+            res.statusCode = 409;
+            return { detail: "配置已更新" };
+          }
+          Object.assign(source, input.patch, { updated_at: later });
+          return { ...source, id: "x_search" };
+        }
+        if (path === "sources/preview") {
+          if (input.config.query === "from:next") await preview.promise;
+          return { count: 1, ms: 3, items: [{ title: "当前预览条目", url: "https://example.org/news" }] };
+        }
+        if (path === "costs/prices") hardCap.blockers = hardCap.blockers.filter(b => b.reason !== "unpriced");
+        if (path === "costs/hard-cap") Object.assign(hardCap, { openingUnpriced: 0, openingCNY: 4, settledCNY: 13 });
+        return {};
+      }
+      if (path === "me") return { name: "测试管理员", csrf: "fixture", dev: false };
+      if (path === "nav-counts") return {};
+      if (path === "feedback/1") return feedback;
+      if (path === "feedback") {
+        const status = url.searchParams.get("status");
+        const rows = !status || status === feedback.status ? [feedback] : [];
+        return { rows, counts: { [feedback.status]: 1 }, kinds: { [feedback.kind]: 1 }, ideas: [], bans: [], page: 1 };
+      }
+      if (path.startsWith("sources/")) {
+        const kind = path.slice(8);
+        return {
+          source: { ...source, id: kind, kind }, history: [], useLabels: {}, runs: [], stats: { total: 1, last7d: 1, selected: 0 },
+          items: [{ id: "test", title: "上报样例", discovered_at: at, processing_state: "ok" }],
+        };
+      }
+      if (path === "content/test") return {
+        article: { id: "test", title: "一条报道", source_id: "a", source_name: "测试信源", url: "https://example.org/a", discovered_at: at, timeline_at: at },
+        membership: [{ fact_id: 1, story_id: 1, story_public_id: "original", story_title: "原事件" }],
+        discoveries: [], revisions: [], analyses: [], decisions: [], history: [], deliveries: [], ledger: [],
+      };
+      if (path === "stories/merge-options") {
+        const q = url.searchParams.get("q");
+        return { from: original, matches: q === "#1" ? [original] : q === "#3" ? [{ ...target, merged: true }] : q === "#4" ? [] : [target] };
+      }
+      if (path === "costs") return {
+        days: 1, localServices: [], prices: [], rows: [], platform: [], runway: [], daily: [], topSubjects: [], monthly: [],
+        budget: { forecast: {}, monthlyCNY: null, monthlyUSD: null }, hardCap, outputs: { selectedArticles: 0, reports: 0, pipelineCost: {} },
+      };
+    }));
+    const browser = await chromium.launch({ channel: "chromium" });
+    const page = await browser.newPage(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1366, height: 900 } });
+    page.setDefaultTimeout(5000);
+    const open = (path: string) => visit(page, web.origin + "/admin/" + path);
+    const dialog = page.getByRole("dialog");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const reason = page.getByPlaceholder("为什么做这个改动");
+    const config = page.locator("textarea").first();
+    try {
+      await t.test("04 saves feedback together and compares competing notes", async () => {
+        await open("feedback");
+        const note = page.getByPlaceholder("处理备注（仅内部可见）");
+        await note.fill("要保存的备注");
+        await page.getByLabel("处理状态").selectOption("triaged");
+        await page.getByLabel("类型", { exact: true }).selectOption("bug");
+        await expect(note).toHaveValue("要保存的备注");
+        assert.equal(writes.length, 0);
+        Object.assign(feedback, { note: "另一人的备注", updated_at: later });
+        await button("保存").click();
+        await expect(page.getByText("另一人的备注")).toBeVisible();
+        await expect(button("保存")).toBeDisabled();
+        await button("保留我的").click();
+        await button("保存").click();
+        await expect(page.getByText("反馈处理已保存")).toBeVisible();
+        assert.deepEqual(writes.at(-1), { path: "feedback/1", version: later, status: "triaged", kind: "bug", note: "要保存的备注" });
+      });
+
+      await t.test("04 a competing status change cannot filter out an unsaved note", async () => {
+        Object.assign(feedback, { status: "new", kind: "bug", note: "", updated_at: at });
+        await open("feedback?status=new");
+        const note = page.getByPlaceholder("处理备注（仅内部可见）");
+        await note.fill("筛选中的草稿");
+        Object.assign(feedback, { status: "triaged", note: "已记录处理进度", updated_at: later });
+        await button("保存").click();
+        await expect(page.getByText("已记录处理进度")).toBeVisible();
+        await expect(note).toHaveValue("筛选中的草稿");
+        await expect(page.getByLabel("处理状态")).toHaveValue("triaged");
+        await button("保留我的").click();
+        await button("保存").click();
+        await expect(note).toHaveCount(0);
+        assert.deepEqual(writes.at(-1), { path: "feedback/1", version: later, kind: "bug", note: "筛选中的草稿" });
+      });
+
+      await t.test("16 failed submission keeps its reason after collapsing", async () => {
+        await open("feedback");
+        await button("删除资料").click();
+        await reason.fill("应保留这段原因");
+        await button("删除").click();
+        await expect(button("取消")).toHaveCount(0);
+        await button("收起").click();
+        failed.resolve();
+        await button("返回编辑").click();
+        await expect(reason).toHaveValue("应保留这段原因");
+        await button("取消").click();
+        assert.equal(writes.filter(w => w.path === "feedback/1/erase").length, 1);
+      });
+
+      await t.test("04 and 14 preserve each collector draft and show only supported actions", async () => {
+        await open("sources/new");
+        const type = page.locator("label").filter({ hasText: "类型" }).locator("select");
+        const rss = '{"feedUrl":"https://example.org/feed"}';
+        await config.fill(rss);
+        for (const kind of ["web_list", "json_list", "x_search", "mp_account", "external", "rss"]) {
+          await type.selectOption(kind);
+          await expect(button("预览抓取")).toHaveCount(["external", "mp_account"].includes(kind) ? 0 : 1);
+        }
+        await expect(config).toHaveValue(rss);
+        await open("sources/external");
+        await expect(button("立即采集")).toHaveCount(0);
+        await expect(button("预览当前配置")).toHaveCount(0);
+        await expect(page.getByText("上报状态")).toBeVisible();
+        await expect(page.getByText("上报样例").first()).toBeVisible();
+        await open("sources/mp_account");
+        await expect(button("检查公众号更新")).toBeVisible();
+        await expect(button("预览当前配置")).toHaveCount(0);
+        await open("sources/x_search");
+        await expect(page.getByText(/可能产生费用/)).toBeVisible();
+        const draft = '{"query":"from:changed"}';
+        await config.fill(draft);
+        await button("预览当前配置").click();
+        await expect(page.getByText("当前预览条目")).toBeVisible();
+        assert.deepEqual(writes.at(-1)?.config, { query: "from:changed" });
+        await config.fill('{"query":"from:next"}');
+        await expect(page.getByText("当前预览条目")).toHaveCount(0);
+        await button("预览当前配置").click();
+        await config.fill(draft);
+        preview.resolve();
+        await expect(button("预览当前配置")).toBeEnabled();
+        await expect(page.getByText("当前预览条目")).toHaveCount(0);
+        await button("暂停").click();
+        await reason.fill("临时暂停");
+        await dialog.getByRole("button", { name: "暂停" }).click();
+        await expect(button("恢复")).toBeVisible();
+        await expect(config).toHaveValue(draft);
+        assert.deepEqual(writes.at(-1)?.previous, { enabled: true });
+        source.config = { query: "from:another" };
+        await button("保存").click();
+        await page.getByRole("dialog", { name: "保存信源设置" }).getByPlaceholder("为什么做这个改动").fill("修改查询");
+        await dialog.getByRole("button", { name: "确认" }).click();
+        await expect(page.getByRole("alert")).toContainText("from:another");
+        await expect(config).toHaveValue(draft);
+        await button("采用新值").click();
+        await expect(config).toHaveValue(/from:another/);
+      });
+
+      await t.test("15 validates a merge by number, link and title before confirming", async () => {
+        await open("content/test");
+        await button("把这个事件并入…").click();
+        const search = page.getByPlaceholder("粘贴事件链接、#编号或搜索标题");
+        await reason.fill("同一事件");
+        for (const [query, message] of [["#1", "不能并入"], ["#3", "已经合并"], ["#4", "找不到目标"]] as const) {
+          await search.fill(query);
+          await expect(dialog.getByRole("alert")).toContainText(message);
+          await expect(button("确认合并")).toBeDisabled();
+        }
+        for (const query of ["#2", "https://example.org/story/target"]) {
+          await search.fill(query);
+          await expect(dialog.getByRole("link", { name: /原事件.*5 篇报道/ })).toBeVisible();
+          await expect(dialog.getByRole("link", { name: /目标事件.*7 篇报道/ })).toBeVisible();
+        }
+        await search.fill("目标");
+        await dialog.getByRole("button", { name: /目标事件/ }).click();
+        await expect(dialog.getByText(/原链接将跳转/)).toBeVisible();
+        await button("确认合并").click();
+        await expect(dialog).toHaveCount(0);
+        assert.deepEqual(writes.at(-1), { path: "stories/merge", from: 1, into: 2, reason: "同一事件" });
+      });
+
+      await t.test("16 one paid submission survives Escape and leaves a receipt", async () => {
+        await open("content/test");
+        await button("重新评估").click();
+        const submit = dialog.getByRole("button", { name: "重新评估" });
+        await submit.dblclick();
+        await expect(button("收起")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(button("查看")).toBeVisible();
+        sent.resolve();
+        await expect(button("知道了")).toBeVisible();
+        assert.equal(writes.filter(w => w.path === "content/test/rerun").length, 1);
+        await button("知道了").click();
+      });
+
+      await t.test("17 guides to rate or price and recalculates without changing the cap", async () => {
+        await open("costs");
+        await button("填写汇率").click();
+        await expect(page.getByPlaceholder("每美元折合人民币")).toBeFocused();
+        await button("补单价").click();
+        await expect(dialog.getByLabel("服务", { exact: true })).toHaveValue("y");
+        await expect(dialog.getByLabel("模型", { exact: true })).toHaveValue("model-y");
+        await dialog.getByLabel(/输入/).fill("1");
+        await dialog.getByLabel(/输出/).fill("2");
+        await button("保存单价").click();
+        await expect(button("补单价")).toHaveCount(0);
+        await button("按当前上限重算").click();
+        await expect(page.getByText(/本次重算未计入 1 次 → 0 次.*剩余额度 ¥88.00 → ¥85.00/)).toBeVisible();
+        assert.deepEqual(writes.at(-1), { path: "costs/hard-cap", monthlyCNY: 100, usdCny: null, recalculate: true });
+      });
+    } finally {
+      failed.resolve();
+      preview.resolve();
+      sent.resolve();
+      await browser.close();
+      await web.stop();
+    }
+  });
+}

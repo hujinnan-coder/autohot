@@ -5,7 +5,7 @@ import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
-import { updateSource } from "@aihot/backend/admin/sources";
+import { fetchNow, previewSource, updateSource } from "@aihot/backend/admin/sources";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { republishKey } from "@aihot/backend/jobs/publication";
 import { stopBoss } from "@aihot/backend/jobs/queue";
@@ -21,6 +21,25 @@ async function edit(id: string, patch: unknown) {
   return updateSource(id, { patch, version: (row!.updated_at as Date).toISOString(), reason: "Official collection endpoint changed" }, "test-replacement");
 }
 const jsonConfig = () => ({ url: `https://example.com/${tag()}.json`, titlePaths: ["name"], urlTemplate: "https://example.com/news/{id}" });
+
+test("source drafts survive collection and pause; a competing edit of the same field conflicts", async () => {
+  const row = await source();
+  const command = { patch: { name: "更好的名称" }, version: row.updated_at.toISOString(), previous: { name: row.name } };
+  await sql`UPDATE sources SET enabled = false, updated_at = updated_at + interval '1 min' WHERE id = ${row.id}`;
+  const updated = await updateSource(row.id, command, "editor");
+  assert.equal(updated!.name, "更好的名称");
+  assert.equal(updated!.enabled, false);
+  await assert.rejects(updateSource(row.id, { ...command, patch: { name: "竞争编辑" } }, "another"), { code: "conflict" });
+  await assert.rejects(updateSource(row.id, { ...command, previous: {} }, "another"), { code: "conflict" });
+});
+
+test("unsupported preview and external fetch are refused before polling or queueing", async () => {
+  for (const kind of ["external", "mp_account"] as const) {
+    const row = await source(kind, {});
+    await assert.rejects(previewSource({ id: row.id, kind, config: {} }), /不支持预览/);
+    if (kind === "external") await assert.rejects(fetchNow(row.id, "editor"), /不能主动采集/);
+  }
+});
 
 test("ordinary collector replacement retains source, history and admission boundaries and resets only collector validators", async () => {
   const boundary = "2026-10-01T00:00:00.000Z";

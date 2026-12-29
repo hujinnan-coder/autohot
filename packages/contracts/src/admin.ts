@@ -94,12 +94,15 @@ export interface AdminAudit {
 /** Ordinary collectors may replace one another while retaining a source's identity and history. */
 export const REPLACEABLE_SOURCE_KINDS = ["rss", "web_list", "json_list"] as const;
 export type ReplaceableSourceKind = typeof REPLACEABLE_SOURCE_KINDS[number];
+export const canPreviewSource = (kind: string) => kind === "x_search" || REPLACEABLE_SOURCE_KINDS.some(k => k === kind);
 
 export interface AdminSourceUpdate {
   patch: Partial<Pick<AdminSource, "name" | "enabled" | "interval_minutes" | "tier" | "selection_class" | "participation_mode" | "signal_group_id" | "owner_entity_id" | "site_fulltext" | "syndicate_fulltext" | "tags" | "uses">> & (
     { kind?: never; config?: Record<string, unknown> } | { kind: ReplaceableSourceKind; config: Record<string, unknown> }
   );
   version: string;
+  /** Original values of edited fields. Collector activity also changes updated_at. */
+  previous?: Partial<AdminSource>;
   reason?: string;
 }
 
@@ -124,7 +127,14 @@ export interface AdminSourceRow {
   selected_30d: number;
 }
 
+export interface InitialSourceScope {
+  version: string;
+  choices: { id: string; name: string; limit: number | null }[];
+  restorable: number;
+}
+
 export interface AdminSources {
+  preview?: { collecting: boolean; models: boolean; pending: number; articles: number; monthlyCNY: number | null; scope?: InitialSourceScope };
   page: number;
   rows: AdminSourceRow[];
   totals: { total: number; enabled: number; failing: number; degraded: number };
@@ -245,6 +255,19 @@ export interface AdminPublication {
 }
 
 /** An item's whole chain: source → discoveries → revisions → judgements → publication → grouping → deliveries. */
+export interface AdminMergeStory {
+  id: number;
+  title: string;
+  publicId: string;
+  reports: number;
+  merged: boolean;
+}
+
+export interface AdminMergeOptions {
+  from: AdminMergeStory | null;
+  matches: AdminMergeStory[];
+}
+
 export interface AdminContentChain {
   article: {
     id: string; source_id: string; url: string; identity_key: string; title: string; author: string | null; language: string | null;

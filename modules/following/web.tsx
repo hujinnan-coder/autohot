@@ -2,8 +2,28 @@ import { defineWebModule } from "@aihot/web/modules";
 import { IconHeart } from "@aihot/web/components/icons";
 
 import { indexMentions, linkMentions } from "@aihot/contracts/mentions";
-import type { ReportDetail } from "@aihot/contracts/site";
-import { useFollowing } from "./web/store.ts";
+import type { ReportDetail, TopicPage } from "@aihot/contracts/site";
+import { Link } from "react-router";
+import { backup, useFollowAction, useFollowing } from "./web/store.ts";
+
+function TopicFollow({ topic, brandTopic }: Pick<TopicPage, "topic" | "brandTopic">) {
+  const company = topic.group === "company" ? topic : topic.group === "model" ? brandTopic : null;
+  const following = useFollowing();
+  const { toggle, message, pending } = useFollowAction();
+  if (!company) return null;
+  const on = following.includes(company.slug);
+  const target = topic.group === "model" ? `所属品牌 · ${company.name}` : "";
+  return (
+    <>
+      <button type="button" aria-pressed={on} aria-label={`${on ? "取消关注" : "关注"}${target || company.name}`}
+        disabled={pending} aria-busy={pending} onClick={() => toggle(company.slug)}
+        className={`pressable min-h-11 rounded-full px-4 text-[14px] font-medium ${on ? "bg-accent-soft text-accent-ink" : "bg-accent text-accent-contrast"}`}>
+        {pending ? "正在核对名额…" : (on ? "已关注" : "＋关注") + target}
+      </button>
+      {message && <p role="alert" className="basis-full text-[13px] text-hot">{message} <Link to="/following" className="text-accent underline">管理关注</Link></p>}
+    </>
+  );
+}
 
 // Only this browser knows the followed slugs. Keep ambiguity handling of the issue's own links.
 function DailyLinks({ report }: { report: ReportDetail }) {
@@ -26,6 +46,8 @@ function DailyLinks({ report }: { report: ReportDetail }) {
 
 export default defineWebModule({
   name: "following",
+  topicAction: TopicFollow,
+  localBackup: backup,
   dailyLinks: DailyLinks,
   // 电脑侧栏“内容”里收藏的后面；手机上放在“我的”页的工具行里。
   sidebar: { section: "内容", items: [{ to: "/following", label: "关注", icon: IconHeart }] },

@@ -2,8 +2,10 @@
 // already up — the field is focused inside the same tap, which iOS requires — and searches 全部动态
 // (/all?q=…). Below the field: this browser's recent searches, topics to browse and what is hot now.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Collapse } from "../../components/ui/Presence";
 import { Form, Link, useLocation, useNavigation } from "react-router";
 import type { SearchSuggestions } from "@aihot/contracts/site";
+import { CATEGORY_LABELS, CHANNEL_LABELS } from "@aihot/contracts/taxonomy";
 import { IconClose, IconSearch } from "../../components/icons";
 import { filterParams, listPath, readFilters } from "../../lib/seo";
 import { inNav, sidebar } from "../../components/shell/nav";
@@ -77,7 +79,13 @@ export function SearchOverlay() {
   const recent = useRecentSearches();
   const navigation = useNavigation();
   const { key, pathname, search } = useLocation();
-  const { category, channel } = filterParams(readFilters(new URLSearchParams(pathname === "/" || pathname === "/all" ? search : "")));
+  const [removed, setRemoved] = useState<string[]>([]);
+  const params = new URLSearchParams(pathname === "/" || pathname === "/all" ? search : "");
+  for (const key of removed) params.delete(key);
+  const { category, channel, tag } = filterParams(readFilters(params));
+  const tab = params.get("tab") === "relevance" ? "relevance" : null;
+  const scope = { channel, category, tag, tab };
+  const labels = { category: category && CATEGORY_LABELS[category], channel: channel && CHANNEL_LABELS[channel], tag: tag && "#" + tag, tab: tab && "含正文" };
   const [failed, setFailed] = useState(false);
   const [more, setMore] = useState<SearchSuggestions | null>(null);
 
@@ -97,6 +105,7 @@ export function SearchOverlay() {
     if (!shown) return;
     let active = true;
     setQuery(input.current?.value ?? "");
+    setRemoved([]);
     setMore(null);
     setFailed(false);
     void loadSuggestions().then(value => { if (active) setMore(value); }).catch(() => { if (active) setFailed(true); });
@@ -125,7 +134,7 @@ export function SearchOverlay() {
   }
 
   const term = searchKey(query);
-  const suggested = shown && more ? suggestedTopics(more.topics, term) : [];
+  const suggested = shown && more && (term || !query.trim()) ? suggestedTopics(more.topics, term) : [];
   const chip = "inline-flex h-11 max-w-full items-center rounded-full px-3.5 text-[14px] transition-colors";
   return (
     <div
@@ -138,6 +147,7 @@ export function SearchOverlay() {
       className={`fixed inset-0 z-[75] flex flex-col bg-bg pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] transition-[opacity,transform] duration-200 ease-[var(--ease-out-quart)] lg:hidden ${shown ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-1 opacity-0"}`}
     >
       <Form
+        id="phone-search"
         method="get"
         action="/all"
         role="search"
@@ -151,10 +161,9 @@ export function SearchOverlay() {
         }}
         className="flex h-14 shrink-0 items-center gap-1 pl-4 pr-1 pt-[env(safe-area-inset-top)]"
       >
-        {channel && <input type="hidden" name="channel" value={channel} />}
-        {category && <input type="hidden" name="category" value={category} />}
+        {Object.entries(scope).map(([name, value]) => value && <input key={name} type="hidden" name={name} value={value} />)}
         <label className="relative min-w-0 flex-1">
-          <span className="sr-only">搜索标题和摘要</span>
+          <span className="sr-only">{tab ? "搜索标题、摘要、来源、标签、主题和正文" : "搜索标题、摘要、来源、标签和主题"}</span>
           <IconSearch size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-4" />
           <input
             ref={input}
@@ -162,7 +171,7 @@ export function SearchOverlay() {
             type="search"
             onInput={(e) => setQuery(e.currentTarget.value)}
             tabIndex={shown ? 0 : -1}
-            placeholder="搜索标题、摘要…"
+            placeholder={tab ? "搜索动态，含正文…" : "搜标题、摘要、来源或主题…"}
             maxLength={200}
             autoComplete="off"
             enterKeyHint="search"
@@ -191,15 +200,31 @@ export function SearchOverlay() {
 
       {shown && (
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(24px,env(safe-area-inset-bottom))]">
-          {!term && (
+          {Object.values(labels).some(Boolean) && (
+            <div className="flex flex-wrap gap-2 pt-2">
+              {Object.entries(labels).map(([key, label]) => label && (
+                <button key={key} type="button" aria-label={`移除搜索条件：${label}`}
+                  className={`${chip} gap-1 bg-accent-soft text-accent`}
+                  onClick={() => { setRemoved(prev => [...prev, key]); input.current?.focus(); }}>
+                  <span className="truncate">{label}</span><IconClose size={14} className="shrink-0" />
+                </button>
+              ))}
+            </div>
+          )}
+          {query.trim() && (
+            <button type="submit" form="phone-search" className="mt-2 flex min-h-12 w-full items-center gap-2 text-left text-[15px] font-medium text-accent">
+              <IconSearch size={17} className="shrink-0" /><span className="truncate">搜索“{query.trim()}”</span>
+            </button>
+          )}
+          <Collapse open={!query.trim()}>
             <nav aria-label="常用入口" className="flex flex-wrap gap-2 pt-3">
               {[...sidebar().flatMap(s => s.items).filter(i => ["/starred", "/topics", "/following", "/about", "/feedback", "/changelog"].includes(i.to)),
                 { to: "/terms", label: "使用规则" }, { to: "/privacy", label: "隐私说明" }].map(({ to, label }) => (
                 <Link key={to} to={to} className={`${chip} bg-well text-ink-2`}>{label}</Link>
               ))}
             </nav>
-          )}
-          {recent.length > 0 && (
+          </Collapse>
+          <Collapse open={!query.trim() && recent.length > 0}>
             <section className="pt-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-[13px] font-semibold text-ink-3">最近搜索</h2>
@@ -209,13 +234,13 @@ export function SearchOverlay() {
               </div>
               <div className="mt-1.5 flex flex-wrap gap-2">
                 {recent.map((q) => (
-                  <Link key={q} to={listPath("/all", { channel, category, q })} onClick={() => addRecentSearch(q)} className={`${chip} bg-surface text-ink-2 ring-1 ring-inset ring-line active:bg-bg-sunk`}>
+                  <Link key={q} to={listPath("/all", { ...scope, q })} onClick={() => addRecentSearch(q)} className={`${chip} bg-surface text-ink-2 ring-1 ring-inset ring-line active:bg-bg-sunk`}>
                     <span className="truncate">{q}</span>
                   </Link>
                 ))}
               </div>
             </section>
-          )}
+          </Collapse>
 
           {failed && <p role="status" className="mt-4 text-sm text-ink-2">暂时无法加载建议，仍可输入关键词搜索。</p>}
           {suggested.length > 0 && (
@@ -236,7 +261,7 @@ export function SearchOverlay() {
             </section>
           )}
 
-          {(more?.hot.length ?? 0) > 0 && (
+          {!query.trim() && (more?.hot.length ?? 0) > 0 && (
             <section className="pt-6">
               <h2 className="text-[13px] font-semibold text-ink-3">正在热议</h2>
               <ol className="mt-1 divide-y divide-line-soft">

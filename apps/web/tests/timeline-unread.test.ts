@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium, expect, type Browser } from "@playwright/test";
-import { FIXTURE_AT as at, fakeApi, feedItem, itemDetail, startWebServer, type WebServer } from "./web-server.ts";
+import { FIXTURE_AT as at, fakeApi, feedItem, itemDetail, startWebServer, visit, type WebServer } from "./web-server.ts";
 
 const earlier = "2026-10-03T08:00:00.000Z";
 
@@ -23,6 +23,7 @@ let web: WebServer;
 let origin: string;
 let chrome: Browser;
 let failNextPage = false;
+let failDetail = false;
 
 const api = fakeApi((url, res) => {
   const p = url.pathname;
@@ -52,6 +53,7 @@ const api = fakeApi((url, res) => {
     return { factId: "f1", reports: [report("rep-1", "代表文章"), report("member-2", "组内未读报道"), report("other-5", "组内已读报道")] };
   }
   if (p.startsWith("/api/site/items/")) {
+    if (failDetail) { res.statusCode = 503; return { code: "unavailable" }; }
     const id = p.split("/").at(-1)!;
     return itemDetail({ id, title: `文章 ${id}`, originalTitle: `文章 ${id}` });
   }
@@ -208,4 +210,35 @@ test("all-read pages stop at the automatic bound and can continue manually witho
     await expect(page.getByRole("link", { name: "批次 5", exact: true })).toBeVisible();
     assert.equal(await page.evaluate(() => localStorage.getItem("aihot-read-items")), raw);
   } finally { await context.close(); }
+});
+
+for (const width of [390, 1366]) test(`only an opened detail removes an unread article at ${width}px`, async () => {
+  const page = await chrome.newPage({ viewport: { width, height: 844 }, hasTouch: width < 500 });
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem("aihot-read-items") ?? "[]"));
+  try {
+    failDetail = true;
+    await visit(page, origin + "/?tag=read");
+    await page.getByRole("button", { name: "只看未读" }).click();
+    const link = page.getByRole("link", { name: "第一页文章甲", exact: true });
+    await link.evaluate((node) => node.addEventListener("click", e => e.preventDefault(), { once: true }));
+    await link.click();
+    assert.deepEqual(await read(), []);
+    const toggle = page.getByRole("button", { name: "只看未读" });
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await link.click();
+    await expect(page.getByText("暂时无法加载", { exact: true })).toBeVisible();
+    assert.deepEqual(await read(), []);
+    failDetail = false;
+    await page.goBack();
+    await expect(link).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await link.click();
+    await expect(page.getByText("固定正文", { exact: true })).toBeVisible();
+    await expect.poll(read).toEqual(["c1"]);
+    await page.goBack();
+    await expect(page.getByText("没有未读的精选内容")).toBeVisible();
+  } finally {
+    failDetail = false;
+    await page.close();
+  }
 });

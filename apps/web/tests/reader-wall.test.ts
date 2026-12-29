@@ -3,7 +3,8 @@ import { IncomingMessage, Server, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { test } from "node:test";
 import { chromium, expect, webkit } from "@playwright/test";
-import { fakeApi, FIXTURE_AT, itemDetail, startWebServer } from "./web-server.ts";
+import { ABOUT } from "@aihot/site";
+import { fakeApi, FIXTURE_AT, itemDetail, startWebServer, visit } from "./web-server.ts";
 
 const INTERNAL = "test-only-reader-internal-token-123456";
 const ACTIVE = "theme=dark; reader_session=active-fixture";
@@ -51,6 +52,13 @@ function fixture(wall: boolean) {
     if (path === "/api/site/items/a") return Response.json(itemDetail({
       id: "a", title: "完整条目", body: { zh: `<p>${PRIVATE}</p>`, original: null, zhKind: "translation", complete: true },
     }));
+    if (path === "/api/site/stories/b") return Response.json({
+      publicId: "b", title: "完整事件", status: "settled", reportCount: 0, selectedReportCount: 0, sourceCount: 0,
+      firstReportAt: FIXTURE_AT, latestAt: FIXTURE_AT, digest: null, digestUpdatedAt: null, summary: null, excerpt: null, latest: null, latestReport: null,
+      whyHot: { participants48h: 0, newParticipants6h: 0, recentReports24h: 0, observationComplete: true, rank: null },
+      timeline: [], timelinePage: { order: "asc", filter: "selected", page: 1, pageCount: 1, total: 0 },
+      developments: [], officialReports: [], heat: [], related: [], topics: [], mentions: [],
+    });
     if (path === "/api/site/echo") return Response.json({ cookie, token });
     if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n");
     if (path === "/sitemap.xml") return new Response(null, { status: 401 });
@@ -75,7 +83,7 @@ async function checkPreview(response: Response, path: string) {
   privatePage(response);
   assert.equal(response.headers.get("X-Robots-Tag"), "noindex, nofollow");
   const html = await response.text();
-  for (const value of [PREVIEW.title, PREVIEW.summary, PREVIEW.source, "凭邀请码入座", "申请入座", encodeURIComponent(path)]) {
+  for (const value of [PREVIEW.title, PREVIEW.summary, PREVIEW.source, "凭邀请码入座", "申请入座", "登录后继续阅读", `/login?return=${encodeURIComponent(path)}`]) {
     assert.ok(html.includes(value), value);
   }
   assert.doesNotMatch(html, new RegExp(`${PRIVATE}|评分机密标记|完整条目|主导航`));
@@ -105,7 +113,7 @@ async function checkOpenWall(read: ReadPage, calls: ReturnType<typeof fixture>["
     privatePage(result);
     const html = await result.text();
     if (path === "/join") {
-      assert.match(html, /每天 07:00，这里有一份日报。/);
+      assert.ok(html.includes(ABOUT.steps.publish));
       assert.doesNotMatch(html, /早晚两报|晚报/);
       assert.match(html, /样例一.*样例二/);
       assert.doesNotMatch(html, /不显示的样例信源|不显示的第三条样例|正文机密标记/);
@@ -124,7 +132,7 @@ async function checkOpenWall(read: ReadPage, calls: ReturnType<typeof fixture>["
     assert.ok(!html.includes(INTERNAL));
   }
   await checkPreview(await read("/items/a?from=share"), "/items/a?from=share");
-  await checkPreview(await read("/story/b"), "/story/b");
+  await checkPreview(await read("/story/b?order=asc&filter=selected"), "/story/b?order=asc&filter=selected");
   assert.equal(calls.filter(call => call.path === "/api/site/items/a").length, 0);
 
   const beforeActive = calls.filter(call => call.path === "/api/reader/session").length;
@@ -149,7 +157,15 @@ async function checkOpenWall(read: ReadPage, calls: ReturnType<typeof fixture>["
     const admin = await read(path, "aihot_admin=fixture");
     assert.equal(admin.status, 200, path);
     privatePage(admin);
+    if (path === "/agent") {
+      const html = await admin.text();
+      assert.match(html, /需要有效的登录会话/);
+      assert.doesNotMatch(html, /匿名只读|匿名 GET/);
+    }
   }
+  const about = await (await read("/about", ACTIVE)).text();
+  assert.match(about, /RSS、API、MCP 也需要登录/);
+  assert.doesNotMatch(about, /在支持 Streamable HTTP 的客户端添加以下地址，无需密钥/);
   assert.equal((await read("/more", PENDING)).headers.get("location"), "/account/pending");
   assert.match((await read("/more", STALE)).headers.get("location")!, /^\/login\?return=%2Fmore&expired=1$/);
   assert.equal(calls.find(call => call.path === "/api/site/items/a")?.token, INTERNAL);
@@ -162,8 +178,7 @@ async function checkOpenWall(read: ReadPage, calls: ReturnType<typeof fixture>["
   assert.equal(account.status, 200);
   privatePage(account);
   const html = await account.text();
-  assert.doesNotMatch(html, /即将开放|早晚两报/); // 早晚两报近不上线，账户页不再预告它
-  assert.doesNotMatch(html, /子邀请码|主导航/);
+  assert.doesNotMatch(html, /子邀请码|主导航|即将开放|早晚两报|早晚报/);
 
   const previousStale = calls.filter(call => call.path === "/api/reader/session" && call.cookie === STALE).length;
   assert.equal(previousStale, 1, "the previous hub visit checked the expired cookie");
@@ -240,6 +255,169 @@ test("reader wall production HTTP and closed-wall cache behavior", async t => {
   const article = await fetch(publicWeb.origin + "/items/a");
   assert.match(await article.text(), /正文机密标记/);
   assert.ok(closed.calls.every(call => call.token === null && call.path !== "/api/reader/session"));
+  const join = await (await fetch(publicWeb.origin + "/join")).text();
+  assert.ok(join.includes(ABOUT.steps.publish));
+  assert.doesNotMatch(join, /凭邀请码入座|早晚两报/);
+  assert.match(await (await fetch(publicWeb.origin + "/about")).text(), /也可以用 RSS、API、MCP 订阅/);
+  assert.match(await (await fetch(publicWeb.origin + "/agent", { headers: { cookie: "aihot_admin=fixture" } })).text(), /匿名只读/);
+});
+
+test("shared pages return to their query after login, and a recheck preserves only the same mailbox's profile", async t => {
+  const web = await startWebServer(fixture(true).api, { READER_WALL_ENABLED: "true", READER_INTERNAL_TOKEN: INTERNAL });
+  t.after(() => web.stop());
+  const browser = await chromium.launch({ channel: "chromium" });
+  t.after(() => browser.close());
+  for (const width of [390, 1366]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    const open = (path: string) => visit(page, web.origin + path);
+    const field = (name: string) => page.locator(`[name="${name}"]`);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    async function verify(action = "验证邮箱", email = "reader@example.org") {
+      await field("email").fill(email);
+      await button("发送验证码").click();
+      await field("code").fill("123456");
+      await button(action).click();
+    }
+    await page.route("**/api/reader/otp/send", route => route.fulfill({ status: 204 }));
+    await page.route("**/api/reader/otp/verify", route => route.fulfill({ json: { ticket: "t".repeat(43) } }));
+    await page.route("**/api/reader/invite/check?*", route => route.fulfill({ json: { valid: true, bound_email: false } }));
+    let pending = false;
+    await page.route("**/api/reader/login", async route => {
+      const cookies = (pending ? PENDING : ACTIVE).split("; ").map(part => {
+        const [name, value] = part.split("=");
+        return { url: web.origin, name: name!, value: value! };
+      });
+      await page.context().addCookies(cookies);
+      await route.fulfill({ json: { status: pending ? "pending" : "active" } });
+    });
+    for (const path of ["/items/a?from=share", "/story/b?order=asc&filter=selected", "/items/a?from=review"]) {
+      pending = path.endsWith("review");
+      await open(path);
+      await page.getByRole("link", { name: "登录后继续阅读" }).click();
+      await verify("登录");
+      await page.waitForURL(web.origin + (pending ? "/account/pending" : path));
+      await expect(page.locator("h1")).toContainText(pending ? "名片已收下，等待确认" : path.startsWith("/story") ? "完整事件" : "完整条目");
+      await page.context().clearCookies();
+    }
+
+    for (const apply of [true, false]) {
+      await open(apply ? "/apply" : "/register?code=AB-CDEF-GHJK");
+      if (!apply) await button("继续").click();
+      await verify();
+      for (const name of ["name", "company", "job_title", "wechat", "referrer", ...(apply ? ["reason"] : [])]) {
+        await field(name).fill("读者" + name);
+      }
+      if (!apply) for (const name of ["terms", "privacy", "tracking"]) await field(name).check();
+      const endpoint = apply ? "**/api/reader/applications" : "**/api/reader/register";
+      const submit = button(apply ? "提交名片" : "入座");
+      await page.route(endpoint, route => route.fulfill({ status: 400, json: { code: "invalid_ticket" } }), { times: 1 });
+      await submit.click();
+      await expect(page.getByText(/邮箱验证已过期/)).toBeVisible();
+      await verify("验证邮箱", "READER@example.org");
+      await expect(submit).toBeVisible();
+      await expect(field("name")).toHaveValue("读者name");
+      if (apply) await expect(field("reason")).toHaveValue("读者reason");
+      else {
+        await expect(field("tracking")).toBeChecked();
+        await page.route(endpoint, route => route.fulfill({ status: 409, json: { code: "consent_version_changed" } }));
+        await page.route("**/api/reader/session", route => route.fulfill({ json: { terms_version: "terms-2", privacy_version: "privacy-2" } }));
+        await submit.click();
+        await expect(page.locator("fieldset")).toContainText("terms-2");
+        await expect(field("terms")).not.toBeChecked();
+        await expect(field("privacy")).not.toBeChecked();
+        await expect(field("name")).toHaveValue("读者name");
+      }
+      await button("重新验证邮箱").click();
+      await verify("验证邮箱", "other@example.org");
+      await expect(submit).toBeVisible();
+      await expect(field("name")).toHaveValue("");
+      if (apply) await expect(field("reason")).toHaveValue("");
+    }
+    await page.close();
+  }
+});
+
+test("invitation confirmation can be canceled and retries isolate failed delivery from failed issuance", async t => {
+  const endpoint = "/api/admin/reader-applications";
+  const rows = ["甲", "乙", "丙"].map((name, index) => ({
+    id: `60000000-0000-4000-8000-00000000000${index}`, name, email: `reader${index}@example.org`,
+    company: "公司", job_title: "职位", wechat: "微信", reason: "申请", created_at: FIXTURE_AT, status: "pending",
+  }));
+  const [first, second, third] = rows.map(row => row.id);
+  const approved = { ...rows[0], status: "approved", approved_invite_id: "70000000-0000-4000-8000-000000000001" };
+  const invitation = (application_id: string, email_sent: boolean) => ({
+    application_id, code: application_id.slice(-4), expires_at: FIXTURE_AT, invitation_url: "https://example.org/register",
+    invitation_text: "邀请", email_sent, email_retryable: !email_sent,
+  });
+  let mailEnabled = true;
+  const writes: { path: string; body: unknown }[] = [];
+  const api = fakeApi(async (url, _res, req) => {
+    const path = url.pathname;
+    if (req.method === "POST" && path.startsWith(endpoint)) {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      writes.push({ path, body: JSON.parse(body) });
+      if (path.endsWith("/batch-approve")) return { results: [
+        invitation(first!, true), invitation(second!, false), { application_id: third, error: "reader_unavailable" },
+      ] };
+      if (path.endsWith("/retry-mail")) return invitation(second!, true);
+      if (path.endsWith("/reissue")) return invitation(first!, false);
+    }
+    if (path === "/api/admin/page-access") return { name: "站长" };
+    if (path === "/api/admin/me") return { csrf: "fixture-csrf" };
+    if (path === "/api/admin/reader-lookups") return { readers: [], reissuable_application_ids: [first] };
+    if (path === endpoint) return { applications: mailEnabled ? rows : [approved], mail_enabled: mailEnabled };
+    if (path === endpoint + "/" + first) return { application: approved, coworkers: [] };
+  });
+  const web = await startWebServer(api);
+  t.after(() => web.stop());
+  const browser = await chromium.launch({ channel: "chromium" });
+  t.after(() => browser.close());
+  for (const width of [390, 1366]) {
+    writes.length = 0;
+    mailEnabled = true;
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    const dialog = page.getByRole("dialog");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const cancel = async () => {
+      await dialog.getByRole("button", { name: "取消" }).click();
+      await expect(dialog).not.toBeVisible();
+    };
+    await visit(page, web.origin + "/admin/reader-applications");
+    for (const row of rows) await page.getByRole("checkbox", { name: `选择 ${row.name}` }).check();
+    await button("批量通过（3）").click();
+    await expect(dialog).toContainText("发送邀请邮件");
+    for (const row of rows) await expect(dialog).toContainText(row.email);
+    await cancel();
+    assert.equal(writes.length, 0);
+    await button("批量通过（3）").click();
+    await button("确认签发并发信").click();
+    await expect(page.getByText("邀请邮件已送出")).toHaveCount(1);
+    await expect(page.getByText(/邮件投递失败/)).toHaveCount(1);
+    await button("重试发信").click();
+    await expect(page.getByText("邀请邮件已送出")).toHaveCount(2);
+    await expect(button("重试发信")).toHaveCount(0);
+    await button("批量通过（1）").click();
+    await expect(dialog).toContainText(rows[2]!.email);
+    await expect(dialog).not.toContainText(rows[0]!.email);
+    await cancel();
+    assert.deepEqual(writes, [
+      { path: endpoint + "/batch-approve", body: { ids: [first, second, third] } },
+      { path: endpoint + "/" + second + "/retry-mail", body: { code: second!.slice(-4) } },
+    ]);
+    mailEnabled = false;
+    await visit(page, web.origin + "/admin/reader-applications?status=approved&detail=" + first);
+    await button("重新签发邀请码").click();
+    await expect(dialog).toContainText(approved.approved_invite_id);
+    await expect(dialog).toContainText("邮件服务未开启");
+    await cancel();
+    assert.equal(writes.length, 2);
+    await button("重新签发邀请码").click();
+    await button("确认签发").click();
+    await expect(page.getByText(/未开启邮件/)).toBeVisible();
+    assert.deepEqual(writes[2], { path: endpoint + "/" + first + "/reissue", body: { approved_invite_id: approved.approved_invite_id } });
+    await page.close();
+  }
 });
 
 // A phone (393 wide) is offered the formal pages before it leaves an address or a card, registers with the

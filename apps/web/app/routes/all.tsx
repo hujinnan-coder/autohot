@@ -115,8 +115,7 @@ export default function AllPage() {
   const navigation = useNavigation();
   const f = data.filters;
   const busy = navigation.state === "loading" && navigation.location?.pathname === "/all";
-  const { channel, category } = filterParams(f);
-  const keep = { channel, category };
+  const keep = { ...filterParams(f), tab: f.tab === "relevance" ? "relevance" : null };
   const searchTabHref = (tab: "time" | "relevance") => {
     const sp = new URLSearchParams(params);
     sp.delete("page");
@@ -154,7 +153,7 @@ export default function AllPage() {
       <ActiveFilters base="/all" category={f.category} channel={f.channel} tag={f.tag} />
 
       {/* One heading on every screen, as on 精选: phones hear it, desktop sets it above the filters. */}
-      <h1 className="sr-only text-[24px] font-semibold leading-[1.3] text-ink lg:not-sr-only">{title ?? ALL_TITLE}</h1>
+      <h1 className="sr-only text-[24px] font-semibold leading-[1.3] text-ink [overflow-wrap:anywhere] lg:not-sr-only">{title ?? ALL_TITLE}</h1>
       <div className="hidden lg:block">
         <div className="mb-5 mt-4 flex items-center justify-between gap-4">
           <CategoryTabs base="/all" category={f.category} layoutId="all-cat-desk" className="min-w-0" />
@@ -169,7 +168,7 @@ export default function AllPage() {
             layoutId="all-search-sort"
             label="搜索排序"
             active={f.tab}
-            items={(["time", "relevance"] as const).map((t) => ({ key: t, label: t === "time" ? "按时间（搜标题和摘要）" : "按相关度（含正文）", to: searchTabHref(t) }))}
+            items={(["time", "relevance"] as const).map((t) => ({ key: t, label: t === "time" ? "按时间（不搜正文）" : "按相关度（含正文）", to: searchTabHref(t) }))}
           />
           <span className="text-[12px] text-ink-4">
             找到 <span className="num">{data.total >= 2000 ? "2000+" : data.total}</span> 条 · 更新于 <span className="num">{updated}</span>
@@ -177,6 +176,9 @@ export default function AllPage() {
         </div>
       )}
 
+      {f.searchedTerms && <p className="mb-3 text-[13px] text-ink-3 [overflow-wrap:anywhere]">
+        本次只检索前 {f.searchedTerms.length} 个词：{f.searchedTerms.join("、")}。可缩短关键词再搜。
+      </p>}
       {f.q && data.page === 1 && <RelatedResults key={f.q} query={f.q} />}
       {busy && <span role="status" className="sr-only">正在加载搜索结果</span>}
       <div aria-busy={busy} className={`transition-opacity duration-200 ${busy ? "opacity-50" : ""}`}>
@@ -185,14 +187,18 @@ export default function AllPage() {
             <EmptyState
               title="没有找到相关内容"
               action={
-                f.q && f.tab === "time" ? (
+                hasFeedFilters(f) ? (
+                  <Link to={listPath("/all", { q: f.q, tab: keep.tab })} className="inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline">
+                    {f.q ? "去掉筛选，搜索全部动态" : "查看全部动态"}
+                  </Link>
+                ) : f.q && f.tab === "time" ? (
                   <Link to={searchTabHref("relevance")} className="text-[13px] font-medium text-accent hover:underline">
                     试试“按相关度”，连正文一起搜
                   </Link>
                 ) : undefined
               }
             >
-              {f.q ? "换个说法，或者去掉筛选再试。" : "这个筛选下暂时没有内容。"}
+              {f.q ? "试试更短的关键词或其他说法。" : "这个筛选下暂时没有内容。"}
             </EmptyState>
           </div>
         ) : (

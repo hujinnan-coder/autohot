@@ -327,8 +327,9 @@ test("verified applications deduplicate, expose coworkers, issue email-bound cod
   const detail = await f.call("GET", `${ADMIN_APPLICATIONS}/${id}`, undefined, admin);
   assert.equal(detail.json().application.referrer, profile.referrer);
   assert.deepEqual(detail.json().coworkers.map((row: { id: string }) => row.id), [coworker.id]);
-  assert.ok((await f.call("GET", `${ADMIN_APPLICATIONS}?status=pending`, undefined, admin)).json().applications
-    .some((row: { id: string }) => row.id === id));
+  const pending = (await f.call("GET", `${ADMIN_APPLICATIONS}?status=pending`, undefined, admin)).json();
+  assert.equal(pending.mail_enabled, true);
+  assert.ok(pending.applications.some((row: { id: string }) => row.id === id));
 
   const approved = await f.call("POST", `${ADMIN_APPLICATIONS}/${id}/approve`, undefined, admin);
   assert.equal(approved.statusCode, 200, approved.body);
@@ -394,11 +395,27 @@ test("batch approval preserves delivered results and codes after mail failure an
   const [first, failed, last] = batch.json().results;
   assert.equal(first.application_id, ids[0]);
   assert.equal(first.email_sent, false);
+  assert.equal(first.email_retryable, true);
   assert.ok(first.code && first.invitation_text.includes(first.code));
   assert.deepEqual(failed, { application_id: ids[1], error: "reader_unavailable" });
   assert.equal(last.application_id, ids[2]);
   assert.equal(last.email_sent, true);
+  assert.equal(last.email_retryable, false);
   assert.ok(last.code && f.mailer.messages[0]?.text.includes(last.code));
+  const retry = (id: string, code: string) => f.call("POST", `${ADMIN_APPLICATIONS}/${id}/retry-mail`, { code }, admin);
+  assert.equal((await retry(last.application_id, last.code)).statusCode, 409);
+  assert.equal((await retry(first.application_id, last.code)).statusCode, 409);
+  assert.equal((await retry(first.application_id, first.code)).json().email_retryable, true);
+  t.mock.restoreAll();
+  const attempts = await Promise.all([retry(first.application_id, first.code), retry(first.application_id, first.code)]);
+  assert.deepEqual(attempts.map(response => response.statusCode).sort(), [200, 409]);
+  const delivered = attempts.find(response => response.statusCode === 200)!.json();
+  assert.equal(delivered.email_sent, true);
+  assert.equal(delivered.email_retryable, false);
+  assert.equal(delivered.id, first.id);
+  assert.equal(delivered.expires_at, first.expires_at);
+  assert.equal(delivered.code, first.code);
+  assert.deepEqual(f.mailer.messages.map(mail => mail.to), [emails[2], emails[0]]);
   assert.deepEqual((await f.call("GET", `${BASE}/invite/check?code=${first.code}`)).json(), { valid: true, bound_email: true });
   assert.equal((await f.call("GET", `${ADMIN_APPLICATIONS}/${ids[1]}`, undefined, admin)).json().application.status, "pending");
 });
@@ -452,6 +469,10 @@ test("reissuing a lost approval code revokes it, admits only one concurrent repl
   assert.equal(replacement.email_sent, false);
   assert.equal(replacement.requires_approval, false);
   assert.notEqual(replacement.code, original.code);
+  const stale = await f.call("POST", url, { approved_invite_id: original.id }, admin);
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.json().code, "invite_changed");
+  assert.equal((await f.call("POST", `${ADMIN_APPLICATIONS}/${id}/retry-mail`, { code: original.code }, admin)).statusCode, 409);
   assert.ok(replacement.invitation_text.includes(replacement.code));
   assert.equal(new URL(replacement.invitation_url).searchParams.get("code"), replacement.code);
   const invites = await sql`SELECT id, revoked_at FROM reader_invites WHERE bound_email = ${email}`;

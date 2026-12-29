@@ -7,7 +7,7 @@
 // renders them like any import.
 import type { ComponentType, ReactNode } from "react";
 import type { ReaderPreview } from "@aihot/contracts/reader";
-import type { TopicSummary, ReportDetail } from "@aihot/contracts/site";
+import type { TopicSummary, ReportDetail, TopicPage } from "@aihot/contracts/site";
 import type { NavItem, Tab } from "./components/shell/nav";
 
 export type Part<T> = () => Promise<{ default: T }>;
@@ -137,6 +137,15 @@ export interface WebModule {
   };
   agent?: Part<AgentPart>;
   topicPage?: Part<TopicPagePart>;
+  /** Browser-only actions alongside a topic's name. */
+  topicAction?: ComponentType<Pick<TopicPage, "topic" | "brandTopic">>;
+  /** An optional list of local preferences in the reader's backup, under the module's own name. */
+  localBackup?: {
+    label: string;
+    read: () => readonly string[] | null;
+    subscribe: (onChange: () => void) => () => void;
+    merge: (values: unknown[]) => Promise<{ added: number; skipped: number }>;
+  };
   /** A local reading aid for a public daily. It cannot change the issue or its order. */
   dailyLinks?: ComponentType<{ report: ReportDetail }>;
   /** Paths of the marks it serves that are drawn in white, for a dark tile (components/BrandMark.tsx). */

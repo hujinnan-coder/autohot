@@ -27,7 +27,7 @@ export function useAdminAction() {
       method: "POST" | "PATCH" | "PUT" | "DELETE",
       path: string,
       body?: unknown,
-      opts: { success?: string | ((result: T) => string); label?: string; revalidate?: boolean } = {},
+      opts: { success?: string | ((result: T) => string); label?: string; revalidate?: boolean; onConflict?: "refresh" | (() => void) | { refreshRow: () => Promise<void> } } = {},
     ): Promise<T | null> => {
       const label = opts.label ?? `${method} ${path}`;
       // The same command retried after a failure keeps its key, so paid work is not repeated.
@@ -48,6 +48,13 @@ export function useAdminAction() {
         }
         const text = await res.text();
         const json = text ? JSON.parse(text) : null;
+        if (res.status === 409 && opts.onConflict) {
+          if (typeof opts.onConflict === "object") await opts.onConflict.refreshRow();
+          else {
+            if (opts.onConflict !== "refresh") opts.onConflict();
+            void revalidator.revalidate();
+          }
+        }
         if (!res.ok) throw new AdminError(json?.detail ?? `请求失败（${res.status}）`);
         keys.current.delete(label);
         if (opts.success) toast(typeof opts.success === "function" ? opts.success(json) : opts.success, "ok");

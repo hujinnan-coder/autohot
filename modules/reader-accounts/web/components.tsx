@@ -119,6 +119,27 @@ export function useReaderAction() {
   return { busy, message, run };
 }
 
+/** Keep the profile form mounted under the verified mailbox's key during a recheck. */
+export function useProfileEmail() {
+  const [identity, setIdentity] = useState({ email: "", ticket: "" });
+  const [expired, setExpired] = useState(false);
+  function recheck(expired = false) {
+    setExpired(expired);
+    setIdentity({ email: identity.email, ticket: "" });
+  }
+  async function verify(address: string, code: string) {
+    const email = address.trim().toLowerCase();
+    const { ticket } = await readerRequest<{ ticket: string }>("/otp/verify", "POST", { email, code });
+    setIdentity({ email, ticket });
+  }
+  const reminder = identity.email && !identity.ticket && (
+    <p role="status" className="mb-4 text-sm leading-relaxed text-ink-2">
+      {expired && "邮箱验证已过期。"}重新验证同一邮箱即可继续填写，换用其他邮箱会清空已填资料。
+    </p>
+  );
+  return { identity, recheck, verify, reminder };
+}
+
 export function EmailStep({ complete, bound = false, application = false, button = "验证邮箱", initialEmail = "", errorMessage = readerError, notice }: {
   complete: (email: string, code: string) => Promise<void>;
   bound?: boolean;
@@ -168,7 +189,7 @@ export function EmailStep({ complete, bound = false, application = false, button
     <form method="post" onSubmit={submit} className="card space-y-4 p-5 lg:p-6">
       <Field label="邮箱" hint={application ? "用来收验证码和回信" : undefined}
         name="email" type="email" autoComplete="email" autoCapitalize="none" maxLength={254}
-        required value={email} onChange={event => { setEmail(event.target.value); setNow(Date.now()); }} readOnly={sent} />
+        required value={email} onChange={event => { setEmail(event.target.value); setNow(Date.now()); }} readOnly={sent || busy} />
       {bound && <p className="text-[13px] text-ink-3">此邀请码绑定了邮箱</p>}
       {sent && <Field key={challenge} label="验证码" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />}
       <Notice>{message}</Notice>

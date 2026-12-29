@@ -63,9 +63,10 @@ SSR 在服务端携带内部令牌直连 API。使用 Docker Compose 时，Web �
 | `/api/admin/readers` | `GET /`、`GET /:id` | 名单、个人资料、兴趣画像、近期动作与邀请上下游 |
 | 同上 | `POST /:id/approve`、`POST /:id/disable`、`POST /:id/restore` | 批准待审、停用、恢复 |
 | `/api/admin/reader-invites` | `GET /`、`POST /`、`POST /batch`、`POST /:id/revoke` | 邀请码与批次、直发、批发、撤销。批发要求 `count` 和 `batch_tag` |
-| `/api/admin/reader-applications` | `GET /`、`GET /:id` | 申请列表和详情，详情附同公司已有读者 |
+| `/api/admin/reader-applications` | `GET /`、`GET /:id` | 申请列表含发信开关 `mail_enabled`，详情附同公司已有读者 |
 | 同上 | `POST /:id/approve`、`POST /:id/reject`、`POST /batch-approve` | 通过、可选 `reason` 和 `notify` 的拒绝、按 `ids` 批量审批 |
-| 同上 | `POST /:id/reissue` | 为已通过且邀请码未使用的申请重签，旧码作废。响应与通过申请一致，邮件发送失败时仍返回新码。申请状态不符、旧码已使用或正在重签时返回 409 |
+| 同上 | `POST /:id/reissue` | 为已通过且邀请码未使用的申请重签，旧码作废。后台传入确认时的 `approved_invite_id`，旧码已变更、已使用、正在重签或申请状态不符时返回 409。响应与通过申请一致，邮件发送失败时仍返回新码 |
+| 同上 | `POST /:id/retry-mail` | 仅在 `email_retryable=true` 时，用当前结果中的 `code` 重试投递。服务端核对申请、绑定邮箱和原码有效性，沿用原码与到期时间。已送出或已失效时返回 409 |
 
 列表用 `offset` 分页，每页最多 50 条。条目兴趣由主动上报的 `target_id`、`brand_slug` 和 `topic_slug` 统计，不自动记录 API 访问路径。搜索可传 `query`。停留仅收 `dwell_bucket`，分档为 `under_10s`、`10_29s`、`30_59s`、`60_179s`、`180s_plus`。
 

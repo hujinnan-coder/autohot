@@ -1,5 +1,5 @@
 import { REPORTS, SEO_TITLES, SITE } from "@aihot/site";
-import { Link, redirect, useLoaderData } from "react-router";
+import { Link, redirect, useLoaderData, useNavigate } from "react-router";
 import type { Route } from "./+types/topic";
 import type { TopicPage } from "@aihot/contracts/site";
 import { shortAddresses } from "@aihot/contracts/addresses";
@@ -15,9 +15,9 @@ import { monthDay, monthDayTime } from "../lib/format";
 import { topicLabel } from "../lib/topic-label";
 import { PhoneBar } from "../components/shell/PhoneBar";
 import { navUp } from "../components/shell/nav";
-import type { Screen } from "../components/shell/screens";
+import { previousScreen, type Screen } from "../components/shell/screens";
 import type { TopicPagePart } from "../modules";
-import { loadParts } from "../site-modules";
+import { loadParts, webModules } from "../site-modules";
 
 // Topics are reached from the topics page, as long as the site shows it.
 const UP = navUp("/topics");
@@ -108,6 +108,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
 export default function TopicRoute() {
   const { data } = useLoaderData<typeof loader>();
+  const navigate = useNavigate();
   const { topic, items, page, pageCount, pageSize } = data;
   const parts = partsOf(data);
   const href = (p: number) => (p <= 1 ? `/topics/${topic.slug}` : `/topics/${topic.slug}/page/${p}`);
@@ -116,19 +117,26 @@ export default function TopicRoute() {
   return (
     <div className="pb-6">
       <PhoneBar back={{ to: UP.to, label: UP.back }} title={<span {...topicLabel(topic)}>{topic.name}</span>} />
-      <Link to={UP.to} className="hidden items-center gap-1.5 py-2 text-[13px] text-ink-3 transition-colors hover:text-accent lg:inline-flex">
+      <Link to={UP.to} onClick={event => {
+        if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || previousScreen() !== UP.name) return;
+        event.preventDefault();
+        navigate(-1);
+      }} className="hidden items-center gap-1.5 py-2 text-[13px] text-ink-3 transition-colors hover:text-accent lg:inline-flex">
         <IconArrowLeft size={14} /> 返回{UP.back}
       </Link>
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 pb-5 pt-3 lg:pt-1">
         <div className="min-w-0 max-w-[760px]">
           <p className="text-[12px] font-semibold tracking-[0.08em] text-accent">{topic.groupName}</p>
-          <h1 data-page-title="" {...topicLabel(topic, `${topic.name} 最新动态`)} className="mt-1.5 flex items-center gap-3 text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">
-            {topic.brand && <BrandMark brand={topic.brand} size={34} />}
-            <span>
-              {topic.name}{" "}
-              <span className="whitespace-nowrap font-semibold text-ink-4">最新动态</span>
-            </span>
-          </h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <h1 data-page-title="" {...topicLabel(topic, `${topic.name} 最新动态`)} className="flex min-w-0 items-center gap-3 text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">
+              {topic.brand && <BrandMark brand={topic.brand} size={34} />}
+              <span>
+                {topic.name}{" "}
+                <span className="whitespace-nowrap font-semibold text-ink-4">最新动态</span>
+              </span>
+            </h1>
+            {webModules().map(m => m.topicAction && <m.topicAction key={m.name + topic.slug} topic={topic} brandTopic={data.brandTopic} />)}
+          </div>
           <p className="mt-1.5 text-pretty text-[13.5px] leading-relaxed text-ink-3">{topic.definition}</p>
           {(data.brandTopic || data.models?.length) ? (
             <nav aria-label="相关专题" className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">

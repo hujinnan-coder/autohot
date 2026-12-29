@@ -17,7 +17,7 @@ import { clearEvents, exportReader, readerEvents, readerInterests, recordEvents,
 import { applyReaderHeaders, readerGate, readerInternalAllowed, writeOriginAllowed } from "./backend/gate.ts";
 import { inactivitySchedules } from "./backend/inactivity.ts";
 import * as input from "./backend/inputs.ts";
-import { adminIssueInvites, checkInvite, childInvites, issueChildInvite, listInvites, revokeInvite, type IssuedInvite } from "./backend/invites.ts";
+import { adminIssueInvites, checkInvite, childInvites, claimFailedInvitation, issueChildInvite, listInvites, markFailedInvitation, revokeInvite, type IssuedInvite } from "./backend/invites.ts";
 import { createSmtpMailer, NotConfigured, plainMail, SmtpSendError, type Mail, type Mailer } from "./backend/mailer.ts";
 import { cancelOtp, issueOtp, verifyOtp } from "./backend/otp.ts";
 import { PRIVATE_RESPONSE, readerCookie } from "./backend/rules.ts";
@@ -128,7 +128,17 @@ export function createReaderAccounts(options: {
     link.searchParams.set("code", invite.code);
     const invitationText = `你的加入申请已通过。请在 ${invite.expires_at.toISOString()} 前用申请邮箱打开 ${link.href} 注册。邀请码：${invite.code}`;
     const emailSent = await deliver(req.log, "application_approved", plainMail(email, "加入申请已通过", invitationText));
-    return { application_id: id, ...invite, invitation_url: link.href, invitation_text: invitationText, email_sent: emailSent };
+    let retryable = false;
+    if (!emailSent && policy.mailEnabled) {
+      // The code was already issued. Keep it available for manual delivery even if recording the failure fails.
+      try {
+        await markFailedInvitation(invite.id);
+        retryable = true;
+      } catch {
+        req.log.warn({ applicationId: id }, "could not mark failed invitation");
+      }
+    }
+    return { application_id: id, ...invite, invitation_url: link.href, invitation_text: invitationText, email_sent: emailSent, email_retryable: retryable };
   }
 
   async function approveOne(req: FastifyRequest, id: string) {
@@ -286,13 +296,20 @@ export function createReaderAccounts(options: {
 
       app.get(APPLICATIONS, readerAdmin(handle(async req => {
         const q = input.applicationListInput.parse(req.query);
-        return listApplications(q.offset, q.status);
+        return { ...await listApplications(q.offset, q.status), mail_enabled: policy.mailEnabled };
       })));
       app.get(`${APPLICATIONS}/:id`, readerAdmin(handle(async req => applicationDetail(idOf(req)))));
       app.post(`${APPLICATIONS}/:id/approve`, BODY, readerAdmin(handle(async req => approveOne(req, idOf(req)))));
+      app.post(`${APPLICATIONS}/:id/retry-mail`, BODY, readerAdmin(handle(async req => {
+        if (!policy.mailEnabled) throw new ReaderError(409, "mail_unavailable", "邮件服务尚未开启。");
+        const id = idOf(req);
+        const { code } = input.inviteQuery.parse(req.body);
+        return applicationInvitation(req, id, await claimFailedInvitation(policy, id, code));
+      })));
       app.post(`${APPLICATIONS}/:id/reissue`, BODY, readerAdmin(handle(async req => {
         const id = idOf(req);
-        return applicationInvitation(req, id, await reissueApplicationInvite(policy, id));
+        const { approved_invite_id } = input.reissueInput.parse(req.body ?? {});
+        return applicationInvitation(req, id, await reissueApplicationInvite(policy, id, approved_invite_id));
       })));
       app.post(`${APPLICATIONS}/:id/reject`, BODY, readerAdmin(handle(async req => {
         const { reason, notify } = input.rejectInput.parse(req.body ?? {});

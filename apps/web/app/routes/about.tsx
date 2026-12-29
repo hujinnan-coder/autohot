@@ -3,7 +3,7 @@ import { IntentLink } from "../components/ui/IntentLink";
 import { Link, useLoaderData } from "react-router";
 import type { SiteContact, SiteStats } from "@aihot/contracts/site";
 import { ABOUT, POLICY, REPORTS, SEO_TITLES, SITE } from "@aihot/site";
-import { apiGet, cachedPage } from "../lib/api.server";
+import { apiGet, cachedPage, READER_WALL_ENABLED } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { organizationLd, pageMeta } from "../lib/seo";
 import { Kicker } from "../components/ui/Kicker";
@@ -23,7 +23,7 @@ export async function loader({ request }: { request: Request }) {
     apiGet<SiteContact>("/api/site/contact", { responseHeaders: upstream, signal: request.signal }).catch(() => null),
     apiGet<SiteStats>("/api/site/stats", { responseHeaders: upstream, signal: request.signal }).catch(() => null),
   ]);
-  return cachedPage(300, { contact, stats }, upstream);
+  return cachedPage(300, { contact, stats, wall: READER_WALL_ENABLED }, upstream);
 }
 
 export function meta() {
@@ -78,7 +78,7 @@ interface Stage {
   note: ReactNode;
 }
 
-function stagesOf(stats: SiteStats | null): Stage[] {
+function stagesOf(stats: SiteStats | null, wall: boolean): Stage[] {
   const kinds = stats ? KIND_ORDER.filter(([k]) => stats.sourceKinds[k]).map(([k, label]) => `${label} ${stats.sourceKinds[k]}`).join(" · ") : null;
   return [
     {
@@ -107,7 +107,7 @@ function stagesOf(stats: SiteStats | null): Stage[] {
       title: "成刊",
       figure: stats && <Figure n={stats.dailies} unit={REPORTS.metricUnits.reportsCovered} />,
       text: ABOUT.steps.publish,
-      note: "也可以用 RSS、API、MCP 订阅",
+      note: wall ? "RSS、API、MCP 也需要登录后访问" : "也可以用 RSS、API、MCP 订阅",
     },
   ];
 }
@@ -193,12 +193,12 @@ function Latest({ item, className = "" }: { item: SiteStats["latest"][number] | 
 }
 
 export default function AboutPage() {
-  const { contact, stats } = useLoaderData<typeof loader>();
+  const { contact, stats, wall } = useLoaderData<typeof loader>();
   const [focus, setFocus] = useState<number | null>(null);
   const [at, setAt] = useState(0);
   const shown = useRef(0);
   const sources = useMemo(() => stats?.sampleSources ?? NO_SOURCES, [stats]);
-  const stages = useMemo(() => stagesOf(stats), [stats]);
+  const stages = useMemo(() => stagesOf(stats, wall), [stats, wall]);
   const latest = stats?.latest ?? [];
   // A pulse reaches the paper every second or so; the headline under it changes at most every 2.8s.
   const onArrive = useCallback(() => {

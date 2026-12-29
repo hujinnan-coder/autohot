@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { sql, closeDb } from "@aihot/backend/db";
 import { createSource, updateSource } from "@aihot/backend/admin/sources";
-import { overrideFields, rerun, setSeoIndexed, setVisibility } from "@aihot/backend/admin/content";
+import { mergeOptions, overrideFields, rerun, setSeoIndexed, setVisibility } from "@aihot/backend/admin/content";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
@@ -25,6 +25,25 @@ after(async () => { await app.close(); await stopBoss(); await closeDb(); });
 async function article() {
   return (await upsertMaterial({ sourceId, url: `https://example.com/${tag()}`, title: "审查材料", bodyText: "正文", bodyStatus: "ok", via: "fetch", publishedAt: new Date() })).articleId;
 }
+
+test("a merge target resolves by link, number and title with counts and explicit unavailable targets", async () => {
+  const create = async (title: string, merged: number | null = null) => (await sql<{ id: number; public_id: string }[]>`
+    INSERT INTO stories (public_id, title, merged_into) VALUES (gen_random_uuid(), ${title}, ${merged}) RETURNING id, public_id`)[0]!;
+  const from = await create("原事件"), target = await create(`上市报道 ${T}`), alias = await create(`上市报道 ${T}`, target.id);
+  const articleId = await article();
+  for (let i = 0; i < 2; i++) {
+    const [fact] = await sql`INSERT INTO facts (public_id, story_id, title) VALUES (${tag()}, ${target.id}, '交付') RETURNING id`;
+    await sql`INSERT INTO fact_articles (fact_id, article_id) VALUES (${fact!.id}, ${articleId})`;
+  }
+  for (const q of [`#${target.id}`, String(target.id), `https://example.com/story/${target.public_id}?via=search`, `/story/${target.public_id}`, `上市报道 ${T}`]) {
+    const result = await mergeOptions(from.id, q);
+    assert.equal(result.from?.title, "原事件");
+    assert.deepEqual(result.matches.map(s => [s.id, s.reports, s.merged]), [[target.id, 1, false]]);
+  }
+  assert.equal((await mergeOptions(from.id, `#${alias.id}`)).matches[0]!.merged, true);
+  assert.equal((await mergeOptions(from.id, `#${from.id}`)).matches[0]!.id, from.id);
+  assert.deepEqual((await mergeOptions(from.id, "#999999999999999999999")).matches, []);
+});
 
 test("overriding display tags keeps analyzed entities unless an editor sets them explicitly", async () => {
   const id = await article();

@@ -20,6 +20,24 @@ export async function checkInvite(policy: ReaderConfig, input: string) {
   return { valid: !!row, bound_email: row?.bound ?? false };
 }
 
+export async function markFailedInvitation(inviteId: string) {
+  await sql`UPDATE reader_invites SET mail_retryable = true WHERE id = ${inviteId}`;
+}
+
+/** Only one retry can claim a failed delivery. The code stays in the current result page, never in storage. */
+export async function claimFailedInvitation(policy: ReaderConfig, applicationId: string, input: string) {
+  const code = normalizeInvite(input);
+  if (!code) throw invalidInvite();
+  const [row] = await sql<{ id: string; email: string; expires_at: Date; requires_approval: boolean }[]>`
+    UPDATE reader_invites i SET mail_retryable = false FROM reader_applications a
+    WHERE a.id = ${applicationId} AND a.status = 'approved' AND a.approved_invite_id = i.id
+      AND i.bound_email = a.email AND i.mail_retryable AND i.code_hash = ${inviteHash(policy, code)} AND ${unused(sql)}
+    RETURNING i.id, a.email, i.expires_at, i.requires_approval`;
+  if (!row) throw new ReaderError(409, "invitation_not_retryable", "此邮件已处理或邀请码已失效，请先核对申请状态。");
+  const { email, ...invite } = row;
+  return { email, invite: { ...invite, code: displayInvite(code) } };
+}
+
 export async function lockInvite(tx: Tx, policy: ReaderConfig, input: string, email: string) {
   const code = normalizeInvite(input);
   if (!code) throw invalidInvite();

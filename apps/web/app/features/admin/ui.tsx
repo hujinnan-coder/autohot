@@ -1,11 +1,12 @@
 // Shared admin building blocks: page frame, cards, stats, badges, tables, buttons, fields and a
 // reason dialog (manual changes always carry a reason for the audit log).
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Presence } from "../../components/ui/Presence";
 import { useModal } from "../../components/ui/modal";
 import { ago, bj } from "./format";
 import { ACTOR_LABEL, AUDIT_ACTION_LABEL } from "./labels";
+import { toast } from "./toast";
 
 export function AdminPage({ title, subtitle, actions, children }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
@@ -357,6 +358,7 @@ export function ReasonDialog({
   description,
   confirmLabel = "确认",
   confirmDisabled,
+  initialFocus: focusOverride,
   danger,
   requireReason = true,
   children,
@@ -369,6 +371,7 @@ export function ReasonDialog({
   description?: ReactNode;
   confirmLabel?: string;
   confirmDisabled?: boolean;
+  initialFocus?: React.RefObject<HTMLElement | null>;
   danger?: boolean;
   requireReason?: boolean;
   children?: ReactNode;
@@ -377,23 +380,49 @@ export function ReasonDialog({
   busy?: boolean;
 }) {
   const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const submittingRef = useRef(false);
+  const active = useRef(false);
+  const hidden = useRef(false);
+  const waiting = submitting || busy;
+  const dismiss = () => {
+    if (!waiting && !submittingRef.current) return onClose();
+    hidden.current = true;
+    setCollapsed(true);
+  };
   const titleId = useId();
   const panel = useRef<HTMLFormElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   // The dialog is the top layer while open: Tab stays inside it, Escape closes it, the page does not scroll,
   // and focus returns to what opened it. On a phone the sheet takes focus itself, so the keyboard waits for a
-  // tap into a field; on a computer the reason field takes it.
+  // tap into a field; on a computer the first useful field takes it.
   const initialFocus = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    setReason("");
-    initialFocus.current = panel.current && getComputedStyle(panel.current).display === "flex" ? panel.current : ref.current;
+  useLayoutEffect(() => {
+    active.current = open;
+    if (open && !submittingRef.current) {
+      setReason("");
+      hidden.current = false;
+      setCollapsed(false);
+    }
+    return () => { active.current = false; };
   }, [open]);
-  useModal({ open, panel, initialFocus, onClose });
+  useLayoutEffect(() => {
+    if (!open || collapsed) return;
+    initialFocus.current = panel.current && getComputedStyle(panel.current).display === "flex" ? panel.current : (focusOverride?.current ?? ref.current);
+  }, [open, collapsed, focusOverride]);
+  useModal({ open: open && !collapsed, panel, initialFocus, onClose: dismiss });
   return (
-    <Presence show={open} enter="anim-fade-in" exit="anim-fade-out" duration={220}>
+    <>
+    {open && collapsed && (
+      <div role="status" className="fixed right-3 top-3 z-50 flex max-w-[calc(100vw-24px)] items-center gap-3 rounded-card bg-raised p-3 text-[13px] text-ink shadow-lg ring-1 ring-line">
+        <span>{title} · {waiting ? "提交中" : "请继续处理"}</span>
+        <Button onClick={() => { hidden.current = false; setCollapsed(false); }}>{waiting ? "查看" : "返回编辑"}</Button>
+      </div>
+    )}
+    <Presence show={open && !collapsed} enter="anim-fade-in" exit="anim-fade-out" duration={220}>
       <div className="fixed inset-0 z-[75] flex items-end justify-center p-3 sm:items-center max-lg:bottom-auto max-lg:top-[var(--admin-viewport-top,0px)] max-lg:h-[min(100dvh,var(--admin-viewport-height,100dvh))] max-lg:pt-[max(12px,env(safe-area-inset-top))] max-lg:pb-[max(12px,env(safe-area-inset-bottom))]">
-        <div className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={onClose} />
+        <div className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={dismiss} />
         <form
           ref={panel}
           role="dialog"
@@ -403,32 +432,46 @@ export function ReasonDialog({
           className="sheet-panel anim-sheet-in relative w-full max-w-lg rounded-sheet bg-raised p-5 shadow-2xl ring-1 ring-line-strong max-lg:flex max-lg:max-h-full max-lg:min-w-0 max-lg:flex-col max-lg:overflow-hidden max-lg:text-left max-lg:outline-none"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (confirmDisabled || (requireReason && !reason.trim())) return;
-            const closed = await onSubmit(reason.trim());
-            if (closed !== false) onClose();
+            if (waiting || submittingRef.current || confirmDisabled || (requireReason && !reason.trim())) return;
+            submittingRef.current = true;
+            setSubmitting(true);
+            try {
+              const closed = await onSubmit(reason.trim());
+              if (closed !== false) {
+                if (hidden.current) toast(`${typeof title === "string" ? title : confirmLabel} · 提交成功`, "ok", true);
+                if (active.current) onClose();
+              }
+            } finally {
+              submittingRef.current = false;
+              setSubmitting(false);
+            }
           }}
         >
           <div className="max-lg:-mx-1 max-lg:min-h-0 max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:px-1 max-lg:pb-1 max-lg:[&_:is(input,textarea,select)]:scroll-my-2 lg:contents">
             <h2 id={titleId} className="text-[16px] font-semibold text-ink">{title}</h2>
             {description && <div className="mt-1.5 text-[13px] leading-relaxed text-ink-3">{description}</div>}
-            {children && <div className="mt-4 space-y-3">{children}</div>}
-            {requireReason && (
-              <div className="mt-4">
-                <Field label="原因（写进审计记录）">
-                  <Textarea ref={ref} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="为什么做这个改动" rows={2} />
-                </Field>
-              </div>
-            )}
+            <fieldset disabled={waiting} className="min-w-0">
+              {children && <div className="mt-4 space-y-3">{children}</div>}
+              {requireReason && (
+                <div className="mt-4">
+                  <Field label="原因（写进审计记录）">
+                    <Textarea ref={ref} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="为什么做这个改动" rows={2} />
+                  </Field>
+                </div>
+              )}
+            </fieldset>
+            {waiting && <p role="status" className="mt-4 text-[13px] text-ink-2">提交中，收起后会继续处理。</p>}
           </div>
           <div className="mt-5 flex justify-end gap-2 max-lg:mt-2 max-lg:shrink-0 max-lg:flex-wrap">
-            <Button tone="ghost" onClick={onClose}>取消</Button>
-            <Button type="submit" tone={danger ? "danger" : "primary"} busy={busy} disabled={confirmDisabled || (requireReason && !reason.trim())}>
+            <Button tone="ghost" onClick={dismiss}>{waiting ? "收起" : "取消"}</Button>
+            <Button type="submit" tone={danger ? "danger" : "primary"} busy={waiting} disabled={confirmDisabled || (requireReason && !reason.trim())}>
               {confirmLabel}
             </Button>
           </div>
         </form>
       </div>
     </Presence>
+    </>
   );
 }
 

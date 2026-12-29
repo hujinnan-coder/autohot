@@ -14,7 +14,7 @@ import { EmptyState } from "../../components/ui/Page";
 import { beijingDate, beijingWeekday, monthDay } from "@aihot/contracts/time";
 import { byBeijingDay, cardTimeLabel, weekdayShort } from "../../lib/format";
 import { isHydrated } from "../../lib/hydration";
-import { markRead, setUnreadOnly, useReadSet, useUnreadOnly } from "../../lib/local-state";
+import { setUnreadOnly, useReadSet, useUnreadOnly } from "../../lib/local-state";
 import { filterParams, listPath } from "../../lib/seo";
 import { isReload, readSnapshot, restoreAnchor, saveSnapshot, useSaveOnLeave } from "../../lib/restore";
 
@@ -335,7 +335,7 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
                     const shownAt = c.item.publishedAt ?? c.anchorAt;
                     return (
                       <TimelineSlot key={c.key} dataKey={c.key} at={shownAt} day={day} fresh={fresh} delay={delay}>
-                        <FeedItem item={c.item} priority={c === lead} deferCover={!pictures.includes(c)} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} onOpen={markRead} at={shownAt} atDay={day} />
+                        <FeedItem item={c.item} priority={c === lead} deferCover={!pictures.includes(c)} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} at={shownAt} atDay={day} />
                       </TimelineSlot>
                     );
                   })}

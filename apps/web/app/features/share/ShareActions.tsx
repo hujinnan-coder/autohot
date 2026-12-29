@@ -1,7 +1,7 @@
 // The page, poster and Markdown always refer to the same article, event or issue, even on
 // a filtered timeline or when the reader reached today's issue through /daily.
 import { lazy, Suspense, useState, type ReactNode } from "react";
-import { SITE } from "@aihot/site";
+import { SEO_TITLES, SITE } from "@aihot/site";
 import { IconCopy, IconDownload, IconImage, IconList, IconShare } from "../../components/icons";
 import { Menu, MenuItem } from "../../components/ui/Menu";
 import { Sheet } from "../../components/ui/Sheet";
@@ -32,7 +32,7 @@ export function DailyPosterButton({ issue, title }: { issue: string; title: stri
 type Target = { title: string; brief?: string } & (
   | { kind: "item"; id: string; markdownAvailable: boolean }
   | { kind: "story" | "daily" | "weekly" | "monthly"; id: string }
-  | { kind: "hot" }
+  | { kind: "hot"; path: string }
 );
 
 /** A few headlines from the visible page, ready to paste into a conversation. */
@@ -63,7 +63,7 @@ function links(target: Target) {
     case "monthly":
       return { path: `/${target.kind}/${target.id}`, poster: null, markdown: null };
     case "hot":
-      return { path: "/hot", poster: "hot", markdown: "/api/site/hot/markdown" };
+      return { path: target.path, poster: "hot", markdown: "/api/site/hot/markdown" };
   }
 }
 
@@ -99,8 +99,9 @@ function useShareActions(target: Target, size: number) {
   const { path, poster, markdown } = links(target);
   const { share, copyLink } = shareLink(target.title, path);
   const [posterOpen, setPosterOpen] = useState<boolean | null>(null);
+  const subBoard = target.kind === "hot" && path !== "/hot";
   const actions: Action[] = [{ label: "分享链接", icon: <IconShare size={size} />, onSelect: share }];
-  if (poster) actions.push({ label: "生成分享海报", icon: <IconImage size={size} />, onSelect: () => setPosterOpen(true) });
+  if (poster) actions.push({ label: subBoard ? "生成总榜海报" : "生成分享海报", icon: <IconImage size={size} />, onSelect: () => setPosterOpen(true) });
   if (target.brief) {
     const label = target.kind === "item" || target.kind === "story" ? "摘要" : "要点";
     const copyBrief = async () => {
@@ -127,15 +128,15 @@ function useShareActions(target: Target, size: number) {
       }
     };
     actions.push(typeof navigator !== "undefined" && /MicroMessenger/i.test(navigator.userAgent)
-      ? { label: "复制 Markdown", icon: <IconDownload size={size} />, onSelect: copyMarkdown }
-      : { label: "导出 Markdown", icon: <IconDownload size={size} />, href: markdown });
+      ? { label: subBoard ? "复制总榜 Markdown" : "复制 Markdown", icon: <IconDownload size={size} />, onSelect: copyMarkdown }
+      : { label: subBoard ? "导出总榜 Markdown" : "导出 Markdown", icon: <IconDownload size={size} />, href: markdown });
   }
 
   const overlays = (
     <>
       {poster && posterOpen !== null && (
         <Suspense fallback={null}>
-          <PosterSheet key={poster} poster={poster} title={target.title} open={posterOpen} onClose={() => setPosterOpen(false)} />
+          <PosterSheet key={poster} poster={poster} title={subBoard ? SEO_TITLES.hot + " · 总榜" : target.title} open={posterOpen} onClose={() => setPosterOpen(false)} />
         </Suspense>
       )}
     </>

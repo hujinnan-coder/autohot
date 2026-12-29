@@ -144,6 +144,7 @@ export interface TimelineFilters {
 }
 
 export interface TimelineResponse {
+  localPreview?: true;
   filters: TimelineFilters;
   cards: TimelineCard[];
   nextCursor: string | null;
@@ -152,7 +153,7 @@ export interface TimelineResponse {
 }
 
 export interface PoolResponse {
-  filters: TimelineFilters & { q: string | null; tab: "time" | "relevance" };
+  filters: TimelineFilters & { q: string | null; tab: "time" | "relevance"; searchedTerms?: string[] };
   items: FeedItemSummary[];
   page: number;
   pageCount: number;

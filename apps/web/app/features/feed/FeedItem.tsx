@@ -25,7 +25,6 @@ export interface FeedItemProps {
   group?: GroupInfo | null;
   filters?: TimelineFilters;
   read?: boolean;
-  onOpen?: (id: string) => void;
   /** Show category and tags under the text (全部动态, topics, search). */
   showTags?: boolean;
   /** The time the item sits at in its list; phones show it in the source line (desktop: on the rail). */
@@ -55,7 +54,7 @@ function NearbyCover({ children, className = "feed-cover" }: { children: ReactEl
   return near ? children : <><span ref={slot} className={`${className} [@media(scripting:none)]:hidden`} aria-hidden="true" /><noscript>{children}</noscript></>;
 }
 
-export const FeedItem = memo(function FeedItem({ item, group, filters, read = false, onOpen, showTags = false, at, atDay, deferCover, priority = false }: FeedItemProps) {
+export const FeedItem = memo(function FeedItem({ item, group, filters, read = false, showTags = false, at, atDay, deferCover, priority = false }: FeedItemProps) {
   const cover = item.channel === "news" && item.cover && (
     <Picture inlineCover src={item.cover.url} srcSet={item.cover.srcSet} alt="" sizes={FEED_COVER_SIZES}
       loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined}
@@ -64,10 +63,7 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
   const isX = item.channel === "x" && !!item.x;
   const media = isX ? item.x!.media : item.weibo?.media;
   const thumbnails = media?.length ? <MediaThumbs media={media} priority={priority} className="mt-2.5" /> : null;
-  const open = () => {
-    rememberPreview(item);
-    onOpen?.(item.id);
-  };
+  const open = () => rememberPreview(item);
   const showSources = !!group && (group.additionalSourceCount > 0 || group.reportCount > 1);
   const tags = showTags ? item.tags.slice(0, 3) : [];
 

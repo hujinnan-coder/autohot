@@ -432,6 +432,20 @@ test("switching the cap on counts what the month has already cost without it, an
   // With the rate: ¥3 + 2 × 7.2.
   await updateCostHardCap({ monthlyCNY: 10, usdCny: 7.2 }, prefix, now);
   assert.equal((await counted())[0], 17.4);
+  const serviceToPrice = `${prefix}-unpriced-call`;
+  assert.ok((await costsOverview(1)).hardCap.blockers.some(b => b.service === serviceToPrice && b.model === "m" && b.reason === "unpriced"));
+  await upsertCostPrice({ service: serviceToPrice, model: "m", currency: "CNY", inputPerMtok: 1, outputPerMtok: 1, createOnly: true }, prefix);
+  const same = { monthlyCNY: 10, usdCny: 7.2 };
+  await assert.rejects(updateCostHardCap({ ...same, monthlyCNY: 11, recalculate: true }, prefix, now), Conflict);
+  await assert.rejects(updateCostHardCap({ ...same, usdCny: 7.1, recalculate: true }, prefix, now), Conflict);
+  assert.equal((await costsOverview(1)).hardCap.openingUnpriced, 1);
+  assert.deepEqual(await updateCostHardCap({ ...same, recalculate: true }, prefix, now), same);
+  assert.deepEqual(await counted(), [24.4, 24.4, 0]);
+  assert.equal((await costsOverview(1)).hardCap.openingUnpriced, 0);
+  const [entry] = await sql`SELECT before, after, reason FROM audit_log WHERE actor = ${prefix} AND action = 'costs.hardCap' ORDER BY id DESC LIMIT 1`;
+  assert.deepEqual(entry!.before, same);
+  assert.deepEqual(entry!.after, same);
+  assert.match(entry!.reason, /重算/);
   // Cleared: nothing is counted and the opening goes.
   await updateCostHardCap({ usdCny: 7.2 }, prefix, now);
   assert.deepEqual(await counted(), [0, 0, 0], "cleared: nothing is counted");

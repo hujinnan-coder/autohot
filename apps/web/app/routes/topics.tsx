@@ -1,5 +1,5 @@
-import { memo, useMemo, useState } from "react";
-import { useLoaderData } from "react-router";
+import { memo, useLayoutEffect, useMemo, useState } from "react";
+import { useLoaderData, useLocation } from "react-router";
 import { SITE, subjectAfter } from "@aihot/site";
 import type { Route } from "./+types/topics";
 import type { TopicSummary, TopicsResponse } from "@aihot/contracts/site";
@@ -11,6 +11,7 @@ import { topicLabel } from "../lib/topic-label";
 import { IconSearch } from "../components/icons";
 import { IntentLink } from "../components/ui/IntentLink";
 import { BrandMark } from "../components/BrandMark";
+import { readReturnSnapshot, restoreAnchor, useSaveOnLeave } from "../lib/restore";
 import { PhoneBar } from "../components/shell/PhoneBar";
 import { navUp, TOPICS_NAME } from "../components/shell/nav";
 import type { Screen } from "../components/shell/screens";
@@ -64,6 +65,7 @@ const TopicCard = memo(function TopicCard({ t }: { t: TopicSummary }) {
   return (
     <IntentLink
       viewTransition
+      data-card-key={t.slug}
       to={`/topics/${t.slug}`}
       className="topic-card"
       {...topicLabel(t)}
@@ -108,6 +110,15 @@ export default function TopicsPage() {
   const { groups, topics } = useLoaderData<typeof loader>();
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState("");
+  const historyKey = `topics:${useLocation().key}`;
+  useSaveOnLeave(historyKey, () => ({ query, group }));
+  useLayoutEffect(() => {
+    const saved = readReturnSnapshot<{ query: string; group: string }>(historyKey);
+    if (!saved || typeof saved.data?.query !== "string") return;
+    setQuery(saved.data.query);
+    setGroup(groups.some(g => g.key === saved.data.group) ? saved.data.group : "");
+    restoreAnchor(saved.anchor, saved.scrollY);
+  }, [historyKey]);
   const directory = useMemo(() => {
     const byGroup = new Map(groups.map(g => [g.key, [] as TopicSummary[]]));
     for (const topic of topics) byGroup.get(topic.group)?.push(topic);

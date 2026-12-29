@@ -101,6 +101,7 @@ export interface ApplicationInvitation extends IssuedInvite {
   invitation_url: string;
   invitation_text: string;
   email_sent: boolean;
+  email_retryable: boolean;
 }
 
 export type ApplicationApproval = ApplicationInvitation | { application_id: string; error: string };

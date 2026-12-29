@@ -8,6 +8,7 @@ interface Item {
   text: string;
   tone: Tone;
   visible: boolean;
+  persistent: boolean;
 }
 
 let listeners: Array<(items: Item[]) => void> = [];
@@ -18,14 +19,16 @@ function emit() {
   for (const l of listeners) l(items);
 }
 
-export function toast(text: string, tone: Tone = "info") {
-  const id = ++seq;
-  items = [...items.filter((i) => i.visible), { id, text, tone, visible: true }].slice(-4);
+function dismiss(id: number) {
+  items = items.map(i => i.id === id ? { ...i, visible: false } : i);
   emit();
-  setTimeout(() => {
-    items = items.map((i) => i.id === id ? { ...i, visible: false } : i);
-    emit();
-  }, tone === "error" ? 6500 : 3200);
+}
+
+export function toast(text: string, tone: Tone = "info", persistent = false) {
+  const id = ++seq;
+  items = [...items.filter((i) => i.visible), { id, text, tone, visible: true, persistent }].slice(-4);
+  emit();
+  if (!persistent) setTimeout(() => dismiss(id), tone === "error" ? 6500 : 3200);
 }
 
 export function Toaster() {
@@ -44,6 +47,7 @@ export function Toaster() {
             t.tone === "error" ? "bg-hot text-hot-contrast ring-hot/40" : t.tone === "ok" ? "bg-ink text-bg ring-line-strong" : "bg-surface text-ink ring-line-strong"
           }`}>
             {t.text}
+            {t.persistent && <button type="button" className="ml-3 underline" onClick={() => dismiss(t.id)}>知道了</button>}
           </div>
         </Collapse>
       ))}

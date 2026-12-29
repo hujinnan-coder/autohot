@@ -236,7 +236,9 @@ test("each reader migration is a single online-safe statement", () => {
   for (const file of files) {
     const statement = readFileSync(new URL(file, dir), "utf8");
     const plan = migrationPlan(statement);
-    assert.ok(plan.kind === "index" || (plan.kind === "transaction" && /^(?:CREATE TABLE IF NOT EXISTS |ALTER TABLE reader_users ADD COLUMN IF NOT EXISTS inactivity_\w+ timestamptz;)/.test(statement)), file);
+    const mailRetry = file === "0236_reader_invite_mail_retry.sql"
+      && statement.trim() === "ALTER TABLE reader_invites ADD COLUMN IF NOT EXISTS mail_retryable boolean NOT NULL DEFAULT false;";
+    assert.ok(plan.kind === "index" || (plan.kind === "transaction" && (mailRetry || /^(?:CREATE TABLE IF NOT EXISTS |ALTER TABLE reader_users ADD COLUMN IF NOT EXISTS inactivity_\w+ timestamptz;)/.test(statement))), file);
   }
   const identityIndex = readFileSync(new URL("0206_reader_identity_user_provider.sql", dir), "utf8");
   assert.match(identityIndex, /^CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS \w+ ON reader_auth_identities \(user_id, provider\);/);

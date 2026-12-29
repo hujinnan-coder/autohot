@@ -7,10 +7,10 @@
 ```bash
 git clone https://github.com/KKKKhazix/AIHOT.git myhot
 cd myhot
-node scripts/init-env.ts --llm-key <你的模型 API Key>
+node scripts/init-env.ts
 ```
 
-`init-env.ts` 会生成 `.env`，填好随机密钥和管理员密码，并把密码打印一次。机器上没有 Node 的话，把 `.env.example` 复制成 `.env`，自己填 `ADMIN_PASSWORD`（至少 12 位）、`SESSION_SECRET`、`IMG_PROXY_SIGN_SECRET`、`POSTGRES_PASSWORD`（各用 `openssl rand -hex 32` 生成）和 `LLM_API_KEY`。
+`init-env.ts` 会生成 `.env`，填好随机密钥和管理员密码，并把密码打印一次。机器上没有 Node 的话，把 `.env.example` 复制成 `.env`，自己填 `ADMIN_PASSWORD`（至少 12 位）、`SESSION_SECRET`、`IMG_PROXY_SIGN_SECRET`、`POSTGRES_PASSWORD`（各用 `openssl rand -hex 32` 生成）。预览无需模型密钥。
 
 启动前检查 `.env` 的 `SITE_URL`：本机试用保留 `http://localhost:3000`；部署到服务器时改成读者实际访问的地址。例如通过服务器 IP 访问时（把示例 IP 换成自己的），要把网页端口发布到所有网卡——不写 `PORT` 时它只发布在本机的 `127.0.0.1:3000`，别的机器连不到：
 
@@ -29,9 +29,11 @@ RSS、分享链接、站点地图和 Agent Markdown 中的绝对链接都使用�
 docker compose up -d --build
 ```
 
-启动后打开 `http://服务器地址:3000`（本机试用是 `http://localhost:3000`），后台在 `/admin`，用管理员密码登录。第一次启动会导入 `industry/sources.json` 里的信源，一两分钟后开始出现内容；第一次导入的一百多条资料大约半小时处理完（每条都要预筛、评分、结构化、写标题摘要，再归组）。
+启动后打开 `http://服务器地址:3000`（本机试用是 `http://localhost:3000`），后台在 `/admin`，用管理员密码登录。首次启动只将信源清单导入数据库。新配置默认关闭自动采集和模型调用，即使初始化时提供了模型密钥也一样。本机空库首页会展示未发布的示例，公开接口没有示例稿。已有部署沿用原来的开关。
 
-这是框架自带的示范配置（18 个信源）的量。换成你自己行业的清单后，第一次导入的条数是启用的信源数乘上每个信源首次带回的条数（默认最多 30 条，见[旧文不刷屏](sources.md#规则旧文不刷屏)），每条至少预筛一次。`.env.example` 的 `COLLECT_ENABLED` 和 `MODEL_CALLS_ENABLED` 默认开着，照它起站就会按清单一次全部开始采集和评分（`autohot` 分支的清单有一千多个信源）。只想先看界面，启动前把这两项改成 `false`；清单很大时，先在后台“信源”页停用大部分信源，再分批打开。
+1. 在后台“信源”选择“查看已启用信源”。全新站点可以点“先试几个信源”，搜名称、勾选要保留的信源并确认。其余已启用信源会暂停，名单未变化且尚未启动采集时可以撤销。点开单个信源也可以暂停或恢复。在全新安装前也可以直接在 `industry/sources.json` 将不需要的信源设为 `enabled: false`。导入后修改清单不会覆盖库中设置。
+2. 核对后台显示的首次回填上限和月度费用上限。回填量按各信源的配置相加，默认每个最多 30 条，公众号和外部上报另计。实际条数还会受过滤和去重影响。到“成本”核对预算和单价。
+3. 明确范围后，在 `.env` 中按需开启自动采集（`COLLECT_ENABLED=true`）。部分采集渠道收费。填写 `LLM_API_KEY` 等模型配置后，再开启模型调用（`MODEL_CALLS_ENABLED=true`），处理积压也会收费。执行 `docker compose up -d` 让改动生效。不用 Docker 时重启 API 和 worker。
 
 `docker compose` 会起五个容器：`db`（PostgreSQL 17）、`setup`（每次启动先跑数据库迁移和种子数据，然后退出）、`api`、`worker`（抓取、模型处理、定时任务）、`web`（网页）。`web` 只接收网站地址、API 地址等网页配置，通过 HTTP 读取 API；数据库、模型和管理员密钥，以及数据卷，只交给后端容器。
 
@@ -137,6 +139,13 @@ MCP 默认接受 `SITE_URL` 的主机以及 `localhost`、`127.0.0.1`、`[::1]`�
 不设时没有这个头，行为与之前完全相同。页面经 CDN 缓存时，策略和它的一次性标记随页面一起缓存，到期前一直有效。
 
 ### 更新
+
+#### 2026 年 12 月 29 日首次试用、读者发码与本机备份
+
+- 新建实例先按本文开头的预览步骤配置。升级现有实例请保留原来的 `.env`，服务沿用原来的采集与模型调用开关。已入库的信源不会被种子清单覆盖。
+- 安装读者账号模块的站点先运行迁移 `0236_reader_invite_mail_retry.sql`，再切换 API 和网页。新增的布尔字段只记录投递失败的邀请能否重试，历史记录默认关闭。只在本次审批结果页重试失败邮件，继续使用已签发的同一个码，刷新后不从服务端取回明文。
+- 本机备份支持品牌关注，旧版文件仍可导入。变更对外说明前，请站长核对网站自己的隐私说明与实际开放功能。
+
 
 #### 2026 年 12 月 27 日给归组证据判定与费用求和配的索引（归组召回池的整批写法试过、已撤回）
 
@@ -699,7 +708,7 @@ docker compose logs -f --tail 100 api worker web
 
 ```bash
 npm ci
-node scripts/init-env.ts --llm-key <你的模型 API Key>
+node scripts/init-env.ts
 createdb myhot
 ```
 

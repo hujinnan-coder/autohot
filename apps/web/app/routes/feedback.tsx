@@ -5,7 +5,7 @@ import { Presence } from "../components/ui/Presence";
 import { edgeTtl } from "../lib/api.server";
 import { pageMeta } from "../lib/seo";
 import { feedbackPage } from "@aihot/contracts/feedback";
-import { KEYS, lastPage, readJson, writeRaw } from "../lib/local-state";
+import { KEYS, lastPage, readJson, readRaw, writeRaw } from "../lib/local-state";
 import { IconCheck, IconClose, IconImage } from "../components/icons";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
 import { AsideCard, ReadingLayout } from "../components/ui/Page";
@@ -56,7 +56,7 @@ function writeDraft(d: Draft | null): boolean {
   return saved;
 }
 
-const TIPS = ["出问题的页面或文章链接", "你看到了什么，原本想做什么", "有截图更好，记得先遮盖敏感信息"];
+const TIPS = ["确认关联页面，或在正文里补充链接", "你看到了什么，原本想做什么", "有截图更好，记得先遮盖敏感信息"];
 
 type Guide = NonNullable<WebModule["feedbackGuide"]>;
 
@@ -120,33 +120,45 @@ export default function FeedbackPage() {
   const guide = hydrated ? guideFor(navigation) : null;
   const [draft, setDraft] = useState<Draft>({ content: "", email: "", pageUrl: feedbackPage(params.get("from")) ?? "" });
   const [shot, setShot] = useState<{ file: File; url: string } | null>(null);
-  const [state, setState] = useState<{ kind: "idle" | "sending" | "done" | "error"; message?: string; id?: number }>({ kind: "idle" });
+  const [state, setState] = useState<{ kind: "idle" | "updated" | "done" | "error"; message?: string; id?: number }>({ kind: "idle" });
+  const [sending, setSending] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [suggestedPage, setSuggestedPage] = useState("");
+  const revision = useRef(0);
+  const savedVersion = useRef<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   // Not a draft of its own: the signed-in email alone is never saved as one, and comes back after sending.
   const prefilled = useRef("");
 
+  // The text is bounded at 2,000 characters. Save at the edit, before a tap can leave the page.
+  function edit(next: Draft) {
+    revision.current++;
+    setDraft(next);
+    const keep = next.content || (next.email && next.email !== prefilled.current);
+    const saved = writeDraft(keep ? next : null);
+    if (saved) savedVersion.current = readRaw(KEYS.feedbackDraft);
+    setSaveFailed(!saved);
+  }
+
   useEffect(() => {
     const saved = readDraft();
+    savedVersion.current = readRaw(KEYS.feedbackDraft);
     prefilled.current = signedInEmail();
     // The page the reader was on before coming here (tracked across in-site navigation, "更多" skipped);
     // a document the browser opened fresh falls back to its referrer.
     const before = params.get("from") ? null : (lastPage() ?? (document.referrer.startsWith(location.origin) ? document.referrer : null));
     const clean = feedbackPage(before);
-    const from = clean ? new URL(clean, location.origin).href : null;
+    const from = draft.pageUrl || (clean ? new URL(clean, location.origin).href : "");
+    setSuggestedPage(from);
     // What was just typed comes before an older draft; the email kept with that draft stays. It is taken once:
     // from here it is this page's draft, and a reload brings back what the reader has written since.
     const carried = carriedText(navigation);
     if (carried) {
-      setDraft((d) => ({ content: carried, email: saved ? saved.email : prefilled.current, pageUrl: d.pageUrl || from || saved?.pageUrl || "" }));
+      edit({ content: carried, email: saved ? saved.email : prefilled.current, pageUrl: from || saved?.pageUrl || "" });
       navigate(pathname + search, { replace: true, state: { ...(navigation as object), content: undefined } });
-    } else if (saved) setDraft((d) => ({ ...saved, pageUrl: d.pageUrl || from || saved.pageUrl }));
-    else setDraft((d) => ({ ...d, email: prefilled.current, pageUrl: from ?? d.pageUrl }));
+    } else setDraft(saved ?? { content: "", email: prefilled.current, pageUrl: from });
   }, []);
-  useEffect(() => {
-    const t = setTimeout(() => writeDraft(draft.content || (draft.email && draft.email !== prefilled.current) ? draft : null), 400);
-    return () => clearTimeout(t);
-  }, [draft]);
 
   useEffect(() => {
     if (!shot) return;
@@ -159,6 +171,7 @@ export default function FeedbackPage() {
     if (!/^image\/(png|jpeg|webp)$/.test(type)) return setState({ kind: "error", message: "截图需要是 PNG、JPEG 或 WebP。" });
     const file = type === picked.type ? picked : new File([picked], picked.name, { type });
     if (file.size > MAX_IMAGE) return setState({ kind: "error", message: "截图原图不超过 5 MB。" });
+    revision.current++;
     setShot({ file, url: URL.createObjectURL(file) });
     setState({ kind: "idle" });
   };
@@ -174,8 +187,12 @@ export default function FeedbackPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sending) return;
     if (draft.content.trim().length < 2) return setState({ kind: "error", message: "请写下反馈内容。" });
-    setState({ kind: "sending" });
+    const submitted = revision.current;
+    const stored = savedVersion.current;
+    setSending(true);
+    setState({ kind: "idle" });
     try {
       const form = new FormData();
       form.set("content", draft.content);
@@ -185,12 +202,16 @@ export default function FeedbackPage() {
       const res = await fetch("/api/site/feedback", { method: "POST", body: form });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) return setState({ kind: "error", message: body.detail ?? "提交失败，请稍后再试。" });
-      writeDraft(null);
+      if (submitted !== revision.current) return setState({ kind: "updated", id: body.id });
+      // A different tab or a fresh visit may already have written a new draft.
+      if (!saveFailed && readRaw(KEYS.feedbackDraft) === stored) setSaveFailed(!writeDraft(null));
       setState({ kind: "done", id: body.id });
       setDraft({ content: "", email: prefilled.current, pageUrl: "" });
       setShot(null);
     } catch {
-      setState({ kind: "error", message: "网络不太顺，草稿已保存在本机，稍后再提交。" });
+      setState({ kind: "error", message: "网络不太顺，反馈没有发送成功，请稍后重试。" });
+    } finally {
+      setSending(false);
     }
   };
 
@@ -203,6 +224,7 @@ export default function FeedbackPage() {
           </div>
           <h1 className="mt-6 text-[22px] font-semibold text-ink">收到了，谢谢你</h1>
           <p className="mt-2 text-[14px] text-ink-3">我们会逐条看。留了邮箱的话，需要时我们会写信给你。</p>
+          {saveFailed && <p role="alert" className="mt-2 text-sm text-hot">浏览器无法更新本机草稿。下次打开时，请勿重复提交。</p>}
           <p className="mt-2 text-[14px] text-ink-3">
             反馈编号 <span className="mono font-semibold text-ink">#{state.id}</span>，需要回复时我们会引用这个编号。
           </p>
@@ -217,7 +239,7 @@ export default function FeedbackPage() {
   const field = "w-full rounded-card bg-well text-ink outline-none ring-1 ring-inset ring-line-soft transition-[background-color,box-shadow] placeholder:text-ink-4 hover:ring-line-strong focus:bg-surface focus:shadow-[0_0_0_3px_var(--accent-soft)] focus:ring-accent";
   const label = "mb-2 block text-[13px] font-semibold text-ink";
   const contentLength = draft.content.trim().length;
-  const canSend = contentLength >= 2 && state.kind !== "sending";
+  const canSend = contentLength >= 2 && !sending;
   return (
     <>
     <PhoneBar back={{ to: "/more", label: "我的" }} title="意见反馈" />
@@ -244,6 +266,19 @@ export default function FeedbackPage() {
         className={`card mt-6 overflow-hidden transition-shadow ${dragging ? "shadow-[0_0_0_3px_var(--accent-soft)] ring-1 ring-accent" : ""}`}
       >
         <div className="space-y-5 p-5 sm:p-6">
+          {(draft.pageUrl || suggestedPage) && (
+            <div className="flex flex-wrap items-center gap-x-3 text-[13px] text-ink-3">
+              {draft.pageUrl && <>
+                <span className="min-w-0 flex-1 break-all">关联页面 · {draft.pageUrl}</span>
+                <button type="button" className="min-h-11 text-accent" aria-label="移除关联页面" onClick={() => edit({ ...draft, pageUrl: "" })}>移除</button>
+              </>}
+              {suggestedPage && suggestedPage !== draft.pageUrl && (
+                <button type="button" className="min-h-11 break-all text-left text-accent" onClick={() => edit({ ...draft, pageUrl: suggestedPage })}>
+                  {draft.pageUrl ? "改为关联" : "关联"} {suggestedPage}
+                </button>
+              )}
+            </div>
+          )}
           <div>
             <label htmlFor="fb-content" className={label}>
               想说点什么？
@@ -255,7 +290,7 @@ export default function FeedbackPage() {
                 rows={9}
                 maxLength={MAX_TEXT}
                 value={draft.content}
-                onChange={(e) => setDraft({ ...draft, content: e.target.value })}
+                onChange={(e) => edit({ ...draft, content: e.target.value })}
                 placeholder={guide?.example ?? SITE.feedbackExample}
                 className={`${field} block resize-y px-4 pb-8 pt-3.5 text-[16px] leading-relaxed sm:text-[14.5px]`}
               />
@@ -263,13 +298,14 @@ export default function FeedbackPage() {
                 {draft.content.length} / {MAX_TEXT}
               </span>
             </div>
+            {saveFailed && <p role="alert" className="mt-2 text-sm text-hot">本机无法保存草稿，离开前请先复制文字。</p>}
           </div>
 
           <div>
             <label htmlFor="fb-email" className={label}>
               邮箱 <span className="font-normal text-ink-4">（选填）</span>
             </label>
-            <input id="fb-email" type="email" value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} placeholder={SITE.feedbackEmailHint} className={`${field} h-11 px-4 text-[16px] sm:text-[14.5px]`} />
+            <input id="fb-email" type="email" value={draft.email} onChange={(e) => edit({ ...draft, email: e.target.value })} placeholder={SITE.feedbackEmailHint} className={`${field} h-11 px-4 text-[16px] sm:text-[14.5px]`} />
           </div>
 
           <div>
@@ -283,7 +319,7 @@ export default function FeedbackPage() {
                   <div className="truncate text-[13px] font-medium text-ink-2">{shot.file.name}</div>
                   <div className="mono mt-0.5 text-[11.5px] text-ink-4">{(shot.file.size / 1024 / 1024).toFixed(2)} MB</div>
                 </div>
-                <button type="button" aria-label="移除截图" onClick={() => setShot(null)} className="grid size-8 shrink-0 place-items-center rounded-full text-ink-4 transition-colors hover:bg-surface hover:text-ink">
+                <button type="button" aria-label="移除截图" onClick={() => { revision.current++; setShot(null); }} className="grid size-8 shrink-0 place-items-center rounded-full text-ink-4 transition-colors hover:bg-surface hover:text-ink">
                   <IconClose size={15} />
                 </button>
               </div>
@@ -303,9 +339,11 @@ export default function FeedbackPage() {
               </button>
             )}
             {/* Out of the Tab order: the button above opens it, and a focused box that is not on screen shows nothing. */}
-            <input ref={fileRef} type="file" tabIndex={-1} accept="image/png,image/jpeg,image/webp" aria-label="添加截图" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
+            <input ref={fileRef} type="file" tabIndex={-1} accept="image/png,image/jpeg,image/webp" aria-label="添加截图" className="sr-only" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+            {shot && <p className="mt-2 text-[13px] text-ink-3">截图仅保留在当前页面，离开后需要重新添加。</p>}
           </div>
 
+          {state.kind === "updated" && <p role="status" className="text-sm text-ink-2">反馈 #{state.id} 已发送。之后的修改尚未发送，已保留在表单中。</p>}
           <Presence show={state.kind === "error"} enter="anim-notice-in" exit="anim-fade-out" duration={160}>
             <p role="alert" className="rounded-tile bg-hot-soft px-3.5 py-2.5 text-[13px] text-hot">
               {state.kind === "error" ? state.message : ""}
@@ -324,11 +362,12 @@ export default function FeedbackPage() {
           <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
             <button
               type="submit"
+              aria-busy={sending}
               disabled={!canSend}
               aria-describedby={contentLength === 1 ? "fb-min-length" : undefined}
               className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-accent px-6 text-[14px] font-medium text-accent-contrast transition-[background-color,opacity] hover:bg-accent-ink disabled:bg-line-strong disabled:text-ink-4"
             >
-              {state.kind === "sending" && <RingMark className="size-4" spinning />}
+              {sending && <RingMark className="size-4" spinning />}
               发送反馈
             </button>
             {contentLength === 1 && <p id="fb-min-length" className="text-[12px] text-ink-4">至少写 2 个字</p>}

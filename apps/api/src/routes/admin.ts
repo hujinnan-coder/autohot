@@ -10,14 +10,14 @@ import { importSelectBenchRun, listSelectBenchRuns, selectBenchRun } from "@aiho
 import { modelsOverview, switchModel } from "@aihot/backend/admin/models";
 import { costsOverview, updateCostBudget, updateCostHardCap, upsertCostPrice } from "@aihot/backend/admin/costs";
 import { costsCsv, isCostExportKind } from "@aihot/backend/admin/costs-export";
-import { contentChain, overrideFields, rerun, searchContent, setSeoIndexed, setVisibility, storyMergeTarget } from "@aihot/backend/admin/content";
+import { contentChain, mergeOptions, overrideFields, rerun, searchContent, setSeoIndexed, setVisibility, storyMergeTarget } from "@aihot/backend/admin/content";
 import { detachFromFact, mergeStories } from "@aihot/backend/events/corrections";
 import { banFeedbackEmail, banSource, eraseFeedback, feedbackScreenshot, listFeedback, unbanSource, updateFeedback } from "@aihot/backend/admin/feedback";
 import { requeueFailedArticles, runsOverview } from "@aihot/backend/admin/runs";
 import { resolveDelivery } from "@aihot/backend/notify/deliver";
 import { archiveReceipt, releaseReceipt } from "@aihot/backend/operations/recover";
 import { replaceContactQr, setTargetEnabled, settingsOverview, updateBudget } from "@aihot/backend/admin/settings";
-import { createSource, fetchNow, listSources, previewSource, previewStoredSource, sourceDetail, updateSource } from "@aihot/backend/admin/sources";
+import { chooseInitialSources, createSource, fetchNow, listSources, previewSource, previewStoredSource, sourceDetail, updateSource } from "@aihot/backend/admin/sources";
 import { sendProblem } from "../http/respond.ts";
 import { adminHandler } from "./admin-auth.ts";
 
@@ -46,6 +46,7 @@ export function registerAdmin(app: FastifyInstance) {
     return listSources({ q: f.q, kind: f.kind, health: f.health, mode: f.mode, use: f.use, enabled: f.enabled as "true" | "false" | undefined, page: page(req) });
   }));
   app.post("/api/admin/sources", adminHandler(async (req, _reply, admin) => createSource(body(req), actorOf(admin))));
+  app.post("/api/admin/sources/initial-scope", adminHandler(async (req, _reply, admin) => chooseInitialSources(body(req), actorOf(admin))));
   app.post("/api/admin/sources/preview", adminHandler(async (req) => previewSource(body(req) as never)));
   app.get("/api/admin/sources/:id", adminHandler(async (req, reply) => orNotFound(req, reply, await sourceDetail(param(req, "id")))));
   app.patch("/api/admin/sources/:id", adminHandler(async (req, reply, admin) => {
@@ -67,6 +68,7 @@ export function registerAdmin(app: FastifyInstance) {
     return orNotFound(req, reply, await rerun(param(req, "id"), b.step, requestId, actorOf(admin), { preview: b.preview, version: b.version }));
   }));
   app.post("/api/admin/content/:id/detach", adminHandler(async (req, _reply, admin) => detachFromFact(param(req, "id"), String(body(req).reason ?? ""), actorOf(admin))));
+  app.get("/api/admin/stories/merge-options", adminHandler(async (req) => mergeOptions(Number(q(req).from), q(req).q ?? "")));
   app.get("/api/admin/stories/:id", adminHandler(async (req, reply) => {
     const id = param(req, "id");
     return orNotFound(req, reply, /^\d+$/.test(id) ? await storyMergeTarget(Number(id)) : null);
@@ -80,6 +82,10 @@ export function registerAdmin(app: FastifyInstance) {
   app.get("/api/admin/feedback", adminHandler(async (req) => {
     const f = q(req);
     return listFeedback({ status: f.status, kind: f.kind, idea: f.idea, q: f.q, page: page(req) });
+  }));
+  app.get("/api/admin/feedback/:id", adminHandler(async (req, reply) => {
+    const id = Number(param(req, "id"));
+    return orNotFound(req, reply, Number.isSafeInteger(id) && id > 0 ? (await listFeedback({ id })).rows[0] : null);
   }));
   app.patch("/api/admin/feedback/:id", adminHandler(async (req, reply, admin) => orNotFound(req, reply, await updateFeedback(Number(param(req, "id")), body(req) as never, actorOf(admin)))));
   app.post("/api/admin/feedback/:id/erase", adminHandler(async (req, reply, admin) => orNotFound(req, reply, await eraseFeedback(Number(param(req, "id")), String(body(req).reason ?? ""), actorOf(admin)))));

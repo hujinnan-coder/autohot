@@ -8,7 +8,8 @@ import { after, test } from "node:test";
 import { ZodError } from "zod";
 import { closeDb, sql } from "@aihot/backend/db";
 import { defineServerModule, installModules } from "@aihot/backend/modules";
-import { createSource, listSources, sourceDetail, updateSource } from "@aihot/backend/admin/sources";
+import { config } from "@aihot/backend/config";
+import { chooseInitialSources, createSource, listSources, sourceDetail, updateSource } from "@aihot/backend/admin/sources";
 import { adaptIntervals } from "@aihot/backend/sources/collect";
 
 installModules([defineServerModule({
@@ -20,6 +21,33 @@ after(closeDb);
 
 const feed = (id: string, uses?: string[]) => ({
   id: `uses-${id}-${T}`, name: `用途 ${id} ${T}`, kind: "rss", config: { feedUrl: `https://example.com/${id}-${T}.xml` }, ...(uses ? { uses } : {}),
+});
+
+function previewMode(t: import("node:test").TestContext) {
+  const old = { collect: process.env.COLLECT_ENABLED, models: config.modelCallsEnabled };
+  process.env.COLLECT_ENABLED = "false";
+  config.modelCallsEnabled = false;
+  t.after(() => { process.env.COLLECT_ENABLED = old.collect; config.modelCallsEnabled = old.models; });
+}
+
+test("an initial scope can be narrowed and undone without resuming a retired source", async (t) => {
+  previewMode(t);
+  await sql`INSERT INTO sources (id, name, kind, enabled) VALUES ('one', 'one', 'rss', true), ('two', 'two', 'rss', true), ('retired', 'retired', 'rss', false)`;
+  const before = (await listSources({})).preview!.scope!;
+  const request = { version: before.version, keep: ["one"] };
+  await assert.rejects(chooseInitialSources({ ...request, keep: ["retired"] }, "test"), /启用名单/);
+  await chooseInitialSources(request, "test");
+  const next = (await listSources({})).preview!.scope!;
+  assert.deepEqual(next.choices.map(s => s.id), ["one"]);
+  assert.equal(next.restorable, before.choices.length - 1);
+  await assert.rejects(chooseInitialSources(request, "test"), /已变化/);
+  const restore = { version: next.version, undo: true };
+  await chooseInitialSources(restore, "test");
+  assert.deepEqual((await listSources({})).preview!.scope!.choices, before.choices);
+  await assert.rejects(chooseInitialSources(restore, "test"), /已变化/);
+  await sql`UPDATE sources SET last_fetch_at = now() WHERE id = 'two'`;
+  assert.equal((await listSources({})).preview!.scope, undefined);
+  await assert.rejects(chooseInitialSources(request, "test"), /已变化/);
 });
 
 test("a source names the uses it serves; one no installed module declares is refused", async () => {
@@ -134,4 +162,18 @@ test("the source list shows health and the failure reason, failing sources first
     { id: `${prefix}-ok`, health: "ok", fail_count: 0, last_error: null },
   ]);
   assert.ok(totals.failing >= 1);
+});
+
+test("the activation preview counts pending automatic imports across all pages and filters", async (t) => {
+  previewMode(t);
+  const initial = (await listSources({})).preview!;
+  await sql`INSERT INTO sources (id, name, kind, config, cursor, enabled) VALUES
+    (${T + "-rss"}, 'first feed', 'rss', '{"_aihot":{"initialBackfillLimit":7}}', '{}', true),
+    (${T + "-web"}, 'first page', 'web_list', '{}', '{}', true),
+    (${T + "-done"}, 'already collected', 'rss', '{}', '{"initializedAt":"2026-12-01"}', true),
+    (${T + "-paused"}, 'paused', 'rss', '{}', '{}', false),
+    (${T + "-external"}, 'received', 'external', '{}', '{}', true)`;
+  const { preview, rows } = await listSources({ q: "not-a-source-" + T, page: 2 });
+  assert.equal(rows.length, 0);
+  assert.deepEqual(preview, { ...initial, collecting: false, models: false, pending: initial.pending + 2, articles: initial.articles + 37 });
 });

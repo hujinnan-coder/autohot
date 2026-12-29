@@ -103,7 +103,7 @@ Since I can't do it for everyone, I'm handing the spark to all of you.
 - **The interface and everything the site writes are in Chinese.** The prompts in [`industry/prompts/`](industry/prompts/) set the output language; the interface text is in [`site/site.ts`](site/site.ts) and in the code. To run it in another language, ask your agent to translate those (see [Make it your field](#make-it-your-field)). The other documents in this repository are in Chinese too; coding agents read them without trouble.
 - **I'm not a professional developer.** I started out as a designer, and half a year ago I could barely read code. I rewrote this codebase together with AI. It is much cleaner than before, but there are surely parts that aren't written well. Issues are welcome. I may not reply quickly, and I apologise in advance.
 - **This is AIHOT's engine.** It is the same engine code that runs AIHOT in production, exported directly from it, not a carefully polished general-purpose framework. I'll try to bring AIHOT's updates over, but I can't promise every one. Features that only make sense for AI, such as the model leaderboard, the Codex reset monitor and the milestone timelines on topic pages, stay on AIHOT, along with its own skills and operations tools. This branch ships the `autohot-news` automotive skill. Agents can connect through `/api/mcp` or `/api/v1/agent`.
-- **AIHOT's source list and operating data are not included.** The repository ships 18 public AI news sources as a demo, enough to run it and see what it does. The real sources should be your own field's. **The `autohot` branch is a site that has already made the swap (the car industry)**: its `industry/sources.json` lists more than a thousand sources, and both safety valves in `.env.example` (collection and model calls) are on by default, so following "Run it" on that branch starts collecting and scoring every enabled source at once. To look at the interface alone, set the two to `false` first.
+- This branch includes automotive sources. New sites start in local preview mode. Setup reports the enabled source count and the first import limit.
 - **Please don't use AIHOT's name or logo.** Put your own name on it, and it's your site.
 
 ## How it works
@@ -161,18 +161,18 @@ The same thing happens once: the official site posts it, ten outlets repeat it, 
 
 To create your own independent site, click [Use this template](https://github.com/KKKKhazix/AIHOT/generate) and clone the repository it creates. To keep merging upstream updates or to contribute, fork it instead. The commands below are for trying it out directly.
 
-You need [Docker](https://docs.docker.com/get-started/get-docker/), [Node.js 24](https://nodejs.org/en/download) (to run `init-env`, which generates the configuration), and an API key for any OpenAI-compatible model API (DeepSeek, Qwen, Zhipu GLM and so on).
+You need [Docker](https://docs.docker.com/get-started/get-docker/), [Node.js 24](https://nodejs.org/en/download) (to run `init-env`, which generates the configuration). Before enabling model calls, get an API key for any OpenAI-compatible model API (DeepSeek, Qwen, Zhipu GLM and so on).
 
 `init-env` configures DeepSeek by default. For another provider, change `LLM_BASE_URL`, `LLM_MODEL` and `LLM_EXTRA_JSON` in `.env`, following the examples in `.env.example`. With a reasoning model (one that thinks before answering), also set `LLM_REASONING_TOKENS` to leave output room for the reasoning.
 
 ```bash
 git clone https://github.com/KKKKhazix/AIHOT.git myhot
 cd myhot
-node scripts/init-env.ts --llm-key <your model API key>
+node scripts/init-env.ts
 docker compose up -d --build
 ```
 
-Open <http://localhost:3000>. The admin is at `/admin`, and the admin password is `ADMIN_PASSWORD` in `.env`. Content starts to appear after a minute or two, and the first import takes about half an hour to process.
+Open <http://localhost:3000>. The admin is at `/admin`, and the admin password is `ADMIN_PASSWORD` in `.env`. On an empty local installation the home page shows an unpublished example. Choose sources and review the first import at `/admin/sources`. Set a budget at `/admin/costs`. When ready, configure the model key, set `COLLECT_ENABLED` and `MODEL_CALLS_ENABLED` to `true` as needed and run `docker compose up -d`. Existing settings are preserved.
 
 For machines without Node, servers in mainland China, domains and HTTPS, or running directly on Linux or macOS without Docker (WSL2 on Windows), see [Deployment](docs/deploy.md).
 

@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { chromium, expect } from "@playwright/test";
+import { NAV } from "@aihot/site";
+import { MODULES } from "@aihot/site/modules";
+import { fakeApi, feedItem, FIXTURE_AT, itemDetail, startWebServer, visit } from "./web-server.ts";
 import { runInNewContext } from "node:vm";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { timeAgo } from "../app/lib/format.ts";
@@ -86,6 +90,31 @@ test("a cached tab merges newer saved bookmarks and read marks before writing", 
   assert.deepEqual(state.getReadIds(), ["new", "other-tab"]);
 });
 
+test("full bookmarks never evict an older entry and undo preserves order, dates and new additions", async () => {
+  const original = Array.from({ length: 500 }, (_, i) => ({
+    id: "item-" + i, title: "Story " + i, savedAt: new Date(1_700_000_000_000 - i * 1000).toISOString(),
+  }));
+  const { state, setDenied } = await reader(original);
+  const full = state.getStarred();
+  const next = { ...full[0]!, id: "next" };
+  assert.equal(state.toggleStar(next), "full");
+  assert.deepEqual(state.getStarred(), full);
+  setDenied(true);
+  assert.equal(state.removeStar("item-10"), null);
+  setDenied(false);
+  const removed = state.removeStar("item-10")!;
+  assert.equal(state.getStarred().length, 499);
+  assert.equal(state.toggleStar(next), "added");
+  assert.equal(state.restoreStar(removed), "full");
+  assert.equal(state.getStarred()[0]!.id, "next");
+  state.removeStar("next");
+  setDenied(true);
+  assert.equal(state.restoreStar(removed), false);
+  setDenied(false);
+  assert.equal(state.restoreStar(removed), true);
+  assert.deepEqual(state.getStarred(), full);
+});
+
 test("failed bookmark writes and damaged existing data do not report a successful toggle", async () => {
   const { state, values, setDenied } = await reader();
   const item = { id: "new", title: "New", summary: null, sourceName: "", publishedAt: null, score: null, aiSelected: false };
@@ -121,19 +150,19 @@ test("following distinguishes the brand limit, successful changes and denied sav
   const { toggleFollow, FOLLOW_LIMIT } = await import("../../../modules/following/web/store.ts");
   const key = "autohot-following-topics";
   setDenied(true);
-  assert.equal(toggleFollow("byd"), "failed");
+  assert.equal(await toggleFollow("byd"), "failed");
   assert.equal(values.has(key), false);
   setDenied(false);
-  assert.equal(toggleFollow("byd"), "followed");
+  assert.equal(await toggleFollow("byd"), "followed");
   assert.deepEqual(JSON.parse(values.get(key)!), ["byd"]);
   const full = ["byd", ...Array.from({ length: FOLLOW_LIMIT - 1 }, (_, i) => `brand-${i}`)];
   values.set(key, JSON.stringify(full));
-  assert.equal(toggleFollow("geely"), "full");
+  assert.equal(await toggleFollow("geely", new Set([...full, "geely"])), "full");
   setDenied(true);
-  assert.equal(toggleFollow("byd"), "failed");
+  assert.equal(await toggleFollow("byd"), "failed");
   assert.deepEqual(JSON.parse(values.get(key)!), full);
   setDenied(false);
-  assert.equal(toggleFollow("byd"), "unfollowed");
+  assert.equal(await toggleFollow("byd"), "unfollowed");
   assert.deepEqual(JSON.parse(values.get(key)!), full.slice(1));
 });
 
@@ -204,4 +233,204 @@ test("event visits keep only the prior reading time and clear independently of b
   assert.equal(state.visitStory("event-a", 500).previous, null);
   values.set(state.KEYS.storyVisits, '[null, [1], ["event-a", "bad"]]');
   assert.equal(state.visitStory("event-a", 600).previous, null);
+});
+
+for (const phone of [false, true]) test(`local reader actions on ${phone ? "phone" : "desktop"}`, async t => {
+  const options = { isMobile: phone, hasTouch: phone, viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 880 } };
+  const company = { slug: "xiaomi", name: "小米汽车", group: "company", groupName: "品牌与公司", recent: 1, total: 1, poolTotal: 1, definition: "品牌动态" };
+  const model = { ...company, slug: "xiaomi-su7", name: "小米 SU7", group: "model", groupName: "车型" };
+  const others = Array.from({ length: 40 }, (_, i) => ({ ...company, slug: `brand-${i}`, name: `品牌${i}` }));
+  const report = (n: number) => ({ id: "fixture-" + n, title: "测试报道 " + n });
+  const ranges: number[] = [];
+  const server = await startWebServer(fakeApi((url) => {
+    if (url.pathname === "/api/site/topics") return {
+      groups: [{ key: "company", name: "品牌与公司" }, { key: "model", name: "车型" }], topics: [...others, company, model],
+    };
+    if (url.pathname.startsWith("/api/site/topics/")) {
+      const isModel = url.pathname.endsWith("/" + model.slug);
+      return { topic: isModel ? model : company, brandTopic: isModel ? company : null, items: [], page: 1, pageCount: 1, pageSize: 40, modules: {} };
+    }
+    if (url.pathname === "/api/site/following/feed") {
+      const pages = Number(url.searchParams.get("pages"));
+      ranges.push(pages);
+      return { items: Array.from({ length: 10 * pages }, (_, i) => feedItem(report(i + 1))), hasMore: pages < 3, served: 1 };
+    }
+    if (url.pathname === "/api/site/items/fixture-27") return itemDetail(report(27));
+    if (url.pathname === "/api/site/items/availability") return { old0: { status: "unavailable" } };
+  }));
+  t.after(() => server.stop());
+  const browser = await chromium.launch({ channel: "chromium" });
+  t.after(() => browser.close());
+  const withFollowing = MODULES.some(m => m.name === "following");
+
+  await t.test("full and unwritable storage leave bookmarks unchanged, even an unavailable snapshot can be restored", async () => {
+    const page = await browser.newPage(options);
+    page.setDefaultTimeout(6000);
+    const stars = Array.from({ length: 500 }, (_, i) => ({ id: "old" + i, title: "旧收藏 " + i, savedAt: FIXTURE_AT }));
+    await visit(page, server.origin + "/tools");
+    await page.evaluate(list => localStorage.setItem("aihot-starred-items", JSON.stringify(list)), stars);
+    await visit(page, server.origin + "/items/fixture-27");
+    const star = (phone ? page.getByRole("navigation", { name: "阅读工具" }) : page).getByRole("button", { name: "收藏", exact: true }).first();
+    await star.click();
+    await expect(star).toHaveAttribute("aria-pressed", "false");
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("aihot-starred-items")!)), stars);
+    await page.getByRole("link", { name: "整理收藏" }).click();
+    await expect(page.getByText(/这条内容已经下架/)).toBeVisible();
+    await page.getByRole("button", { name: "取消收藏" }).first().click();
+    await expect(page.getByText("旧收藏 0", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "撤销", exact: true }).click();
+    await expect(page.getByText(/这条内容已经下架/)).toBeVisible();
+    const restored = await page.evaluate(() => JSON.parse(localStorage.getItem("aihot-starred-items")!));
+    assert.deepEqual(restored.map(({ id, title, savedAt }: typeof stars[number]) => ({ id, title, savedAt })), stars);
+
+    await page.evaluate(() => localStorage.removeItem("aihot-starred-items"));
+    await page.addInitScript(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (["aihot-starred-items", "autohot-following-topics"].includes(key)) throw new DOMException("QuotaExceededError");
+        write.call(this, key, value);
+      };
+    });
+    await visit(page, server.origin + "/items/fixture-27");
+    await star.click();
+    await expect(page.getByText(/收藏未更改/)).toBeVisible();
+    await expect(star).toHaveAttribute("aria-pressed", "false");
+    if (withFollowing) {
+      await visit(page, server.origin + "/topics/xiaomi");
+      await page.getByRole("button", { name: "关注小米汽车" }).click();
+      await expect(page.getByText(/关注未更改/)).toBeVisible();
+      await expect(page.getByRole("button", { name: "关注小米汽车" })).toHaveAttribute("aria-pressed", "false");
+      await visit(page, server.origin + "/following");
+      await page.getByRole("button", { name: "关注品牌0", exact: true }).click();
+      await expect(page.getByText(/关注未更改/)).toBeVisible();
+      await expect(page.getByText("0/20", { exact: true })).toBeVisible();
+    }
+    await page.close();
+  });
+
+  if (!withFollowing) return;
+  await t.test("topic filters return with the directory and following restores the last range and article", async () => {
+    const page = await browser.newPage(options);
+    page.setDefaultTimeout(6000);
+    await visit(page, server.origin + "/topics");
+    const inactive = Array.from({ length: 20 }, (_, i) => "gone-" + i);
+    await page.evaluate(list => localStorage.setItem("autohot-following-topics", JSON.stringify(list)), inactive);
+    const group = page.getByRole("button", { name: "品牌与公司" });
+    const query = page.getByLabel("查找主题");
+    await group.click();
+    await query.fill("小米");
+    await page.locator('a[href="/topics/xiaomi"]').click();
+    await page.getByRole("button", { name: "关注小米汽车" }).click();
+    await page.getByRole("button", { name: "取消关注小米汽车" }).click();
+    await expect(page.getByRole("button", { name: "关注小米汽车" })).toHaveAttribute("aria-pressed", "false");
+    if (phone) await page.getByRole("button", { name: "品牌与车型", exact: true }).click();
+    else if (NAV.hidden.includes("/topics")) await page.goBack();
+    else await page.getByRole("link", { name: /返回品牌与车型/ }).click();
+    await expect(query).toHaveValue("小米");
+    await expect(group).toHaveAttribute("aria-pressed", "true");
+    await query.fill("品牌");
+    const farCard = page.locator('a[href="/topics/brand-39"]');
+    await farCard.click();
+    await page.waitForURL("**/topics/brand-39");
+    await page.goBack();
+    await expect(farCard).toBeInViewport();
+
+    await visit(page, server.origin + "/topics");
+    await expect(query).toHaveValue("");
+    await expect(page.getByRole("button", { name: "全部", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await visit(page, server.origin + "/following");
+    await expect(page.getByText("0/20", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "关注品牌0", exact: true }).click();
+    await expect(page.getByText("1/20", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "取消关注品牌0", exact: true }).click();
+    await expect(page.getByText("0/20", { exact: true })).toBeVisible();
+    await visit(page, server.origin + "/topics/xiaomi-su7");
+    await page.getByText(/关注所属品牌 · 小米汽车/).click();
+    await expect(page.getByRole("button", { name: "取消关注所属品牌 · 小米汽车" })).toHaveAttribute("aria-pressed", "true");
+    await visit(page, server.origin + "/following");
+    await expect(page.getByText("1/20", { exact: true })).toBeVisible();
+    await page.getByText("暂不可用 · 20").click();
+    await page.getByRole("button", { name: "移除gone-0", exact: true }).click();
+    await page.getByText("暂不可用 · 19").click();
+    await page.getByRole("button", { name: "加载更多" }).click();
+    await page.getByRole("button", { name: "加载更多" }).click();
+    const last = page.locator('a[href="/items/fixture-27"]').first();
+    await last.click();
+    await page.waitForURL("**/items/fixture-27");
+    await expect(page.getByRole("heading", { name: report(27).title })).toBeVisible();
+    await page.goBack();
+    await expect(last).toBeInViewport();
+    assert.equal(ranges.at(-1), 3);
+    await page.getByRole("button", { name: "取消关注小米汽车" }).click();
+    await page.getByLabel("搜索品牌").fill("小米");
+    await page.getByRole("button", { name: "关注小米汽车" }).click();
+    await expect(page.locator('a[href="/items/fixture-1"]').first()).toBeVisible();
+    assert.equal(ranges.at(-1), 1, "editing the same set of brands is not a history return");
+
+    const nineteen = [...others.slice(0, 19).map(t => t.slug), "gone"];
+    await page.evaluate(list => localStorage.setItem("autohot-following-topics", JSON.stringify(list)), nineteen);
+    await visit(page, server.origin + "/following");
+    await expect(page.getByText("19/20", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "关注小米汽车" }).click();
+    await expect(page.getByText("20/20", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "关注品牌19", exact: true }).click();
+    await expect(page.getByText(/已关注 20 个品牌/)).toBeVisible();
+    await page.route("**/api/site/topics", route => route.fulfill({ status: 503 }));
+    await visit(page, server.origin + "/following");
+    await expect(page.getByRole("button", { name: "重新加载" })).toBeVisible();
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("autohot-following-topics")!)), [...nineteen, "xiaomi"]);
+    await page.unroute("**/api/site/topics");
+    await page.getByRole("button", { name: "重新加载" }).click();
+    await expect(page.getByText("20/20", { exact: true })).toBeVisible();
+    await page.close();
+  });
+
+  await t.test("a bookmark-free backup restores read marks, fonts and followed brands in a fresh browser", async () => {
+    const page = await browser.newPage(options);
+    page.setDefaultTimeout(6000);
+    await visit(page, server.origin + "/items/fixture-27");
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("aihot-read-items"))).toContain("fixture-27");
+    await visit(page, server.origin + "/tools");
+    await page.getByLabel("字体", { exact: true }).selectOption("browser");
+    await page.getByRole(phone ? "main" : "complementary").getByRole("link", { name: "本机数据与备份" }).click();
+    const download = page.getByRole("button", { name: "导出", exact: true });
+    await expect(download).toBeVisible();
+    if (!phone) {
+      const current = page.getByRole("navigation", { name: "主导航" }).locator('[aria-current="page"]');
+      await expect(current).toHaveText("本机数据与备份");
+      await page.reload();
+      await expect(current).toHaveText("本机数据与备份");
+      await page.getByRole("link", { name: "收藏", exact: true }).click();
+      await expect(current).toHaveText("收藏");
+    }
+    await visit(page, server.origin + "/topics/xiaomi");
+    await page.getByRole("button", { name: "关注小米汽车" }).click();
+    await visit(page, server.origin + "/starred");
+    const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
+    const other = await browser.newPage(options);
+    await visit(other, server.origin + "/starred");
+    await expect(other.getByRole("button", { name: "导出", exact: true })).toHaveCount(0);
+    await other.getByLabel("选择本机备份文件").setInputFiles(await file.path());
+    await expect(other.getByText(/新增品牌关注 1 条/)).toBeVisible();
+    assert.deepEqual(await other.evaluate(() => [
+      localStorage.getItem("aihot-starred-items"), localStorage.getItem("aihot-read-items"),
+      localStorage.getItem("aihot-font"), localStorage.getItem("autohot-following-topics"),
+    ]), [null, '["fixture-27"]', "browser", '["xiaomi"]']);
+    await page.close();
+    await other.close();
+  });
+});
+
+test("full storage keeps successful reads in this tab and persists them when space returns", async () => {
+  const { state, values } = await reader();
+  values.set(state.KEYS.read, JSON.stringify(["prior"]));
+  const write = window.localStorage.setItem;
+  window.localStorage.setItem = () => { throw new Error("quota"); };
+  state.markRead("first");
+  state.markRead("second");
+  assert.deepEqual(state.getReadIds(), ["second", "first", "prior"]);
+  assert.equal(values.get(state.KEYS.read), '["prior"]');
+  window.localStorage.setItem = write;
+  state.markRead("third");
+  assert.deepEqual(JSON.parse(values.get(state.KEYS.read)!), ["third", "second", "first", "prior"]);
 });

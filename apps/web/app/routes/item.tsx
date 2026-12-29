@@ -335,8 +335,10 @@ function ItemView({ item, followups }: Loaded) {
   // Keep the source and any qualifications in the public summary when forwarded outside the site.
   const summary = item.summary?.replace(/\s+/g, " ").trim();
   const source = isX ? `${item.x!.authorName} (@${item.x!.handle}) · X` : item.source.name;
-  const brief = summary && summary !== item.title
-    ? `${item.title}\n${summaryOnly ? "AI 摘要" : "AI 导读"}：${summary}\n来源：${source} · ${SITE.name}`
+  const corrections = item.corrections?.map(c => `事实更正 · ${fullDateTime(c.at)} · ${c.note}`) ?? [];
+  const description = summary && summary !== item.title ? [`${summaryOnly ? "AI 摘要" : "AI 导读"}：${summary}`] : [];
+  const brief = description.length || corrections.length
+    ? [item.title, ...corrections, ...description, `来源：${source} · ${SITE.name}`].join("\n")
     : undefined;
   const target = { kind: "item", id: item.id, title: item.title, markdownAvailable: item.markdownAvailable, brief } as const;
   const share = usePhoneShare(target);
@@ -527,7 +529,7 @@ function ItemView({ item, followups }: Loaded) {
           {item.story && item.storyReports.length > 0 && (
             <section className="mt-6 border-t border-line pt-4">
               <div className="mb-2 flex items-baseline justify-between gap-3">
-                <span className="text-[12px] font-semibold text-ink-3">同事件报道 · {item.storyReports.length}{item.storyReportCount > item.storyReports.length ? `（共 ${item.storyReportCount + 1} 家）` : ""}</span>
+                <span className="text-[12px] font-semibold text-ink-3">同事件另有 {item.storyReportCount} 篇报道{item.storyReportCount > item.storyReports.length ? `（展示 ${item.storyReports.length} 篇）` : ""}</span>
                 <Link viewTransition to={`/story/${item.story.publicId}`} className="text-[12px] text-ink-4 transition-colors hover:text-accent">事件全部 ›</Link>
               </div>
               <ul className="flex flex-col gap-1.5">

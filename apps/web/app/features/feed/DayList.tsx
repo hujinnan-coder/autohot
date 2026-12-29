@@ -6,7 +6,7 @@ import type { FeedItemSummary } from "@aihot/contracts/site";
 import { IconChevronRight } from "../../components/icons";
 import { beijingDate } from "@aihot/contracts/time";
 import { byBeijingDay } from "../../lib/format";
-import { markRead, useReadSet } from "../../lib/local-state";
+import { useReadSet } from "../../lib/local-state";
 import { DayHeader, TimelineSlot } from "./Timeline";
 import { FeedItem } from "./FeedItem";
 
@@ -25,8 +25,8 @@ export function DayList({ items, todayCount = null, headerAside }: { items: Feed
               // publication predates its day carries its date (cardTimeLabel).
               const shownAt = it.publishedAt ?? it.timelineAt;
               return (
-                <TimelineSlot key={it.id} at={shownAt} day={day}>
-                  <FeedItem item={it} priority={it === items[0]} read={readSet.has(it.id)} onOpen={markRead} showTags at={shownAt} atDay={day} />
+                <TimelineSlot key={it.id} dataKey={it.id} at={shownAt} day={day}>
+                  <FeedItem item={it} priority={it === items[0]} read={readSet.has(it.id)} showTags at={shownAt} atDay={day} />
                 </TimelineSlot>
               );
             })}

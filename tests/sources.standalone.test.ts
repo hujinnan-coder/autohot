@@ -9,6 +9,11 @@
 import "./setup.ts";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseEnv } from "node:util";
 import { after, test } from "node:test";
 import { config } from "@aihot/backend/config";
 import { extractFromUrl, pageRules } from "@aihot/backend/content/extract";
@@ -728,4 +733,28 @@ test("JSONP accepts only the named callback wrapping JSON and admits matching ne
     pages["/news.jsonp"] = () => script;
     await assert.rejects(fetchJsonList(source(rule)), FetchError);
   }
+});
+
+test("a fresh install previews its own enabled sources without turning on paid work or overwriting settings", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "source-preview-"));
+  try {
+    copyFileSync(join(import.meta.dirname, "../.env.example"), join(cwd, ".env.example"));
+    mkdirSync(join(cwd, "industry"));
+    writeFileSync(join(cwd, "industry/sources.json"), JSON.stringify({ sources: [
+      { kind: "rss", config: { _aihot: { initialBackfillLimit: 7 } } },
+      { kind: "web_list", config: {}, enabled: false }, { kind: "external", config: {} },
+    ] }));
+    const init = () => spawnSync(process.execPath, [join(import.meta.dirname, "../scripts/init-env.ts"), "--llm-key", "mock-only"], { cwd, encoding: "utf8" });
+    const result = init();
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /启用 2 个信源.*1 个首次最多回填 7 条/);
+    const settings = join(cwd, ".env");
+    const env = parseEnv(readFileSync(settings, "utf8"));
+    assert.equal(env.COLLECT_ENABLED, "false");
+    assert.equal(env.MODEL_CALLS_ENABLED, "false");
+    const existing = "COLLECT_ENABLED=true\nMODEL_CALLS_ENABLED=true\n";
+    writeFileSync(settings, existing);
+    assert.notEqual(init().status, 0);
+    assert.equal(readFileSync(settings, "utf8"), existing);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
 });

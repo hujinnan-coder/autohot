@@ -5,13 +5,13 @@ import type { Screen } from "@aihot/web/components/shell/screens";
 import { buttonClass } from "@aihot/web/components/ui/Controls";
 import { apiGet } from "@aihot/web/lib/api.server";
 import { readerReturn } from "@aihot/web/lib/reader-wall";
-import { type ConsentVersions, EmailStep, errorCode, Field, noteReaderSession, Notice, ProfileFields, profileFrom, readerError, readerMeta, ReaderPage, readerRequest, ReferrerField, textLink, useReaderAction, withReturn } from "./components.tsx";
+import { type ConsentVersions, EmailStep, errorCode, Field, noteReaderSession, Notice, ProfileFields, profileFrom, readerError, readerMeta, ReaderPage, readerRequest, ReferrerField, textLink, useProfileEmail, useReaderAction, withReturn } from "./components.tsx";
 
 export { headers } from "./components.tsx";
 export const handle: Screen = { name: "凭邀请码入座", standalone: true };
 export const meta = () => readerMeta("凭邀请码入座");
 
-const invalidInvite = "这枚邀请码已经失效，它只有三天有效期。向发码的人再要一枚，或者留一张名片。";
+const invalidInvite = "这枚邀请码无效或已过期。请向发码的人再要一枚，或者留一张名片。";
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const query = new URL(request.url).searchParams;
@@ -33,8 +33,8 @@ export default function RegisterPage() {
 function Registration({ code, returnTo, initialVersions }: { code: string; returnTo: string; initialVersions: ConsentVersions }) {
   const [inviteCode, setInviteCode] = useState(code);
   const [invite, setInvite] = useState<{ valid: boolean; bound_email: boolean } | null>(null);
-  const [verified, setVerified] = useState<{ email: string; ticket: string } | null>(null);
-  const [email, setEmail] = useState("");
+  const { identity, recheck, verify, reminder } = useProfileEmail();
+  const verified = !!identity.ticket;
   const [versions, setVersions] = useState(initialVersions);
   const { busy, message, run } = useReaderAction();
   function check(event: FormEvent<HTMLFormElement>) {
@@ -52,24 +52,28 @@ function Registration({ code, returnTo, initialVersions }: { code: string; retur
     void run(async () => {
       try {
         const { status } = await readerRequest<{ status: "active" | "pending" }>("/register", "POST", {
-          code: inviteCode, ...verified, ...profileFrom(form), ...versions,
+          code: inviteCode, ...identity, ...profileFrom(form), ...versions,
           terms_accepted: form.has("terms"), privacy_accepted: form.has("privacy"), tracking_consent: form.has("tracking"),
         });
         noteReaderSession(true);
         window.location.replace(status === "pending" ? "/account/pending" : returnTo);
       } catch (error) {
-        if (errorCode(error) === "consent_version_changed") setVersions(await readerRequest<ConsentVersions>("/session"));
+        if (errorCode(error) === "invalid_ticket") return recheck(true);
+        if (errorCode(error) === "consent_version_changed") {
+          const { terms_version, privacy_version } = await readerRequest<ConsentVersions>("/session");
+          setVersions({ terms_version, privacy_version });
+        }
         throw error;
       }
     }, error => errorCode(error) === "invalid_invite" ? invalidInvite : readerError(error));
   }
 
-  const footer = invite?.valid ? <button type="button" disabled={busy} className={textLink} onClick={() => { setInvite(null); setVerified(null); }}>更换邀请码</button> : undefined;
+  const footer = invite?.valid ? <button type="button" disabled={busy} className={textLink} onClick={() => { setInvite(null); recheck(); }}>更换邀请码</button> : undefined;
   return (
     <ReaderPage title={verified ? "落座之前，留一张名片" : "凭邀请码入座"}
       lead={verified ? "公司、职位和微信号不对外展示，是为了知道坐在对面的是谁，以后好联系。" : undefined} footer={footer}>
-      {verified ? (
-        <form method="post" onSubmit={register} className="card space-y-4 p-5 lg:p-6">
+      {identity.email && (
+        <form key={identity.email} hidden={!verified} method="post" onSubmit={register} className="card space-y-4 p-5 lg:p-6">
           <ProfileFields />
           <ReferrerField />
           {/* Each page is named with the version this registration records, the one the page itself states. */}
@@ -81,20 +85,19 @@ function Registration({ code, returnTo, initialVersions }: { code: string; retur
               <span>我已阅读并同意<Link to="/privacy" target="_blank" rel="noopener noreferrer" className={textLink}>《隐私说明》</Link>（{versions.privacy_version} 版）</span>
             </label>
             <label className="flex items-start gap-2"><input type="checkbox" name="tracking" className="mt-1 accent-accent" />
-              <span>允许记录我的浏览行为，让我们知道大家关心什么（随时可以在「我的」里关闭、导出或清空，不勾选也能正常使用）</span>
+              <span>允许记录我的浏览行为，帮助我们了解读者关心的内容。可在账户页关闭记录、导出或清空数据。不勾选也能正常使用。</span>
             </label>
           </fieldset>
           <Notice>{message}</Notice>
           <div className="flex flex-wrap gap-2">
             <button type="submit" className={buttonClass("primary", "lg")} disabled={busy}>入座</button>
-            <button type="button" className={buttonClass()} disabled={busy} onClick={() => setVerified(null)}>重新验证邮箱</button>
+            <button type="button" className={buttonClass()} disabled={busy} onClick={() => recheck()}>重新验证邮箱</button>
           </div>
         </form>
-      ) : invite?.valid ? <EmailStep bound={invite.bound_email} initialEmail={email} complete={async (address, verificationCode) => {
-        const { ticket } = await readerRequest<{ ticket: string }>("/otp/verify", "POST", { email: address, code: verificationCode });
-        setEmail(address);
-        setVerified({ email: address, ticket });
-      }} /> : (
+      )}
+      {invite?.valid && reminder}
+      {invite?.valid && !verified && <EmailStep bound={invite.bound_email} initialEmail={identity.email} complete={verify} />}
+      {!invite?.valid && (
         <form method="post" onSubmit={check} className="card space-y-4 p-5 lg:p-6">
           <Field label="邀请码" name="code" value={inviteCode} onChange={event => { setInviteCode(event.target.value); setInvite(null); }}
             placeholder="把邀请码贴在这里，连字符有没有都行" autoComplete="off" autoCapitalize="characters" maxLength={80} required />

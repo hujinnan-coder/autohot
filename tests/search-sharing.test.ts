@@ -95,3 +95,19 @@ test('unrelated completed or rejected searches cannot displace an unfinished sha
     assert.equal(reads, 1, 'settled searches must not force an identical unfinished query to run twice');
   }
 });
+
+test('equivalent searches keep the current input even when only the first six terms are used', async () => {
+  const first = await loadPool(query);
+  const next = await loadPool({ ...query, q: id.toUpperCase() });
+  assert.equal(first.filters.q, id);
+  assert.equal(next.filters.q, id.toUpperCase());
+  const terms = Array(6).fill(id);
+  for (const ending of ['甲', '乙', '']) {
+    const q = [...terms, ending].join(' ').trim();
+    const response = await app.inject(`/api/site/pool?tag=${id}&q=${encodeURIComponent(q)}`);
+    const { filters, items } = response.json();
+    assert.equal(items[0].id, id);
+    assert.equal(filters.q, q);
+    assert.deepEqual(filters.searchedTerms, ending ? terms : undefined);
+  }
+});

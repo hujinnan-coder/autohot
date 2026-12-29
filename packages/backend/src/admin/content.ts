@@ -4,7 +4,7 @@
 // overrides with a version check, are re-projected to every public exit, and are audited.
 import { z } from "zod";
 import { correctReportClassification } from "../reports/correct.ts";
-import type { AdminContentChain, AdminContentRow, AdminPublication, AdminPresentationRefresh, AdminRerun, AdminStoryTarget, BeforeJson } from "@aihot/contracts/admin";
+import type { AdminContentChain, AdminContentRow, AdminMergeOptions, AdminMergeStory, AdminPublication, AdminPresentationRefresh, AdminRerun, AdminStoryTarget, BeforeJson } from "@aihot/contracts/admin";
 import { ARTICLE_ID_PATTERN, CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
 import { sql, type Db, type Tx } from "../db.ts";
 import { enqueue, QUEUES } from "../jobs/queue.ts";
@@ -201,6 +201,33 @@ export async function searchContent(q: string): Promise<BeforeJson<AdminContentR
 }
 
 type Chain = BeforeJson<AdminContentChain>;
+
+/** Resolve explicit targets even when already merged, so the editor can explain why they are unavailable. */
+export async function mergeOptions(from: number, query: string): Promise<AdminMergeOptions> {
+  const term = query.trim().slice(0, 250);
+  if (!Number.isSafeInteger(from) || from <= 0 || !term) return { from: null, matches: [] };
+  const number = /^#?(\d+)$/.exec(term);
+  const link = /^(?:https?:\/\/[^/]+)?\/story\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(term);
+  let target;
+  if (number) {
+    const id = Number(number[1]);
+    target = Number.isSafeInteger(id) ? sql`id = ${id}` : sql`false`;
+  } else if (link) {
+    target = sql`public_id::text = ${link[1]!.toLowerCase()}`;
+  } else {
+    target = sql`merged_into IS NULL AND strpos(lower(title), lower(${term})) > 0`;
+  }
+  const rows = await sql<AdminMergeStory[]>`
+    SELECT s.id, s.title, s.public_id AS "publicId", s.merged_into IS NOT NULL AS merged,
+      (SELECT count(DISTINCT fa.article_id)::int FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id
+        WHERE f.story_id = s.id AND fa.role IN ('primary', 'report')) AS reports
+    FROM (SELECT * FROM stories WHERE id = ${from} OR (${target})
+      ORDER BY (id = ${from}) DESC, latest_at DESC NULLS LAST, id DESC LIMIT 9) s
+    ORDER BY (s.id = ${from}) DESC, s.latest_at DESC NULLS LAST, s.id DESC`;
+  const source = rows.find(row => row.id === from) ?? null;
+  const matches = rows.filter(row => row.id !== from || Number(number?.[1]) === from || link?.[1]?.toLowerCase() === row.publicId);
+  return { from: source, matches };
+}
 
 export async function contentChain(id: string): Promise<Chain | null> {
   const [article] = await sql<Chain["article"][]>`

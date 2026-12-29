@@ -505,3 +505,57 @@ for (const engine of ["chromium", "webkit"] as const) test(`story paging and loc
     await web?.stop();
   }
 });
+
+test("both share menus keep corrections, report counts and the board being read", async () => {
+  const api = fakeApi(({ pathname }) => {
+    if (pathname === "/api/site/items/corrected") return itemDetail({
+      id: "corrected", title: "发布日调整", summary: "原定 12 月 10 日", corrections: [{ at: FIXTURE_AT, note: "应为 12 月 20 日" }],
+      story: { publicId: "event", title: "发布会" }, storyReportCount: 9,
+      storyReports: Array.from({ length: 8 }, (_, i) => ({
+        id: "other-" + i, title: "报道 " + i, sourceName: i % 2 ? "Fixture" : "另一家", timelineAt: FIXTURE_AT, selected: true,
+      })),
+    });
+    if (pathname === "/api/site/hot") return {
+      computedAt: FIXTURE_AT, windowHours: 48,
+      entries: ["总榜甲", "总榜乙", "总榜丙", "涨幅第一", "新上榜事件"].map((title, i) => ({
+        rank: i + 1, story: { publicId: "s" + i, title }, heat: 90 - i, trend: i === 3 ? "up" : "flat", trendPct: i === 3 ? 60 : 0,
+        badges: i === 4 ? ["new"] : [], participantCount: 0, sourceCount: 2, sourceNames: [], participants: [], spark: [], summary: null, latest: null, cover: null,
+      })),
+    };
+  });
+  const browser = await chromium.launch({ channel: "chromium" });
+  let web: WebServer | undefined;
+  try {
+    web = await startWebServer(api);
+    for (const width of [390, 1366]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width < 500 });
+      await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", {
+        value: { writeText(text: string) { document.body.dataset.copied = text; } },
+      }));
+      const copy = async (label: string) => {
+        await page.getByRole("button", { name: "分享", exact: true }).first().click();
+        if (label === "复制要点") await expect(page.getByText("生成总榜海报", { exact: true }).filter({ visible: true })).toBeVisible();
+        await page.getByText(label, { exact: true }).filter({ visible: true }).click();
+        return await page.locator("body").getAttribute("data-copied") ?? "";
+      };
+      await visit(page, web.origin + "/items/corrected");
+      await expect(page.getByText("同事件另有 9 篇报道（展示 8 篇）")).toBeVisible();
+      const brief = await copy("复制摘要");
+      assert.match(brief, /事实更正 · 2026-10-04 16:00 · 应为 12 月 20 日[\s\S]+12 月 10 日[\s\S]+来源：Fixture[\s\S]+\/items\/corrected$/);
+      for (const [tab, first] of [["rising", "涨幅第一"], ["new", "新上榜事件"]]) {
+        await visit(page, web.origin + "/hot?tab=" + tab);
+        await expect(page.locator('meta[property="og:url"]')).toHaveAttribute("content", new RegExp("/hot\\?tab=" + tab + "$"));
+        const text = await copy("复制要点");
+        assert.ok(text.includes(first) && !text.includes("总榜甲") && text.endsWith("/hot?tab=" + tab), text);
+        const link = new URL(text.split("\n").at(-1)!);
+        await visit(page, web.origin + link.pathname + link.search);
+        await expect(page.getByText(first, { exact: true }).first()).toBeVisible();
+        assert.ok((await copy("复制链接")).endsWith("/hot?tab=" + tab));
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await web?.stop();
+  }
+});

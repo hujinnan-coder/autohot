@@ -80,6 +80,7 @@ export function ReaderToolbar({ item, originalUrl, originalLabel, onOutline, onS
         <Tool onClick={onShare} label="分享" icon={<IconShare size={22} />} />
         {originalUrl ? <Tool href={originalUrl} label={originalLabel} icon={<IconExternal size={22} />} /> : <Tool label={originalLabel} icon={<IconExternal size={22} />} />}
       </div>
+      {star.notice}
     </nav>
   );
 }

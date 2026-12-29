@@ -63,12 +63,15 @@ export async function approveApplication(policy: ReaderConfig, id: string) {
   });
 }
 
-export async function reissueApplicationInvite(policy: ReaderConfig, id: string) {
+export async function reissueApplicationInvite(policy: ReaderConfig, id: string, expectedInviteId?: string) {
   return sql.begin(async (tx) => {
     // A competing reissue must fail instead of waiting and revoking the code just issued.
     const [row] = await tx<{ email: string; approved_invite_id: string | null }[]>`
       SELECT email, approved_invite_id FROM reader_applications WHERE id = ${id} AND status = 'approved' FOR UPDATE NOWAIT`;
     if (!row) throw new ReaderError(409, "application_not_approved", "该申请尚未通过。");
+    if (expectedInviteId && row.approved_invite_id !== expectedInviteId) {
+      throw new ReaderError(409, "invite_changed", "邀请码已更换，请刷新后重新核对。");
+    }
     const changed = await tx`UPDATE reader_invites SET revoked_at = COALESCE(revoked_at, clock_timestamp())
       WHERE id = ${row.approved_invite_id} AND used_at IS NULL RETURNING id`;
     if (!changed.length) throw new ReaderError(409, "invite_not_replaceable", "该申请的邀请码不存在或已使用。");

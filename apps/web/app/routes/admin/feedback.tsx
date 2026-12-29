@@ -1,23 +1,15 @@
 import { ADMIN, SITE } from "@aihot/site";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Form, useSearchParams } from "react-router";
 import type { Route } from "./+types/feedback";
 import type { AdminFeedback, AdminFeedbackRow } from "@aihot/contracts/admin";
 import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
+import { useEditDraft } from "../../features/admin/edit";
 import { bj } from "../../features/admin/format";
 import { FEEDBACK_KIND, FEEDBACK_STATUS } from "../../features/admin/labels";
 import { AdminPage, Badge, Button, Card, Empty, FilterChips, FormActions, Input, Pager, ReasonDialog, Select, Textarea, Time } from "../../features/admin/ui";
 import { useFadeIn } from "../../features/admin/fade-in";
-
-/** What a select was just set to, kept on screen until the server's copy catches up (or the save fails). */
-function usePicked<T extends string>(server: T) {
-  const [picked, setPicked] = useState<T | null>(null);
-  useEffect(() => {
-    if (picked !== null && picked === server) setPicked(null);
-  }, [server, picked]);
-  return [picked ?? server, setPicked] as const;
-}
 
 export async function loader({ request }: Route.LoaderArgs) {
   return adminGet<AdminFeedback>(request, `/api/admin/feedback${new URL(request.url).search}`);
@@ -29,24 +21,32 @@ const TONE: Record<string, "accent" | "warn" | "ok" | "muted"> = { new: "accent"
 /** The pool's names, offered while naming a suggestion so the same idea keeps one name. */
 const IDEAS_LIST = "feedback-ideas";
 
-function FeedbackCard({ f }: { f: AdminFeedbackRow }) {
-  const { run, pending } = useAdminAction();
-  const [note, setNote] = useState(f.note ?? "");
-  const [idea, setIdea] = useState(f.idea ?? "");
+function FeedbackCard({ f: listed }: { f: AdminFeedbackRow }) {
+  // A concurrent status or kind change can remove this card from the filtered list. Keep
+  // the editor mounted on conflict and compare against this row alone until save succeeds.
+  const [latest, setLatest] = useState<AdminFeedbackRow | null>(null);
+  const f = latest && Date.parse(latest.updated_at) > Date.parse(listed.updated_at) ? latest : listed;
+  const { run, pending, busy } = useAdminAction();
+  const { draft, setDraft, differences } = useEditDraft(f,
+    row => ({ status: row.status, kind: row.kind ?? "", note: row.note ?? "", idea: row.idea ?? "" }),
+    { status: "处理状态", kind: "类型", note: "处理备注", idea: "归入的建议" });
+  const { status, kind, note, idea } = draft;
   const [dialog, setDialog] = useState<null | "ban" | "email-ban" | "erase">(null);
   const base = `/api/admin/feedback/${f.id}`;
   const version = new Date(f.updated_at).toISOString();
-  const edited = note !== (f.note ?? "") || idea !== (f.idea ?? "");
-  // A chosen status or kind is shown at once and saved in the background; it goes back if the save fails.
-  const [status, pickStatus] = usePicked(f.status);
-  const [kind, pickKind] = usePicked(f.kind ?? "");
-  const choose = (patch: Record<string, unknown>, success: string, unpick: () => void) => {
-    void run("PATCH", base, { ...patch, version }, { label: "field", success }).then((saved) => {
-      if (saved === null) unpick();
-    });
-  };
-  // The card is mounted anew after each save (its key holds the update time): the new one fades in,
-  // so that reads as a refresh rather than a flicker.
+  const edited = note !== (f.note ?? "") || (kind === "suggestion" && idea !== (f.idea ?? "")) || status !== f.status || kind !== (f.kind ?? "");
+  async function refreshRow() {
+    const response = await fetch(base);
+    if (!response.ok) throw new Error("无法读取最新反馈");
+    setLatest(await response.json() as AdminFeedbackRow);
+  }
+  async function save() {
+    const result = await run("PATCH", base, {
+      version, ...(status !== f.status && { status }), kind: kind || null, note: note || null,
+      ...(kind === "suggestion" && { idea: idea.trim() || null }),
+    }, { label: "save", success: "反馈处理已保存", onConflict: { refreshRow } });
+    if (result) setDraft({ ...draft, idea: kind === "suggestion" ? idea.trim() : "" });
+  }
   const card = useFadeIn<HTMLElement>();
   return (
     <article ref={card} className="rounded-panel bg-surface p-4 ring-1 ring-line">
@@ -74,13 +74,14 @@ function FeedbackCard({ f }: { f: AdminFeedbackRow }) {
       )}
       {f.screenshot === "feishu" && <p className="mt-2 text-[12.5px] text-ink-4">截图已随反馈转到内部飞书群。</p>}
       {f.screenshot === "gone" && <p className="mt-2 text-[12.5px] text-ink-4">截图未能转到飞书，已删除。</p>}
-      <div className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr_auto] sm:items-start">
+      {differences}
+      <div className="mt-3 grid grid-cols-1 gap-2 lg:grid-cols-[180px_minmax(0,1fr)_auto] lg:items-start">
         <div className="grid gap-2">
           <Select
             aria-label="处理状态"
             value={status}
             disabled={!!pending}
-            onChange={(e) => { const v = e.target.value; pickStatus(v); choose({ status: v }, "状态已更新", () => pickStatus(null)); }}
+            onChange={(e) => setDraft({ ...draft, status: e.target.value })}
           >
             {Object.entries(FEEDBACK_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
@@ -88,20 +89,21 @@ function FeedbackCard({ f }: { f: AdminFeedbackRow }) {
             aria-label="类型"
             value={kind}
             disabled={!!pending}
-            onChange={(e) => { const v = e.target.value; pickKind(v); choose({ kind: v || null }, "类型已更新", () => pickKind(null)); }}
+            onChange={(e) => setDraft({ ...draft, kind: e.target.value })}
           >
             <option value="">未分类</option>
             {Object.entries(FEEDBACK_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
         </div>
         <div className="grid gap-2">
-          <Textarea rows={1} className="!min-h-[38px]" placeholder="处理备注（仅内部可见）" value={note} onChange={(e) => setNote(e.target.value)} />
-          {f.kind === "suggestion" && (
-            <Input list={IDEAS_LIST} aria-label="归入的建议" placeholder="归入的建议（同一需求用同一个名字）" value={idea} onChange={(e) => setIdea(e.target.value)} />
+          <Textarea rows={1} className="!min-h-[38px]" placeholder="处理备注（仅内部可见）" disabled={!!pending} value={note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
+          {kind === "suggestion" && (
+            <Input list={IDEAS_LIST} aria-label="归入的建议" placeholder="归入的建议（同一需求用同一个名字）" disabled={!!pending} value={idea} onChange={(e) => setDraft({ ...draft, idea: e.target.value })} />
           )}
+          {edited && <span className="text-[12px] text-ink-3">更改尚未保存{kind !== "suggestion" && f.idea ? "，保存后将移出建议池" : ""}</span>}
         </div>
         <FormActions className="flex flex-wrap gap-1.5">
-          <Button size="md" disabled={!edited} busy={pending === "note"} onClick={() => run("PATCH", base, { note: note || null, ...(f.kind === "suggestion" ? { idea: idea || null } : {}), version }, { label: "note", success: "已保存" })}>
+          <Button size="md" tone={edited ? "primary" : "secondary"} disabled={!edited || busy || !!differences} busy={pending === "save"} onClick={save}>
             保存
           </Button>
           <Button tone="ghost" onClick={() => setDialog(f.banned ? null : "ban")} disabled={f.banned} title="拒绝这个来源的后续反馈">封禁来源</Button>
@@ -171,7 +173,7 @@ export default function FeedbackAdmin({ loaderData }: Route.ComponentProps) {
       )}
       <datalist id={IDEAS_LIST}>{ideas.map((i) => <option key={i.idea} value={i.idea} />)}</datalist>
       <div className="space-y-3">
-        {rows.length ? rows.map((f) => <FeedbackCard key={`${f.id}-${f.updated_at}`} f={f} />) : <Card><Empty>没有符合条件的反馈</Empty></Card>}
+        {rows.length ? rows.map((f) => <FeedbackCard key={f.id} f={f} />) : <Card><Empty>没有符合条件的反馈</Empty></Card>}
       </div>
       <Pager page={page} hasMore={rows.length === 50} />
       {bans.length > 0 && (

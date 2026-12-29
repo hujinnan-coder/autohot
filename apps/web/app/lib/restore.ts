@@ -1,7 +1,8 @@
 // Return-position snapshots for list pages: loaded cards, expanded/collapsed state and the
 // on-screen anchor (card key + offset), keyed by the history entry. Session-scoped, not a contract.
 
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
+import { isHydrated } from "./hydration";
 import { sessionCache } from "./session-cache";
 
 const PREFIX = "aihot:list:";
@@ -53,9 +54,10 @@ export function saveSnapshot<T>(historyKey: string, data: T, flush = false) {
  * within the site, back or forward, or the page going away.
  */
 export function useSaveOnLeave(historyKey: string, data: () => unknown) {
+  const latest = useEffectEvent(data);
   useEffect(() => {
-    const save = () => saveSnapshot(historyKey, data());
-    const onHide = () => saveSnapshot(historyKey, data(), true);
+    const save = () => saveSnapshot(historyKey, latest());
+    const onHide = () => saveSnapshot(historyKey, latest(), true);
     // A prefetched navigation can commit without a loading render. Capture its anchor before the
     // router replaces the list; modifiers/new tabs leave this history entry in place.
     const onClick = (event: MouseEvent) => {
@@ -78,6 +80,12 @@ export function useSaveOnLeave(historyKey: string, data: () => unknown) {
 
 export function readSnapshot<T>(historyKey: string): ListSnapshot<T> | null {
   return snapshots.read(historyKey) as ListSnapshot<T> | null;
+}
+
+/** A fresh document can reuse the same "default" key as a previous visit. */
+export function readReturnSnapshot<T>(historyKey: string) {
+  if (!isHydrated() && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type !== "back_forward") return null;
+  return readSnapshot<T>(historyKey);
 }
 
 /** Puts the anchor card back at the same viewport offset (falls back to the raw scroll position). */

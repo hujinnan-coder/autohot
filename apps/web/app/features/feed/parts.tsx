@@ -1,12 +1,13 @@
 // Small building blocks shared by feed items, detail pages and lists.
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { Link } from "react-router";
 import type { FeedItemSummary, MediaView, XPostView } from "@aihot/contracts/site";
 import { IconBookmark } from "../../components/icons";
 import { SourceAvatar } from "../../components/ui/SourceAvatar";
 import { Lightbox } from "../../components/ui/Lightbox";
 import { Picture } from "../../components/ui/Picture";
-import { notify } from "../../components/ui/Toast";
-import { STORAGE_WRITE_FAILED, toggleStar, useIsStarred } from "../../lib/local-state";
+import { toggleStar, useIsStarred } from "../../lib/local-state";
 
 /** The text colour of a report: grey once this browser has opened it, so the unread ones stand out. */
 export const readTone = (read: boolean, unread: string) => (read ? "text-ink-4" : unread);
@@ -101,40 +102,54 @@ export function MediaThumbs({ media, priority = false, className = "" }: { media
 
 type Starrable = Pick<FeedItemSummary, "id" | "title" | "summary" | "source" | "publishedAt" | "score" | "selected">;
 
-/** Whether an item is in this browser's 收藏, a toggle, and a counter that bumps when it is added. */
+/** Whether an item is in this browser's 收藏 and its toggle. */
 export function useStar(item: Starrable) {
   const on = useIsStarred(item.id);
   const [pulse, setPulse] = useState(0);
+  const [error, setError] = useState<{ full: boolean } | null>(null);
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setError(null), 6000);
+    return () => clearTimeout(timer);
+  }, [error]);
   const toggle = () => {
     const result = toggleStar({
       id: item.id, title: item.title, summary: item.summary, sourceName: item.source.name,
       publishedAt: item.publishedAt, score: item.score, aiSelected: item.selected,
     });
-    if (result === "failed") notify(STORAGE_WRITE_FAILED);
     if (result === "added") setPulse((p) => p + 1);
+    setError(result === "failed" || result === "full" ? { full: result === "full" } : null);
   };
-  return { on, toggle, pulse };
+  const notice = error && createPortal(
+    <div role="alert" className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] left-1/2 z-[80] w-max max-w-[calc(100%_-_32px)] -translate-x-1/2 rounded-tile bg-ink px-4 py-3 text-[14px] text-bg shadow-[var(--shadow-pop)] lg:bottom-8">
+      {error.full ? <>收藏已满，原有收藏已保留。<Link to="/starred" className="py-3 font-semibold underline">整理收藏</Link></>
+        : "收藏未更改。浏览器存储已满或不可用，请检查后重试。"}
+    </div>, document.body);
+  return { on, toggle, pulse, notice };
 }
 
 /** Bookmark toggle kept in this browser (收藏): 26px, or sized by `className`. */
 export function StarButton({ item, className = "size-[26px]" }: { item: Starrable; className?: string }) {
-  const { on, toggle, pulse } = useStar(item);
+  const { on, toggle, pulse, notice } = useStar(item);
   return (
-    <button
-      type="button"
-      aria-pressed={on}
-      aria-label={on ? "取消收藏" : "收藏"}
-      title={on ? "取消收藏" : "收藏"}
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        toggle();
-      }}
-      className={`relative z-10 inline-flex shrink-0 items-center justify-center rounded-control transition-colors duration-150 ${on ? "text-accent" : "text-ink-4 hover:bg-bg-sunk hover:text-ink-2"} ${className}`}
-    >
-      <span key={pulse} className={`flex ${pulse ? "anim-bump" : ""}`}>
-        <IconBookmark size={16} filled={on} />
-      </span>
-    </button>
+    <>
+      <button
+        type="button"
+        aria-pressed={on}
+        aria-label={on ? "取消收藏" : "收藏"}
+        title={on ? "取消收藏" : "收藏"}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          toggle();
+        }}
+        className={`relative z-10 inline-flex shrink-0 items-center justify-center rounded-control transition-colors duration-150 ${on ? "text-accent" : "text-ink-4 hover:bg-bg-sunk hover:text-ink-2"} ${className}`}
+      >
+        <span key={pulse} className={`flex ${pulse ? "anim-bump" : ""}`}>
+          <IconBookmark size={16} filled={on} />
+        </span>
+      </button>
+      {notice}
+    </>
   );
 }

@@ -54,8 +54,8 @@ export async function withSearchCapacity<T>(fn: (db: Db) => Promise<T>): Promise
   }
 }
 
-/** Search terms: whitespace separated, lower-cased, LIKE metacharacters escaped. */
-export function searchTerms(q: string): string[] {
+const TERM_LIMIT = 6;
+function splitTerms(q: string): string[] {
   return q
     .toLowerCase()
     // "多模态RAG" means 多模态 and rag: split where Han meets a Latin word. Digits alone stay attached,
@@ -64,9 +64,12 @@ export function searchTerms(q: string): string[] {
     .replace(/([a-z][a-z0-9]*)(?=\p{Script=Han})/gu, "$1 ")
     .split(/\s+/)
     .map((t) => t.trim())
-    .filter(Boolean)
-    .slice(0, 6)
-    .map((t) => t.replace(/[\\%_]/g, (m) => `\\${m}`));
+    .filter(Boolean);
+}
+
+/** Search terms: whitespace separated, lower-cased, LIKE metacharacters escaped. */
+export function searchTerms(q: string): string[] {
+  return splitTerms(q).slice(0, TERM_LIMIT).map((t) => t.replace(/[\\%_]/g, (m) => `\\${m}`));
 }
 
 // A source can lose permission before its search rows are rebuilt. Recheck hits against
@@ -148,11 +151,20 @@ const searchPool = sharedSearch(
   queryPool, (q) => !!q.q?.trim(),
 );
 
-export function loadPool(query: PoolQuery): Promise<PoolResponse> {
-  return searchPool(query, query.now);
+type PoolResults = Omit<PoolResponse, "filters">;
+export async function loadPool(query: PoolQuery): Promise<PoolResponse> {
+  // Equivalent queries share articles, never the text echoed in the page or saved to history.
+  const q = query.q?.trim() || null;
+  const terms = q ? splitTerms(q) : [];
+  const filters: PoolResponse["filters"] = {
+    channel: query.channel, category: query.category, tag: query.tag, q,
+    tab: q && query.tab === "relevance" ? "relevance" : "time",
+    ...(terms.length > TERM_LIMIT ? { searchedTerms: terms.slice(0, TERM_LIMIT) } : {}),
+  };
+  return { filters, ...await searchPool(query, query.now) };
 }
 
-async function queryPool(query: PoolQuery, now: Date): Promise<PoolResponse> {
+async function queryPool(query: PoolQuery, now: Date): Promise<PoolResults> {
   const page = Math.min(Math.max(query.page ?? 1, 1), POOL_MAX_PAGES);
   const q = query.q?.trim() || null;
   const tab = q && query.tab === "relevance" ? "relevance" : "time";
@@ -248,7 +260,6 @@ async function queryPool(query: PoolQuery, now: Date): Promise<PoolResponse> {
 
   const holders = await seatHolders(rows, now);
   return {
-    filters: { channel: query.channel, category: query.category, tag: query.tag, q, tab },
     items: rows.map((r) => (holders.has(r.id) ? { ...toFeedItemSummary(r), reason: null, sameEvent: holders.get(r.id)! } : toFeedItemSummary(r))),
     page,
     pageCount: Math.min(POOL_MAX_PAGES, Math.max(1, Math.ceil(total / POOL_PAGE_SIZE))),

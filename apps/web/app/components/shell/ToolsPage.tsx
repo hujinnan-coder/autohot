@@ -4,7 +4,7 @@ import { POLICY, SITE } from "@aihot/site";
 import type { loader as rootLoader } from "../../root";
 import { useChangelogDot } from "./Sidebar";
 import { PhoneBar } from "./PhoneBar";
-import { inNav, TOPICS_NAME } from "./nav";
+import { BACKUP_LINK, inNav, TOPICS_NAME } from "./nav";
 import { webModules } from "../../site-modules";
 import { setFontPreference, useFontPreference, useStarred } from "../../lib/local-state";
 import { Select } from "../ui/Controls";
@@ -68,6 +68,7 @@ export function ToolsPage({ owner = false }: { owner?: boolean }) {
         <Group>
           {owner && Account && <Account place="me" />}
           <RowLink row={{ to: "/starred", label: "收藏", icon: <IconBookmark size={20} />, detail: here && starred.length > 0 ? <span className="num">{starred.length}</span> : undefined }} />
+          <RowLink row={{ ...BACKUP_LINK, icon: <BACKUP_LINK.icon size={20} /> }} />
           <li className="flex min-h-[56px] items-center gap-3 px-4 text-[16px] font-medium text-ink">
             <span className="text-ink-3">
               <IconMoon size={20} />

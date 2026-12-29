@@ -4,7 +4,7 @@ import { data, redirectDocument, type ShouldRevalidateFunction, useLoaderData, u
 import type { Route } from "./+types/agent";
 import { PUBLIC_INTERFACE_VERSION } from "@aihot/contracts/http-policy";
 import { ADMIN, SEO_TITLES, SITE } from "@aihot/site";
-import { apiGet } from "../lib/api.server";
+import { apiGet, READER_WALL_ENABLED } from "../lib/api.server";
 import { adminSignedIn } from "../lib/admin.server";
 import { readerPageTarget } from "../lib/reader-wall";
 import { listPath, pageMeta, siteUrl } from "../lib/seo";
@@ -68,8 +68,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     });
   }
   // Only whether the api answers, within three seconds.
-  const healthy = await apiGet("/api/health", { signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]) }).then(() => true, () => false);
+  const healthy = !READER_WALL_ENABLED && await apiGet("/api/health", { signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]) }).then(() => true, () => false);
   return {
+    wall: READER_WALL_ENABLED,
     healthy,
     // The examples show the configured public address, the same on the server and in the browser.
     base: siteUrl(),
@@ -92,7 +93,7 @@ export function meta({ location }: Route.MetaArgs) {
   const path = listPath("/agent", { tab: tab !== FIRST ? tab : null });
   return pageMeta({
     title: SEO_TITLES.agent,
-    description: `把 ${SITE.name} 接进你的 Agent：${TRACKS.map((t) => t.name).join("、")} ${WAYS}种方式，匿名只读，无需 API Key，一分钟接好。`,
+    description: `查看 ${SITE.name} 的接入方式和访问要求。`,
     path,
     noindex: true,
     image: "/og/pages/agent.png",
@@ -100,7 +101,21 @@ export function meta({ location }: Route.MetaArgs) {
 }
 
 export default function AgentPage() {
-  const { healthy, base } = useLoaderData<typeof loader>();
+  const { healthy, base, wall } = useLoaderData<typeof loader>();
+  if (wall) return (
+    <>
+      <PhoneBar back={{ to: "/more", label: "我的" }} title="Agent 接入" />
+      <ReadingLayout>
+        <Kicker>AGENT 接入</Kicker>
+        <h1 data-page-title="" className="mt-4 text-[28px] font-semibold leading-tight text-ink">本站已开启登录访问</h1>
+        <p className="mt-3 text-[15px] leading-relaxed text-ink-2">RSS、REST API 和 MCP 也需要有效的登录会话。外部阅读器、脚本和 Agent 无法直接通过公开地址取数。</p>
+      </ReadingLayout>
+    </>
+  );
+  return <AccessGuide healthy={healthy} base={base} />;
+}
+
+function AccessGuide({ healthy, base }: { healthy: boolean; base: string }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const tag = useTag();

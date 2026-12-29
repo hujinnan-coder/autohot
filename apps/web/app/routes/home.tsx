@@ -1,4 +1,4 @@
-import { redirect, useLoaderData } from "react-router";
+import { Link, redirect, useLoaderData } from "react-router";
 import { SITE } from "@aihot/site";
 import type { Route } from "./+types/home";
 import type { TimelineResponse } from "@aihot/contracts/site";
@@ -57,13 +57,22 @@ export default function Home() {
       <div className="hidden lg:block">
         <div className="mb-5 mt-4 flex items-center justify-between gap-4">
           <CategoryTabs base="/" category={filters.category} layoutId="home-cat-desk" className="min-w-0" />
-          <SearchField keep={{ category: filters.category, channel: filterParams(filters).channel }} />
+          <SearchField keep={filterParams(filters)} />
         </div>
       </div>
 
       {data.hot && inNav("/hot") && <HotTopics entries={data.hot} />}
 
-      <Timeline initial={data} filters={data.filters} />
+      {data.localPreview ? (
+        <section className="card my-4 space-y-3 p-5">
+          <h2 className="text-sm font-medium text-accent">本地示例 · 未发布</h2>
+          <p className="text-lg font-semibold text-ink">示例研究所发布年度行业报告</p>
+          <p className="text-sm leading-relaxed text-ink-2">这里会显示报道摘要。同一件事的多篇报道会归在一起，方便对照不同来源。</p>
+          <p className="border-t border-line pt-3 text-sm text-ink-2">
+            自动采集和模型调用已关闭。<Link className="text-accent underline" to="/admin/sources">选择信源并核对预算</Link>
+          </p>
+        </section>
+      ) : <Timeline initial={data} filters={data.filters} />}
     </div>
   );
 }

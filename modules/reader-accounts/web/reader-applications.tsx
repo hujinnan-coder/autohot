@@ -24,6 +24,7 @@ export const meta = () => adminMeta("申请审批");
 
 interface LoaderData {
   csrf: string;
+  mailEnabled: boolean;
   applications: ReaderApplication[];
   detail: ReaderApplicationDetail | null;
   canReissue: boolean;
@@ -39,14 +40,14 @@ export async function loader({ request }: { request: Request }) {
   const status = filter === "approved" || filter === "rejected" ? filter : "pending";
   const query = new URLSearchParams({ offset, status });
   const id = detailId(params);
-  const [{ csrf }, { applications }, detail] = await Promise.all([
+  const [{ csrf }, { applications, mail_enabled }, detail] = await Promise.all([
     adminPageGet<AdminMe>(request, "/api/admin/me"),
-    adminPageGet<{ applications: ReaderApplication[] }>(request, `${API}?${query}`),
+    adminPageGet<{ applications: ReaderApplication[]; mail_enabled: boolean }>(request, `${API}?${query}`),
     id ? adminPageGet<ReaderApplicationDetail>(request, `${API}/${id}`) : null,
   ]);
   const canReissue = detail?.application.status === "approved" && !!detail.application.approved_invite_id
     && (await loadLookups(request, "application_ids", [detail.application.id])).reissuable_application_ids.includes(detail.application.id);
-  const result: LoaderData = { csrf, applications, detail, canReissue, isPendingView: status === "pending", page, hasMore: mayHaveMore(page, applications.length) };
+  const result: LoaderData = { csrf, applications, mailEnabled: mail_enabled, detail, canReissue, isPendingView: status === "pending", page, hasMore: mayHaveMore(page, applications.length) };
   return Response.json(result, { headers: headers() });
 }
 
@@ -97,9 +98,10 @@ interface ApprovalResults {
   title: string;
   rows: ApplicationApproval[];
   names: Record<string, string>;
+  mailEnabled: boolean;
 }
 
-function InvitationResult({ row }: { row: ApplicationInvitation }) {
+function InvitationResult({ row, mailEnabled }: { row: ApplicationInvitation; mailEnabled: boolean }) {
   return (
     <div className="mt-2 space-y-2">
       <KV items={[
@@ -108,7 +110,7 @@ function InvitationResult({ row }: { row: ApplicationInvitation }) {
         ["有效至", bj(row.expires_at, true)],
       ]} />
       <p className={`text-[13px] ${row.email_sent ? "text-ink-3" : "text-hot"}`}>
-        {row.email_sent ? "邀请邮件已发送" : "邀请邮件未发出，请复制邀请文案后手动转发。"}
+        {row.email_sent ? "邀请邮件已送出" : mailEnabled ? "邮件投递失败，可复制邀请文案手动转发，无需重新签发。" : "未开启邮件，请复制邀请文案手动转发。"}
       </p>
       <CopyButton value={row.invitation_text}>复制邀请文案</CopyButton>
     </div>
@@ -116,38 +118,51 @@ function InvitationResult({ row }: { row: ApplicationInvitation }) {
 }
 
 export default function ReaderApplications({ loaderData }: { loaderData: LoaderData }) {
-  const { csrf, applications, detail, canReissue, isPendingView, page, hasMore } = loaderData;
+  const { csrf, mailEnabled, applications, detail, canReissue, isPendingView, page, hasMore } = loaderData;
   const [params] = useSearchParams();
   const [selected, setSelected] = useState(new Set<string>());
+  const [confirmation, setConfirmation] = useState<{ batch: ReaderApplication[] } | { reissue: ReaderApplication } | null>(null);
   const [rejection, setRejection] = useState<ReaderApplication | null>(null);
   const [reason, setReason] = useState("");
   const [notify, setNotify] = useState(false);
   const action = useReaderAdminAction(csrf);
   const results = useActionResults<ApprovalResults>();
-  const ids = isPendingView ? applications.filter(row => selected.has(row.id)).map(row => row.id) : [];
+  const selection = isPendingView ? applications.filter(row => selected.has(row.id)) : [];
   const current = detail?.application;
+
+  function showResults(title: string, rows: ApplicationApproval[], targets: Pick<ReaderApplication, "id" | "name">[]) {
+    const names = Object.fromEntries(targets.map(row => [row.id, row.name]));
+    results.show({ title, rows, names, mailEnabled }, previous => {
+      const remaining = previous.rows.filter(row => !names[row.application_id]);
+      return remaining.length ? { ...previous, rows: remaining } : null;
+    });
+  }
+
+  function retryMail(row: ApplicationInvitation, name: string) {
+    return action.run<ApplicationInvitation>(`${API}/${row.application_id}/retry-mail`, {
+      body: { code: row.code },
+      onSuccess: result => showResults("邮件重试结果", [result], [{ id: row.application_id, name }]),
+    });
+  }
 
   function issue(row: ReaderApplication, mode: "approve" | "reissue") {
     return action.run<ApplicationInvitation>(`${API}/${row.id}/${mode}`, {
+      body: mode === "reissue" ? { approved_invite_id: row.approved_invite_id } : undefined,
       onSuccess: result => {
         const title = mode === "approve" ? "申请已通过" : "邀请码已重新签发";
-        results.show({ title, rows: [result], names: { [row.id]: row.name } }, mode === "reissue" ? previous => {
-          const rows = previous.rows.filter(entry => "error" in entry || entry.application_id !== row.id);
-          return rows.length ? { ...previous, rows } : null;
-        } : undefined);
+        showResults(title, [result], [row]);
       },
     });
   }
 
-  function approveBatch() {
-    const names = Object.fromEntries(applications.map(row => [row.id, row.name]));
+  function approveBatch(rows: ReaderApplication[]) {
     return action.run<{ results: ApplicationApproval[] }>(`${API}/batch-approve`, {
-      body: { ids },
+      body: { ids: rows.map(row => row.id) },
       onSuccess: response => {
-        results.show({ title: "批量审批结果", rows: response.results, names });
+        showResults("批量审批结果", response.results, rows);
         setSelected(current => {
           const next = new Set(current);
-          for (const row of response.results) if (!("error" in row)) next.delete(row.application_id);
+          for (const row of response.results) if (!("error" in row) || row.error === "application_not_pending") next.delete(row.application_id);
           return next;
         });
       },
@@ -170,9 +185,15 @@ export default function ReaderApplications({ loaderData }: { loaderData: LoaderD
               <li key={row.application_id} className="py-3 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center gap-2 text-[13px]">
                   <strong className="text-ink">{value.names[row.application_id] ?? row.application_id}</strong>
-                  {"error" in row ? <Badge tone="bad">失败</Badge> : <Badge tone="ok">成功</Badge>}
+                  {"error" in row ? <Badge tone="bad">未签发</Badge> : <Badge tone="ok">已签发</Badge>}
                 </div>
-                {"error" in row ? <p className="mt-1 break-all text-[13px] text-hot">{row.error}</p> : <InvitationResult row={row} />}
+                {"error" in row ? <p className="mt-1 break-all text-[13px] text-hot">
+                  {row.error === "application_not_pending" ? "这份申请已处理。" : "签发失败，仍待审的申请已保留勾选，可再次批量通过。"}
+                </p> : <InvitationResult row={row} mailEnabled={value.mailEnabled} />}
+                {!("error" in row) && mailEnabled && !row.email_sent && row.email_retryable && (
+                  <Button disabled={action.busy} busy={action.pending === `${API}/${row.application_id}/retry-mail`}
+                    onClick={() => retryMail(row, value.names[row.application_id]!)}>重试发信</Button>
+                )}
               </li>
             ))}
           </ul>
@@ -184,8 +205,8 @@ export default function ReaderApplications({ loaderData }: { loaderData: LoaderD
           { value: "approved", label: statuses.approved.label },
           { value: "rejected", label: statuses.rejected.label },
         ]} />
-        {isPendingView && <Button busy={action.pending === `${API}/batch-approve`} disabled={action.busy || !ids.length} onClick={approveBatch}>
-          批量通过{ids.length > 0 && `（${ids.length}）`}
+        {selection.length > 0 && <Button busy={action.pending === `${API}/batch-approve`} disabled={action.busy} onClick={() => setConfirmation({ batch: selection })}>
+          批量通过（{selection.length}）
         </Button>}
       </div>
       {detail && current && (
@@ -193,10 +214,10 @@ export default function ReaderApplications({ loaderData }: { loaderData: LoaderD
           <ApplicationDetail detail={detail} />
           <div className="mt-4 flex flex-wrap gap-2">
             {current.status === "pending" && <>
-              <Button tone="primary" busy={action.pending === `${API}/${current.id}/approve`} disabled={action.busy} onClick={() => issue(current, "approve")}>通过</Button>
+              <Button tone="primary" busy={action.pending === `${API}/${current.id}/approve`} disabled={action.busy} onClick={() => issue(current, "approve")}>{mailEnabled ? "通过并发邀请邮件" : "通过并签发邀请码"}</Button>
               <Button tone="danger" disabled={action.busy} onClick={() => startRejection(current)}>拒绝</Button>
             </>}
-            {canReissue && <Button busy={action.pending === `${API}/${current.id}/reissue`} disabled={action.busy} title="重新签发后旧码失效" onClick={() => issue(current, "reissue")}>重新签发邀请码</Button>}
+            {canReissue && <Button busy={action.pending === `${API}/${current.id}/reissue`} disabled={action.busy} onClick={() => setConfirmation({ reissue: current })}>重新签发邀请码</Button>}
           </div>
         </DetailCard>
       )}
@@ -225,6 +246,24 @@ export default function ReaderApplications({ loaderData }: { loaderData: LoaderD
         ]} />
       </Card>
       <Pager page={page} hasMore={hasMore} />
+      <ReasonDialog open={!!confirmation}
+        title={confirmation && "batch" in confirmation ? `通过 ${confirmation.batch.length} 人的申请并签发邀请码？` : "重新签发邀请码？"}
+        description={mailEnabled ? "签发后会向以下邮箱发送邀请邮件。" : "邮件服务未开启。签发后请复制邀请文案，手动转发给申请人。"}
+        confirmLabel={mailEnabled ? "确认签发并发信" : "确认签发"} danger={!!confirmation && "reissue" in confirmation}
+        requireReason={false} busy={action.busy} onClose={() => setConfirmation(null)}
+        onSubmit={() => {
+          if (!confirmation) return false;
+          return "batch" in confirmation ? approveBatch(confirmation.batch) : issue(confirmation.reissue, "reissue");
+        }}>
+        {confirmation && "reissue" in confirmation && <p className="break-all text-sm text-hot">
+          原邀请码（编号 {confirmation.reissue.approved_invite_id}）和对应的邀请链接将立即失效。
+        </p>}
+        <ul className="max-h-[40dvh] divide-y divide-line overflow-y-auto text-sm text-ink">
+          {confirmation && ("batch" in confirmation ? confirmation.batch : [confirmation.reissue]).map(row => (
+            <li key={row.id} className="break-all py-2">{row.name} · {row.email}</li>
+          ))}
+        </ul>
+      </ReasonDialog>
       <ReasonDialog open={rejection !== null} title={`拒绝 ${rejection?.name ?? ""} 的申请`} confirmLabel="拒绝申请" danger requireReason={false}
         busy={!!rejection && action.pending === `${API}/${rejection.id}/reject`} onClose={() => setRejection(null)}
         onSubmit={() => rejection ? action.run<{ email_sent: boolean }>(`${API}/${rejection.id}/reject`, {
@@ -237,9 +276,9 @@ export default function ReaderApplications({ loaderData }: { loaderData: LoaderD
         <Field label="理由（选填）">
           <Textarea aria-label="拒绝理由" maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
         </Field>
-        <label className="flex items-center gap-2 text-[13px] text-ink-2">
+        {mailEnabled && <label className="flex items-center gap-2 text-[13px] text-ink-2">
           <input type="checkbox" checked={notify} onChange={event => setNotify(event.target.checked)} />通知申请人
-        </label>
+        </label>}
       </ReasonDialog>
     </ReaderAdminPage>
   );

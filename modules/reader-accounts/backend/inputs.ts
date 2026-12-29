@@ -50,6 +50,7 @@ export const applyInput = verified.extend({ ...requiredProfile, reason: text(200
 export type ApplicationInput = z.infer<typeof applyInput>;
 export const rejectInput = z.object({ reason: optionalText(500), notify: z.boolean().default(false) });
 export const batchApproveInput = z.object({ ids: z.array(id).min(1).max(LIMITS.issueBatch) });
+export const reissueInput = z.object({ approved_invite_id: id.optional() });
 
 export const inviteInput = z.object({ bound_email: email.nullable().optional(), note: optionalText(500), batch_tag: optionalText(100) });
 export const inviteBatchInput = inviteInput.omit({ bound_email: true }).extend({

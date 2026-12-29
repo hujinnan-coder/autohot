@@ -48,17 +48,20 @@ function boardViews(hot: HotResponse, tab: string | null) {
 
 export function meta({ loaderData, location }: Route.MetaArgs) {
   const hot = loaderData?.hot;
-  const entries = hot ? boardViews(hot, new URLSearchParams(location.search).get("tab")).active.rows : [];
+  const active = hot && boardViews(hot, new URLSearchParams(location.search).get("tab")).active;
+  const entries = active?.rows ?? [];
+  const path = active?.to ?? "/hot";
+  const title = active && active.key !== "all" ? SEO_TITLES.hot + " · " + active.label : SEO_TITLES.hot;
   // A search result answers "what is hot today" with the three events the page leads with, dated by the ranking.
   const lead = hot?.computedAt && entries.length
     ? `${subjectAfter(monthDay(beijingDate(hot.computedAt)), "热点")}：${entries.slice(0, 3).map((e) => e.story.title).join("；")}。`
     : "";
   return pageMeta({
-    title: SEO_TITLES.hot,
+    title,
     description: `${lead}查看过去 ${hot?.windowHours ?? 24} 小时的${withSubject("热点")}，按讨论热度、近 6 小时涨幅或首次报道时间筛选事件。`,
-    path: "/hot",
+    path,
     image: "/og/pages/hot.png",
-    jsonLd: entries.length ? archiveLd("/hot", SEO_TITLES.hot, entries.map((e) => ({ path: `/story/${e.story.publicId}`, name: e.story.title }))) : undefined,
+    jsonLd: entries.length ? archiveLd(path, title, entries.map((e) => ({ path: `/story/${e.story.publicId}`, name: e.story.title }))) : undefined,
   });
 }
 
@@ -288,10 +291,11 @@ export default function HotPage() {
   const [lead, ...rest] = hot.entries;
   const runners = rest.slice(0, 2);
   const others = rest.slice(2);
+  const board = active.key === "all" ? "" : ` · ${active.label}`;
   const brief = hot.computedAt
-    ? shareBrief(`${withSubject("热点榜")}｜${monthDayTime(hot.computedAt)} 更新`, hot.entries.map((e) => e.story.title))
+    ? shareBrief(`${withSubject("热点榜")}${board}｜${monthDayTime(hot.computedAt)} 更新`, active.rows.map((e) => e.story.title))
     : undefined;
-  const target = { kind: "hot", title: SEO_TITLES.hot, brief } as const;
+  const target = { kind: "hot", path: active.to, title: SEO_TITLES.hot + board, brief } as const;
   return (
     <div className="pb-10">
       <PhoneBar
@@ -344,7 +348,6 @@ export default function HotPage() {
             {active.key === "rising" ? "按近 6 小时热度涨幅排序，序号为总榜名次。" :
              active.key === "new" ? "近 6 小时首次报道的事件，按总榜名次排列。" :
              "按讨论热度排序，最多展示 50 件。"}
-            {active.key !== "all" && "分享取自总榜。"}
           </p>
         </div>
       )}
@@ -414,7 +417,7 @@ export default function HotPage() {
           <p>榜单以标注的北京时间为准，只统计此前 {hot.windowHours} 小时内火起来的新闻在这期间的讨论；一条新闻火起来满 {hot.windowHours} 小时后，之后的复述不再计入，有新进展时重新起算。入榜事件至少有一篇精选报道，同一账号或机构重复发布只算一次，讨论的权重每过 24 小时减半。</p>
           <p>热度反映本站跟踪范围内的讨论活跃度，无法代表全网搜索量或报道质量。来源名单仅展示可公开阅读的报道，参与者还包括其他发声的账号和机构，同一机构的多个平台账号会合并计算。</p>
           <p>快速上升只收录热度较 6 小时前上涨超过 10% 的事件，按涨幅排序。对比仅使用持续跟踪的来源，缺少可比记录的事件不参与。新事件按首次报道时间筛选。</p>
-          <p>总榜最多展示 50 件，撤稿等情况可能导致名次空缺。分享链接指向总榜，海报取总榜前 4 条，Markdown 导出总榜前 10 名，均以实际可见内容为准。</p>
+          <p>总榜最多展示 50 件，撤稿等情况可能导致名次空缺。分享链接和复制要点跟随当前榜单。海报取总榜前 4 条，Markdown 导出总榜前 10 名，均以实际可见内容为准。</p>
           <dl className="flex flex-wrap gap-x-5 gap-y-1.5 pt-1">
             {Object.values(BADGES).map((b) => (
               <div key={b.label} className="flex items-center gap-1.5">

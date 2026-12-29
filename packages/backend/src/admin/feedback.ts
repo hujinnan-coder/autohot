@@ -74,7 +74,7 @@ export async function updateFeedback(id: number, input: { status?: string; kind?
   return sql.begin(async (tx) => {
     const [before] = await tx`SELECT id, status, kind, idea, note, updated_at FROM feedback WHERE id = ${id} FOR UPDATE`;
     if (!before) return null;
-    if (new Date(before.updated_at as Date).toISOString() !== input.version) throw new Conflict("这条反馈已被修改，请刷新后再操作");
+    if (new Date(before.updated_at as Date).toISOString() !== input.version) throw new Conflict("这条反馈已更新，请核对后再保存。");
     const kind = input.kind === undefined ? before.kind : input.kind;
     if (idea && kind !== "suggestion") throw new Error("只有建议能归入建议池");
     const [after] = await tx`

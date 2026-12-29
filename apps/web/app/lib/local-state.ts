@@ -1,5 +1,6 @@
 // Reader state kept only in this browser, and the site's one guarded way to browser storage. Keep the
 // keys and formats once readers have data under them: existing readers' data must stay readable as-is.
+// Edits to saved items report failures so the control can explain why it did not change.
 import { useEffect, useSyncExternalStore } from "react";
 import { feedbackPage } from "@aihot/contracts/feedback";
 import { beijingDate } from "@aihot/contracts/time";
@@ -98,6 +99,7 @@ function onStorage(event: StorageEvent) {
   if (event.storageArea && event.storageArea !== storage("local")) return;
   if (event.key === null || event.key === KEYS.font) unsavedFont = undefined;
   if (event.key === null || event.key === KEYS.unreadOnly) unsavedUnreadOnly = undefined;
+  if (event.key === null || event.key === KEYS.read) failedReadBase = undefined;
   if (event.key === null) cache.clear();
   else cache.delete(event.key);
   // Clear the snapshot once, before notifying all cards. Each key is parsed at most once.
@@ -142,6 +144,18 @@ function editLocalData<T>(change: () => T): T {
   return change();
 }
 
+// Only a missing key is an empty list. Edits must leave an unreadable original untouched.
+function localList(key: string): unknown[] | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return [];
+    const items: unknown = JSON.parse(raw);
+    return Array.isArray(items) ? items : null;
+  } catch {
+    return null;
+  }
+}
+
 // starred
 function isStarredItem(v: unknown): v is LocalStarredItem {
   if (!v || typeof v !== "object") return false;
@@ -173,11 +187,23 @@ function normalizeStarred(v: Record<string, unknown>): LocalStarredItem {
   };
 }
 
-export function getStarred(): LocalStarredItem[] {
+function storedStarred() {
   return cached(KEYS.starred, () => {
-    const parsed = readJson(KEYS.starred);
-    return Array.isArray(parsed) ? parsed.filter(isStarredItem).map((v) => normalizeStarred(v as unknown as Record<string, unknown>)) : [];
+    const raw = localList(KEYS.starred);
+    if (!raw) return null;
+    // Display only usable entries. An unrelated edit must preserve the rest on this device.
+    const items: LocalStarredItem[] = [];
+    const unrecognized: unknown[] = [];
+    for (const v of raw) {
+      if (isStarredItem(v)) items.push(normalizeStarred(v as unknown as Record<string, unknown>));
+      else unrecognized.push(v);
+    }
+    return { items, unrecognized };
   });
+}
+
+export function getStarred(): LocalStarredItem[] {
+  return storedStarred()?.items ?? EMPTY_STARRED;
 }
 
 const starredSetCache = { items: null as LocalStarredItem[] | null, ids: new Set<string>() };
@@ -190,14 +216,21 @@ function isStarred(id: string): boolean {
   return starredSetCache.ids.has(id);
 }
 
-export function toggleStar(item: Omit<LocalStarredItem, "savedAt">): "added" | "removed" | "failed" {
+function saveStars(stored: NonNullable<ReturnType<typeof storedStarred>>, items: LocalStarredItem[]) {
+  const saved = writeRaw(KEYS.starred, JSON.stringify([...items, ...stored.unrecognized]));
+  invalidate(KEYS.starred);
+  return saved;
+}
+
+/** A full list still accepts removals. No new bookmark may evict one the reader kept. */
+export function toggleStar(item: Omit<LocalStarredItem, "savedAt">): "added" | "removed" | "failed" | "full" {
   return editLocalData(() => {
-    if (starredUnreadable()) return "failed";
-    const list = getStarred();
+    const stored = storedStarred();
+    if (!stored) return "failed";
+    const list = stored.items;
     const exists = list.some((s) => s.id === item.id);
-    const next = exists ? list.filter((s) => s.id !== item.id) : [{ ...item, savedAt: new Date().toISOString() }, ...list].slice(0, (list.length > STARRED_LIMIT ? list.length + 1 : STARRED_LIMIT));
-    const saved = writeRaw(KEYS.starred, JSON.stringify(next));
-    invalidate(KEYS.starred);
+    if (!exists && list.length >= STARRED_LIMIT) return "full";
+    const saved = saveStars(stored, exists ? list.filter((s) => s.id !== item.id) : [{ ...item, savedAt: new Date().toISOString() }, ...list]);
     return !saved ? "failed" : exists ? "removed" : "added";
   });
 }
@@ -205,21 +238,56 @@ export function toggleStar(item: Omit<LocalStarredItem, "savedAt">): "added" | "
 /** Calls `listener` whenever the stars change, in this tab or another, for code outside React (a sync). */
 export const watchStarred = (listener: () => void) => subscribeStarred(listener);
 
-export function removeStar(id: string): boolean {
+export interface RemovedStar {
+  item: LocalStarredItem;
+  nextId?: string;
+  size: number;
+}
+
+export function removeStar(id: string): RemovedStar | null {
   return editLocalData(() => {
-    if (starredUnreadable()) return false;
-    const saved = writeRaw(KEYS.starred, JSON.stringify(getStarred().filter((s) => s.id !== id)));
-    invalidate(KEYS.starred);
-    return saved;
+    const stored = storedStarred();
+    if (!stored) return null;
+    const list = stored.items;
+    const index = list.findIndex(s => s.id === id);
+    if (index < 0 || !saveStars(stored, list.filter(s => s.id !== id))) return null;
+    return { item: list[index]!, nextId: list[index + 1]?.id, size: list.length };
+  });
+}
+
+/** Reinsert the original snapshot without rolling back a newer edit from another tab. */
+export function restoreStar({ item, nextId, size }: RemovedStar): boolean | "full" {
+  return editLocalData(() => {
+    const stored = storedStarred();
+    if (!stored) return false;
+    const list = stored.items;
+    if (list.some(s => s.id === item.id)) return true;
+    if (list.length >= Math.max(size, STARRED_LIMIT)) return "full";
+    const index = list.findIndex(s => s.id === nextId);
+    const next = [...list];
+    next.splice(index < 0 ? list.length : index, 0, item);
+    return saveStars(stored, next);
   });
 }
 
 // read items (LRU, newest first)
-export function getReadIds(): string[] {
+// Keep the tab usable if storage is unreadable or full. Discard the fallback when
+// the stored record changes, including a clear in another tab.
+let unsavedReadIds: string[] = [];
+let failedReadBase: string | undefined;
+function storedReadIds() {
   return cached(KEYS.read, () => {
-    const parsed = readJson(KEYS.read);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string" && ID_PATTERN.test(v)).slice(0, READ_LIMIT) : [];
+    const ids = localList(KEYS.read);
+    if (!ids) return null;
+    if (failedReadBase !== undefined && JSON.stringify(ids) === failedReadBase) return unsavedReadIds;
+    failedReadBase = undefined;
+    if (unsavedReadIds.length) unsavedReadIds = [];
+    return ids.filter((v): v is string => typeof v === "string" && ID_PATTERN.test(v)).slice(0, READ_LIMIT);
   });
+}
+
+export function getReadIds(): string[] {
+  return storedReadIds() ?? unsavedReadIds;
 }
 
 const readSetCache = { ids: null as string[] | null, set: new Set<string>() };
@@ -235,10 +303,17 @@ function getReadSet(): Set<string> {
 export function markRead(id: string) {
   editLocalData(() => {
     if (!ID_PATTERN.test(id)) return;
-    const ids = getReadIds();
+    const stored = storedReadIds();
+    const ids = stored ?? unsavedReadIds;
     if (ids[0] === id) return;
     const next = [id, ...ids.filter((v) => v !== id)].slice(0, READ_LIMIT);
-    writeRaw(KEYS.read, JSON.stringify(next));
+    if (stored && writeRaw(KEYS.read, JSON.stringify(next))) {
+      failedReadBase = undefined;
+      unsavedReadIds = [];
+    } else {
+      if (stored) failedReadBase ??= JSON.stringify(stored);
+      unsavedReadIds = next;
+    }
     invalidate(KEYS.read);
   });
 }
@@ -419,6 +494,7 @@ export interface ExportBundle {
   read: string[];
   theme: "light" | "dark" | "auto" | null;
   font?: "system" | "browser";
+  modules?: Record<string, readonly string[]>;
 }
 
 export function exportBundle(): ExportBundle {
@@ -438,7 +514,7 @@ export interface ImportReport {
 }
 
 /** Merge: existing stars are not overwritten, read ids are unioned, appearance only if unset. */
-export function importBundle(text: string): ImportReport {
+export function importBundle(text: string): ImportReport & { modules?: Record<string, unknown> } {
   if (text.length > IMPORT_MAX_CHARS) throw new Error("文件过大（上限 2,000,000 字符）");
   let data: unknown;
   try {
@@ -448,30 +524,21 @@ export function importBundle(text: string): ImportReport {
   }
   const d = data as Partial<ExportBundle>;
   if (!d || typeof d !== "object" || d.version !== 1) throw new Error("文件格式不对（需要 version: 1）");
-  return mergeLocalData({
+  const report = mergeLocalData({
     starred: Array.isArray(d.starred) ? d.starred : [],
     read: Array.isArray(d.read) ? d.read : [],
     theme: d.theme ?? null,
     font: d.font ?? null,
   });
-}
-
-/** Stored stars that cannot be read (not JSON, not a list): an import must not write over them. */
-function starredUnreadable(): boolean {
-  const raw = readRaw(KEYS.starred);
-  if (!raw) return false;
-  try {
-    return !Array.isArray(JSON.parse(raw));
-  } catch {
-    return true;
-  }
+  return d.modules && typeof d.modules === "object" ? { ...report, modules: d.modules } : report;
 }
 
 function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: unknown; font?: unknown }): ImportReport {
   return editLocalData(() => {
     // The reader's own data stays recoverable (export it, or fix it) rather than replaced by the import.
-    if (starredUnreadable()) throw new Error("这台设备上已有的收藏数据无法读取，为避免覆盖，这次没有导入。");
-    const current = getStarred();
+    const stored = storedStarred();
+    if (!stored) throw new Error("这台设备上已有的收藏数据无法读取，为避免覆盖，这次没有导入。");
+    const current = stored.items;
     const have = new Set(current.map((s) => s.id));
     const additions: LocalStarredItem[] = [];
     let starredSkipped = 0;
@@ -484,11 +551,12 @@ function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: 
     const room = Math.max(0, STARRED_LIMIT - current.length);
     const accepted = additions.slice(0, room);
     starredSkipped += additions.length - accepted.length;
-    const mergedStarred = [...current, ...accepted].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
-    // An import is reported only after it was written; a failure here leaves the browser as it was.
-    if (!writeRaw(KEYS.starred, JSON.stringify(mergedStarred))) throw new Error("浏览器存储已满或不可用，这次没有导入任何内容。");
+    if (accepted.length) {
+      const merged = [...current, ...accepted].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
+      if (!writeRaw(KEYS.starred, JSON.stringify([...merged, ...stored.unrecognized]))) throw new Error("浏览器存储已满或不可用，这次没有导入任何内容。");
+    }
 
-    const readIds = getReadIds();
+    const readIds = storedReadIds();
     const readHave = new Set(readIds);
     const readAdditions: string[] = [];
     let readSkipped = 0;
@@ -498,18 +566,20 @@ function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: 
       readHave.add(id);
       readAdditions.push(id);
     }
-    const readRoom = Math.max(0, READ_LIMIT - readIds.length);
+    const readRoom = Math.max(0, READ_LIMIT - (readIds?.length ?? 0));
     readSkipped += Math.max(0, readAdditions.length - readRoom);
-    const readFailed = !writeRaw(KEYS.read, JSON.stringify([...readIds, ...readAdditions.slice(0, readRoom)]));
+    const readAdded = Math.min(readAdditions.length, readRoom);
+    const readFailed = readAdded > 0 && (!readIds || !writeRaw(KEYS.read, JSON.stringify([...readIds, ...readAdditions.slice(0, readAdded)])));
 
     let themeApplied = false;
     if (!getThemePreference() && (incoming.theme === "light" || incoming.theme === "dark")) {
       themeApplied = writeRaw(KEYS.theme, incoming.theme);
     }
     const fontApplied = !getFontPreference() && incoming.font === "browser" && writeRaw(KEYS.font, "browser");
+    if (fontApplied) unsavedFont = undefined;
     cache.clear();
     emit();
-    return { starredAdded: accepted.length, starredSkipped, readAdded: readFailed ? 0 : Math.min(readAdditions.length, readRoom), readSkipped, themeApplied, fontApplied, readFailed };
+    return { starredAdded: accepted.length, starredSkipped, readAdded: readFailed ? 0 : readAdded, readSkipped, themeApplied, fontApplied, readFailed };
   });
 }
 

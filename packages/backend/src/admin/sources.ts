@@ -1,10 +1,11 @@
 // Source administration: list, detail, preview (fetch without storing), edit, create with
 // duplicate checks, pause/resume and manual collection. Every change is audited.
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { SOURCE_DEFAULTS } from "@aihot/site";
 import { SELECTION } from "@aihot/industry/selection";
 import type { AdminSource, AdminSourceCreated, AdminSourceDetail, AdminSourcePreview, AdminSourceRow, AdminSources, BeforeJson } from "@aihot/contracts/admin";
-import { REPLACEABLE_SOURCE_KINDS } from "@aihot/contracts/admin";
+import { canPreviewSource, REPLACEABLE_SOURCE_KINDS } from "@aihot/contracts/admin";
 import { audit, auditHistory, Conflict } from "../audit.ts";
 import { groupingReset } from "../content/provenance.ts";
 import { sql, type Db } from "../db.ts";
@@ -22,6 +23,69 @@ import { fetchWebList } from "../sources/web-list.ts";
 import { fetchXSearch } from "../sources/x.ts";
 import { xHandle } from "../sources/account.ts";
 import { SourceUses, useLabels } from "../sources/uses.ts";
+import { config } from "../config.ts";
+import { readCostHardCap } from "../providers/receipts.ts";
+import { firstImportPlan } from "../sources/initial.ts";
+import { sha256 } from "../lib/ids.ts";
+
+// The shortcut is only for an untouched installation. Never offer a bulk pause on a running site.
+async function initialScope(db: Db, lock = false) {
+  if (process.env.COLLECT_ENABLED === "true" || config.modelCallsEnabled) return;
+  const [inUse] = await db`SELECT 1 WHERE EXISTS (SELECT 1 FROM articles) OR EXISTS (SELECT 1 FROM fetch_runs)
+    OR EXISTS (SELECT 1 FROM sources WHERE last_fetch_at IS NOT NULL OR cursor->>'initializedAt' IS NOT NULL OR (enabled AND health <> 'unknown'))`;
+  if (inUse) return;
+  const rows = await db<{ id: string; name: string; kind: string; limit: string | null; enabled: boolean; revision: string }[]>`
+    SELECT id, name, kind, config #>> '{_aihot,initialBackfillLimit}' AS "limit", enabled, updated_at::text AS revision
+    FROM sources ORDER BY id ${lock ? db`FOR UPDATE` : db``}`;
+  const version = sha256(JSON.stringify(rows));
+  const [previous] = await db<{ before: string[]; after: { version: string }; action: string }[]>`
+    SELECT before, after, action FROM audit_log WHERE subject = 'sources:initial' ORDER BY id DESC LIMIT 1`;
+  const restore = previous?.action === "source.scope" && previous.after.version === version ? previous.before : [];
+  const choices = rows.filter(s => s.enabled).map(s => {
+    const plan = firstImportPlan([s]);
+    return { id: s.id, name: s.name, limit: plan.pending ? plan.articles : null };
+  });
+  return { version, choices, restore };
+}
+
+export async function chooseInitialSources(input: unknown, actor: string) {
+  const request = z.union([
+    z.object({ version: z.string(), keep: z.array(z.string()).min(1) }).strict(),
+    z.object({ version: z.string(), undo: z.literal(true) }).strict(),
+  ]).parse(input);
+  return sql.begin(async tx => {
+    await tx`SELECT pg_advisory_xact_lock(hashtext('admin-source-identity'))`;
+    const scope = await initialScope(tx, true);
+    if (!scope || scope.version !== request.version) throw new Conflict("信源范围已变化，请按最新名单重新核对。");
+    const undo = "undo" in request;
+    const enabled = new Set(scope.choices.map(s => s.id));
+    const keep = new Set(undo ? [] : request.keep);
+    if ([...keep].some(id => !enabled.has(id))) throw new Conflict("所选信源已不在启用名单中。");
+    const ids = undo ? scope.restore : [...enabled].filter(id => !keep.has(id));
+    if (!ids.length) throw new Conflict("没有可调整的信源。");
+    await tx`UPDATE sources SET enabled = ${undo}, health = ${undo ? "unknown" : "paused"}, updated_at = now()
+      WHERE id IN ${tx(ids)}`;
+    const next = await initialScope(tx);
+    if (!next) throw new Conflict("已经开始采集，未调整信源。");
+    await audit(actor, undo ? "source.scope.undo" : "source.scope", "sources:initial", null, ids, { version: next.version, enabled: next.choices.length }, { db: tx });
+    return { changed: ids.length };
+  });
+}
+
+async function activationPreview() {
+  const collecting = process.env.COLLECT_ENABLED === "true";
+  const models = config.modelCallsEnabled;
+  if (collecting && models) return;
+  const [pending, cap, selection] = await Promise.all([
+    sql<{ kind: string; limit: string | null }[]>`
+      SELECT kind, config #>> '{_aihot,initialBackfillLimit}' AS "limit"
+      FROM sources WHERE enabled AND coalesce(cursor->>'initializedAt', '') = ''`,
+    readCostHardCap(),
+    initialScope(sql),
+  ]);
+  const scope = selection && { version: selection.version, choices: selection.choices, restorable: selection.restore.length };
+  return { collecting, models, ...firstImportPlan(pending), monthlyCNY: cap?.monthlyCNY ?? null, scope };
+}
 
 
 export interface SourceListFilters {
@@ -38,7 +102,7 @@ export interface SourceListFilters {
 export async function listSources(f: SourceListFilters): Promise<BeforeJson<AdminSources>> {
   const page = Math.max(1, f.page ?? 1);
   const q = f.q?.trim() ? `%${f.q.trim()}%` : null;
-  const [rows, [totals]] = await Promise.all([
+  const [rows, [totals], preview] = await Promise.all([
     sql<BeforeJson<AdminSourceRow>[]>`
     SELECT s.id, s.name, s.kind, s.tier, s.selection_class, s.participation_mode, s.uses, s.enabled, s.health, s.fail_count, s.interval_minutes,
            s.last_ok_at, s.last_fetch_at, s.last_error, (s.tier = 'T1') AS first_party, s.next_fetch_at,
@@ -60,8 +124,9 @@ export async function listSources(f: SourceListFilters): Promise<BeforeJson<Admi
     SELECT count(*)::int AS total, count(*) FILTER (WHERE enabled)::int AS enabled,
            count(*) FILTER (WHERE health = 'failing')::int AS failing, count(*) FILTER (WHERE health = 'degraded')::int AS degraded
     FROM sources`,
+    activationPreview(),
   ]);
-  return { page, rows, totals, useLabels: useLabels() };
+  return { page, rows, totals, useLabels: useLabels(), preview };
 }
 
 export async function sourceDetail(id: string): Promise<BeforeJson<AdminSourceDetail> | null> {
@@ -90,6 +155,7 @@ export async function previewStoredSource(id: string): Promise<BeforeJson<AdminS
 
 export async function previewSource(draft: Pick<SourceRow, "id" | "kind" | "config"> & Partial<SourceRow>): Promise<BeforeJson<AdminSourcePreview>> {
   const source = { name: draft.id, enabled: true, cursor: null, tier: "T2", participation_mode: "editorial", ...draft } as SourceRow;
+  if (!canPreviewSource(source.kind)) throw new UnsupportedConfig("这种信源不支持预览抓取。");
   assertSupportedConfig(source.kind, source.config);
   const started = performance.now();
   let found;
@@ -142,7 +208,9 @@ const EDITABLE = z
 /** What the installed modules do for a source kind they collect themselves (their server.ts sourceKinds). */
 const kindHooks = (kind: string) => serverModules().flatMap((m) => m.sourceKinds?.[kind] ?? []);
 
-export async function updateSource(id: string, input: { patch: unknown; version: string; reason?: string }, actor: string) {
+type SourceEdit = { patch: unknown; version: string; previous?: Partial<AdminSource>; reason?: string };
+
+export async function updateSource(id: string, input: SourceEdit, actor: string) {
   const patch = EDITABLE.parse(input.patch);
   const after = await saveSource(id, patch, input, actor);
   if (!after || !patch.uses) return after;
@@ -151,13 +219,20 @@ export async function updateSource(id: string, input: { patch: unknown; version:
   return (await sql`SELECT * FROM sources WHERE id = ${id}`)[0];
 }
 
-async function saveSource(id: string, patch: z.infer<typeof EDITABLE>, input: { version: string; reason?: string }, actor: string) {
+async function saveSource(id: string, patch: z.infer<typeof EDITABLE>, input: SourceEdit, actor: string) {
   return sql.begin(async (tx) => {
     // Creation and address edits share the lock: checking then inserting must not race.
     if (patch.config) await tx`SELECT pg_advisory_xact_lock(hashtext('admin-source-identity'))`;
     const [before] = await tx`SELECT * FROM sources WHERE id = ${id} FOR UPDATE`;
     if (!before) return null;
-    if (new Date(before.updated_at as Date).toISOString() !== input.version) throw new Conflict("信源已被其他操作修改，请刷新后再改");
+    const keys = Object.keys(patch) as Array<keyof typeof patch>;
+    // The kind determines how a config is interpreted. Compare both under the row lock.
+    if (input.previous) {
+      const original = input.previous;
+      if ((patch.config && original.kind !== before.kind) || keys.some(k => !Object.hasOwn(original, k) || !isDeepStrictEqual(original[k], before[k]))) {
+        throw new Conflict("要修改的设置已有更新，请对照新值后再保存。");
+      }
+    } else if (new Date(before.updated_at as Date).toISOString() !== input.version) throw new Conflict("信源已被其他操作修改，请刷新后再改");
     const kindChanged = patch.kind !== undefined && patch.kind !== before.kind;
     if (patch.kind !== undefined && !patch.config) throw new UnsupportedConfig("调整采集方式须同时提供完整采集配置");
     if (kindChanged) {
@@ -178,7 +253,6 @@ async function saveSource(id: string, patch: z.infer<typeof EDITABLE>, input: { 
       const dup = moved ? await findDuplicateSource(nextKind, patch.config, id, tx) : null;
       if (dup) throw new Conflict(`与已有信源重复：${dup.name}（${dup.id}）`);
     }
-    const keys = Object.keys(patch) as Array<keyof typeof patch>;
     if (!keys.length) return before;
     const values = Object.fromEntries(keys.map((k) => [k, k === "config" ? tx.json(patch.config as never) : patch[k]]));
     const cursor = before.cursor ? { ...before.cursor as Record<string, unknown> } : null;
@@ -298,6 +372,7 @@ export async function fetchNow(id: string, actor: string) {
     await audit(actor, "source.fetch", `source:${id}`, null, null, await own(s));
     return { jobId: null };
   }
+  if (s.kind === "external") throw new UnsupportedConfig("外部上报信源只接收推送，不能主动采集。");
   const jobId =
     s.kind === "mp_account"
       ? await enqueue(QUEUES.mpCheck, { sourceId: id, reason: "manual" }, { singletonKey: `mp:${id}` })

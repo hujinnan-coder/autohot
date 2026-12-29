@@ -2,7 +2,8 @@ import { SITE, SOURCE_DEFAULTS } from "@aihot/site";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Route } from "./+types/source-new";
-import type { AdminSourceCreated, AdminSourcePreview } from "@aihot/contracts/admin";
+import { canPreviewSource, type AdminSourceCreated, type AdminSourcePreview } from "@aihot/contracts/admin";
+import { chargeNotice, templateFor, useSourcePreview } from "../../features/admin/source-preview";
 import { useAdminAction } from "../../features/admin/action";
 import { bj } from "../../features/admin/format";
 import { KIND_LABEL, MODE_LABEL, SELECTION_CLASS_LABEL, TIER_LABEL } from "../../features/admin/labels";
@@ -10,23 +11,16 @@ import { AdminPage, Button, Card, Empty, Field, FormActions, Input, Select, Text
 
 export const meta: Route.MetaFunction = () => [{ title: `新建信源 · ${SITE.name} 后台` }];
 
-const TEMPLATES: Record<string, Record<string, unknown>> = {
-  rss: { feedUrl: "https://example.com/feed.xml" },
-  web_list: { url: "https://example.com/blog", baseUrl: "https://example.com", itemSelector: "article", linkSelector: "a", titleSelector: "h2", allowUrlPrefixes: ["https://example.com/blog/"] },
-  json_list: { url: "https://example.com/api/posts", mode: "json_api", method: "GET", itemsPath: "data.items", titlePaths: ["title"], urlTemplate: "{raw:url}", summaryPaths: ["summary"] },
-  x_search: { query: "from:handle -filter:replies", searchType: "Latest" },
-  mp_account: { ghid: "gh_", nickname: "" },
-  external: {},
-};
-
-
 export default function NewSource() {
   const navigate = useNavigate();
   const { run, pending } = useAdminAction();
   const [form, setForm] = useState({ id: "", name: "", kind: "rss", tier: "T2", selection_class: "", participation_mode: "editorial", interval_minutes: 30, site_fulltext: SOURCE_DEFAULTS.siteFulltext, syndicate_fulltext: false, tags: "" });
-  const [config, setConfig] = useState(JSON.stringify(TEMPLATES.rss, null, 2));
+  const [configs, setConfigs] = useState<Record<string, string>>({});
+  const config = configs[form.kind] ?? templateFor(form.kind);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<AdminSourcePreview | null>(null);
+  const { preview, showPreview } = useSourcePreview(form.id, { ...form, config });
+  const supportsPreview = canPreviewSource(form.kind);
+  const charge = chargeNotice(form.kind, config);
   const [duplicate, setDuplicate] = useState<{ id: string; name: string } | null>(null);
 
   const parsed = () => {
@@ -40,10 +34,10 @@ export default function NewSource() {
   };
 
   return (
-    <AdminPage title="新建信源" subtitle="先判重、先预览：优先 RSS/JSON 等稳定协议；首抓成功且有真实条目才算接入完成。一手身份要有运营主体或官方交叉链接证据。">
-      <div className="grid gap-5 xl:grid-cols-[1fr_420px]">
+    <AdminPage title="新建信源" subtitle={supportsPreview ? "建议先预览条目。创建时会自动检查地址是否重复。" : form.kind === "external" ? "创建后由上报方推送内容，无需主动采集。" : "创建后可在信源详情检查公众号更新。"}>
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
         <Card title="信源定义">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="ID" hint="小写字母、数字和连字符，创建后不可改">
               <Input value={form.id} onChange={(e) => setForm({ ...form, id: e.target.value.toLowerCase() })} placeholder="openai-blog" />
             </Field>
@@ -55,16 +49,16 @@ export default function NewSource() {
                 value={form.kind}
                 onChange={(e) => {
                   setForm({ ...form, kind: e.target.value });
-                  setConfig(JSON.stringify(TEMPLATES[e.target.value] ?? {}, null, 2));
-                  setPreview(null);
+                  setError(null);
+                  setDuplicate(null);
                 }}
               >
                 {Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </Select>
             </Field>
-            <Field label="采集间隔（分钟）">
+            {form.kind !== "external" && <Field label="采集间隔（分钟）">
               <Input type="number" min={1} max={1440} value={form.interval_minutes} onChange={(e) => setForm({ ...form, interval_minutes: Number(e.target.value) })} />
-            </Field>
+            </Field>}
             <Field label="参与方式">
               <Select value={form.participation_mode} onChange={(e) => setForm({ ...form, participation_mode: e.target.value })}>
                 {Object.entries(MODE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -98,7 +92,11 @@ export default function NewSource() {
           </div>
           <div className="mt-4">
             <Field label="采集配置（JSON）">
-              <Textarea className="font-mono lg:!text-[12px]" rows={10} value={config} onChange={(e) => setConfig(e.target.value)} spellCheck={false} />
+              <Textarea className="font-mono lg:!text-[12px]" rows={10} value={config} onChange={(e) => {
+                setConfigs({ ...configs, [form.kind]: e.target.value });
+                setError(null);
+                setDuplicate(null);
+              }} spellCheck={false} />
             </Field>
             {error && <div className="mt-1 text-[12.5px] text-hot">{error}</div>}
           </div>
@@ -107,22 +105,23 @@ export default function NewSource() {
               这个地址已经在监控：<Link className="font-medium text-accent" to={`/admin/sources/${encodeURIComponent(duplicate.id)}`}>{duplicate.name}</Link>（{duplicate.id}）。没有新建。
             </div>
           )}
+          {charge && <p className="mt-3 text-[13px] text-amber-ink">{charge}</p>}
           <FormActions className="mt-5 flex justify-end gap-2">
-            <Button
+            {supportsPreview && <Button
               busy={pending === "preview"}
+              disabled={!!pending}
               onClick={async () => {
                 const c = parsed();
                 if (!c) return;
-                const r = await run<AdminSourcePreview>("POST", "/api/admin/sources/preview", { id: form.id || "draft", kind: form.kind, config: c }, { label: "preview", revalidate: false });
-                if (r) setPreview(r);
+                await showPreview(run<AdminSourcePreview>("POST", "/api/admin/sources/preview", { id: form.id || "draft", kind: form.kind, config: c, participation_mode: form.participation_mode }, { label: "preview", revalidate: false }));
               }}
             >
               预览抓取
-            </Button>
+            </Button>}
             <Button
               tone="primary"
               busy={pending === "create"}
-              disabled={!form.id || !form.name}
+              disabled={!!pending || !form.id || !form.name}
               onClick={async () => {
                 const c = parsed();
                 if (!c) return;
@@ -141,7 +140,7 @@ export default function NewSource() {
             </Button>
           </FormActions>
         </Card>
-        <Card title={preview ? `预览：${preview.count} 条（${preview.ms}ms）` : "预览"}>
+        {supportsPreview && <Card title={preview ? `预览：${preview.count} 条（${preview.ms}ms）` : "预览"}>
           {!preview ? (
             <Empty>填好配置后点“预览抓取”，这里显示将会采集到的条目（不入库）。</Empty>
           ) : preview.items.length ? (
@@ -157,7 +156,7 @@ export default function NewSource() {
           ) : (
             <Empty>没有抓到条目。</Empty>
           )}
-        </Card>
+        </Card>}
       </div>
     </AdminPage>
   );

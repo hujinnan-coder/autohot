@@ -6,6 +6,7 @@ import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { FOREIGN_SOURCE_TAG } from "@aihot/industry/home";
 import { DEPLOYMENT } from "@aihot/site";
 import { sql, timelineAccessSql } from "../db.ts";
+import { config } from "../config.ts";
 import { cachedByKey } from "../lib/cache.ts";
 import { REPRESENTATIVE_COLUMNS, type RepresentativeRow } from "./representative.ts";
 import { cardHolder } from "./seats.ts";
@@ -483,7 +484,12 @@ export async function loadTimeline(q: TimelineQuery): Promise<Omit<TimelineRespo
 
   const last = page[page.length - 1];
   const nextCursor = hasMore && last ? encodeCursor("tl2", { a: last.anchor, g: last.gk, b: bind }) : null;
-  return { filters: { channel: q.channel, category: q.category, tag: q.tag }, cards, nextCursor, dayCounts };
+  // A local empty install can show a labelled example without publishing any sample articles.
+  const localPreview = !cards.length && !q.cursor && q.channel === "all" && !q.category && !q.tag &&
+    !config.modelCallsEnabled && process.env.COLLECT_ENABLED !== "true" &&
+    /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(config.siteUrl) &&
+    !(await sql`SELECT 1 FROM articles LIMIT 1`).length;
+  return { filters: { channel: q.channel, category: q.category, tag: q.tag }, cards, nextCursor, dayCounts, ...(localPreview && { localPreview: true as const }) };
 }
 
 export const ITEM_FEED_LIMIT = 50;

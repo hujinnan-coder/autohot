@@ -1,10 +1,10 @@
 import { SITE } from "@aihot/site";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { CATEGORY_KEYS, CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import type { Route } from "./+types/content-item";
-import type { AdminContentChain, AdminPresentationRefresh, AdminStoryTarget } from "@aihot/contracts/admin";
+import type { AdminContentChain, AdminMergeOptions, AdminMergeStory, AdminPresentationRefresh } from "@aihot/contracts/admin";
 import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
 import { bj, money } from "../../features/admin/format";
@@ -35,34 +35,6 @@ function Step({ title, meta, children, tone = "accent", last }: { title: ReactNo
 
 type Dialog = null | "visibility" | "seo" | "override" | "analyze" | "extract" | "presentation" | "group" | "detach" | "merge";
 
-function StoryTarget({ input }: { input: string }) {
-  const value = input.trim();
-  const id = /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null;
-  const [result, setResult] = useState<{ id: number; message: string } | null>(null);
-  useEffect(() => {
-    if (id === null) return;
-    const controller = new AbortController();
-    async function lookup(target: number) {
-      let message: string;
-      try {
-        const response = await fetch(`/api/admin/stories/${target}`, { signal: controller.signal });
-        if (response.status === 404) message = "没有这个事件";
-        else if (!response.ok) message = "暂时无法查询事件";
-        else {
-          const story: AdminStoryTarget = await response.json();
-          message = `${story.title} · ${story.reportCount} 篇报道`;
-        }
-      } catch {
-        message = "暂时无法查询事件";
-      }
-      if (!controller.signal.aborted) setResult({ id: target, message });
-    }
-    void lookup(id);
-    return () => controller.abort();
-  }, [id]);
-  return <p role="status" className="mt-1 break-words text-[13px] text-ink-3">{value && (id === null ? "请输入有效的事件编号" : result?.id === id ? result.message : "查询中…")}</p>;
-}
-
 export default function ContentItem({ loaderData }: Route.ComponentProps) {
   const c = loaderData;
   const a = c.article;
@@ -73,7 +45,6 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
   const [visibility, setVisibility] = useState<string>(p?.visibility ?? "public");
   const [fields, setFields] = useState({ title: "", summary: "", reason: "", category: "", tags: "", scoreMode: "", score: "", selected: "", silent: "" });
   const [publicCorrection, setPublicCorrection] = useState("");
-  const [mergeInto, setMergeInto] = useState("");
   const version = c.override?.version ?? 0;
   const base = `/api/admin/content/${encodeURIComponent(a.id)}`;
   const story = c.membership[0];
@@ -134,7 +105,7 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
       </div>
       {a.processing_error && <div className="mb-5 rounded-card bg-hot-soft px-4 py-3 text-[13px] text-hot ring-1 ring-hot/20">{a.processing_error}</div>}
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_360px]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card title="处理链路">
           <ol className="pt-1">
             <Step title="信源" meta={`${KIND_LABEL[a.source_kind] ?? a.source_kind} · ${String(a.tier).replace("_", ".")} · ${MODE_LABEL[a.participation_mode] ?? a.participation_mode}`}>
@@ -501,24 +472,90 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
         onClose={() => setDialog(null)}
         onSubmit={async (reason) => (await run("POST", `${base}/detach`, { reason }, { label: "detach", success: "已移出事件" })) !== null}
       />
-      <ReasonDialog
-        open={dialog === "merge"}
-        title="合并事件"
-        description={`把事件 #${story?.story_id}（${story?.story_title ?? ""}）并入另一个事件；旧链接会跳转到新事件。`}
-        danger
-        confirmLabel="合并"
-        busy={pending === "merge"}
-        onClose={() => setDialog(null)}
-        onSubmit={async (reason) => {
-          if (!/^\d+$/.test(mergeInto.trim())) return false;
-          return (await run("POST", "/api/admin/stories/merge", { from: story!.story_id, into: Number(mergeInto), reason }, { label: "merge", success: "事件已合并" })) !== null;
-        }}
-      >
-        <Field label="并入的目标事件编号" hint="在目标事件任一内容的诊断页里可以看到 #编号">
-          <Input aria-label="并入的目标事件编号" inputMode="numeric" value={mergeInto} onChange={(e) => setMergeInto(e.target.value)} placeholder="例如 1234" />
-        </Field>
-        {dialog === "merge" && <StoryTarget input={mergeInto} />}
-      </ReasonDialog>
+      {dialog === "merge" && story?.story_id && (
+        <MergeDialog from={story.story_id} onClose={() => setDialog(null)} />
+      )}
     </AdminPage>
+  );
+}
+
+function MergeDialog({ from, onClose }: { from: number; onClose: () => void }) {
+  const { run } = useAdminAction();
+  const input = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<AdminMergeOptions | null>(null);
+  const [chosen, setChosen] = useState<AdminMergeStory | null>(null);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const term = query.trim();
+
+  useEffect(() => {
+    if (!term) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ from: String(from), q: term });
+        const response = await fetch(`/api/admin/stories/merge-options?${params}`, { signal: controller.signal });
+        if (!response.ok) throw new Error();
+        const data: AdminMergeOptions = await response.json();
+        if (controller.signal.aborted) return;
+        setResults(data);
+        // A title may have similar matches. Let the editor pick it even if only one result was found.
+        if (/^(?:#?\d+$|(?:https?:\/\/[^/]+)?\/story\/)/i.test(term)) setChosen(data.matches[0] ?? null);
+      } catch {
+        if (!controller.signal.aborted) setError(true);
+      }
+    }, 200);
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [term, from, attempt]);
+  function clear() {
+    setError(false);
+    setResults(null);
+    setChosen(null);
+  }
+  const problem = !results ? "" : !results.from || results.from.merged ? "当前事件已合并或不存在，请重新查看内容归属。"
+    : !results.matches.length ? "找不到目标事件，请检查链接、编号或标题。"
+    : chosen?.id === from ? "不能并入当前事件，请换一个目标。"
+    : chosen?.merged ? "目标事件已经合并，请选择仍在使用的事件。" : "";
+  const valid = results?.from && chosen && !problem;
+  const storyLink = (story: AdminMergeStory) => (
+    <a href={`/story/${story.publicId}`} target="_blank" rel="noreferrer" className="break-words text-accent hover:underline">
+      {story.title} · #{story.id} · {story.reports} 篇报道
+    </a>
+  );
+
+  return (
+    <ReasonDialog open title="合并事件" danger confirmLabel="确认合并" confirmDisabled={!valid} onClose={onClose} initialFocus={input}
+      onSubmit={async reason => {
+        if (!valid || !chosen) return false;
+        const result = await run("POST", "/api/admin/stories/merge", { from, into: chosen.id, reason }, { success: "事件已合并" });
+        if (!result) { clear(); setAttempt(n => n + 1); }
+        return result !== null;
+      }}>
+      <Field label="并入哪个事件">
+        <Input ref={input} value={query} placeholder="粘贴事件链接、#编号或搜索标题" onChange={e => {
+          if (e.target.value.trim() !== term) clear();
+          setQuery(e.target.value);
+        }} />
+      </Field>
+      <div className="space-y-2 text-[13px] leading-relaxed text-ink-2" aria-live="polite">
+        {error ? <p>暂时无法查询。<Button size="sm" onClick={() => { clear(); setAttempt(n => n + 1); }}>重试</Button></p>
+          : term && !results && <p>查询中…</p>}
+        {problem ? <p role="alert" className="text-hot">{problem}</p> : results && !chosen && results.matches.map(story => (
+          <button key={story.id} type="button" onClick={() => setChosen(story)}
+            className="block w-full rounded-control bg-surface p-3 text-left text-accent ring-1 ring-line hover:ring-accent">
+            {story.title} · #{story.id} · {story.reports} 篇报道
+          </button>
+        ))}
+        {valid && results.from && chosen && (
+          <>
+            <p>从 {storyLink(results.from)}</p>
+            <p>→ 并入 {storyLink(chosen)}</p>
+            <p>原事件的事实和热度记录会迁入目标事件，原链接将跳转到目标事件。</p>
+            {results.matches.length > 1 && <Button size="sm" onClick={() => setChosen(null)}>重新选择</Button>}
+          </>
+        )}
+      </div>
+    </ReasonDialog>
   );
 }
