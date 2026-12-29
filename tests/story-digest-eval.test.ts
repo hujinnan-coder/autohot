@@ -49,6 +49,31 @@ test("a digest rewrite keeps early first-party reports and a representative of e
   assert.match(incremental, /【新】报道 report-60｜/);
 });
 
+test("a launch keeps its early offer conditions with the reporting source after the window moves", () => {
+  const report = (id: string, hours: number, quote?: string) => ({
+    id, title: "新车型上市", summary: "公布三个版本的指导价。", source_name: id, at: at(hours), first_party: false,
+    fact_id: 1, fact_subject: "车企", fact_action: "上市", fact_object: "新车型", evidence: null,
+    fact_conditions: "建组时的旧条件", structured_fact: quote ? { conditions: [{ text: quote, quote }] } : null,
+  });
+  const early = report("首发媒体", 90, "置换补贴仅限12月31日前锁单。");
+  const other = report("金融报道", 85, "低息贷款截至1月15日，不能叠加置换补贴。");
+  const repeated = report("同义转述", 80, "低息贷款截止到 1 月 15 日，不能叠加置换补贴");
+  const recent = Array.from({ length: 45 }, (_, i) => report("报道" + i, 45 - i));
+  const reports = [early, other, repeated, ...recent];
+  const story = { title: "车型上市", digest: "早期旧报价" };
+  for (const corrected of [true, false]) {
+    const input = buildStoryDigestInput(story, reports, { corrected });
+    assert.match(input, /【早期】.*报道 首发媒体[^\n]*\n条件与证据：[^\n]*置换补贴仅限12月31日前锁单/);
+    assert.match(input, /【早期】.*报道 金融报道[^\n]*\n条件与证据：[^\n]*低息贷款截至1月15日/);
+    assert.equal(input.split("置换补贴仅限").length, 2);
+    assert.doesNotMatch(input, /同义转述/);
+    assert.equal(input.includes("早期旧报价"), !corrected);
+  }
+  // A later source already covers this condition. An unrelated shared fact field cannot pin a report.
+  const covered = [...reports, report("最新", 0, "置换补贴仅限12月31日前锁单")];
+  assert.deepEqual(digestSelection(covered).filter(r => r.at <= at(45)).map(r => r.id), [other.id]);
+});
+
 test("digest evidence preserves distinct source quotes and limitations without repeating identical copies", () => {
   const report = {
     id: "a", title: "优惠", summary: null, source_name: "甲", at: now, first_party: true,

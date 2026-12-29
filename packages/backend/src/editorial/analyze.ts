@@ -40,6 +40,7 @@ import { CATEGORY_GUIDE, CATEGORY_TAGS, ENTITIES, ENTITY_TAGS, ITEM_TYPES, norma
 import { promptText, promptVersion } from "./prompts.ts";
 import { originalPostCopy } from "../content/posts.ts";
 import { wordingProblems } from "./wording.ts";
+import { detailFactsHash, verifiedDetailFacts } from "./detail-facts.ts";
 
 export { buildMaterial, loadAnalyzeInput, type AnalyzeInputArticle };
 
@@ -174,6 +175,11 @@ const UnderstandSchema = z.object({
   editorialJudgment: z.string().max(400).catch(""),
   titleZh: z.string().trim().min(1).max(200),
   summaryZh: z.string().trim().min(1).max(4000),
+  // A missing or malformed extra must never invalidate the paid title and summary.
+  detailFacts: z.array(z.object({
+    text: z.string().trim().min(8).max(56),
+    quote: z.string().trim().min(8).max(240),
+  }).nullable().catch(null)).catch([]),
 });
 
 const SummarizeSchema = z.object({ titleZh: z.string(), summaryZh: z.string(), bodyZh: z.string() });
@@ -242,6 +248,7 @@ export interface AnalysisRun {
     reasonZh: string | null;
     itemType?: string;
     authorRole?: string;
+    detailCandidates?: z.infer<typeof UnderstandSchema>["detailFacts"];
     identityGuard?: IdentityGuard;
     understandRefused?: boolean;
     receiptIds: number[];
@@ -404,6 +411,7 @@ export async function runUnderstand(a: AnalyzeInputArticle, opts: StepOpts = {})
   const copy = finalizeCopy(translateInputOf(a), { titleZh: d.titleZh, summaryZh: d.summaryZh });
   return {
     kind: "understand", model: res.model, titleZh: copy.titleZh, summaryZh: copy.summaryZh, reasonZh: d.editorialJudgment.trim() || null,
+    ...(d.detailFacts.length && copy.identityGuard.outcome === "pass" ? { detailCandidates: d.detailFacts } : {}),
     itemType: d.itemType, authorRole: d.authorRole, identityGuard: copy.identityGuard, receiptIds: [res.receiptId], reused: res.reused,
   };
 }
@@ -711,8 +719,13 @@ export async function analyzeArticle(articleId: string, opts: StepOpts & { expec
     out.titleZh = price.title;
     out.summaryZh = price.summary;
   }
+  // 与改词、报价校正后的最终文案比对。已有审核接口只覆盖标题、摘要和推荐理由。
+  const detailFacts = w?.detailCandidates && !complaint && !reviewer && !contentRefused && !out.suppressOriginal && !out.withdrawn
+    && out.relevance === "pass" && out.scope === "single" && w.itemType !== "marketing_buzz"
+    ? verifiedDetailFacts(input, out, w.detailCandidates) : [];
   const detail = {
     ...(complaint ? { complaint } : {}),
+    ...(detailFacts.length ? { detailFacts, detailFactsHash: detailFactsHash(input, detailFacts) } : {}),
     ...(price ? { priceKind: price.kind } : {}),
     prefilter: run.prefilter && { label: run.prefilter.label, reason: run.prefilter.reason },
     ...(run.scores?.exclusion && { scoreExclusion: run.scores.exclusion }),

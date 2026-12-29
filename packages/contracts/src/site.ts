@@ -210,6 +210,13 @@ export interface SiteItemDetail extends ItemSummary {
   googleNoindex: boolean;
   markdownAvailable: boolean;
   group: GroupInfo | null;
+  /** 原稿补充事实，只含已核验的本站转述。 */
+  detailFacts?: string[];
+  /** 同一事实中各篇当时明确写明的条件。每项保留独立出处。 */
+  purchaseTerms?: {
+    text: string;
+    sources: { name: string; url: string; publishedAt: string }[];
+  }[];
   /** A saved overview of this event, only while its original public evidence still stands. */
   storyDigest?: { text: string; reportCount: number; updatedAt: string | null };
   /** Up to eight other listed reports of the event, first-party sources first. */

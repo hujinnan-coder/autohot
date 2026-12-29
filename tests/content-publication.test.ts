@@ -1,9 +1,11 @@
 import { gate, stub, tag } from "./setup.ts";
+import { purchaseTerms } from "@aihot/industry/purchase-terms";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
+import { detailFactsHash } from "@aihot/backend/editorial/detail-facts";
 import { holdSeatRepresentative, representativePriority } from "@aihot/backend/publication/representative";
 import { seatCandidates } from "@aihot/backend/publication/rules";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
@@ -28,6 +30,18 @@ import { storyTexts } from "@aihot/backend/publication/story-text";
 import { digestInputsHash, digestReportHash, digestReports } from "@aihot/backend/publication/story-evidence";
 import { proxiedImage, proxiedImageSet } from "@aihot/backend/media/imgproxy";
 import { ENTITIES, entityIdentity, entityNames } from "@aihot/backend/editorial/vocabulary";
+
+test("purchase terms keep dated deposits separate from finance, and skip uncertain offers", () => {
+  const deposit = "1000元订金抵5000元购车红包（限时：2027年1月31日（含）截止）";
+  const loan = "2年6万0息（与置换礼不同享）";
+  const valid = purchaseTerms(["惊喜礼：" + deposit, "金融礼：购车享" + loan, "2年5万元免息贷款或3000元置换补贴，二者不可同时享受。"]);
+  assert.deepEqual(valid.deposits, ["订金 1000 元抵 5000 元，截止日期为 2027 年 1 月 31 日"]);
+  assert.deepEqual(valid.choices, ["2 年免息额度 6 万元，与置换补贴不可同享", "2 年免息额度 5 万元，与 3000 元置换补贴不可同享"]);
+  assert.deepEqual(purchaseTerms([
+    "只限部分车型：" + deposit, "旗舰版可享" + loan, "未提供" + loan, deposit.replace("1月", "2月"),
+    "1000元定金抵5000元购车款", "置换补贴截至2027年1月31日", "2年5万元免息或置换补贴",
+  ]), { deposits: [], choices: [] });
+});
 
 const key = `evidence-${tag()}`;
 const now = new Date();
@@ -392,6 +406,100 @@ test("an article without a licensed body can use a current event digest, never r
   assert.equal(after.storyDigest, undefined);
   assert.equal(after.storyReportCount, 0);
   assert.equal(provider.hits(), calls, "reading never writes an overview");
+});
+
+test("purchase terms keep conflicting amounts and deadlines tied to current evidence for the same fact", async () => {
+  const g = await story("新车上市");
+  const official = await source("车企公告（内部标记）", "T1");
+  const media = await source("汽车报道", "T2");
+  await sql`UPDATE sources SET site_fulltext=false WHERE id IN (${official}, ${media})`;
+  const main = await report(official, g, { title: "新车上市权益公布", hours: 6 });
+  const other = await report(media, g, { title: "购车补贴详情", hours: 1 });
+  const [another] = await sql`INSERT INTO facts (public_id, story_id, title)
+    VALUES (${randomUUID()}, ${g.storyId}, '另一车型') RETURNING id`;
+  const unrelated = await report(media, { ...g, factId: Number(another!.id) }, { title: "另一车型上市", hours: 2 });
+  const loan = "3年10万元免息或5000元置换补贴二选一。";
+  async function evidence(id: string, quotes: string[]) {
+    const body = "未授权的报道正文。" + quotes.join("");
+    await sql`UPDATE articles SET body_status='ok', body_text=${body}, body_html=${"<p>" + body + "</p>"} WHERE id=${id}`;
+    await sql`UPDATE analyses SET output=${sql.json({ fact: { conditions: quotes.map(quote => ({ quote })) } })}
+      WHERE article_id=${id}`;
+  }
+  await evidence(main, ["支付1000元订金抵5000元购车款，截至2027年1月31日。", loan]);
+  await evidence(other, ["支付2000元订金抵8000元购车款，截至2027年2月28日。", loan]);
+  await evidence(unrelated, ["支付3000元订金抵9000元购车款，截至2027年3月31日。"]);
+  const read = async () => {
+    const result = await loadItemDetail(main, "zh", now);
+    assert.equal(result.kind, "found");
+    return result.item;
+  };
+  const calls = provider.hits();
+  const item = await read();
+  const first = { name: "车企公告", url: `https://example.org/${main}`, publishedAt: at(6).toISOString() };
+  const second = { name: "汽车报道", url: `https://example.org/${other}`, publishedAt: at(1).toISOString() };
+  const deposit = { text: "订金 1000 元抵 5000 元，截止日期为 2027 年 1 月 31 日", sources: [first] };
+  const choice = "3 年免息额度 10 万元，与 5000 元置换补贴不可同享";
+  assert.deepEqual(item.purchaseTerms, [
+    deposit,
+    { text: "订金 2000 元抵 8000 元，截止日期为 2027 年 2 月 28 日", sources: [second] },
+    { text: choice, sources: [first, second] },
+  ]);
+  assert.equal(item.body, null);
+  assert.doesNotMatch(JSON.stringify(item), /未授权的报道正文|支付\d+元订金|3年10万元免息|内部标记/);
+  const onlyFirst = [deposit, { text: choice, sources: [first] }];
+  await sql`INSERT INTO editorial_overrides (article_id,fields,reason) VALUES
+    (${other}, ${sql.json({ publicCorrections: [{ at: now.toISOString(), note: "金额更正" }] })}, '审核')`;
+  assert.deepEqual((await read()).purchaseTerms, onlyFirst);
+  await sql`DELETE FROM editorial_overrides WHERE article_id=${other}`;
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${other}`;
+  assert.deepEqual((await read()).purchaseTerms, onlyFirst);
+  await sql`UPDATE articles SET body_text=${loan} WHERE id=${main}`;
+  assert.deepEqual((await read()).purchaseTerms, [{ text: choice, sources: [first] }], "missing deposit evidence drops just that term");
+  await sql`UPDATE publications SET suppress_original=true WHERE article_id=${main}`;
+  assert.equal((await read()).purchaseTerms, undefined);
+  assert.equal(provider.hits(), calls);
+});
+
+test("briefs expose verified facts only for the exact original material, analysis and public copy", async () => {
+  const media = await source("detail-facts", "T2");
+  await sql`UPDATE sources SET site_fulltext=false WHERE id=${media}`;
+  const title = "车企公布交付安排";
+  const id = await report(media, await story(title), { title, hours: 3 });
+  const bodyText = "未授权的原文。本次交付将率先在全国十二座城市展开。";
+  const detailFacts = ["首批交付覆盖十二座城市。"];
+  const hash = detailFactsHash({ title, bodyText, url: `https://example.org/${id}`, publishedAt: at(3), publicationTime: null }, detailFacts);
+  await sql`UPDATE articles SET body_status='ok', body_text=${bodyText}, body_html=${"<p>" + bodyText + "</p>"} WHERE id=${id}`;
+  await sql`UPDATE analyses SET output=output || ${sql.json({ detailFacts, detailFactsHash: hash })} WHERE article_id=${id}`;
+  const read = async () => {
+    const result = await loadItemDetail(id, "zh", now);
+    assert.equal(result.kind, "found");
+    return result.item;
+  };
+  const item = await read();
+  assert.deepEqual(item.detailFacts, detailFacts);
+  assert.equal(item.body, null);
+  const exported = await exportMarkdown(id);
+  assert.ok(exported);
+  for (const text of [JSON.stringify(item), exported.body]) {
+    assert.doesNotMatch(text, /未授权的原文|率先在全国|Tasks consume usage/);
+    assert.ok(!text.includes(hash));
+  }
+  await sql`UPDATE articles SET body_text='原稿已经改写' WHERE id=${id}`;
+  assert.equal((await read()).detailFacts, undefined, "a source edit can precede the revision update");
+  await sql`UPDATE articles SET body_text=${bodyText}, published_at=${at(4)} WHERE id=${id}`;
+  await sql`UPDATE publications SET published_at=${at(4)} WHERE article_id=${id}`;
+  assert.equal((await read()).detailFacts, undefined, "date corrections do not require a revision bump");
+  await sql`UPDATE articles SET published_at=${at(3)} WHERE id=${id}`;
+  await sql`UPDATE publications SET published_at=${at(3)}, summary='编辑修订后的摘要' WHERE article_id=${id}`;
+  assert.equal((await read()).detailFacts, undefined);
+  await sql`UPDATE publications SET summary=${title} WHERE article_id=${id}`;
+  assert.deepEqual((await read()).detailFacts, detailFacts);
+  await sql`INSERT INTO editorial_overrides (article_id,fields,reason) VALUES
+    (${id}, ${sql.json({ publicCorrections: [{ at: now.toISOString(), note: "交付范围更正" }] })}, '审核')`;
+  assert.equal((await read()).detailFacts, undefined);
+  await sql`DELETE FROM editorial_overrides WHERE article_id=${id}`;
+  await sql`UPDATE analyses SET output=output || ${sql.json({ detailFacts: ["首批交付覆盖十六座城市。"] })} WHERE article_id=${id}`;
+  assert.equal((await read()).detailFacts, undefined, "a reused hash cannot validate different lines");
 });
 
 // A newer archive report may remain readable without qualifying as news. It cannot become the

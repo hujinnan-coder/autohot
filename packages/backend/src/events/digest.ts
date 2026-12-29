@@ -30,12 +30,39 @@ export const DIGEST_SAMPLING = { temperature: 0.3, maxTokens: 1200 };
 /** Oldest first; reports from the same moment keep the order digestReports returned them in. */
 export const byReportTime = (a: { at: Date }, b: { at: Date }) => a.at.getTime() - b.at.getTime();
 
-/** Keep the latest reports, the newest report of each fact and every first-party report, in time order. */
 const RECENT_REPORTS = 40;
+const EXTRA_CONDITION_REPORTS = 4;
+
+// Only a quote checked against this report by normalizeStructure can keep it in the window.
+// facts.conditions is shared by all reports of a fact and can predate a correction.
+function conditionKeys(r: Omit<DigestReport, "story_id" | "selected">): string[] {
+  return digestFactEvidence(r).extractedConditions.flatMap(({ quote }) => {
+    const key = quote.normalize("NFKC").replace(/\s+/g, "").replace(/[。!！,，;；]+$/, "")
+      .replace(/截止至|截止到|截至到|截止/g, "截至");
+    return key ? [r.fact_id + ":" + key] : [];
+  });
+}
+
+/** Keep recent, first-party and per-fact reports, plus missing conditions with their own attribution. */
 export function digestSelection<T extends Omit<DigestReport, "story_id" | "selected">>(reports: T[]): T[] {
+  if (reports.length <= RECENT_REPORTS) return reports;
   const byFact = new Map(reports.map(r => [r.fact_id, r.id]));
   const picked = new Set([...reports.slice(-RECENT_REPORTS).map(r => r.id), ...byFact.values()]);
   for (const r of reports) if (r.first_party) picked.add(r.id);
+  const covered = new Set(reports.filter(r => picked.has(r.id)).flatMap(conditionKeys));
+  // Prioritise dated limits, then the earliest source. Send the whole row so that a deadline
+  // for one offer never becomes a free-floating condition on a later price.
+  const early = reports.filter(r => !picked.has(r.id)).map(r => {
+    const keys = conditionKeys(r);
+    return { id: r.id, keys, dated: keys.some(k => /截至|有效期|到期|\d月\d{1,2}日|\d{4}[-/]\d{1,2}[-/]\d/.test(k)) };
+  });
+  let remaining = EXTRA_CONDITION_REPORTS;
+  for (const { id, keys } of early.sort((a, b) => Number(b.dated) - Number(a.dated))) {
+    if (!keys.some(k => !covered.has(k))) continue;
+    picked.add(id);
+    for (const key of keys) covered.add(key);
+    if (--remaining === 0) break;
+  }
   return reports.filter(r => picked.has(r.id));
 }
 
@@ -87,13 +114,13 @@ function reportEvidence(report: Omit<DigestReport, "story_id" | "selected">, fra
   // quotations, extracted conditions and limitations, even when the wording is identical.
   const frame = {
     subject: subject || undefined, action: action || undefined, object: object || undefined,
-    conditions: conditions && conditions !== extractedConditions.map(c => c.text).join("；") ? conditions : undefined,
+    归组背景: conditions && conditions !== extractedConditions.map(c => c.text).join("；") ? conditions : undefined,
   };
   const key = JSON.stringify([frame, conditions]);
   const same = frames.get(report.fact_id) === key;
   if (!frames.has(report.fact_id)) frames.set(report.fact_id, key);
   return JSON.stringify({
-    ...(same && (subject || action || object || frame.conditions) ? { 事实要素: "同该事实首条" } : frame),
+    ...(same && (subject || action || object || frame.归组背景) ? { 事实要素: "同该事实首条" } : frame),
     evidence: evidence && evidence !== combined && evidence !== extractedEvidence ? evidence : undefined,
     extractedEvidence: extractedEvidence || undefined,
     extractedConditions: extractedConditions.length ? extractedConditions.map(c => c.text === c.quote ? { quote: c.quote } : c) : undefined,
