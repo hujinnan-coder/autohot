@@ -355,9 +355,10 @@ export async function candidateViews(recalled: Recalled[]): Promise<CandidateVie
   const [rows, selectedRows] = await Promise.all([sql<{
     fact_id: number; story_id: number; fact_title: string; subject: string | null; action: string | null; object: string | null; occurred_at: Date | null;
     title: string; summary: string | null; source: string; first_party: boolean; at: Date | null; publicationTime: string | null; members: number; root_fact_id: number;
+    context_title: string | null; context_summary: string | null; context_source: string | null; context_first_party: boolean | null; context_at: Date | null; context_publication_time: string | null;
   }[]>`
     WITH representatives AS MATERIALIZED (
-    SELECT DISTINCT ON (fa.fact_id) fa.fact_id, f.story_id, f.title AS fact_title, f.subject, f.action, f.object, f.occurred_at,
+    SELECT DISTINCT ON (fa.fact_id) fa.fact_id, f.story_id, f.title AS fact_title, f.subject, f.action, f.object, f.occurred_at, p.article_id AS rep_article_id,
            p.title, p.summary, s.name AS source, (s.tier = 'T1') AS first_party, p.published_at AS at, a.publication_time AS "publicationTime"
     FROM fact_articles fa
     JOIN facts f ON f.id = fa.fact_id
@@ -371,8 +372,24 @@ export async function candidateViews(recalled: Recalled[]): Promise<CandidateVie
       FROM (SELECT DISTINCT story_id FROM representatives) stories
     )
     SELECT r.*, roots.root_fact_id,
-           (SELECT count(*) FROM fact_articles x WHERE x.fact_id = r.fact_id AND x.role IN ('primary', 'report') AND ${groupingEvidenceCondition(sql`x.article_id`)}) AS members
-    FROM representatives r LEFT JOIN roots USING (story_id)`,
+           (SELECT count(*) FROM fact_articles x WHERE x.fact_id = r.fact_id AND x.role IN ('primary', 'report') AND ${groupingEvidenceCondition(sql`x.article_id`)}) AS members,
+           cx.title AS context_title, cx.summary AS context_summary, cx.source AS context_source, cx.first_party AS context_first_party,
+           cx.at AS context_at, cx."publicationTime" AS context_publication_time
+    FROM representatives r LEFT JOIN roots USING (story_id)
+    LEFT JOIN LATERAL (
+      -- A fact often starts as a one-line Weibo leak and gains a press/official write-up with the
+      -- patent number or filing details later. Keep the earliest primary as identity representative,
+      -- and hand the judge a fuller sibling report too so identity is not judged on one vague line.
+      SELECT p.title, p.summary, s.name AS source, (s.tier = 'T1') AS first_party, p.published_at AS at, a.publication_time AS "publicationTime"
+      FROM fact_articles fa
+      JOIN publications p ON p.article_id = fa.article_id
+      JOIN articles a ON a.id = p.article_id
+      JOIN sources s ON s.id = p.source_id
+      WHERE fa.fact_id = r.fact_id AND p.article_id <> r.rep_article_id AND fa.role IN ('primary', 'report')
+        AND ${groupingEvidenceCondition(sql`fa.article_id`)} AND coalesce(p.summary, '') <> ''
+      ORDER BY (char_length(p.summary) >= 80) DESC, (s.tier = 'T1') DESC, (fa.role = 'primary') DESC, char_length(p.summary) DESC, p.timeline_at ASC
+      LIMIT 1
+    ) cx ON true`,
     sql<SelectedRow[]>`
       SELECT p.fact_id, p.article_id, p.title, p.summary, p.body_mode, p.score, p.timeline_at,
         s.name AS source, s.id AS source_id, (s.tier = 'T1') AS first_party, p.published_at AS at, a.publication_time AS "publicationTime",
@@ -402,6 +419,10 @@ export async function candidateViews(recalled: Recalled[]): Promise<CandidateVie
         title: row.title, source: row.source, firstParty: row.first_party, at: row.at, publicationTime: row.publicationTime, summary: row.summary,
         frame: { subject: row.subject, action: row.action, object: row.object, occurredAt: row.occurred_at ? beijingDate(row.occurred_at) : null },
       },
+      contextReport: row.context_title ? {
+        title: row.context_title, summary: row.context_summary, source: row.context_source ?? "", firstParty: row.context_first_party ?? false,
+        at: row.context_at, publicationTime: row.context_publication_time,
+      } : null,
     }];
   });
 }

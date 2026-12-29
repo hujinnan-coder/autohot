@@ -69,8 +69,17 @@ export async function mergeStoryInto(fromId: number, intoId: number, reason: str
     await tx`SELECT 1 FROM facts WHERE story_id IN (${fromId}, ${intoId}) ORDER BY id FOR NO KEY UPDATE`;
     const ids = (await tx<{ article_id: string }[]>`SELECT DISTINCT fa.article_id FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id IN (${fromId}, ${intoId})`).map((r) => r.article_id);
     await tx`SELECT 1 FROM articles WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
+    // Only reports on facts that actually move from `from` (plus any projection still pointing at
+    // `from`) need republishing. Reports already on `into` keep their fact and story; their seats and
+    // ledger rows are settled through DeferredSeats (seatFacts includes their fact and sibling Weibo
+    // facts). Republishing both whole lines made absorbing a 2-report stub into a 1,188-report line
+    // run 24 minutes (12-26) and pushed every main-line merge past KEY_MERGE_REPORTS.
+    const moving = (await tx<{ article_id: string }[]>`
+      SELECT DISTINCT fa.article_id FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = ${fromId}
+      UNION
+      SELECT p.article_id FROM publications p WHERE p.story_id = ${fromId}`).map((r) => r.article_id).sort();
     if (!(await mergeStoryTx(tx, fromId, intoId, actor))) return null;
-    const articles = await tx<{ article_id: string }[]>`SELECT DISTINCT fa.article_id FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id WHERE f.story_id = ${intoId}`;
+    const articles = moving.map((article_id) => ({ article_id }));
     const budget = opts.budgetMs;
     const deadline = budget ? Date.now() + budget : Infinity;
     const checkBudget = budget ? () => {

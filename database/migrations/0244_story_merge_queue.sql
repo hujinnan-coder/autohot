@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS story_merge_queue (from_story bigint NOT NULL, into_story bigint NOT NULL, reason text NOT NULL, attempts integer NOT NULL DEFAULT 0, last_error text, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (from_story, into_story));

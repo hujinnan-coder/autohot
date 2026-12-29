@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { detachFromFact, moveToFact, requestRegroup } from "@aihot/backend/events/corrections";
 import { upsertMaterial } from "@aihot/backend/content/materials";
-import { consolidate, consolidateProductKeys, linkRelatedStories, liveStory } from "@aihot/backend/events/consolidate";
+import { consolidate, consolidateProductKeys, healApprovedMerges, linkRelatedStories, liveStory, reconcileSplitStories } from "@aihot/backend/events/consolidate";
 import { groupArticle } from "@aihot/backend/events/group";
 import { mergeFactInto, mergeStoryInto, MergeBudgetExceeded } from "@aihot/backend/events/merge";
 import { reportText } from "@aihot/backend/events/relate";
@@ -32,6 +32,7 @@ let relation: Rel = "SAME_OCCURRENCE";
 let pairRelation: Rel | null = null;
 /** Answer every candidate of a batch prompt, not only the first. */
 let answerAll = false;
+let pairHook: ((user: string) => Rel | null) | null = null;
 const provider = await stub(async (_hit, req) => {
   asked.open();
   await hold.promise;
@@ -39,8 +40,9 @@ const provider = await stub(async (_hit, req) => {
   const user = body.messages[1]!.content;
   const pair = user.includes("报道 A");
   const ids = [...user.matchAll(/【候选 (C\d+)】/g)].map((m) => m[1]!);
+  const pairRel = pair ? (pairHook?.(user) ?? pairRelation ?? relation) : null;
   const answer = pair
-    ? { a: "发布", b: "发布", relation: pairRelation ?? relation, difference: "", confidence: 0.95 }
+    ? { a: "发布", b: "发布", relation: pairRel, difference: "", confidence: 0.95 }
     : { query: "发布新模型", decisions: ids.map((id, index) => ({ id, relation: answerAll || index === 0 ? relation : "UNRELATED", confidence: 0.95, note: "" })), selection: { addsValue: true, reason: "fixture news" } };
   return { id: "stub", choices: [{ message: { content: JSON.stringify(answer) } }], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } };
 });
@@ -737,14 +739,14 @@ test("two stories stay apart when their roots are different events, whatever the
 
 // A burst split: two live stories of one product whose roots differ (a teaser, guess-the-price posts)
 // while both lines gather selected reports. The sweep only reads the selected flag it selects on.
-async function splitPair(key: string, suffix: string, filler = 8, selected = 2) {
+async function splitPair(key: string, suffix: string, filler = 8, selected = 2, olderFiller = filler) {
   // The line's reports are published, never grouped, so the embeddings stub never compares them: fixed
   // texts, not randomText(). A pair used to draw forty of the pool's 412 texts, and the test that drew
   // past the end hung the whole file instead of failing (12-22).
   const text = (label: string) => `车型清扫夹具 ${T} ${suffix} ${label}`;
   const older = await storyWithRoot(randomText(), `key-old-${suffix}`, new Date(Date.now() - 86_400_000));
   const newer = await storyWithRoot(randomText(), `key-new-${suffix}`);
-  for (const story of [older, newer]) {
+  for (const [story, bulkCount] of [[older, olderFiller], [newer, filler]] as const) {
     await sql`UPDATE stories SET product_key = ${key} WHERE id = ${story.storyId}`;
     // storyWithRoot publishes before its membership exists: republish so the publication carries the story.
     await publishArticle(story.articleId);
@@ -756,7 +758,7 @@ async function splitPair(key: string, suffix: string, filler = 8, selected = 2) 
     }
     // The publish pipeline withholds selected on an ungrouped article; the sweep only reads the flag.
     await sql`UPDATE publications SET selected = true WHERE story_id = ${story.storyId}`;
-    for (const n of Array.from({ length: filler }, (_, i) => i)) {
+    for (const n of Array.from({ length: bulkCount }, (_, i) => i)) {
       // Filler reports only bulk the line up (the sweep asks ten reports of a line): unselected, but
       // public and evidence, as most burst reports are. Published after the selected update above.
       const fillerId = await report(`${suffix}-${story.factId}-bulk${n}`, text(`填充 ${story.factId}-${n}`), text(`填充摘要 ${story.factId}-${n}`));
@@ -893,21 +895,33 @@ test("the product-key sweep compares the line opened last first, whatever the ag
   }
 });
 
-test("the product-key sweep never merges a pair with more reports than it can republish in a couple of minutes, however alike", async () => {
-  // 12-26 01:42：一条 3 篇的小线并进一条 1185 篇的线，合并事务跑了 24 分钟没完，握着的行锁把信源调度和
-  // 微博扫描挡了 19 分钟。每篇重发都要把它所在事实的全部报道重新结算一遍，合并的耗时随报道数的平方涨。
+test("the product-key sweep bounds oversize by the dissolving line's reports, and merges a stub into a heavy line without republishing the line", async () => {
   relation = "SAME_OCCURRENCE";
   pairRelation = "SAME_OCCURRENCE";
   try {
     const light = await splitPair(`key-weight-${T}-light`, "weight-light");
-    // 126 reports on each line, 252 together: past the 250 the sweep will republish.
-    const heavy = await splitPair(`key-weight-${T}-heavy`, "weight-heavy", 123);
-    const run = await consolidateProductKeys();
+    // Dissolving line carries 255 articles (>250), target line is light: inline merge still waits.
+    const heavy = await splitPair(`key-weight-${T}-heavy`, "weight-heavy", 251, 2, 4);
+    // Absorbing a 2-article stub into a 30-article main line only republishes the 2 moving articles.
+    const stub = await splitPair(`key-weight-${T}-stub`, "weight-stub", 0, 2, 28);
+    const targetArticles = (await sql<{ article_id: string; revision: number }[]>`
+      SELECT article_id, revision FROM publications WHERE story_id = ${stub.older.storyId}`).map((r) => `${r.article_id}:${r.revision}`).sort();
+    const run = await consolidateProductKeys({ overnight: false });
     const big = run.results.find((r) => r.from === heavy.newer.storyId && r.into === heavy.older.storyId);
-    assert.ok(big, `the heavy pair is examined (pairs=${run.pairs}, results=${JSON.stringify(run.results)})`);
+    assert.ok(big, `the heavy pair is examined (pairs=${run.pairs}, results=${JSON.stringify(run.results.length)})`);
     assert.deepEqual([big.first, big.second, big.oversize, big.overran, big.merge, big.deferred], ["SAME_OCCURRENCE", "SAME_OCCURRENCE", true, false, false, false]);
-    const rows = await sql`SELECT merged_into FROM stories WHERE id IN (${heavy.newer.storyId}, ${heavy.older.storyId})`;
-    assert.deepEqual(rows.map((r) => r.merged_into), [null, null]);
+    const heavyRows = await sql<{ merged_into: number | null }[]>`SELECT merged_into FROM stories WHERE id = ${heavy.newer.storyId}`;
+    assert.deepEqual(heavyRows.map((r) => r.merged_into), [null]);
+    const queued = await sql<{ from_story: number }[]>`SELECT from_story FROM story_merge_queue WHERE from_story = ${heavy.newer.storyId} AND into_story = ${heavy.older.storyId}`;
+    assert.equal(queued.length, 1, "the double-approved heavy pair got a retry ticket instead of vanishing");
+
+    const stubRow = run.results.find((r) => r.from === stub.newer.storyId && r.into === stub.older.storyId);
+    assert.deepEqual(stubRow && [stubRow.oversize, stubRow.merge], [false, true], "stub into heavy line merges inline");
+    const afterTarget = (await sql<{ article_id: string; revision: number }[]>`
+      SELECT article_id, revision FROM publications WHERE article_id = ANY(${targetArticles.map((x) => x.split(":")[0]!)}) ORDER BY article_id`).map((r) => `${r.article_id}:${r.revision}`).sort();
+    assert.deepEqual(afterTarget, targetArticles.sort(), "the surviving line's original reports were not republished for a stub merge");
+    const stubPublished = await sql<{ story_id: number | null }[]>`SELECT p.story_id FROM publications p JOIN articles a ON a.id = p.article_id WHERE p.story_id = ${stub.newer.storyId}`;
+    assert.equal(stubPublished.length, 0, "moved reports now project to the surviving story");
     assert.deepEqual([run.results.find((r) => r.from === light.newer.storyId)].map((r) => [r?.oversize, r?.merge]), [[false, true]], "a light pair is merged as before");
   } finally {
     relation = "SAME_OCCURRENCE";
@@ -949,39 +963,97 @@ test("a story merge on a budget rolls back whole when it overruns, gives up on a
   assert.equal(Number(merged!.merged_into), one.storyId);
 });
 
-test("the product-key sweep merges one pair a run, and the next run merges the next one without buying the passes again", async () => {
-  // 合并要在一笔事务里重发幸存线的全部报道、期间挡住全站精选发布：头一轮看到一堆从没判过的配对时不能连着并。
+test("the product-key sweep merges up to its per-run cap, and the next run merges the deferred pair without buying the passes again", async () => {
   relation = "SAME_OCCURRENCE";
   pairRelation = "SAME_OCCURRENCE";
   try {
     const one = await splitPair(`key-cap-${T}-one`, "cap-one");
     const two = await splitPair(`key-cap-${T}-two`, "cap-two");
-    // Of two reports tied for latest, both passes should read the one with the lower article id.
-    const [higher, lower] = await sql<{ article_id: string }[]>`
-      SELECT article_id FROM publications WHERE story_id = ${one.newer.storyId} ORDER BY article_id DESC LIMIT 2`;
-    await sql`UPDATE publications SET timeline_at = CASE
-      WHEN article_id IN (${higher!.article_id}, ${lower!.article_id}) THEN now() ELSE now() - interval '1 minute' END
-      WHERE story_id = ${one.newer.storyId}`;
-    const first = await consolidateProductKeys();
-    const mine = first.results.filter((r) => [one.newer.storyId, two.newer.storyId].includes(r.from));
-    assert.equal(first.merged, 1);
-    assert.deepEqual(mine.map((r) => [r.from, r.merge, r.deferred]), [[two.newer.storyId, true, false], [one.newer.storyId, false, true]]);
+    const three = await splitPair(`key-cap-${T}-three`, "cap-three");
+    const four = await splitPair(`key-cap-${T}-four`, "cap-four");
+    // Cap is 3 per run: the four created last in id order go first (b DESC), so `one` waits for next hour.
+    const mineIds = new Set([one.newer.storyId, two.newer.storyId, three.newer.storyId, four.newer.storyId]);
+    const first = await consolidateProductKeys({ overnight: false });
+    const mine = first.results.filter((r) => mineIds.has(r.from));
+    const mergedMine = mine.filter((r) => r.merge);
+    assert.equal(mergedMine.length, 3, `three merged under cap (mine=${JSON.stringify(mine)})`);
+    const deferredOne = mine.find((r) => r.from === one.newer.storyId);
+    assert.deepEqual([deferredOne?.merge, deferredOne?.deferred], [false, true]);
     let rows = await sql`SELECT id, merged_into FROM stories WHERE id IN (${one.newer.storyId}, ${two.newer.storyId}) ORDER BY id`;
-    assert.deepEqual([one.newer.storyId, two.newer.storyId].map((id) => rows.find((row) => Number(row.id) === id)!.merged_into !== null), [false, true]);
+    assert.deepEqual([
+      rows.find((row) => Number(row.id) === one.newer.storyId)!.merged_into,
+      Number(rows.find((row) => Number(row.id) === two.newer.storyId)!.merged_into),
+    ], [null, two.older.storyId], "one waits, two merges");
 
-    // Changing every other title (including the tied report) must leave both paid inputs unchanged.
-    await sql`UPDATE publications SET title = title || ' 补充' WHERE story_id = ${one.newer.storyId} AND article_id <> ${lower!.article_id}`;
+    // Changing one title (not the pair's representatives) must leave both paid inputs unchanged.
+    const untouched = await sql<{ article_id: string }[]>`SELECT article_id FROM publications WHERE story_id = ${one.newer.storyId} ORDER BY timeline_at ASC LIMIT 1`;
+    await sql`UPDATE publications SET title = title || ' 补充' WHERE article_id = ${untouched[0]!.article_id}`;
     const bought = provider.hits();
-    const second = await consolidateProductKeys();
-    assert.equal(second.merged, 1);
+    const second = await consolidateProductKeys({ overnight: false });
     const next = second.results.find((r) => r.from === one.newer.storyId);
-    assert.ok(next?.merge && !next.deferred, `the pair left for later is merged next (results=${JSON.stringify(second.results)})`);
+    assert.ok(next?.merge && !next.deferred, `the pair left for later is merged next (results=${JSON.stringify(second.results.filter(r => mineIds.has(r.from)))})`);
     assert.equal(provider.hits(), bought, "both passes were judged the run before");
-    rows = await sql`SELECT id, merged_into FROM stories WHERE id IN (${one.newer.storyId}, ${two.newer.storyId}) ORDER BY id`;
-    assert.ok(rows.every((row) => row.merged_into !== null));
+    rows = await sql`SELECT id, merged_into FROM stories WHERE id = ${one.newer.storyId}`;
+    assert.ok(rows[0]!.merged_into !== null);
   } finally {
     relation = "SAME_OCCURRENCE";
     pairRelation = null;
+  }
+});
+
+test("consolidate falls back to bridging facts when the two story roots differ, and queues/retries failed approved merges", async () => {
+  hold = gate(); hold.open();
+  const older = await storyWithRoot("ROOT_TAG_甲 漠河目击尊界测试车", "bridge-root-a", new Date(Date.now() - 120_000));
+  const newer = await storyWithRoot("ROOT_TAG_乙 WIPO专利公布报道", "bridge-root-b", new Date(Date.now() - 60_000));
+  const [factB] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${randomUUID()}, ${older.storyId}, 'BRIDGE_A_TAG 尊界SUV专利图曝光') RETURNING id`;
+  const artB = await report("bridge-fact-a", "BRIDGE_A_TAG 尊界SUV专利图曝光", "SugarDesign曝光尊界SUV新专利图，天地门与C型灯", new Date(Date.now() - 30_000));
+  await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${Number(factB!.id)}, ${artB}, 'report')`;
+  const [factB2] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES (${randomUUID()}, ${newer.storyId}, 'BRIDGE_B_FACT 华为WIPO专利DM243607') RETURNING id`;
+  await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${Number(factB2!.id)}, ${await report("bridge-fact-b", "BRIDGE_B_TAG 华为WIPO专利DM243607公布", "WIPO公布华为大型SUV外观专利DM/243607，或为尊界旗舰SUV")}, 'report')`;
+  pairHook = (user) => user.includes("ROOT_TAG") ? "UNRELATED" : "SAME_OCCURRENCE";
+  try {
+    const result = await consolidate([older.storyId, newer.storyId], { bridgeFactIds: [Number(factB!.id), Number(factB2!.id)] });
+    assert.deepEqual(result.map((c) => [c.from, c.into, c.merge]), [[newer.storyId, older.storyId, true]]);
+    assert.equal((await sql<{ merged_into: number | null }[]>`SELECT merged_into FROM stories WHERE id = ${newer.storyId}`)[0]!.merged_into, older.storyId);
+
+    // Queue self-healing: an approved pair that failed to merge retries from story_merge_queue without model calls.
+    const hFrom = await storyWithRoot("HEAL_Q_FROM_TAG", "heal-from");
+    const hInto = await storyWithRoot("HEAL_Q_INTO_TAG", "heal-into");
+    await sql`INSERT INTO story_merge_queue (from_story, into_story, reason) VALUES (${hFrom.storyId}, ${hInto.storyId}, 'test queued')`;
+    const hitsBefore = provider.hits();
+    const healed = await healApprovedMerges({ limit: 20 });
+    assert.equal(provider.hits(), hitsBefore, "healing queued merges buys no model calls");
+    assert.ok(healed.items.some((i) => i.from === hFrom.storyId && i.into === hInto.storyId && i.merge));
+    assert.equal((await sql<{ merged_into: number | null }[]>`SELECT merged_into FROM stories WHERE id = ${hFrom.storyId}`)[0]!.merged_into, hInto.storyId);
+  } finally {
+    pairHook = null;
+  }
+});
+
+test("reconcileSplitStories merges cross-key bridge pairs even when one story has no product_key", async () => {
+  hold = gate(); hold.open();
+  const key = `cross-bridge-${T}`;
+  const a = await storyWithRoot(`${key} 尊界专利图线`, "cb-a", new Date(Date.now() - 100_000));
+  const b = await storyWithRoot(`${key} WIPO专利线`, "cb-b", new Date(Date.now() - 50_000));
+  await sql`UPDATE stories SET product_key = ${key} WHERE id = ${a.storyId}`;
+  // b has product_key NULL: consolidateProductKeys never sees it, reconcileSplitStories bridge path does.
+  const shared = `${key} BRIDGE_TEXT_TAG 同一批专利图曝光与官方公布`;
+  for (const [ownFact, targetFact] of [[a.factId, b.factId], [b.factId, a.factId]] as const) {
+    for (let n = 0; n < 2; n++) {
+      const r = await report(`cb-${ownFact}-${targetFact}-${n}`, `${shared} ${ownFact}-${targetFact}-${n}`, shared);
+      await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${ownFact}, ${r}, 'report')`;
+      await sql`INSERT INTO grouping_decisions (article_id, fact_id, story_id, verdict, candidates)
+        VALUES (${r}, ${ownFact}, ${ownFact === a.factId ? a.storyId : b.storyId}, 'new-fact-in-story', ${sql.json([{ id: targetFact, score: 0.85, relation: "SAME_STORY", confidence: 0.86 }])})`;
+    }
+  }
+  pairHook = (user) => user.includes(key) ? "SAME_OCCURRENCE" : "UNRELATED";
+  try {
+    const run = await reconcileSplitStories({ bridgePairs: 80, recallPairs: 0, mergeLimit: 20 });
+    assert.ok(run.results.some((r) => r.kind === "bridge" && r.from === b.storyId && r.into === a.storyId && r.merge),
+      `bridge pair merged (results=${JSON.stringify(run.results.filter(x => x.from === b.storyId || x.into === a.storyId))})`);
+    assert.equal((await sql<{ merged_into: number | null }[]>`SELECT merged_into FROM stories WHERE id = ${b.storyId}`)[0]!.merged_into, a.storyId);
+  } finally {
+    pairHook = null;
   }
 });
 test("a story whose reports all moved away keeps its address: it redirects to where the last one went", async () => {

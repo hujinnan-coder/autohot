@@ -987,10 +987,14 @@ async function decide(articleId: string, opts: GroupOptions, input: GroupInput, 
   // Other stories this report is firmly tied to: one story may have grown two roots. Best effort:
   // the report's own decision is written; a failed comparison is reported in the job's result.
   const tied = new Set<number>([written.storyId!]);
-  for (const c of cands) if (firmlyTied(verdicts.get(c.factId)?.relation, verdicts.get(c.factId)?.confidence)) tied.add(c.storyId);
+  const bridgeFactIds = new Set<number>([written.factId!]);
+  for (const c of cands) if (firmlyTied(verdicts.get(c.factId)?.relation, verdicts.get(c.factId)?.confidence)) {
+    tied.add(c.storyId);
+    bridgeFactIds.add(c.factId);
+  }
   if (tied.size > 1) {
     try {
-      result.consolidated = await consolidate([...tied]);
+      result.consolidated = await consolidate([...tied], { bridgeFactIds: [...bridgeFactIds] });
       result.storyId = (await liveStory(written.storyId!)) ?? written.storyId!;
     } catch (error) {
       result.consolidationError = String(error).slice(0, 300);

@@ -11,7 +11,7 @@ import { followXRenames } from "@aihot/backend/sources/x-renames";
 import { dajialaConfigured } from "@aihot/backend/providers/dajiala";
 import { refreshSourceIcons } from "@aihot/backend/sources/icons";
 import { computeHotRanking, snapshotHeat } from "@aihot/backend/events/hot";
-import { consolidateProductKeys, linkRelatedStories } from "@aihot/backend/events/consolidate";
+import { runStoryConsolidation, linkRelatedStories } from "@aihot/backend/events/consolidate";
 import { sweepCards } from "@aihot/backend/events/cardSweep";
 import { composeDueReports } from "@aihot/backend/reports/compose";
 import { dailyRetention } from "@aihot/backend/operations/retention";
@@ -40,7 +40,7 @@ export const ENGINE_SCHEDULES: Scheduled[] = [
   // Launch bursts split one event into same-product stories whose roots differ; this sweep compares
   // their latest major facts and merges only on two SAME_OCCURRENCE verdicts (receipts make unchanged
   // pairs free, so an hourly run costs model calls only where a line actually moved).
-  { name: "stories.key-consolidate", cron: "42 * * * *", run: consolidateProductKeys },
+  { name: "stories.key-consolidate", cron: "42 * * * *", run: runStoryConsolidation },
   // Cards grouping never compared (a fact that gained a selected report after it was joined, a line that
   // grew before reports faced its cards) are read against each other and give way report by report, never
   // by a merge (events/cardSweep.ts). Unchanged pairs are free, so hourly costs only where a line moved.

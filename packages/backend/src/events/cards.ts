@@ -28,7 +28,9 @@ import {
 } from "./relate.ts";
 
 /** Below this, two reports of one piece of news are rare and analyses of one filing common. */
-const CARD_MIN_COSINE = 0.78;
+// 0.75 (was 0.78): cross-angle retellings of one patent/filing (e.g. "华为WIPO专利公布" vs "尊界SUV专利图曝光")
+// embedded at 0.75-0.773 on 12-29 and never even faced the judge. CARD_TOP=5 and compareOccurrence still bound cost.
+const CARD_MIN_COSINE = 0.75;
 const CARD_TOP = 5;
 /**
  * The same party's earlier statement shares its speaker, not its topic, so its bar is far below the

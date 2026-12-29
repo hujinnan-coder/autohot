@@ -61,6 +61,9 @@ export interface CandidateView {
   /** Recall similarity with the query (cosine of the two embeddings, or the lexical fallback's overlap). */
   score: number;
   report: ReportView;
+  /** A fuller sibling report of the fact (press/official with a concrete summary), shown for identity
+   *  when the primary/earliest report is a short teaser or vague leak. Never prior reader coverage. */
+  contextReport?: ReportView | null;
   /** Only a report already visible in 精选 counts as coverage the reader has seen. */
   selected?: boolean;
   selectedReport?: ReportView | null;
@@ -207,9 +210,13 @@ export function headlineClue(c: CandidateView): string | null {
 }
 
 export function batchUser(query: ReportView, cands: CandidateView[], queryLabel = "新报道", reading: ReadingContext[] = []): string {
+  const sameCopy = (a: ReportView | null | undefined, b: ReportView | null | undefined) =>
+    !!a && !!b && a.title === b.title && (a.summary ?? "") === (b.summary ?? "");
   const list = cands
     .map((c, i) => [
       describeReport(c.report, `候选 ${candidateKey(i)}`, `（该事实已有 ${c.members} 篇报道；事实标题：${c.factTitle}）`),
+      c.contextReport && !sameCopy(c.contextReport, c.report) && !sameCopy(c.contextReport, c.selectedReport)
+        ? describeReport(c.contextReport, `候选 ${candidateKey(i)} 补充报道`, "（同一事实的另一篇报道，用于核对具体编号、细节与车型归属）") : null,
       headlineClue(c),
       queryLabel === "新报道" ? selectedCoverage(c, i) : null,
     ].filter(Boolean).join("\n"))
