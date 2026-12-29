@@ -1,15 +1,17 @@
 // Public pool (/all) with numeric pages, and search in its two orderings.
 import type { PoolResponse, TimelineFilters } from "@aihot/contracts/site";
+import { MODEL_SEARCH_TRIMS } from "@aihot/industry/search";
 import { POLICY } from "@aihot/site";
 import { beijingDate, beijingMidnight } from "@aihot/contracts/time";
 import { one, sql, withCustomPlans, type Db } from "../db.ts";
+import { ENTITIES } from "../editorial/vocabulary.ts";
 import { cachedByKey, sharedSearch } from "../lib/cache.ts";
 import {
   categoryCondition, channelCondition, FEED_ITEM_COLUMNS, ITEM_FROM, seatHolders, tagCondition, toFeedItemSummary,
   type ItemRow,
 } from "./items.ts";
 import { browsedCondition, listedCondition } from "./scope.ts";
-import { TOPICS } from "./topics.ts";
+import { TOPICS, type Topic } from "./topics.ts";
 
 export const POOL_PAGE_SIZE = 40;
 export const POOL_MAX_PAGES = 50;
@@ -69,7 +71,66 @@ function splitTerms(q: string): string[] {
 
 /** Search terms: whitespace separated, lower-cased, LIKE metacharacters escaped. */
 export function searchTerms(q: string): string[] {
-  return splitTerms(q).slice(0, TERM_LIMIT).map((t) => t.replace(/[\\%_]/g, (m) => `\\${m}`));
+  // Tokenize the same spelling for matching and ranking, including digit-first codes
+  // (极氪7X) and multi-word names (ModelY). Keep the original text in the reader's filters.
+  const spelling = models.get(modelKey(q))?.spelling ?? q;
+  return splitTerms(spelling).slice(0, TERM_LIMIT).map((t) => t.replace(/[\\%_]/g, (m) => `\\${m}`));
+}
+
+// A model can also be listed as a company alias. Resolve it first, including the compact
+// spelling; an ambiguous short code (M8) alone must never pick the first brand in the directory.
+const modelKey = (s: string) => s.toLowerCase().replace(/[\s.-]+/g, "");
+const models = new Map<string, { topic: Topic; spelling: string } | null>();
+const modelCodes = new Map<string, string>();
+const bounded = (code: string) => `(?<![a-z0-9])${code}(?![a-z0-9])`;
+function registerModel(name: string, topic: Topic) {
+  const key = modelKey(name);
+  if (!models.has(key)) models.set(key, { topic, spelling: name });
+  else if (models.get(key)?.topic !== topic) models.set(key, null);
+}
+
+for (const topic of TOPICS) {
+  if (!topic.modelOf) continue;
+  // A base model includes its verified trim, but a trim query stays specific. These
+  // search spellings do not change membership in the public topic directory.
+  const base = topic.aliases.find(name => MODEL_SEARCH_TRIMS.has(name));
+  const trim = base && MODEL_SEARCH_TRIMS.get(base);
+  // Decimal zoom factors like 3.7X are not the model 7X.
+  const family = trim ? { ...topic, pattern: bounded(`${base}(?:${trim})?`) }
+    : topic.aliases.some(name => /^\d+[a-z]+$/i.test(name)) ? { ...topic, pattern: "(?<![0-9][.])" + topic.pattern } : topic;
+  const version = trim ? { ...topic, pattern: bounded(`${base}[[:space:]]*${trim}`) } : null;
+  for (const name of topic.aliases) {
+    registerModel(name, family);
+    if (version) registerModel(name + " " + trim, version);
+    const code = /(?:^|\s)([a-z0-9]+)$/i.exec(name)?.[1];
+    if (code && /[0-9]/.test(code) && /[a-z]/i.test(code)) {
+      modelCodes.set(code.toLowerCase(), code === base ? family.pattern! : bounded(code));
+    }
+  }
+}
+
+const normalizeAlias = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+
+function queryTopic(q: string) {
+  const key = modelKey(q);
+  if (models.has(key)) return models.get(key)?.topic;
+  const want = normalizeAlias(q);
+  return TOPICS.find(t => t.entityId && (ENTITIES[t.entityId]?.displayTag === want || t.aliases.some(a => normalizeAlias(a) === want)));
+}
+
+// Keep the indexed substring test for model codes, then check the same boundaries as topic
+// membership. In particular "问界 M7 对比银河 M8" never supplies a match for "问界 M8".
+function textMatcher(terms: string[]) {
+  const model = models.get(modelKey(terms.join("")))?.topic;
+  return (column: ReturnType<typeof sql>, t: string, publicBody = false) => {
+    const like = sql`${column} LIKE ${"%" + t + "%"}`;
+    const pattern = model && t === terms.at(-1) ? model.pattern : null;
+    const code = modelCodes.get(t);
+    if (code) return sql`(${like} AND ${column} ~* ${pattern ?? code})`;
+    if (pattern) return sql`${column} ~* ${pattern}`;
+    // Other plain Latin or digit terms must start a word in API body hits: "rag" is not inside "storage".
+    return publicBody && /^[a-z0-9]+$/.test(t) ? sql`(${like} AND ${column} ~ ${"(^|[^a-z0-9])" + t})` : like;
+  };
 }
 
 // A source can lose permission before its search rows are rebuilt. Recheck hits against
@@ -80,52 +141,36 @@ function readableHits(terms: string[], body: boolean) {
   const staleTitle = strict ? sql`(p.channel = 'x' AND p.original_title IS NOT NULL)` : sql`FALSE`;
   const staleBody = body ? sql`(p.body_mode = 'full' AND NOT EXISTS
     (SELECT 1 FROM sources permitted WHERE permitted.id = p.source_id AND permitted.site_fulltext))` : sql`FALSE`;
-  const direct = strict ? sql`CASE WHEN ${staleTitle} THEN lower(concat_ws(' ', p.title, p.summary, array_to_string(p.tags, ' '))) ELSE p.search_text END` : sql`p.search_text`;
-  const allowed = terms.reduce((acc, t) => sql`${acc} AND ${direct} LIKE ${"%" + t + "%"}`, sql`TRUE`);
+  const direct: ReturnType<typeof sql> = strict ? sql`CASE WHEN ${staleTitle} THEN lower(concat_ws(' ', p.title, p.summary, array_to_string(p.tags, ' '))) ELSE p.search_text END` : sql`p.search_text`;
+  const matches = textMatcher(terms);
+  const allowed = terms.reduce((acc, t) => sql`${acc} AND ${matches(direct, t)}`, sql`TRUE`);
   return sql` AND (NOT (${staleTitle} OR ${staleBody}) OR (${allowed}))`;
 }
 
 /** Default search: subject, title or summary match (search_text), newest first. */
-export function directMatchCondition(terms: string[]) {
+export function directMatchCondition(terms: string[], column: ReturnType<typeof sql> = sql`p.search_text`) {
   if (terms.length === 0) return sql``;
-  return terms.reduce((acc, t) => sql`${acc} AND p.search_text LIKE ${"%" + t + "%"}`, readableHits(terms, false));
+  const matches = textMatcher(terms);
+  return terms.reduce((acc, t) => sql`${acc} AND ${matches(column, t)}`, readableHits(terms, false));
 }
 
-const normalizeAlias = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
-
-/**
- * The company a whole query names: a company topic's slug, full name,
- * each part of "OpenAI / ChatGPT" and its other names. Then the search also takes the articles about
- * that company (their subject tag), so "claude" finds Anthropic's news that never writes the word.
- * Only the whole query counts: "deepseek v4" stays a text search, not all of DeepSeek.
- */
-function queryEntityTag(q: string): string | null {
-  const want = normalizeAlias(q);
-  if (!want) return null;
-  const topic = TOPICS.find((t) => t.entityId && t.aliases.some((a) => normalizeAlias(a) === want));
-  return topic ? `entity:${topic.entityId}` : null;
+/** A model can be named without its brand in a tagged title. A brand tag alone never supplies the model. */
+function topicHit(topic: Topic) {
+  const tagged = sql`p.tags @> ${topic.tags}::text[]`;
+  return topic.modelOf ? sql`(${tagged} AND p.title ~* ${topic.pattern})` : tagged;
 }
 
-/**
- * The public APIs' q (v1 and MCP): every term matches the subject, title or summary, or the start of a
- * body whose full text may be shown, as the API documents it ("title / Chinese title / Chinese summary
- * / body"). Results stay in time order.
- */
-/** A plain Latin or digit term must start a word in the body: "rag" is not inside "storage". */
-function bodyMatch(t: string) {
-  const like = sql`ps.body LIKE ${"%" + t + "%"}`;
-  return /^[a-z0-9]+$/.test(t) ? sql`${like} AND ps.body ~ ${"(^|[^a-z0-9])" + t}` : like;
-}
-
+/** The public APIs' q (v1 and MCP) includes a permitted body, in time order. */
 export function publicMatchCondition(terms: string[]) {
   if (terms.length === 0) return sql``;
+  const matches = textMatcher(terms);
   // Keep the body lookup correlated to the time-ordered candidates. Without OFFSET 0, PostgreSQL
   // may hash every matching body in pool_search before serving even the first 40 recent items.
-  return terms.reduce(
-    (acc, t) => sql`${acc} AND (p.search_text LIKE ${"%" + t + "%"} OR EXISTS (
-      SELECT 1 FROM pool_search ps WHERE ps.article_id = p.article_id AND ${bodyMatch(t)} OFFSET 0))`,
-    readableHits(terms, true),
-  );
+  const text = terms.reduce((acc, t) => sql`${acc} AND (${matches(sql`p.search_text`, t)} OR EXISTS (
+    SELECT 1 FROM pool_search ps WHERE ps.article_id = p.article_id AND ${matches(sql`ps.body`, t, true)} OFFSET 0))`,
+    readableHits(terms, true));
+  const model = models.get(modelKey(terms.join("")))?.topic;
+  return model ? sql`AND (${topicHit(model)} OR (TRUE ${text}))` : text;
 }
 
 /** The listed items under the filters, up to the pages the pool offers. */
@@ -169,15 +214,16 @@ async function queryPool(query: PoolQuery, now: Date): Promise<PoolResults> {
   const q = query.q?.trim() || null;
   const tab = q && query.tab === "relevance" ? "relevance" : "time";
   const terms = q ? searchTerms(q) : [];
-  const entityTag = q ? queryEntityTag(q) : null;
+  const topic = q ? queryTopic(q) : null;
+  const subject = topic ? topicHit(topic) : null;
   const filters = sql`${channelCondition(query.channel)} ${categoryCondition(query.category)} ${tagCondition(query.tag)}`;
   const offset = (page - 1) * POOL_PAGE_SIZE;
   const cap = POOL_MAX_PAGES * POOL_PAGE_SIZE;
 
   // Searches go through pool_search (eligible items only): trigram indexes for longer terms, a small
   // table to scan for one- and two-character ones.
-  const matchOrSubject = (text: ReturnType<typeof directMatchCondition>) => (entityTag ? sql`AND (p.tags @> ${[entityTag]}::text[] OR (TRUE ${text}))` : text);
-  const like = (col: ReturnType<typeof sql>, t: string) => sql`${col} LIKE ${"%" + t + "%"}`;
+  const matchOrSubject = (text: ReturnType<typeof directMatchCondition>) => (subject ? sql`AND (${subject} OR (TRUE ${text}))` : text);
+  const like = textMatcher(terms);
   const run = async (db: Db) => {
     if (!q) {
       // Page ids from the timeline index first, then the joins for those rows only.
@@ -207,16 +253,16 @@ async function queryPool(query: PoolQuery, now: Date): Promise<PoolResults> {
       const matches = splitFields ? sql`
         SELECT coalesce(d.article_id, b.article_id) AS article_id,
           (CASE WHEN d.article_id IS NOT NULL THEN 3 ELSE 0 END) + (CASE WHEN b.article_id IS NOT NULL THEN 1 ELSE 0 END) AS part
-        FROM (SELECT article_id FROM pool_search WHERE direct LIKE ${"%" + terms[0]! + "%"}) d
-        FULL JOIN (SELECT article_id FROM pool_search WHERE body LIKE ${"%" + terms[0]! + "%"}) b ON b.article_id = d.article_id`
+        FROM (SELECT article_id FROM pool_search WHERE ${like(sql`direct`, terms[0]!)}) d
+        FULL JOIN (SELECT article_id FROM pool_search WHERE ${like(sql`body`, terms[0]!)}) b ON b.article_id = d.article_id`
         : sql`SELECT ps.article_id, (${partScore}) AS part FROM pool_search ps WHERE ${anyMatch}`;
       type RankedRow = Omit<ItemRow, "id"> & { id: string | null; rel: number; total: number };
       // Equal relevance: a seated selected item first, then the higher quality score, then the newest.
       const tie = sql`(CASE WHEN p.selected AND p.seat THEN 1000 ELSE 0 END) + coalesce(p.score, 0)`;
-      // A query naming a company also takes the articles about it, ranked first.
-      const scored = entityTag ? sql`
-          SELECT p.article_id, p.timeline_at, max(matches.part) + (${titleScore}) + (CASE WHEN p.tags @> ${[entityTag]}::text[] THEN 10 ELSE 0 END) AS rel, ${tie} AS tie
-          FROM (SELECT article_id, part FROM matches UNION ALL SELECT article_id, 0 FROM publications WHERE tags @> ${[entityTag]}::text[]) matches
+      // A query naming a company or model also takes the articles about it, ranked first.
+      const scored = subject ? sql`
+          SELECT p.article_id, p.timeline_at, max(matches.part) + (${titleScore}) + (CASE WHEN ${subject} THEN 10 ELSE 0 END) AS rel, ${tie} AS tie
+          FROM (SELECT article_id, part FROM matches UNION ALL SELECT article_id, 0 FROM publications p WHERE ${subject}) matches
           JOIN publications p ON p.article_id = matches.article_id
           WHERE ${listedCondition(now)} ${filters}
             AND (matches.part = 0 OR (TRUE ${readableHits(terms, true)}))
@@ -244,9 +290,9 @@ async function queryPool(query: PoolQuery, now: Date): Promise<PoolResults> {
         ORDER BY p.timeline_at DESC, p.article_id DESC LIMIT ${POOL_PAGE_SIZE} OFFSET ${offset})
       SELECT ${FEED_ITEM_COLUMNS} ${ITEM_FROM} WHERE p.article_id IN (SELECT article_id FROM page)
       ORDER BY p.timeline_at DESC, p.article_id DESC`;
-    const direct = terms.reduce((acc, t) => sql`${acc} AND ${like(sql`ps.direct`, t)}`, readableHits(terms, false));
+    const direct = directMatchCondition(terms, sql`ps.direct`);
     const { n } = one(await db<{ n: number }[]>`
-      SELECT count(*) AS n FROM (SELECT 1 FROM pool_search ps JOIN publications p ON p.article_id = ps.article_id
+      SELECT count(*) AS n FROM (SELECT 1 FROM publications p ${subject ? sql`LEFT JOIN` : sql`JOIN`} pool_search ps ON p.article_id = ps.article_id
         WHERE ${listedCondition(now)} ${filters} ${matchOrSubject(direct)} LIMIT ${cap}) t`);
     return { rows, total: Number(n) };
   };

@@ -26,6 +26,7 @@ import { stepsOnService } from "../editorial/models.ts";
 import { backupConfigured, KEEP_LOCAL } from "./backup.ts";
 import { DISK_USED_ALERT, diskUse } from "./disk.ts";
 import { balanceRunway, balancesEnabled, dailyAttemptCosts, latestProviderBalances } from "./balances.ts";
+import { channelFlow } from "./channel-flow.ts";
 import { staleEdge } from "./edge-cache.ts";
 import { GROUPING_WARN_AFTER_MS, waitingSelectedNews } from "./grouping.ts";
 import { upstreamFindings } from "../media/upstream.ts";
@@ -77,6 +78,7 @@ const CHECKS: Check[] = [
   // Readers affected now
   contentCollection,
   sourcesFailing,
+  channelFlow,
   selectedGrouping,
   contentProcessing,
   dailyReportFindings,

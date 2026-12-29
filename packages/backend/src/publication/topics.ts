@@ -33,7 +33,7 @@ export interface Topic {
   tags: string[];
   /** Company or model names in the title (a PostgreSQL regular expression). */
   pattern: string | null;
-  /** Companies: what a whole search query may call it. */
+  /** What a whole search query may call the company or model. */
   aliases: string[];
 }
 
@@ -70,7 +70,7 @@ export const TOPICS: Topic[] = file.topics.map((t) => {
     return {
       slug: t.slug, name: t.name, group: t.group, definition: t.definition, modelOf: parent.slug,
       tags: [`entity:${parent.entityId}`], pattern: `(?<![A-Za-z0-9])(${names.join("|")})(?![A-Za-z0-9])`,
-      entityId: null, aliases: [],
+      entityId: null, aliases: [t.name, t.slug, ...t.modelNames],
     };
   }
   return {

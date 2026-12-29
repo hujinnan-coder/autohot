@@ -229,6 +229,108 @@ test("many sources failing within the hour is announced while the rest still col
   }
 });
 
+test("successful but empty channels compare the same active publishers and recover on actual new reports", async () => {
+  let now = +beijingAt("2026-12-29", "12:00");
+  const ago = (week: number, hours = 1) => new Date(now - (week * 168 + hours) * 3600_000);
+  const groups = [
+    ["weibo", "json_list", "external", "json_list"], ["wechat", "mp_account", "mp_account", "mp_account"],
+    ["x", "x_search", "x_search", "x_search"], ["official", "web_list", "rss", "json_list"], ["media", "rss", "web_list", "json_list"],
+  ] as const;
+  const sources = groups.flatMap(([channel, ...kinds]) => kinds.map((kind, i) => ({
+    id: `${kind === "external" ? "weibopage" : channel}-${T}-${i}`, kind, name: channel === "weibo" ? ["车讯甲", "车讯乙", "车讯丙"][i]! : channel,
+    tier: channel === "official" && !i ? "T1" : "T2", tags: channel === "official" && i ? ["官方"] : [],
+  })));
+  const ids = sources.map(s => s.id);
+  const extra = `weibo-${T}-3`;
+  const key = "content.channel.weibo";
+  const findings = async () => (await collectFindings(now)).filter(f => f.key.startsWith("content.channel."));
+  const posts = (which: string[], week: number, n: number, backfill = false, hours = 1) => sql`
+    INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at, backfill)
+    SELECT id, source, id, 'https://example.org/' || id, id, ${ago(week, hours)}, ${ago(week, hours)}, ${backfill}
+    FROM (SELECT source, source || '-' || ${tag()}::text || '-' || i AS id
+          FROM unnest(${which}::text[]) source CROSS JOIN generate_series(1, ${n}::int) i) p`;
+  const runs = (which: string[], week: number, status = "ok", n = 1) => sql`
+    INSERT INTO fetch_runs (source_id, started_at, finished_at, status)
+    SELECT source, ${ago(week)}, ${ago(week)}, ${status}
+    FROM unnest(${which}::text[]) source CROSS JOIN generate_series(1, ${n}::int)`;
+  try {
+    process.env.COLLECT_ENABLED = "true";
+    await sql`INSERT INTO sources ${sql(sources, "id", "name", "kind", "tags", "tier")}`;
+    for (const week of [1, 2, 3]) await posts(ids, week, week === 2 ? 20 : 2);
+    await posts(ids, 0, 20, true);
+    await posts(ids, 0, 10, false, -1);
+    await posts(ids, 0, 20, false, 25);
+    for (const week of [1, 2, 3]) await runs(ids, week);
+    assert.deepEqual(await findings(), [], "no successful checks yet");
+    await runs(ids, 0);
+    assert.deepEqual(await findings(), [], "one busy week does not turn a quiet channel into a busy one");
+    for (const week of [1, 3]) await posts(ids, week, 2);
+    const all = await findings();
+    assert.deepEqual(all.map(f => f.key).sort(), groups.map(([c]) => "content.channel." + c).sort());
+    assert.ok(all.every(f => f.impact?.includes("0 篇新稿") && f.impact.includes("中位数是 12 篇")));
+    await sql`DELETE FROM fetch_runs WHERE source_id = ${ids[0]!} AND started_at = ${ago(3)}`;
+    assert.ok(!(await findings()).some(f => f.key === key), "a publisher missing a comparable week cannot establish the baseline");
+    await runs([ids[0]!], 3);
+    // The daily channels can legitimately deliver at the other end of the day.
+    await posts(ids, 0, 2, false, 18);
+    assert.deepEqual((await findings()).map(f => f.key).sort(), ["content.channel.media", "content.channel.official", "content.channel.x"]);
+    await sql`DELETE FROM articles WHERE source_id IN ${sql(ids)} AND discovered_at = ${ago(0, 18)}`;
+    await runs(ids.slice(3, 6), 0, "failed");
+    for (const week of [1, 2, 3]) await runs(ids.slice(6, 9), week, "ok", 3);
+    await sql`UPDATE sources SET enabled = false WHERE id = ${ids[9]!}`;
+    await sql`UPDATE sources SET participation_mode = 'isolated' WHERE id = ${ids[12]!}`;
+    assert.deepEqual((await findings()).map(f => f.key), [key], "failed, slowed, disabled and non-editorial sources are excluded");
+    // Rank by the absolute drop, then stable source id. The fourth decline stays out of the message.
+    await sql`INSERT INTO sources (id, name, kind) VALUES (${extra}, '车讯丁', 'json_list')`;
+    for (const week of [1, 2, 3]) {
+      await runs([extra], week);
+      await posts([extra], week, 3);
+      await posts([ids[1]!], week, 56);
+    }
+    await runs([extra], 0);
+    await posts([ids[1]!], 0, 1);
+    const detail = (await findings()).find(f => f.key === key)!.detail!;
+    assert.match(detail, /车讯乙 1\/60 篇、车讯甲 0\/4 篇、车讯丙 0\/4 篇/);
+    assert.doesNotMatch(detail, /车讯丁/);
+    // Now only one source declined, the others stayed flat or grew.
+    await posts([ids[0]!, ids[2]!, extra], 0, 4);
+    const single = (await findings()).find(f => f.key === key)!.detail!;
+    assert.match(single, /车讯乙 1\/60 篇/);
+    assert.doesNotMatch(single, /车讯[甲丙丁]/);
+    assert.ok((await checkAlerts(now)).sent.includes(key));
+    assert.ok(messages.some(m => m.includes("微博抓取成功") && m.includes("车讯乙 1/60 篇")), "the direct operator alert carries the sample too");
+    process.env.COLLECT_ENABLED = "false";
+    assert.ok((await checkAlerts(now)).open.includes(key), "a paused collector is not a recovery");
+    process.env.COLLECT_ENABLED = "true";
+    await runs(ids.slice(0, 3), 0, "failed");
+    assert.ok((await checkAlerts(now)).open.includes(key), "an outage does not prove recovery either");
+    await runs(ids.slice(0, 3), 0);
+    await posts(ids.slice(0, 3), 0, 1);
+    assert.ok((await checkAlerts(now)).sent.includes(key + ":recovered"));
+    assert.ok(!(await checkAlerts(now)).open.includes(key));
+
+    // 国内休刊不能触发下降提醒或宣布恢复，X 仍有海外发布者。节后两周历史足够时继续检查。
+    const holidayIds = ids.slice(0, 9);
+    now = +beijingAt("2026-05-01", "12:00");
+    for (const week of [0, 1, 2, 3]) {
+      await runs(holidayIds, week);
+      if (week > 0) await posts(holidayIds, week, 4);
+    }
+    const pending = new Set<string>();
+    const holiday = await collectFindings(now, { [key]: { title: "微博", since: ago(0).toISOString() } }, pending);
+    assert.deepEqual(holiday.filter(f => f.key.startsWith("content.channel.")).map(f => f.key), ["content.channel.x"]);
+    assert.ok(pending.has(key));
+    now = +beijingAt("2026-05-08", "12:00");
+    await runs(holidayIds, 0);
+    assert.ok((await findings()).some(f => f.key === key && f.impact?.includes("中位数是 12 篇")));
+  } finally {
+    process.env.COLLECT_ENABLED = "false";
+    const allIds = [...ids, extra];
+    await sql`DELETE FROM articles WHERE source_id IN ${sql(allIds)}`;
+    await sql`DELETE FROM sources WHERE id IN ${sql(allIds)}`;
+  }
+});
+
 // A restart, a paused valve, or old failures leaving the initial detection window cannot
 // close an open incident. A partial repair must keep the remaining work visible.
 test("content incidents survive restarts, pauses, aging failures and partial recovery", async () => {

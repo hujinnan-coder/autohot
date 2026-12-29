@@ -10,6 +10,7 @@ import { importSelectBenchRun, listSelectBenchRuns, selectBenchRun } from "@aiho
 import { modelsOverview, switchModel } from "@aihot/backend/admin/models";
 import { costsOverview, updateCostBudget, updateCostHardCap, upsertCostPrice } from "@aihot/backend/admin/costs";
 import { costsCsv, isCostExportKind } from "@aihot/backend/admin/costs-export";
+import { reviewFigures } from "@aihot/backend/admin/figures";
 import { contentChain, mergeOptions, overrideFields, rerun, searchContent, setSeoIndexed, setVisibility, storyMergeTarget } from "@aihot/backend/admin/content";
 import { detachFromFact, mergeStories } from "@aihot/backend/events/corrections";
 import { banFeedbackEmail, banSource, eraseFeedback, feedbackScreenshot, listFeedback, unbanSource, updateFeedback } from "@aihot/backend/admin/feedback";
@@ -57,6 +58,7 @@ export function registerAdmin(app: FastifyInstance) {
   app.post("/api/admin/sources/:id/fetch", adminHandler(async (req, reply, admin) => orNotFound(req, reply, await fetchNow(param(req, "id"), actorOf(admin)))));
 
   // Content and events
+  app.get("/api/admin/figure-review", adminHandler(async () => reviewFigures()));
   app.get("/api/admin/content", adminHandler(async (req) => ({ rows: await searchContent(q(req).q ?? "") })));
   app.get("/api/admin/content/:id", adminHandler(async (req, reply) => orNotFound(req, reply, await contentChain(param(req, "id")))));
   app.post("/api/admin/content/:id/visibility", adminHandler(async (req, _reply, admin) => setVisibility(param(req, "id"), body(req) as never, actorOf(admin))));

@@ -5,6 +5,7 @@ import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { CATEGORY_KEYS, CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import type { Route } from "./+types/content-item";
 import type { AdminContentChain, AdminMergeOptions, AdminMergeStory, AdminPresentationRefresh } from "@aihot/contracts/admin";
+import { FigureChecks } from "../../features/admin/FigureChecks";
 import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
 import { bj, money } from "../../features/admin/format";
@@ -105,6 +106,12 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
       </div>
       {a.processing_error && <div className="mb-5 rounded-card bg-hot-soft px-4 py-3 text-[13px] text-hot ring-1 ring-hot/20">{a.processing_error}</div>}
 
+      {!!c.figureIssues.length && (
+        <Card title="精选数字核对" className="mb-5">
+          <p className="mb-3 text-[13px] text-ink-3">请结合原文和配图确认。提示不会更改稿件、分数或发布状态。</p>
+          <FigureChecks issues={c.figureIssues} />
+        </Card>
+      )}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card title="处理链路">
           <ol className="pt-1">

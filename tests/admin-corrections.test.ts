@@ -12,6 +12,8 @@ import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
 import { sha256 } from "@aihot/backend/lib/ids";
 import { ADMIN } from "@aihot/site";
 import { buildApp } from "../apps/api/src/app.ts";
+import { checkFigures } from "@aihot/industry/figure-check";
+import { reviewFigures } from "@aihot/backend/admin/figures";
 import { registerAdmin } from "../apps/api/src/routes/admin.ts";
 
 const T = tag();
@@ -215,4 +217,75 @@ test("the authenticated merge preview gives the target title and counts each rep
   for (const missing of ["999999999", "1e0", String(retired!.id)]) {
     assert.equal((await app.inject({ url: `/api/admin/stories/${missing}`, headers })).statusCode, 404);
   }
+});
+
+test("数字核对区分车型、价格种类、交付周期和续航工况，保留等价写法", () => {
+  const check = (title: string, raw: string) => checkFigures({ title, summary: null, reason: null }, raw);
+  assert.deepEqual(check("小米 SU7 指导价19.98万元，交付1.2万辆，CLTC续航700公里", "SU7 指导价 199,800 元，交付12000台，续航700 km（CLTC）"), []);
+  assert.deepEqual(check("售价18.79万至21.99万元", "18.79–21.99万元"), []);
+  assert.deepEqual(check("售价18.79万至21.99万", "187900元起，最高219900元"), []);
+  assert.deepEqual(check("YU7GT，售价25.98万元", "YU7 GT售价25.98万"), []);
+  assert.deepEqual(check("纯电续航200公里/综合续航1200公里", "纯电续航200km，综合续航1200公里"), []);
+  assert.deepEqual(check("续航测试最高时速120 km/h，11月粉丝增长12万", ""), []);
+  assert.deepEqual(check("欧洲（含英国、德国）销量12,000辆", "欧洲销量（不含出口）12000辆"), []);
+  assert.deepEqual(check("前三季度出口1.2万台", "前三季度出口汽车销量12000台"), []);
+  assert.deepEqual(check("前10个月交付1.2万辆", "前10个月累计交付12000辆"), []);
+  assert.deepEqual(check("比预售价降低1万元", "上市降价了10000元"), []);
+  assert.deepEqual(check("2027款，限速120公里/小时，销量涨幅达23%", ""), []);
+  assert.deepEqual(check("约1.23万辆", "12,312 vehicles"), []);
+  for (const [title, raw, expected] of [
+    ["SU7 售价21.99万元", "SU7 售价19.98万元，YU7 售价21.99万元", "车型"],
+    ["SU7 售价21.99万元", "SU7 售价19.98万元、YU7 售价21.99万元", "车型"],
+    ["SU7 Ultra，售价21.99万元", "YU7GT，售价21.99万", "车型"],
+    ["SU7 Pro 售价19.98万元", "SU7 Max 售价19.98万元", "版本"],
+    ["售价9.98万元", "首付9.98万元，售价25.98万元", "金额用途"],
+    ["售价25.98万", "售价21.99万元", "数值"],
+    ["指导价19.98万元", "预售价19.98万元", "价格类型"],
+    ["权益价19.98万元", "官方指导价199800元", "价格类型"],
+    ["售价18.79万至21.99万元", "售价19.79万至21.99万元", "数值"],
+    ["11月交付1.2万辆", "11月批发12000辆", "统计口径"],
+    ["11月销量1.2万辆", "11月召回12000辆", "统计口径"],
+    ["零售销量1.2万辆", "批发销量12000辆", "销售口径"],
+    ["2026年11月销量1.2万辆", "2025年11月销量12000辆", "年份"],
+    ["11月销量1.2万辆", "10月销量12000辆", "月份"],
+    ["11月交付1.2万辆", "截至11月累计交付12000辆", "统计周期"],
+    ["国内销量1.2万辆", "全球销量12000辆", "市场"],
+    ["CLTC续航700公里", "WLTP续航700公里", "工况"],
+    ["纯电续航700公里", "综合续航700公里", "动力"],
+    ["纯电续航200km/综合续航1200km", "纯电续航250公里/综合续航1200公里", "数值"],
+    ["交付12万辆", "交付12,000辆", "数值"],
+    ["交付12万辆", "详情见图", "文字材料不足"],
+  ]) assert.ok(check(title, raw)[0]?.reason.includes(expected), title);
+  assert.deepEqual(checkFigures({ title: "预售", summary: "售价21.99万元", reason: "交付2万辆" }, "售价19.99万元，交付3万辆")
+    .map(issue => issue.field), ["摘要", "推荐理由"]);
+});
+
+test("数字核对只向管理员展示已发布的同版精选，修正和撤稿后不再提示", async () => {
+  const id = await article();
+  await sql`UPDATE articles SET grouping_status='complete', body_text='指导价19.98万元。仅后台可见的其他材料' WHERE id=${id}`;
+  await sql`INSERT INTO analyses (article_id,input_revision,origin,relevance,title_zh,summary_zh,selected)
+    VALUES (${id},1,'rule','pass','指导价29.98万元','新车公布售价',true)`;
+  await publishArticle(id);
+  const url = "/api/admin/figure-review";
+  const headers = await adminHeaders();
+  assert.equal((await app.inject(url)).statusCode, 401);
+  const list = await app.inject({ url, headers });
+  assert.equal(list.statusCode, 200);
+  const item = list.json().items.find((r: { id: string }) => r.id === id);
+  assert.equal(item.issues[0].original, "指导价19.98万元");
+  assert.ok(!list.body.includes("仅后台可见"));
+  const detail = await app.inject({ url: `/api/admin/content/${id}`, headers });
+  assert.deepEqual(detail.json().figureIssues, item.issues);
+  const released = (await sql`SELECT visible_after FROM publications WHERE article_id=${id}`)[0].visible_after;
+  for (const delta of [-1000, 86_400_000]) {
+    const review = await reviewFigures(undefined, new Date(released.getTime() + delta));
+    assert.ok(!review.items.some(row => row.id === id));
+  }
+  await sql`UPDATE articles SET revision=2 WHERE id=${id}`;
+  assert.equal((await reviewFigures(id)).checked, 0);
+  await sql`UPDATE articles SET revision=1 WHERE id=${id}`;
+  await overrideFields(id, { fields: { title: "指导价19.98万元" }, version: 0, reason: "核实车价" }, "test");
+  assert.deepEqual(await reviewFigures(id), { checked: 1, items: [] });
+  await setVisibility(id, { visibility: "withdrawn", version: 1, reason: "撤稿" }, "test");
+  assert.equal((await reviewFigures(id)).checked, 0);
 });
