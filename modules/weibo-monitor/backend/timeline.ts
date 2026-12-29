@@ -10,6 +10,7 @@ import { parseLooseDate, readRelativeDate } from "@aihot/backend/sources/dates";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEIBO_ORIGIN = "https://m.weibo.cn";
 const WEIBO_UTC_OFFSET = "+08:00";
+const WEIBO_FULL_DAY = /^\d{4}-\d{1,2}-\d{1,2}$/;
 const DAY_MS = 86_400_000;
 
 export interface WeiboRepost {
@@ -33,6 +34,8 @@ export function parseWeiboDate(value: string): Date | null {
 export function parseWeiboDisplayDate(value: string, now = new Date()): Date | null {
   if (!Number.isFinite(now.getTime())) return null;
   const text = collapseWhitespace(value);
+  // 移动端往年帖子只显示完整年月日，不参与下面的年份推断。
+  if (WEIBO_FULL_DAY.test(text)) return parseLooseDate(text, WEIBO_UTC_OFFSET);
   const relative = readRelativeDate(text, now, WEIBO_UTC_OFFSET).publishedAt;
   if (relative) return clampToReadTime(relative, now);
 
@@ -122,7 +125,8 @@ export function parseTimeline(html: string, { now = new Date(), uid }: { now?: D
     const originStatus = statusPath(repost);
     const time = postHeader(article)?.querySelector("span.time") ?? article.querySelector("span.time:not(.weibo-media span)");
     const displayed = time?.textContent?.trim() ?? "";
-    const publishedAt = parseWeiboDisplayDate(displayed, now)?.toISOString() ?? null;
+    const date = parseWeiboDisplayDate(displayed, now);
+    const publishedAt = date && (WEIBO_FULL_DAY.test(displayed) ? beijingDate(date) : date.toISOString());
     const media = postMedia(article);
     const bodyText = postText(article);
     if (!bodyText) return [];

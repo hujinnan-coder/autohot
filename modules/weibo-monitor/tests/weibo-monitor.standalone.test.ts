@@ -339,6 +339,8 @@ test("Weibo calendar dates use Beijing time and roll back a year only beyond one
     ["9-5 17:52", "2026-09-05T09:52:00.000Z"],
     ["12-31 23:45", "2026-12-31T15:45:00.000Z"],
     ["12-31", "2026-12-30T16:00:00.000Z"],
+    ["2025-9-8", "2025-09-07T16:00:00.000Z"],
+    ["2024-02-29", "2024-02-28T16:00:00.000Z"],
     ["昨天 23:45", "2026-12-31T15:45:00.000Z"],
     ["00:15", "2026-12-31T16:15:00.000Z"],
     ["01-02 00:30", "2027-01-01T16:30:00.000Z"],
@@ -346,9 +348,15 @@ test("Weibo calendar dates use Beijing time and roll back a year only beyond one
   ] as const) {
     assert.equal(parseWeiboDisplayDate(label, now)?.toISOString(), expected, label);
   }
-  for (const label of ["02-30", "25:00", "昨天 22:60", "未知"]) {
+  for (const label of ["02-30", "2025-2-29", "2025-9-8 上传", "25:00", "昨天 22:60", "未知"]) {
     assert.equal(parseWeiboDisplayDate(label, now), null, label);
   }
+});
+
+test("a previous year's repost keeps the day on its own header without inventing a clock time", () => {
+  const quoted = original.replace('class="weibo-rp">', 'class="weibo-rp"><span class="time">2025-9-7</span>');
+  const [repost] = parseTimeline(timelinePost("2025-9-8", "期待试驾", quoted), reposterPage).items;
+  assert.equal(repost.publishedAt, "2025-09-08");
 });
 
 test("a stale render crossing midnight keeps display dates in the past", () => {

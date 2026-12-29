@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import sharp from "sharp";
 import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
+import { ingestItems } from "@aihot/backend/ingest/items";
 import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
 import { accounts, nextDueAt, tickTime } from "../backend/accounts.ts";
 import { scanAccount, scanDueAccounts } from "../backend/scan.ts";
@@ -14,6 +15,20 @@ import { parseTimeline } from "../backend/timeline.ts";
 
 before(async () => { await getBoss(); });
 after(async () => { await stopBoss(); await closeDb(); });
+
+test("a Weibo calendar day uses Beijing time only in the worker's own scan", async () => {
+  const sourceId = `weibopage-994${Date.now()}`;
+  await sql`INSERT INTO sources(id,name,kind,config,enabled) VALUES (${sourceId},${sourceId},'external','{}',true)`;
+  const item = { title: "往年试驾", publishedAt: "2025-09-08" };
+  const url = `https://example.org/${sourceId}`;
+  await sql.begin(tx => ingestItems({ sourceId, items: [{ ...item, url }] }, { collectorTx: tx }));
+  await ingestItems({ sourceId, items: [{ ...item, url: url + "/push" }] });
+  const rows = await sql`SELECT publication_time, published_at FROM articles WHERE source_id = ${sourceId} ORDER BY url`;
+  assert.deepEqual(rows.map(row => [row.publication_time, row.published_at.toISOString()]), [
+    ["2025-09-08", "2025-09-07T16:00:00.000Z"],
+    ["2025-09-08", "2025-09-08T00:00:00.000Z"],
+  ]);
+});
 
 test("a blocked paid fallback defers just that account and the next free scan still runs", async () => {
   process.env.JINA_API_KEY = "fixture";

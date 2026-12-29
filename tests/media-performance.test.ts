@@ -60,6 +60,7 @@ const server = createServer(async (req, res) => {
   if (req.url === "/binary-error") { res.writeHead(200, { "content-type": "application/octet-stream" }); return res.end("<html>Image not found</html>"); }
   if (req.url === "/missing-image.png") { res.writeHead(404, { "content-type": "image/png" }); return res.end(png); }
   if (req.url === "/fail") { failureHits++; res.writeHead(502); return res.end(); }
+  if (req.url === "/fail-clock") { res.writeHead(502); return res.end(); }
   if (req.url === "/transient") {
     if (++transientHits === 1) { res.writeHead(502); return res.end(); }
     res.writeHead(200, { "content-type": "image/png" });
@@ -515,7 +516,8 @@ test("an image server's own errors are cached for at most a minute and never bey
   registerMedia(app);
   try {
     for (const lifetime of [3600, 15]) {
-      const url = `${base}/fail`;
+      // Start with a fresh failure. The rendition test already cached /fail on the real clock.
+      const url = `${base}/fail-clock`;
       const signedAt = Date.now();
       const exp = String(Math.floor(signedAt / 1000) + lifetime);
       const params = new URLSearchParams({ u: url, mode: "card", exp, sig: signature(url, "card", exp) });

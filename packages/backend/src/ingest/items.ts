@@ -47,6 +47,8 @@ export async function ingestItems(
     RETURNING id`;
   if (!source) throw new IngestError(409, collectorTx ? "external source unavailable" : "source paused");
 
+  // 微博主页只显示年月日的旧帖属于北京时间。外部推送无时区时仍按 UTC 读。
+  const utcOffset = collectorTx && /^weibopage-\d+$/.test(sourceId) ? "+08:00" : "+00:00";
   const seen = new Set<string>();
   let created = 0;
   for (const it of items) {
@@ -57,7 +59,7 @@ export async function ingestItems(
     const url = normalizeUrl(rawUrl);
     if (!url || seen.has(url)) continue;
     seen.add(url);
-    const publication = readPublicationDate(typeof it.publishedAt === "string" ? it.publishedAt : null, "+00:00");
+    const publication = readPublicationDate(typeof it.publishedAt === "string" ? it.publishedAt : null, utcOffset);
     const flags = it.raw?._aihot ?? {};
     const media: MediaItem[] = [];
     if (Array.isArray(it.media)) {
