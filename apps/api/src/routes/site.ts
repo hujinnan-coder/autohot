@@ -16,7 +16,7 @@ import { keepCspReport } from "@aihot/backend/operations/csp";
 import { exportMarkdown, loadItemDetail } from "@aihot/backend/publication/detail";
 import { dailyMarkdown, hotMarkdown, storyMarkdown } from "@aihot/backend/publication/markdown";
 import { itemUrl } from "@aihot/backend/publication/links";
-import { loadPool, POOL_MAX_PAGES, SearchBusyError } from "@aihot/backend/publication/pool";
+import { loadPool, POOL_FIELDS, POOL_MAX_PAGES, SearchBusyError } from "@aihot/backend/publication/pool";
 import { loadTimeline, timelineAccessVersion } from "@aihot/backend/publication/timeline";
 import { loadStoryFollowups } from "@aihot/backend/publication/followups";
 import { loadGroupReports } from "@aihot/backend/publication/groups";
@@ -271,11 +271,15 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
   app.get("/api/site/pool", siteHandler(async (req, reply) => {
     const q = looseQuery(req);
     const filters = parseFilters(q);
+    // Keep legacy reads unchanged. An explicit 'all' requests the picker with no restriction.
+    const wanted = new Set(q.fields && q.fields !== "all" ? q.fields.split(",") : []);
+    const fields = q.fields === undefined ? undefined : POOL_FIELDS.filter(f => wanted.has(f.slug)).map(f => f.slug);
+    if (fields && fields.length !== wanted.size) throw new BadRequest("invalid fields");
     const requested = Number(q.page);
     const page = Number.isSafeInteger(requested) && requested > 0 ? Math.min(requested, POOL_MAX_PAGES) : 1;
     const search = q.q?.trim() ? q.q.trim().slice(0, 200) : null;
     const tab = q.tab === "relevance" ? "relevance" : "time";
-    return sendJsonWithEtag(req, reply, await loadPool({ ...filters, q: search, tab, page }), { etagPrefix: "pool", cacheControl: "public, max-age=60, s-maxage=60" });
+    return sendJsonWithEtag(req, reply, await loadPool({ ...filters, fields, q: search, tab, page }), { etagPrefix: "pool", cacheControl: "public, max-age=60, s-maxage=60" });
   }));
 
   app.get("/api/site/items/:id", siteHandler(async (req, reply) => {

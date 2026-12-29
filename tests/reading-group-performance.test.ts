@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql, closeDb } from '@aihot/backend/db';
 import { loadTimeline } from '@aihot/backend/publication/timeline';
+import { loadGroupReports } from "@aihot/backend/publication/groups";
 import { loadStoryFollowups } from '@aihot/backend/publication/followups';
 
 const key = `group${tag()}`;
@@ -41,7 +42,7 @@ test('selected news keeps each fact at its representative time',async()=>{
   assert.deepEqual(timeline.cards.map(c=>c.anchorAt),[new Date(+now-3600000+2000).toISOString(),new Date(+now-10*86400000+2000).toISOString()]);
   assert.deepEqual(timeline.cards.map(c=>c.group!.reportCount),[6,6]);
   assert.deepEqual(timeline.cards.map(c=>c.group!.additionalSourceCount),[1,1]);
-  assert.ok(timeline.cards.every(c=>!('latestDevelopment' in c.group!)&&!('developmentCount' in c.group!)), 'news cards carry no event progress');
+  assert.deepEqual(timeline.cards.map(c=>c.storyPublicId),[storyPublicId,storyPublicId]);
   const firstNews=await loadTimeline({channel:'all',category:null,tag:key,now,limit:1});
   const secondNews=await loadTimeline({channel:'all',category:null,tag:key,now,limit:1,cursor:firstNews.nextCursor});
   assert.deepEqual([...firstNews.cards,...secondNews.cards].map(c=>c.item.id),timeline.cards.map(c=>c.item.id));
@@ -49,4 +50,17 @@ test('selected news keeps each fact at its representative time',async()=>{
   assert.deepEqual(followups!.items.map(i=>i.representative.id),[`${key}-1-2`,`${key}-0-2`],'each fact by its representative, the latest first');
   await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${key+'-1-2'}`;
   assert.deepEqual((await loadStoryFollowups(storyPublicId,now))!.items.map(i=>i.representative.id),[`${key}-1-0`,`${key}-0-2`],'a withdrawn representative gives way');
+});
+
+test("same-source reports with identical titles retain their own summaries and links within a single fact", async () => {
+  const q = { factPublicId: key + "-fact-0", channel: "all" as const, category: null, tag: key };
+  const ids = [0, 1, 2].map(n => key + "-0-" + n);
+  await sql`UPDATE publications SET title='最新进展', summary='增加一款' WHERE article_id IN ${sql(ids)}`;
+  await sql`UPDATE publications SET summary='更正为两款' WHERE article_id=${ids[1]!}`;
+  const reports = (await loadGroupReports(q, now))!.reports.filter(r => ids.includes(r.id));
+  assert.equal(reports.length, 3);
+  assert.deepEqual(reports.filter(r => r.sameTitle).map(r => r.sameTitle!.summary), ["更正为两款", "增加一款"]);
+  assert.equal(reports.find(r => r.id === ids[2])!.sameTitle, undefined);
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${ids[1]!}`;
+  assert.ok((await loadGroupReports(q, now))!.reports.every(r => !r.sameTitle && r.id !== ids[1]));
 });

@@ -67,7 +67,7 @@ function links(target: Target) {
   }
 }
 
-function shareLink(title: string, path: string) {
+export function shareLink(title: string, path: string) {
   const copyLink = async (withTitle = false) => {
     const url = `${siteUrl()}${path}`;
     try {

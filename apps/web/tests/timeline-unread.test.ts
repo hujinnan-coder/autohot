@@ -50,6 +50,12 @@ const api = fakeApi((url, res) => {
       const n = cursor ? Number(cursor) : 1;
       return { filters: { channel: "all", category: null, tag }, cards: [card(`boundary-${n}`, `批次 ${n}`)], nextCursor: n < 5 ? String(n + 1) : null, hot: null, dayCounts: { "2026-10-04": 5 } };
     }
+    if (tag === "progress") {
+      const entry = (id: string, title: string, time = at) => ({ ...card(id, title, time), storyPublicId: "one" });
+      return { filters: { channel: "all", category: null, tag }, cards: [
+        entry("new", "扩大召回范围"), card("standalone", "独立试驾"), entry("first", "首报召回范围"), entry("prior", "昨日消息", earlier),
+      ], nextCursor: null, hot: null, dayCounts: { "2026-10-04": 3, "2026-10-03": 1 } };
+    }
     if (tag === "group") {
       return { filters: { channel: "all", category: null, tag: "group" }, cards: [groupCard, readGroupCard], nextCursor: null, hot: null, dayCounts: { "2026-10-04": 2 } };
     }
@@ -270,4 +276,24 @@ for (const width of [390, 1366]) test(`only an opened detail removes an unread a
     failDetail = false;
     await page.close();
   }
+});
+
+for (const width of [390, 1280]) test(`day progress at ${width}px respects unread filtering and keeps each card`, async () => {
+  const context = await readerWith(["first"]);
+  const page = await context.newPage();
+  try {
+    await page.setViewportSize({ width, height: 844 });
+    await visit(page, origin + "/?tag=progress");
+    const toggle = page.getByText("同一事件当天另有 1 条进展");
+    await expect(toggle).toHaveCount(1);
+    await toggle.click();
+    const preview = page.locator("details").filter({ has: toggle });
+    await expect(preview.getByRole("link")).toHaveAttribute("href", "/items/first");
+    for (const name of ["扩大召回范围", "首报召回范围", "独立试驾", "昨日消息"]) {
+      await expect(page.getByRole("heading", { name })).toBeVisible();
+    }
+    await page.getByRole("button", { name: "只看未读" }).click();
+    await expect(toggle).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "昨日消息" })).toBeVisible();
+  } finally { await context.close(); }
 });

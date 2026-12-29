@@ -326,18 +326,29 @@ export function Timeline({ initial, filters }: { initial: TimelineResponse; filt
   // Folding one date leaves every other date's rows intact.
   const lists = useMemo(() => {
     let order = 0;
-    return days.map(({ day, entries: cards }) => cards.map((c) => {
-      const fresh = freshCards.has(c);
-      const delay = fresh ? order++ * 12 : 0;
-      // The card shows when it was published, not when the site received it; a card whose
-      // publication predates its day carries its date (cardTimeLabel).
-      const shownAt = c.item.publishedAt ?? c.anchorAt;
-      return (
-        <TimelineSlot key={c.key} dataKey={c.key} at={shownAt} day={day} fresh={fresh} delay={delay}>
-          <FeedItem item={c.item} priority={c === lead} deferCover={!pictures.includes(c)} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} at={shownAt} atDay={day} />
-        </TimelineSlot>
-      );
-    }));
+    return days.map(({ day, entries: cards }) => {
+      // Use only the cards the reader can see. Another page can add to the same day.
+      const stories = new Map<string, TimelineCard[]>();
+      for (const card of cards) {
+        if (!card.storyPublicId) continue;
+        const entries = stories.get(card.storyPublicId) ?? [];
+        entries.push(card);
+        stories.set(card.storyPublicId, entries);
+      }
+      return cards.map((c) => {
+        const siblings = c.storyPublicId ? stories.get(c.storyPublicId) : undefined;
+        const fresh = freshCards.has(c);
+        const delay = fresh ? order++ * 12 : 0;
+        // The card shows when it was published, not when the site received it; a card whose
+        // publication predates its day carries its date (cardTimeLabel).
+        const shownAt = c.item.publishedAt ?? c.anchorAt;
+        return (
+          <TimelineSlot key={c.key} dataKey={c.key} at={shownAt} day={day} fresh={fresh} delay={delay}>
+            <FeedItem item={c.item} progress={siblings?.[0] === c && siblings.length > 1 ? siblings.slice(1) : undefined} priority={c === lead} deferCover={!pictures.includes(c)} group={c.group} filters={filters} read={readSet.has(c.item.id) && !(unreadOnly && unreadVisible(c))} at={shownAt} atDay={day} />
+          </TimelineSlot>
+        );
+      });
+    });
   }, [days, freshCards, pictures, lead, filters, readSet, unreadOnly, unreadVisible]);
   const unreadToggle = (
     <ToggleChip on={unreadOnly} onToggle={() => { setFreshCards(new Set()); setUnreadOnly(!unreadOnly); }}>

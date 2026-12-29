@@ -14,6 +14,7 @@ export const KEYS = {
   changelogSeen: "aihot-changelog-seen-version",
   feedbackDraft: "aihot-feedback-draft-v1",
   recentSearches: "aihot-recent-searches",
+  poolFields: "autohot-pool-fields",
   storyVisits: "autohot-story-visits",
 } as const;
 

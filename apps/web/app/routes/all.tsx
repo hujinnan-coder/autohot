@@ -8,6 +8,7 @@ import { cachedPage, loadOr404, redirectUrl } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { filterParams, hasFeedFilters, itemListLd, listPath, pageMeta, readFilters } from "../lib/seo";
 import { ActiveFilters, CategoryTabs, FeedBar, SearchField } from "../features/feed/Filters";
+import { PoolFields, poolPath, rememberFields } from "../features/feed/PoolFields";
 import { PillTabs } from "../components/ui/Tabs";
 import { DayList, Pagination } from "../features/feed/DayList";
 import { EmptyState } from "../components/ui/Page";
@@ -38,7 +39,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const page = Number.isSafeInteger(requested) && requested > 0 ? Math.min(requested, 50) : 1;
   if (url.searchParams.has("page") && (page === 1 || url.searchParams.get("page") !== String(page))) throw redirect(pageHref(url.searchParams, page));
   const data = await loadOr404<PoolResponse>(
-    listPath("/api/site/pool", { ...filterParams(readFilters(url.searchParams)), q, tab, page: page > 1 ? page : null }),
+    listPath("/api/site/pool", { ...filterParams(readFilters(url.searchParams)), fields: url.searchParams.get("fields") || "all", q, tab, page: page > 1 ? page : null }),
     // The busy page keeps the search, so it can be tried again as it was.
     { signal: request.signal, busyRedirect: `/all/search-busy${url.search}` },
   );
@@ -51,8 +52,8 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const f = loaderData?.data.filters;
   const q = f?.q;
   const page = loaderData?.data.page ?? 1;
-  const path = listPath("/all", { ...(f && filterParams(f)), q, tab: q && f?.tab === "relevance" ? "relevance" : null, page: page > 1 ? page : null });
-  const filtered = !!q || hasFeedFilters(f);
+  const path = f ? poolPath(f, page) : "/all";
+  const filtered = !!q || hasFeedFilters(f) || !!f?.fields?.length;
   const title = `${q ? `搜索：${q}` : filtered ? ALL_TITLE : SEO_TITLES.all}${page > 1 ? ` · 第 ${page} 页` : ""}`;
   // The first page stands in search for the whole list; later pages only shift its reports along, and
   // their links stay followed so every report is still reached.
@@ -115,7 +116,7 @@ export default function AllPage() {
   const navigation = useNavigation();
   const f = data.filters;
   const busy = navigation.state === "loading" && navigation.location?.pathname === "/all";
-  const keep = { ...filterParams(f), tab: f.tab === "relevance" ? "relevance" : null };
+  const keep = { ...filterParams(f), fields: f.fields?.join(",") || null, tab: f.tab === "relevance" ? "relevance" : null };
   const searchTabHref = (tab: "time" | "relevance") => {
     const sp = new URLSearchParams(params);
     sp.delete("page");
@@ -139,7 +140,7 @@ export default function AllPage() {
       {/* Phones: the feed bar, or for a search the query (tap to change it) and back to 全部. */}
       {f.q ? (
         <PhoneBar
-          back={{ to: "/all", label: "全部" }}
+          back={{ to: listPath("/all", { ...filterParams(f), fields: keep.fields }), label: "全部" }}
           center={
             <button type="button" onClick={(event) => openSearch(f.q ?? "", event.currentTarget)} className="flex h-11 min-w-0 max-w-full items-center gap-2 rounded-full bg-well px-3.5 text-[15px] text-ink ring-1 ring-inset ring-line-soft">
               <IconSearch size={16} className="shrink-0 text-ink-4" />
@@ -160,6 +161,8 @@ export default function AllPage() {
           <SearchField defaultValue={f.q ?? ""} keep={keep} />
         </div>
       </div>
+
+      {!!data.fieldOptions?.length && <PoolFields data={data} />}
 
       {f.q && (
         <div className="mb-3 mt-1 flex flex-wrap items-center justify-between gap-2 lg:mt-0">
@@ -187,8 +190,9 @@ export default function AllPage() {
             <EmptyState
               title="没有找到相关内容"
               action={
-                hasFeedFilters(f) ? (
-                  <Link to={listPath("/all", { q: f.q, tab: keep.tab })} className="inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline">
+                hasFeedFilters(f) || f.fields?.length ? (
+                  <Link to={listPath("/all", { q: f.q, tab: keep.tab })} onClick={() => { if (f.fields?.length) rememberFields([]); }}
+                    className="inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline">
                     {f.q ? "去掉筛选，搜索全部动态" : "查看全部动态"}
                   </Link>
                 ) : f.q && f.tab === "time" ? (

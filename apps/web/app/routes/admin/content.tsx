@@ -1,17 +1,24 @@
 import { SITE } from "@aihot/site";
 import { Form, Link, useNavigate, useSearchParams } from "react-router";
 import type { Route } from "./+types/content";
-import type { AdminContentRow, AdminContentSearch, AdminFigureReview } from "@aihot/contracts/admin";
+import { DailyGaps } from "../../features/admin/DailyGaps";
+import type { AdminContentRow, AdminContentSearch, AdminFigureReview, DailyGapReview } from "@aihot/contracts/admin";
 import { FigureChecks } from "../../features/admin/FigureChecks";
 import { adminGet } from "../../lib/admin.server";
 import { PROCESSING_LABEL, VISIBILITY_LABEL } from "../../features/admin/labels";
 import { AdminPage, Badge, Button, Card, DataTable, Empty, Input, Time } from "../../features/admin/ui";
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
-  if (!q) return { q, rows: [] as AdminContentRow[], review: await adminGet<AdminFigureReview>(request, "/api/admin/figure-review") };
+  const params = new URL(request.url).searchParams;
+  const q = params.get("q")?.trim() ?? "";
+  if (!q && params.get("review") === "gaps") {
+    const date = params.get("date");
+    const gaps = await adminGet<DailyGapReview>(request, "/api/admin/daily-gaps" + (date ? "?" + new URLSearchParams({ date }) : ""));
+    return { q, gaps, review: null, rows: [] as AdminContentRow[] };
+  }
+  if (!q) return { q, gaps: null, rows: [] as AdminContentRow[], review: await adminGet<AdminFigureReview>(request, "/api/admin/figure-review") };
   const { rows } = await adminGet<AdminContentSearch>(request, `/api/admin/content?q=${encodeURIComponent(q)}`);
-  return { q, rows, review: null };
+  return { q, gaps: null, rows, review: null };
 }
 
 export const meta: Route.MetaFunction = () => [{ title: `内容诊断 · ${SITE.name} 后台` }];
@@ -33,7 +40,7 @@ function FigureList({ items }: { items: AdminFigureReview["items"] }) {
 }
 
 export default function Content({ loaderData }: Route.ComponentProps) {
-  const { q, rows, review } = loaderData;
+  const { q, rows, review, gaps } = loaderData;
   const compare: AdminFigureReview["items"] = [];
   const missing: AdminFigureReview["items"] = [];
   for (const item of review?.items ?? []) {
@@ -45,10 +52,14 @@ export default function Content({ loaderData }: Route.ComponentProps) {
   return (
     <AdminPage title="内容诊断" subtitle="按 ID、原文链接或标题找到任何一条内容，看它从信源到公开出口的完整链路；下架、仅摘要、人工修正和重处理都在详情页。">
       <Form method="get" className="mb-5 flex max-w-2xl gap-2">
-        <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="内容 ID、URL 或标题关键词" aria-label="搜索内容" autoFocus />
+        <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="内容 ID、URL 或标题关键词" aria-label="搜索内容" autoFocus={!gaps} />
         <Button type="submit" tone="primary">查找</Button>
-        {q && <Link className="shrink-0 self-center text-[13px] text-accent" to="/admin/content">核对数字</Link>}
       </Form>
+      <nav className="mb-4 flex gap-4 text-[14px]" aria-label="编辑复盘">
+        <Link className="text-ink-3 aria-[current=page]:font-semibold aria-[current=page]:text-accent" aria-current={review ? "page" : undefined} to="/admin/content">核对数字</Link>
+        <Link className="text-ink-3 aria-[current=page]:font-semibold aria-[current=page]:text-accent" aria-current={gaps ? "page" : undefined} to="/admin/content?review=gaps">日报补漏</Link>
+      </nav>
+      {gaps && <DailyGaps data={gaps} />}
       {q && (
         <Card pad={false} title={`“${q}” 的结果`} right={<span>{rows.length === 50 ? "仅显示最近 50 条" : `${rows.length} 条`}</span>}>
           <DataTable

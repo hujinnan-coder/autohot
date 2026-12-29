@@ -51,7 +51,7 @@ export function FeedBar({ base, category, channel }: { base: "/" | "/all"; categ
   const [sheet, setSheet] = useState(false);
   const { location: target } = useNavigation();
   const filtering = target?.pathname === base && new URLSearchParams(target.search).get("category") !== category;
-  const scope = (to: string) => hrefWith(to, params, { q: null, tab: null, search: null });
+  const scope = (to: string) => hrefWith(to, params, { q: null, tab: null, search: null, ...(to !== base ? { fields: null } : {}) });
   const filtered = !!category || channel !== "all";
   return (
     <>

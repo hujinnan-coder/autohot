@@ -1,4 +1,4 @@
-import { gate } from "./setup.ts";
+import { gate, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createServer } from "node:http";
@@ -9,7 +9,7 @@ import { setImmediate } from "node:timers/promises";
 import path from "node:path";
 import sharp from "sharp";
 import type { ItemRow } from "@aihot/backend/publication/items";
-import { SITE } from "@aihot/site";
+import { POLICY, SITE } from "@aihot/site";
 
 const dir = await mkdtemp(path.join(tmpdir(), "aihot-media-test-"));
 process.env.AIHOT_DATA_DIR = dir;
@@ -20,6 +20,8 @@ const { renderOg, ogEtag, fallbackFontFiles, FALLBACK_FONTS, OG_TEMPLATE_VERSION
 const { posterEtag, renderPoster, POSTER_TEMPLATE_VERSION } = await import("@aihot/backend/media/poster");
 const { extremeAspect, probeImageSize } = await import("@aihot/backend/media/probe");
 const { toFeedItemSummary, xView } = await import("@aihot/backend/publication/items");
+const { sql } = await import("@aihot/backend/db");
+const started = gate(), release = gate();
 
 let imageHits = 0;
 let failureHits = 0;
@@ -43,6 +45,7 @@ for (let at = overBudgetGif.indexOf(descriptor); at !== -1; at = overBudgetGif.i
   overBudgetGif.writeUInt16LE(11000, at + 7);
 }
 const server = createServer(async (req, res) => {
+  if (req.url === "/during-fetch") { started.open(); await release.promise; }
   if (req.url === "/separator.png") { res.writeHead(200, { "content-type": "image/png" }); return res.end(separator); }
   if (req.url === "/anim.gif") { animationHits++; res.writeHead(200, { "content-type": "image/gif" }); return res.end(animatedGif); }
   if (req.url === "/tiny.gif") { res.writeHead(200, { "content-type": "image/gif" }); return res.end(tinyGif); }
@@ -75,6 +78,21 @@ const server = createServer(async (req, res) => {
 });
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+async function publishPictures(html: string) {
+  const id = `picture-${tag()}`;
+  await sql`INSERT INTO sources (id, name, kind, site_fulltext) VALUES (${id}, '汽车厂商', 'rss', true)`;
+  await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at, body_html, language)
+    VALUES (${id}, ${id}, ${id}, ${base}, '新款车型实拍', now(), now(), ${html}, 'en')`;
+  await sql`INSERT INTO publications (article_id, source_id, title, url, channel, discovered_at, timeline_at, sort_at, eligible, body_mode)
+    VALUES (${id}, ${id}, '新款车型实拍', ${base}, 'news', now(), now(), now(), true, 'full')`;
+  return id;
+}
+
+// Transport and codec tests exercise signed links to displayed pictures.
+const transport = await publishPictures(["feed.png", "http-image", "validated-image", "fail-clock", "gone", "refused", "anim.gif",
+  "binary-image", "binary-error", "binary-alias", "binary-alias-error", "photo.jpg", "flat-image", "tiny.gif", "transient"]
+  .map(path => `<img src="${base}/${path}">`).join(""));
 after(async () => {
   server.closeAllConnections();
   await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -453,6 +471,13 @@ test("image HTTP responses keep earlier URLs valid, reject tampering before fetc
   assert.match(short, /&sig=[0-9a-f]{16}$/);
   assert.equal((await app.inject({ url: short })).statusCode, 200);
   assert.equal((await app.inject({ url: short.replace(/sig=(.)/, (_m, c: string) => `sig=${c === "0" ? "1" : "0"}`) })).statusCode, 403);
+  const icon = `${base}/brand-avatar.jpg`;
+  for (const mode of ["avatar", "avatar-48"] as const) {
+    const avatar = await app.inject(proxiedImage(icon, mode)!);
+    assert.equal(avatar.statusCode, 200);
+    assert.match(String(avatar.headers["cache-control"]), /s-maxage=[1-9]/);
+  }
+  assert.equal((await app.inject(proxiedImage(icon, "thumb")!)).statusCode, 410, "avatar access never unlocks an article rendition");
   await app.close();
 });
 
@@ -565,7 +590,7 @@ test("an image its server refuses or no longer has is not asked for again for ho
   }
 });
 
-test("pending animations expire at caches, then publish the prepared disk rendition without refetching", async (t) => {
+test("pending animations revalidate, then publish the prepared disk rendition without refetching", async (t) => {
   const { default: Fastify } = await import("fastify");
   const { registerMedia } = await import("../apps/api/src/routes/media.ts");
   const { signature } = await import("@aihot/backend/media/imgproxy");
@@ -580,7 +605,7 @@ test("pending animations expire at caches, then publish the prepared disk rendit
   const params = new URLSearchParams({ u: url, mode: "thumb", exp, sig: signature(url, "thumb", exp) });
   const first = await app.inject({ url: `/api/img-proxy?${params}` });
   assert.equal(first.statusCode, 200);
-  assert.match(String(first.headers["cache-control"]), /max-age=600, s-maxage=600/);
+  assert.match(String(first.headers["cache-control"]), /no-cache/);
   assert.match(String(first.headers.etag), /^"[a-f0-9]+"$/);
   const again = await app.inject({ url: `/api/img-proxy?${params}` });
   assert.deepEqual(again.rawPayload, first.rawPayload);
@@ -601,8 +626,7 @@ test("pending animations expire at caches, then publish the prepared disk rendit
   assert.equal(prepared.statusCode, 200, "a cached original GIF must not hide the prepared WebP");
   assert.notEqual(prepared.headers.etag, first.headers.etag);
   assert.equal(prepared.headers["content-type"], "image/webp");
-  const ttl = Number(/s-maxage=(\d+)/.exec(String(prepared.headers["cache-control"]))?.[1]);
-  assert.equal(ttl, Number(exp) - Math.floor(readAt / 1000), "the signature's remaining hour at the reader's clock, never the seven-day ceiling");
+  assert.match(String(prepared.headers["cache-control"]), /no-cache/);
   assert.equal(animationHits, fetched);
   const unchanged = await produceImage(`${base}/tiny.gif`, "thumb");
   assert.equal(unchanged.pendingAnimation, true);
@@ -722,7 +746,7 @@ test("an AVIF variant is signed as its rendition and serves that rendition until
   assert.equal(waiting.statusCode, 200);
   assert.equal(waiting.headers["content-type"], "image/jpeg");
   assert.deepEqual(waiting.rawPayload, rendition.rawPayload);
-  assert.match(String(waiting.headers["cache-control"]), /max-age=600, s-maxage=600/);
+  assert.match(String(waiting.headers["cache-control"]), /no-cache/);
   const queued = await sql<{ data: Record<string, string> }[]>`SELECT data FROM pgboss.job WHERE name = ${QUEUES.prepareMedia} AND state = 'created'`;
   assert.deepEqual(queued.map((j) => j.data).filter((d) => d.url === url), [{ url, mode: "thumb", format: "avif" }]);
 
@@ -733,11 +757,20 @@ test("an AVIF variant is signed as its rendition and serves that rendition until
   const embedded = await cachedCover(cover);
   assert.equal(embedded, "data:image/avif;base64," + prepared.rawPayload.toString("base64"));
   assert.ok(prepared.rawPayload.length < rendition.rawPayload.length * 0.9);
-  assert.doesNotMatch(String(prepared.headers["cache-control"]), /max-age=600,/);
+  assert.match(String(prepared.headers["cache-control"]), /no-cache/);
   assert.notEqual(prepared.headers.etag, waiting.headers.etag);
   const [avif, jpeg] = await Promise.all([sharp(prepared.rawPayload).metadata(), sharp(rendition.rawPayload).metadata()]);
   assert.deepEqual([avif.width, avif.height], [jpeg.width, jpeg.height]);
   assert.equal(await convertAvif(url, "thumb"), 0, "a prepared variant is not encoded again");
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${transport}`;
+  try {
+    assert.equal(await cachedCover(cover), null, "a stale feed cannot embed a withdrawn disk rendition");
+    const gone = await app.inject({ url: variant, headers: { "if-none-match": String(prepared.headers.etag) } });
+    assert.equal(gone.statusCode, 410);
+    assert.equal(gone.headers.etag, undefined);
+  } finally {
+    await sql`UPDATE publications SET visibility = 'public' WHERE article_id = ${transport}`;
+  }
 
   // A flat image is already a few bytes as WebP: the variant keeps it, for good, without queueing again.
   const flat = `${base}/flat-image`;
@@ -745,7 +778,7 @@ test("an AVIF variant is signed as its rendition and serves that rendition until
   assert.equal(await convertAvif(flat, "card"), 0);
   const kept = await app.inject({ url: flatVariant });
   assert.equal(kept.headers["content-type"], "image/webp");
-  assert.doesNotMatch(String(kept.headers["cache-control"]), /max-age=600,/);
+  assert.match(String(kept.headers["cache-control"]), /no-cache/);
   const requeued = await sql`SELECT 1 FROM pgboss.job WHERE name = ${QUEUES.prepareMedia} AND state = 'created' AND data->>'url' = ${flat}`;
   assert.equal(requeued.length, 0);
 
@@ -808,4 +841,142 @@ test("a later rendition cannot restart the edge's minute of failure after the so
   } finally {
     await app.close();
   }
+});
+
+test("a manufacturer image survives one withdrawal, then concurrent last withdrawals deny every old link", async (t) => {
+  const { default: Fastify } = await import("fastify");
+  const { registerMedia } = await import("../apps/api/src/routes/media.ts");
+  const { proxiedImage, proxyBodyImages } = await import("@aihot/backend/media/imgproxy");
+  const app = Fastify();
+  registerMedia(app);
+  t.after(() => app.close());
+
+  const shared = `${base}/manufacturer.jpg?car=SU7&view=front`;
+  const cold = `${base}/manufacturer-unread.jpg`;
+  const html = `<img src="${shared.replace("&", "&amp;")}"><img src="${cold}">`;
+  const body = await publishPictures(html);
+  const cover = await publishPictures("<p>厂家图</p>");
+  await sql`UPDATE articles SET cover = ${sql.json({ url: shared })} WHERE id = ${cover}`;
+  const gallery = await publishPictures("");
+  await sql`UPDATE publications SET channel = 'weibo', body_mode = 'summary' WHERE article_id = ${gallery}`;
+  await sql`UPDATE articles SET media = ${sql.json([{ kind: "image", url: shared }])} WHERE id = ${gallery}`;
+  await publishPictures(`<a href="${shared}">原文</a><img width="1" height="1" src="${cold}">`);
+
+  const thumb = proxiedImage(shared, "thumb")!;
+  const full = proxyBodyImages(html).match(/src="([^"]+)"/)![1]!.replaceAll("&amp;", "&");
+  const first = await app.inject(thumb);
+  assert.equal(first.statusCode, 200);
+  assert.match(String(first.headers["cache-control"]), /no-cache/);
+  const headers = { "if-none-match": String(first.headers.etag) };
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${body}`;
+  assert.equal((await app.inject({ url: thumb, headers })).statusCode, 304);
+  assert.equal((await app.inject(full)).statusCode, 200);
+
+  // Neither transaction sees the other's write. Checking the old URL after
+  // both commits must still see the loss of the last reference.
+  const ready = gate();
+  let count = 0;
+  await Promise.all([cover, gallery].map(id => sql.begin(async tx => {
+    await tx`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${id}`;
+    if (++count === 2) ready.open();
+    await ready.promise;
+  })));
+  const hits = imageHits;
+  for (const url of [thumb, thumb.replace("mode=thumb", "mode=thumb-avif"), full, proxiedImage(shared, "card")!, proxiedImage(cold, "full")!]) {
+    for (const method of ["HEAD", "GET"] as const) {
+      const denied = await app.inject({ method, url, headers });
+      assert.equal(denied.statusCode, 410, url);
+      assert.equal(denied.rawPayload.length, 0);
+      assert.equal(denied.headers["cache-control"], "no-store");
+      assert.equal(denied.headers.etag, undefined);
+    }
+  }
+  assert.equal(imageHits, hits, "a valid but withdrawn cold URL never reaches the publisher");
+  assert.equal((await app.inject(thumb + "bad")).statusCode, 403, "signature verification still comes first");
+  await sql`UPDATE publications SET visibility = 'public' WHERE article_id = ${gallery}`;
+  assert.deepEqual((await app.inject(thumb)).rawPayload, first.rawPayload);
+  await sql`DELETE FROM articles WHERE id = ${gallery}`;
+  assert.equal((await app.inject(thumb)).statusCode, 410);
+  await sql`UPDATE publications SET visibility = 'public' WHERE article_id = ${cover}`;
+  assert.equal((await app.inject(full)).statusCode, 200);
+  await sql`UPDATE sources SET site_fulltext = false WHERE id = ${cover}`;
+  assert.equal((await app.inject(full)).statusCode, 410);
+  await sql`UPDATE publications SET selected = true, visible_after = now() - interval '1 minute' WHERE article_id = ${cover}`;
+  assert.equal((await app.inject(thumb)).statusCode, 200, "selected cards still show a cover with summary-only body rights");
+});
+
+test("a withdrawal while a cold request is waiting prevents the response and a later disk hit", async (t) => {
+  const { default: Fastify } = await import("fastify");
+  const { registerMedia } = await import("../apps/api/src/routes/media.ts");
+  const { proxiedImage } = await import("@aihot/backend/media/imgproxy");
+  const app = Fastify();
+  registerMedia(app);
+  t.after(() => app.close());
+  const url = `${base}/during-fetch`;
+  const id = await publishPictures(`<img src="${url}">`);
+  const link = proxiedImage(url, "full")!;
+  const request = app.inject(link).then(response => response);
+  try {
+    await Promise.race([started.promise, request.then(res => assert.fail(`unexpected early response ${res.statusCode}`))]);
+    await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${id}`;
+  } finally {
+    release.open();
+  }
+  const denied = await request;
+  assert.equal(denied.statusCode, 410);
+  assert.equal(denied.rawPayload.length, 0);
+  assert.equal((await app.inject(link)).statusCode, 410);
+});
+
+test("current media follows corrections, licences, X video and release rules, with exact URL matches", async () => {
+  const { publicMedia } = await import("@aihot/backend/publication/media");
+  const prefix = `${base}/${"图".repeat(3000)}?model=`;
+  const photo = prefix + "a";
+  const other = prefix + "b";
+  const poster = `${base}/poster.jpg`;
+  const translated = `${base}/zh.jpg`;
+  const video = "https://video.twimg.com/ext_tw_video/123/model.mp4?v=1&tag=4";
+  const html = `<img src="${photo}"><video poster="${poster}"><source src="${video.replace("&", "&amp;")}"></video>`;
+  const id = await publishPictures(html);
+  await sql`INSERT INTO translations (article_id, lang, revision, body_html) VALUES (${id}, 'zh', 1, ${`<img src="${translated}">`})`;
+  assert.equal(await publicMedia(photo, "full"), true);
+  assert.equal(await publicMedia(other, "full"), false);
+  assert.equal(await publicMedia(translated, "thumb"), true);
+  assert.equal(await publicMedia(video, "x-video"), true);
+  assert.equal(await publicMedia(poster, "thumb"), true);
+  await sql`UPDATE articles SET revision = 2, body_html = '<p>更正</p>' WHERE id = ${id}`;
+  assert.equal(await publicMedia(translated, "thumb"), false);
+  assert.equal(await publicMedia(photo, "full"), false);
+  assert.equal(await publicMedia(video, "x-video"), false);
+
+  await sql`UPDATE articles SET x_article = ${sql.json({ html })},
+    x_post = ${sql.json({ media: [{ kind: "video", url: video, poster }] })} WHERE id = ${id}`;
+  await sql`UPDATE publications SET channel = 'x' WHERE article_id = ${id}`;
+  assert.equal(await publicMedia(photo, "full"), true);
+  await sql`UPDATE sources SET site_fulltext = false WHERE id = ${id}`;
+  assert.equal(await publicMedia(photo, "full"), false);
+  assert.equal(await publicMedia(poster, "thumb"), !POLICY.xPostIsFullText, "only a licensed post can still show its own poster");
+  await sql`UPDATE publications SET suppress_original = true WHERE article_id = ${id}`;
+  assert.equal(await publicMedia(poster, "thumb"), false);
+  await sql`UPDATE publications SET suppress_original = false, selected = true,
+    visible_after = now() + interval '1 hour' WHERE article_id = ${id}`;
+  assert.equal(await publicMedia(poster, "thumb"), false);
+  await sql`UPDATE publications SET selected = false, visibility = 'summary-only' WHERE article_id = ${id}`;
+  assert.equal(await publicMedia(poster, "thumb"), false);
+  await sql`UPDATE publications SET visibility = 'public' WHERE article_id = ${id}`;
+  await sql`UPDATE sources SET participation_mode = 'hot_signal' WHERE id = ${id}`;
+  assert.equal(await publicMedia(poster, "thumb"), false);
+});
+
+test("links on many pages neither hide a later public picture nor count as one", async () => {
+  const { publicMedia } = await import("@aihot/backend/publication/media");
+  const url = `${base}/reused`;
+  for (let i = 0; i < 12; i++) await publishPictures(`<a href="${url}">更多图片</a>`);
+  const visible = await publishPictures(`<img src="${url}">`);
+  assert.equal(await publicMedia(url, "full"), true);
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${visible}`;
+  assert.equal(await publicMedia(url, "full"), false);
+  await sql`UPDATE articles SET body_html = ${`<img src="${url}">`} WHERE body_html = ${`<a href="${url}">更多图片</a>`}`;
+  const readers = await Promise.all(Array.from({ length: 20 }, () => publicMedia(url, "full")));
+  assert.ok(readers.every(Boolean));
 });

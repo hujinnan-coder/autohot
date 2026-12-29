@@ -224,6 +224,22 @@ export interface AdminFigureIssue {
   original: string | null;
 }
 
+export const GAP_LABELS = ["待核实", "确有漏报", "重复报道", "传闻", "不宜收录"] as const;
+export type GapLabel = typeof GAP_LABELS[number];
+export interface DailyGapReview {
+  editions: string[];
+  date: string | null;
+  items: Array<{
+    story: string;
+    title: string;
+    participants: number;
+    reports: Array<{ id: string; title: string; source: string }>;
+    focus: string | null;
+    label: GapLabel;
+    version: number;
+  }>;
+}
+
 export interface AdminFigureReview {
   checked: number;
   items: Array<{ id: string; title: string; source: string; issues: AdminFigureIssue[] }>;
