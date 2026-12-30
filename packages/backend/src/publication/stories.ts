@@ -1,6 +1,7 @@
 // Stories (events) and the hot ranking through the public read layer. The website sees heat values;
 // v1 and MCP only see ranks and counts.
 import type { HeatPoint, HotResponse, StoryDetail, StoryTimelineView } from "@aihot/contracts/site";
+import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import type { ReaderPreview } from "@aihot/contracts/reader";
 import { POLICY, SITE } from "@aihot/site";
 import { one, sql } from "../db.ts";
@@ -60,42 +61,46 @@ export async function loadStoryShare(storyId: number, now = new Date()): Promise
   return row ? { title: row.title, summary: row.summary, source: publicSourceName(row.source), published_at: row.at.toISOString() } : null;
 }
 
+/** Sample public reporting, not the time an event took place. Never combine
+ * the time of a fact's first report with a later representative's byline. */
+function posterTimeline({ firstReport: first, latestReport: last, progress }: NonNullable<Awaited<ReturnType<typeof storyContent>>>) {
+  if (!first || first.id === last.id) return [];
+  const key = (s: string) => s.toLowerCase().replace(/\s+/gu, "").replace(/[，、。！？,!?]+$/u, "");
+  const start = key(first.title), end = key(last.title);
+  const middle = progress
+    .filter(({ representative: r }) => r.at > first.at && r.at < last.at && ![start, end].includes(key(r.title)))
+    .sort((a, b) => b.reportCount - a.reportCount)[0]?.representative;
+  const points = [first];
+  if (middle) points.push(middle);
+  if (end !== start) points.push(last);
+  if (points.length < 2) return [];
+  return points.map(r => {
+    const time = beijingTime(r.at);
+    return {
+      date: beijingDate(r.at), time: !r.dated ? "收录" : time === "00:00" ? "—" : time,
+      title: r.title, source: publicSourceName(r.source_name),
+    };
+  });
+}
+
 /** Concurrent image requests share one read. Later requests revalidate against the public projection. */
 export const loadStoryForImage = shared(({ storyId, poster }: { storyId: number; poster: boolean }) => `${storyId}:${poster}`,
   async ({ storyId, poster }) => {
     const now = new Date();
-    let limit = 3;
-    const [initial, texts, ranking] = await Promise.all([
-      storyContent(storyId, now, poster ? "poster" : "og", limit), storyTexts([storyId], now), latestHotRanking(),
+    const [content, texts, ranking] = await Promise.all([
+      storyContent(storyId, now, poster ? "poster" : "og"), storyTexts([storyId], now), poster ? null : latestHotRanking(),
     ]);
+    if (!content) return null;
+    const { s, origin, latestReport } = content;
     const text = texts.get(storyId)!;
-    let content = initial;
-    while (content) {
-      const { s, origin, progress, latestReport } = content;
-      const latest = text.latest ?? latestReport;
-      const summary = text.digest ?? text.summary ?? origin?.summary ?? (latest.title === s.title ? null : latest.title);
-      const seen = new Set([s.title, summary]);
-      const headlines: { title: string; summary: string }[] = [];
-      // The oldest fact is fetched separately for the introduction. It must not jump ahead of
-      // an unseen development if several recent headlines repeat the introduction.
-      for (const { representative: report } of progress.slice(0, limit)) {
-        if (!report.summary || seen.has(report.title) || seen.has(report.summary)) continue;
-        headlines.push({ title: report.title, summary: report.summary });
-        seen.add(report.title);
-        seen.add(report.summary);
-        if (headlines.length === 2) break;
-      }
-      if (headlines.length === 2 || progress.length <= limit) {
-        return {
-          publicId: s.public_id, title: s.title, sourceCount: s.sources, reportCount: s.reports,
-          rank: ranking?.entries.find(e => e.storyId === storyId)?.rank ?? null,
-          latest: latest.title, latestAt: latest.at.toISOString(), summary, headlines,
-        };
-      }
-      limit *= 2;
-      content = await storyContent(storyId, now, "poster", limit);
-    }
-    return null;
+    const latest = text.latest ?? latestReport;
+    return {
+      publicId: s.public_id, title: s.title, sourceCount: s.sources, reportCount: s.reports,
+      rank: ranking?.entries.find(e => e.storyId === storyId)?.rank ?? null,
+      latest: latest.title, latestAt: latest.at.toISOString(),
+      summary: text.digest ?? text.summary ?? origin?.summary ?? (latest.title === s.title ? null : latest.title),
+      timeline: poster ? posterTimeline(content) : [],
+    };
   });
 
 async function relatedStories(storyId: number, now: Date) {

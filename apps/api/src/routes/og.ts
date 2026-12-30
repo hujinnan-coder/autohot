@@ -85,7 +85,7 @@ export function registerOg(app: FastifyInstance, summaryOnly = false) {
       kicker: d.category ? CATEGORY_LABELS[d.category] : withSubject("动态"),
       title: d.title,
       summary: d.summary,
-      headlines: d.reason && d.reason !== d.summary ? [{ title: ITEM_COPY.reasonLabel, summary: d.reason }] : [],
+      reason: d.reason,
       source: d.source.name,
       hint: d.hint,
       date: beijingDate(d.timelineAt),
@@ -120,11 +120,11 @@ export function registerOg(app: FastifyInstance, summaryOnly = false) {
     if (!s) return notFound(reply);
     return sendPoster(req, reply, {
       url: storyUrl(s.publicId),
-      kicker: s.rank ? `热点第 ${s.rank} · 事件` : "事件追踪",
+      kicker: "事件追踪",
       date: s.latestAt ? `${beijingDate(s.latestAt)} 更新` : "",
       title: s.title,
       summary: s.summary,
-      headlines: s.headlines,
+      timeline: s.timeline,
       meta: `${s.sourceCount} 个来源 · ${s.reportCount} 篇报道`,
       hint: "查看事件进展与各方报道",
     });

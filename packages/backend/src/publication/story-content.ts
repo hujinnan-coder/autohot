@@ -112,7 +112,7 @@ async function overview(storyId: number, now: Date, view: ReadMode) {
 // Seats are settled at publication time. For unseated or historical facts, the same representative
 // comparator still decides. Within an identical source and set of findings only its earliest, latest
 // or most-followed member can win, so do not bring back every report's text to choose between them.
-async function developments(storyId: number, now: Date, poster: boolean, limit: number) {
+async function developments(storyId: number, now: Date, poster: boolean) {
   const rows = await sql<Candidate[]>`
     WITH m AS MATERIALIZED (SELECT * FROM (${members(storyId, now)}) reports WHERE evidence),
     progress AS (
@@ -123,7 +123,7 @@ async function developments(storyId: number, now: Date, poster: boolean, limit: 
         ${poster ? sql`NULL` : sql`array_agg(id ORDER BY at, id) FILTER (WHERE fuller_source AND NOT restates_others)`} AS chain
       FROM m GROUP BY fact_id
     ), targets AS (
-      ${poster ? sql`(SELECT * FROM progress ORDER BY first_at DESC, fact_id LIMIT ${limit})
+      ${poster ? sql`(SELECT * FROM progress ORDER BY reports DESC, first_at DESC, fact_id LIMIT 8)
         UNION (SELECT * FROM progress ORDER BY first_at, fact_id DESC LIMIT 1)` : sql`SELECT * FROM progress`}
     ), candidates AS (
       SELECT DISTINCT m.fact_id, m.source_id, m.fuller_source, m.restates_others,
@@ -155,15 +155,18 @@ async function developments(storyId: number, now: Date, poster: boolean, limit: 
   }));
 }
 
-export async function storyContent(storyId: number, now: Date, view: ReadMode, limit = 3) {
+export async function storyContent(storyId: number, now: Date, view: ReadMode) {
   const image = view === "poster" || view === "og";
   const [index, facts] = await Promise.all([
     overview(storyId, now, view),
-    view === "v1" || view === "og" ? [] : developments(storyId, now, image, limit),
+    view === "v1" || view === "og" ? [] : developments(storyId, now, image),
   ]);
   if (!index) return null;
   const { s, timelinePage } = index;
   const ids = new Set([s.latest_id, ...s.official, ...s.page_ids]);
+  // The earliest report can predate its fact's representative by days.
+  const firstId = view === "poster" ? facts.at(-1)?.first_id : undefined;
+  if (firstId) ids.add(firstId);
   if (s.excerpt_id) ids.add(s.excerpt_id);
   for (const f of facts) {
     ids.add(f.article_id);
@@ -207,5 +210,6 @@ export async function storyContent(storyId: number, now: Date, view: ReadMode, l
   });
   const first = progress.at(-1)?.representative;
   const origin = first?.summary?.trim() ? first : s.excerpt_id ? byId.get(s.excerpt_id) : null;
-  return { s, latestReport, timelinePage, origin, progress, reports: list(s.page_ids), official: list(s.official) };
+  return { s, latestReport, firstReport: firstId ? byId.get(firstId) : undefined,
+    timelinePage, origin, progress, reports: list(s.page_ids), official: list(s.official) };
 }

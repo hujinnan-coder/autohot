@@ -1241,7 +1241,7 @@ test("only an explicit public fact correction appears, without exposing the inte
   assert.equal(await loadStoryDetail(g.storyId), null);
 });
 
-test("a poster skips repeated headlines without putting the origin before intervening updates", async () => {
+test("the poster keeps the first, distinct intervening and latest reports in chronological order", async () => {
   const g = await story();
   const src = await source("poster-order", "T2");
   await report(src, g, { title: "最早报道", hours: 8 });
@@ -1252,7 +1252,26 @@ test("a poster skips repeated headlines without putting the origin before interv
   }
   const poster = await loadStoryForImage({ storyId: g.storyId, poster: true });
   assert.equal(poster?.summary, "最早报道");
-  assert.deepEqual(poster?.headlines.map(h => h.title), ["同一条消息", "较新补充"]);
+  assert.deepEqual(poster?.timeline.map(h => h.title), ["最早报道", "较新补充", "同一条消息"]);
+});
+
+test("poster dates and bylines follow the published report, never a mention or withdrawn update", async () => {
+  const g = await story("交付进展");
+  const a = await source("poster-a", "T2");
+  const b = await source("poster-b", "T1");
+  const read = async () => (await loadStoryForImage({ storyId: g.storyId, poster: true }))!.timeline;
+  const first = await report(a, g, { title: "开始接受订单", hours: 60, selected: false });
+  await report(b, g, { title: "仅被提及", hours: 1, role: "mention" });
+  assert.deepEqual(await read(), []);
+  const last = await report(b, g, { title: "正式交付", hours: 2 });
+  const points = await read();
+  assert.deepEqual(points.map(p => [p.title, p.source, p.date]), [
+    ["开始接受订单", "poster-a", beijingDate(at(60))], ["正式交付", "poster-b", beijingDate(at(2))],
+  ]);
+  await sql`UPDATE publications SET published_at = NULL WHERE article_id = ${first}`;
+  assert.equal((await read())[0]?.time, "收录");
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${last}`;
+  assert.deepEqual(await read(), []);
 });
 
 test("single-report specifications retain the named variant, row and units without publishing raw prose", async () => {

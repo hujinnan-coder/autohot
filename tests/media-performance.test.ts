@@ -351,6 +351,37 @@ test("concurrent cold OG and poster requests all succeed with identical cached b
   assert.deepEqual([width, height], [1080, 1920]);
 });
 
+test("poster line breaks preserve vehicle names, price ranges, units and punctuation", async () => {
+  const { posterLines, fitPosterText } = await import("@aihot/backend/media/poster-text");
+  for (const phrase of ["SU7 Ultra", "53.99万元至100.99万元", "53.99万元起", "CLTC 续航 800km", "101.7kWh", "2027年", "新能源车"]) {
+    const rows = posterLines(`新车今日正式亮相，${phrase}，更多信息见正文。`, 600, 43, 5, 700);
+    assert.ok(rows.some(row => row.includes(phrase)), rows.join("|"));
+    assert.ok(rows.every(row => !/^[，。！？]/.test(row)));
+  }
+  const intro = "补贴标准已公布。";
+  assert.equal(fitPosterText(intro + "详细条件尚未明确。", 500, 60, 40, 40).text, intro);
+  assert.match(fitPosterText("没有句号".repeat(80), 600, 100, 36, 36).text, /…$/);
+});
+
+test("the fourth rank, report byline and recommendation each appear on their 9:16 poster", async () => {
+  const base = { url: "https://example.com/hot", date: "2026-12-30", kicker: "汽车热点榜", hint: "查看详情" };
+  const headlines = Array.from({ length: 3 }, (_, i) => ({ title: "汽车行业新动态 " + i, rank: i + 2, summary: null }));
+  const hot = { ...base, title: "榜首", summary: "头条摘要", headlines, meta: "展示 4 个热点" };
+  const timeline = ["第一家媒体", "另一家媒体"].map((source, i) => ({ source, title: "进展 " + i, date: base.date, time: "12:00" }));
+  const story = { ...base, title: "事件", summary: null, meta: "2 篇报道", timeline };
+  const item = { ...base, title: "新车上市", summary: "摘要", score: 78, source: "车企", reason: "具体车型和价格" };
+  for (const [original, revised] of [
+    [hot, { ...hot, headlines: headlines.with(2, { ...headlines[2], title: "第四名已更正" }) }],
+    [story, { ...story, timeline: timeline.with(1, { ...timeline[1], source: "更正报道来源" }) }],
+    [item, { ...item, reason: "更正后的推荐理由" }],
+  ] as const) {
+    const { png } = await renderPoster(original);
+    const { width, height } = await sharp(png).metadata();
+    assert.deepEqual([width, height], [1080, 1920]);
+    assert.notDeepEqual(png, (await renderPoster(revised)).png);
+  }
+});
+
 test("article posters show changes beyond the old summary cutoff", async () => {
   const poster = { url: "https://example.com/items/test", kicker: "精选", title: "平台更新", source: SITE.name, date: "2026-12-15", score: null };
   const intro = "本次更新的主要内容如下。".repeat(16);
