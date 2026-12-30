@@ -29,7 +29,7 @@ export async function prepareArticleMedia(articleId: string): Promise<{ renditio
   const read = () => Promise.all([loadItemDetail(articleId), loadItemDetail(articleId, "original")]);
   let [zh, original] = await read();
   if (original.kind === "found" && original.row.source_id === "rss-topspeed" && original.row.selected
-      && original.item.body?.original?.includes("View original gallery (")) {
+      && original.item.body?.original && !/<(?:img|picture|video)\b/i.test(original.item.body.original)) {
     try {
       if (await matchSelectedPhotos(articleId)) [zh, original] = await read();
     } catch (error) {

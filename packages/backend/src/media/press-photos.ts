@@ -5,16 +5,16 @@ import sharp from "sharp";
 import { luma, ssim, type Luma } from "./similarity.ts";
 
 export const pressIndex = "https://media.mbusa.com/all-photos";
-type Frame = { src: string; page: string; number: string };
+export type Frame = { src: string; page: string; number: string; credit?: string; album?: string };
 type SetOfPhotos = { link: string; heading: string; images: string[] };
 type ImageReader = (src: string) => Promise<Buffer>;
 
-export function galleryReferences(html: string, url: string) {
+export function galleryReferences(html: string, url: string, credit = /^Mercedes-Benz(?: USA)?$/i) {
   const $ = load(html);
   const timestamp = Date.parse($('meta[property="article:published_time"]').attr("content") ?? "");
   const groups: SetOfPhotos[] = [];
   const source = (figure: ReturnType<typeof $>) => {
-    if (!/^Mercedes-Benz(?: USA)?$/i.test(figure.find(".body-img-caption, .item-img-caption").text().trim())) return null;
+    if (!credit.test(figure.find(".body-img-caption, .item-img-caption").text().trim())) return null;
     const src = figure.find("img").first().attr("src");
     return src && /^https:\/\/static\d+\.topspeedimages\.com\/wordpress\/wp-content\/uploads\//.test(src) ? src : null;
   };
@@ -56,7 +56,10 @@ async function fingerprint(bytes: Buffer) {
   const image = sharp(bytes, { limitInputPixels: 20_000_000 });
   const meta = await image.metadata();
   if (!meta.width || !meta.height || meta.width < 320 || meta.height < 180) throw new Error("Invalid preview");
-  return luma(image.rotate().resize(96, 54, { fit: "cover", position: "centre" }));
+  // Crop before the final reduction. Rounding a 959px original straight to
+  // 54px shifts the centre by up to half a pixel against its 16:9 rendition.
+  const crop = await image.rotate().resize(384, 216, { fastShrinkOnLoad: false }).png().toBuffer();
+  return luma(sharp(crop).resize(96, 54));
 }
 
 export async function matchPhotos(inputs: string[], frames: Frame[], read: ImageReader) {
@@ -92,11 +95,12 @@ export function illustratedBody(html: string, refs: ReturnType<typeof galleryRef
   if ($("img,video,picture").length || !refs.cover || !matches.has(refs.cover)) return null;
   const used = new Set<string>();
   const picture = (frame: Frame) => {
-    const label = "Mercedes-Benz USA · " + frame.number;
-    return $("<picture>").append($("<img>").attr({ src: frame.src, title: label, alt: label, width: "1024", height: "768" }));
+    const label = (frame.credit ?? "Mercedes-Benz USA") + " · " + frame.number;
+    return $("<picture>").append($("<img>").attr({ src: frame.src, title: label, alt: label, ...(frame.album ? {} : { width: "1024", height: "768" }) }));
   };
-  const credit = (frame: Frame) => $("<a>").attr("href", frame.page).text("Mercedes-Benz USA");
+  const credit = (frame: Frame) => $("<a>").attr("href", frame.page).text(frame.credit ?? "Mercedes-Benz USA");
   const cover = matches.get(refs.cover)!;
+  const batch = (frame: Frame) => frame.album ?? frame.number.split(" ")[0];
   used.add(cover.src);
   for (const group of refs.groups) {
     const link = $("a").filter((_, node) => $(node).attr("href") === group.link);
@@ -108,14 +112,14 @@ export function illustratedBody(html: string, refs: ReturnType<typeof galleryRef
     const figure = $("<figure>");
     for (const src of group.images) {
       const frame = matches.get(src);
-      if (!frame || used.has(frame.src) || frame.number.split(" ")[0] !== cover.number.split(" ")[0]) return null;
+      if (!frame || used.has(frame.src) || batch(frame) !== batch(cover) || frame.credit !== cover.credit) return null;
       used.add(frame.src);
       figure.append(picture(frame));
     }
     const caption = $("<figcaption>").append(credit(matches.get(group.images[0]!)!), line.clone());
     line.replaceWith(figure.append(caption));
   }
-  if (used.size === 1) return null;
+  if (used.size === 1 && (!cover.album || html.includes("View original gallery ("))) return null;
   $.root().prepend($("<figure>").append(picture(cover), credit(cover)));
   return $.html();
 }
