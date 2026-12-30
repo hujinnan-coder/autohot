@@ -14,7 +14,7 @@ export async function matchSelectedPhotos(id: string) {
   const eligible = sql`FROM articles a JOIN publications p ON p.article_id=a.id JOIN sources s ON s.id=a.source_id
     WHERE a.id=${id} AND a.source_id='rss-topspeed' AND s.enabled AND s.site_fulltext AND p.selected
       AND p.visibility='public' AND NOT p.suppress_original AND p.body_mode='full' AND NOT p.syndicate
-      AND a.title ~* '(Mercedes|AMG|Maybach|Toyota|Lexus|Volkswagen|VW|Audi|Honda|Acura|Kia)' AND a.revision=p.revision AND a.body_status='ok' AND NOT a.backfill
+      AND a.title ~* '(Mercedes|AMG|Maybach|Toyota|Lexus|Volkswagen|VW|Audi|Honda|Acura|Kia|BMW|MINI|Ford|Lincoln|Porsche|Nissan|Hyundai)' AND a.revision=p.revision AND a.body_status='ok' AND NOT a.backfill
       AND a.discovered_at > now()-interval '1 day'
       AND NOT EXISTS (SELECT 1 FROM editorial_overrides o WHERE o.article_id=a.id)
       AND NOT EXISTS (SELECT 1 FROM translations t WHERE t.article_id=a.id AND t.lang='zh' AND t.origin='source')`;
@@ -28,7 +28,11 @@ export async function matchSelectedPhotos(id: string) {
     if (remaining <= 0 || (image && !upstreamAllowed().ok)) throw new Error("Press photo comparison budget exhausted");
     const res = await guardedFetch(url, { redirectPolicy: "same-origin", timeoutMs: Math.min(remaining, 15_000), maxBytes: 4 * 1024 * 1024 });
     if (image) recordUpstream(res.body.length);
-    if (res.status !== 200 || res.url !== url || !(res.headers.get("content-type") ?? "").startsWith(image ? "image/" : "text/html")) {
+    const mime = res.headers.get("content-type")?.split(";")[0]?.toLowerCase() ?? "";
+    // BMW publishes its JPEG previews as generic binary. The decoder still verifies the image.
+    const bmwJpeg = image && url.startsWith("https://content.presspage.com/uploads/3228/") && mime === "application/octet-stream"
+      && res.body[0] === 255 && res.body[1] === 216 && res.body[2] === 255;
+    if (res.status !== 200 || res.url !== url || (!bmwJpeg && !mime.startsWith(image ? "image/" : "text/html"))) {
       throw new Error("Unexpected press photo response");
     }
     return res.body;

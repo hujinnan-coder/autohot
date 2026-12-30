@@ -2,8 +2,10 @@
 // unique visual match, and every photo must come from the same official album.
 import { load } from "cheerio";
 import { galleryReferences, matchPhotos, type Frame } from "./press-photos.ts";
+import { isReleaseBrand, releaseBrands, releasePages, releasePhotos } from "./release-albums.ts";
 
 const brands = {
+  ...releaseBrands,
   Honda: { origin: "https://hondanews.com", index: "/en-US/honda-automobiles", credit: /^Honda(?: USA)?$/i },
   Acura: { origin: "https://acuranews.com", index: "/en-US", credit: /^Acura(?: USA)?$/i },
   Kia: { origin: "https://www.kiamedia.com", index: "/us/en", credit: /^Kia(?: America)?$/i },
@@ -32,6 +34,7 @@ function links(html: string, origin: string, path: RegExp, hint: string) {
 }
 
 export function albumPhotos(brand: Brand, album: string, html: string): Frame[] {
+  if (isReleaseBrand(brand)) return releasePhotos(brand, album, html);
   const $ = load(html);
   const photos = new Map<string, Frame>();
   const origin = brands[brand].origin;
@@ -115,7 +118,9 @@ export async function matchBrandAlbum(html: string, url: string, title: string, 
   const hint = title + " " + (cover.find("img").first().attr("alt") ?? "") + " " + new URL(refs.cover).pathname.split("/").pop();
   const directory = (await read(origin + index)).toString();
   let albums: string[];
-  if (brand === "Toyota" || brand === "Lexus") {
+  if (isReleaseBrand(brand)) {
+    albums = await releasePages(brand, directory, hint, read);
+  } else if (brand === "Toyota" || brand === "Lexus") {
     const model = links(directory, origin, /^\/images\/model\/[a-z0-9-]+\/?$/, hint)[0];
     if (!model) return;
     albums = links((await read(model)).toString(), origin, /^\/images\/[a-z0-9-]+\/$/, hint);
