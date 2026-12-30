@@ -1436,6 +1436,43 @@ test("a statement joins the card of the same party's earlier one when both model
   assert.ok(pairCalls > 0, "with the verb it is read against the earlier statement");
 });
 
+test("an unknown card comparison leaves its line alone and the next line still settles without repaying", async (t) => {
+  sameNewsAhead();
+  relation = "UNRELATED";
+  slots = { deepseek: "SEPARATE", mimo: "SEPARATE" };
+  const pair = async (key: string) => {
+    const older = await card(family()), newer = await card(family());
+    await sql`UPDATE stories SET product_key = ${key} WHERE id IN (${older.storyId!}, ${newer.storyId!})`;
+    return { older, newer };
+  };
+  const other = await pair("sweep-next"), lost = await pair("sweep-unknown");
+  const lines = ["product:sweep-unknown", "product:sweep-next"];
+  slots = { deepseek: "NEXT_STAGE", mimo: "NEXT_STAGE" };
+  t.mock.method(globalThis, "fetch", async () => { throw new DOMException("lost response", "TimeoutError"); }, { times: 1 });
+  const run = await sweepCards({ lines, apply: true });
+  const [receipt] = await sql`SELECT id FROM receipts WHERE status='unknown' AND purpose='group_card'
+    AND subject=${`article:${lost.newer.id}:card:${lost.older.id}`}`;
+  assert.ok(receipt);
+  assert.deepEqual([run.pairs, run.blockedReceipts.length, run.expired, run.blockedReceipts], [2, 1, 1, [receipt.id]]);
+  assert.equal((await state(other.older.id)).selected, false);
+  assert.equal((await state(lost.older.id)).selected, true);
+  assert.equal((await state(lost.newer.id)).selected, true);
+  const hits = provider.hits();
+  assert.deepEqual((await sweepCards({ lines, apply: true })).blockedReceipts, [receipt.id]);
+  assert.equal(provider.hits(), hits);
+});
+
+test("two newly lost answers stop the sweep before it spends on a third pair", async (t) => {
+  sameNewsAhead();
+  relation = "UNRELATED";
+  slots = { deepseek: "SEPARATE", mimo: "SEPARATE" };
+  const one = await card(family()), two = await card(family()), three = await card(family());
+  await sql`UPDATE stories SET product_key = 'sweep-outage' WHERE id IN (${one.storyId!}, ${two.storyId!}, ${three.storyId!})`;
+  const requests = t.mock.method(globalThis, "fetch", async () => { throw new DOMException("lost response", "TimeoutError"); });
+  await assert.rejects(sweepCards({ line: "product:sweep-outage", apply: true }), /lost response/);
+  assert.equal(requests.mock.callCount(), 2);
+});
+
 test("the sweep reads the cards of one line again: a card telling what another tells gives way report by report, and so does a card the event has moved past; a card the party holds stays", async () => {
   sameNewsAhead();
   relation = "UNRELATED";

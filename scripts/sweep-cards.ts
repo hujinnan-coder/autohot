@@ -14,7 +14,8 @@ installModules([...SERVER_MODULES, ...SELECTION_POLICY_MODULE]);
 
 const { values } = parseArgs({ options: { apply: { type: "boolean", default: false }, line: { type: "string" } } });
 try {
-  const { lines, pairs, folded, expired, results } = await sweepCards({ apply: values.apply, line: values.line });
+  const { lines, pairs, folded, expired, results, blockedReceipts } = await sweepCards({ apply: values.apply, line: values.line });
+  if (blockedReceipts.length) console.warn(`回执结果未知，跳过 ${blockedReceipts.length} 对，回执编号 ${blockedReceipts.join("、")}`);
   for (const r of results) {
     console.log(`${r.action === "expire" ? "过期" : r.action === "fold" ? "归入" : "留"}  ${r.line}  ${r.slot}${r.note ? `  （${r.note}）` : ""}`);
     // The earlier fact's card first, then the one that came after: the order the reader met them in.
