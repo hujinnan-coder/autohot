@@ -2,7 +2,7 @@ import { Fragment, useCallback, useMemo, useRef, useState, type ReactNode } from
 import { IntentLink } from "../components/ui/IntentLink";
 import { Link, useLoaderData } from "react-router";
 import type { SiteContact, SiteStats } from "@aihot/contracts/site";
-import { ABOUT, AGENT, POLICY, REPORTS, SEO_TITLES, SITE } from "@aihot/site";
+import { SEARCH_DESCRIPTIONS, ABOUT, AGENT, POLICY, REPORTS, SEO_TITLES, SITE } from "@aihot/site";
 import { apiGet, cachedPage, READER_WALL_ENABLED } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { MCP_TOOL_NAMES } from "@aihot/contracts/mcp";
@@ -28,7 +28,7 @@ export async function loader({ request }: { request: Request }) {
 }
 
 export function meta() {
-  return pageMeta({ title: SEO_TITLES.about, rawTitle: true, description: ABOUT.description, path: "/about", image: "/og/pages/about.png", jsonLd: organizationLd() });
+  return pageMeta({ title: SEO_TITLES.about, rawTitle: true, description: SEARCH_DESCRIPTIONS.about, path: "/about", image: "/og/pages/about.png", jsonLd: organizationLd() });
 }
 
 const NO_SOURCES: RiverSource[] = [];

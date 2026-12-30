@@ -1,5 +1,5 @@
 import { Link, redirect, useLoaderData } from "react-router";
-import { SITE } from "@aihot/site";
+import { SEARCH_DESCRIPTIONS, SITE } from "@aihot/site";
 import type { Route } from "./+types/home";
 import type { TimelineResponse } from "@aihot/contracts/site";
 import { apiGet, documentCover, cachedPage, loadOr404, redirectUrl } from "../lib/api.server";
@@ -50,7 +50,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 export function meta({ loaderData }: Route.MetaArgs) {
   const path = listPath("/", loaderData ? filterParams(loaderData.filters) : {});
   const titles = loaderData?.data.cards.map((c) => c.item.title) ?? [];
-  const tags = pageMeta({ path, noindex: hasFeedFilters(loaderData?.filters), jsonLd: path === "/" ? [...siteLd(), itemListLd("/", "精选", titles)] : undefined });
+  const tags = pageMeta({ path, description: SEARCH_DESCRIPTIONS.home, noindex: hasFeedFilters(loaderData?.filters), jsonLd: path === "/" ? [...siteLd(), itemListLd("/", "精选", titles)] : undefined });
   const recent = loaderData?.hubs.items;
   if (path === "/" && recent?.length) {
     const entries = recent.map(s => ({ path: `/story/${s.publicId}`, name: s.title }));

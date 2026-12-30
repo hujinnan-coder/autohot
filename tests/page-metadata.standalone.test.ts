@@ -100,7 +100,9 @@ function structured($: cheerio.CheerioAPI): Array<Record<string, unknown>> {
 test("filtered feeds keep their exact content address but leave indexing to the public landing pages", async () => {
   for (const base of ["/", "/all"]) for (const query of ["channel=news", "category=new-car", "tag=Agent", "channel=x&category=company&tag=Agent"]) {
     const $ = await page(`${base}?${query}&utm_source=fixture&anchorAt=old&deep=1`);
-    assert.equal($("meta[name=robots]").attr("content"), "noindex, follow", `${base}?${query}`);
+    const categoryPage = base === "/all" && query === "category=new-car";
+    assert.equal($("meta[name=robots]").attr("content"), categoryPage ? "max-image-preview:large" : "noindex, follow", `${base}?${query}`);
+    if (categoryPage) assert.ok($("meta[name=description]").attr("content")?.includes(item.title));
     assert.equal($("link[rel=canonical]").attr("href"), `${web.origin}${base}?${query}`);
     assert.ok($("main").text().includes(item.title));
   }

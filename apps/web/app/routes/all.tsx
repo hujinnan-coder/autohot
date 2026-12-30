@@ -1,8 +1,9 @@
+import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import { useEffect, useState } from "react";
 import { Link, redirect, useLoaderData, useNavigation, useSearchParams } from "react-router";
 import type { Route } from "./+types/all";
 import type { PoolResponse, SearchSuggestions } from "@aihot/contracts/site";
-import { SEO_TITLES, SITE, subjectAfter } from "@aihot/site";
+import { SEARCH_DESCRIPTIONS, SEO_TITLES, SITE } from "@aihot/site";
 import { beijingTime } from "@aihot/contracts/time";
 import { cachedPage, loadOr404, redirectUrl } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
@@ -54,13 +55,22 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const page = loaderData?.data.page ?? 1;
   const path = f ? poolPath(f, page) : "/all";
   const filtered = !!q || hasFeedFilters(f) || !!f?.fields?.length;
-  const title = `${q ? `搜索：${q}` : filtered ? ALL_TITLE : SEO_TITLES.all}${page > 1 ? ` · 第 ${page} 页` : ""}`;
-  // The first page stands in search for the whole list; later pages only shift its reports along, and
-  // their links stay followed so every report is still reached.
-  const noindex = filtered || page > 1;
+  // Only non-empty single-category landing pages have a distinct search intent.
+  const category = f?.category && f.channel === "all" && !f.tag && !q && page === 1
+    && loaderData?.data.items.length && !f.fields?.length ? CATEGORY_LABELS[f.category] : null;
+  const subject = category ? `${category} · ${SEO_TITLES.all}` : q ? `搜索：${q}` : filtered ? ALL_TITLE : SEO_TITLES.all;
+  const title = `${subject}${page > 1 ? ` · 第 ${page} 页` : ""}`;
+  const noindex = (filtered && !category) || page > 1;
+  let description = SEARCH_DESCRIPTIONS.all;
+  if (category && loaderData) {
+    description = `${SITE.name} 汽车行业${category}动态，按时间汇总最新消息和原始报道。`;
+    for (const item of loaderData.data.items.slice(0, 3)) {
+      if (description.length + item.title.length + 1 <= 160) description += ` ${item.title}`;
+    }
+  }
   return pageMeta({
     title,
-    description: `${SITE.name} 收录的${subjectAfter("全部", "相关动态")}，可按频道、类别与标签筛选，支持中英文搜索。`,
+    description,
     path,
     noindex,
     jsonLd: noindex ? undefined : itemListLd(path, title, loaderData?.data.items.map((i) => i.title) ?? []),

@@ -1,4 +1,4 @@
-import { POLICY, SITE } from "@aihot/site";
+import { SEARCH_DESCRIPTIONS, POLICY, SITE } from "@aihot/site";
 import copy from "@aihot/site/pages/privacy.md?raw";
 import { edgeTtl } from "../lib/api.server";
 import { pageMeta } from "../lib/seo";
@@ -15,7 +15,7 @@ export function headers() {
 }
 
 export function meta() {
-  return pageMeta({ title: "隐私说明", description: POLICY.privacy.description, path: "/privacy", image: "/og/pages/privacy.png" });
+  return pageMeta({ title: "隐私说明", description: SEARCH_DESCRIPTIONS.privacy, path: "/privacy", image: "/og/pages/privacy.png" });
 }
 
 export default function PrivacyPage() {

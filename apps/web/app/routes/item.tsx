@@ -67,13 +67,26 @@ clientLoader.hydrate = true as const;
 const itemSource = (item: SiteItemDetail) => item.channel === "x" && item.x
   ? `${item.x.authorName} (@${item.x.handle}) · X` : item.source.name;
 
+function articleDescription(item: SiteItemDetail, source: string) {
+  const summary = item.summary?.trim();
+  if (!summary) return `${item.title} · ${source}`;
+  if (summary.length >= 120) return summary;
+  const date = item.publishedAt ? `${fullDateTime(item.publishedAt)} · ` : "";
+  const credit = `${date}${source}`;
+  const title = summary.includes(item.title) ? "" : `《${item.title}》`;
+  const context = `${credit}${title}｜${summary}`;
+  if (context.length <= 160) return context;
+  const credited = `${credit}｜${summary}`;
+  return credited.length <= 160 ? credited : summary;
+}
+
 export function meta({ loaderData }: Route.MetaArgs) {
   if (!loaderData) return [{ title: titled("内容不存在") }, { name: "robots", content: "noindex" }];
   if ("readerPreview" in loaderData) return [{ title: titled(loaderData.readerPreview.title) }, { name: "robots", content: "noindex, nofollow" }];
   const { item } = loaderData;
   if (!item) return [{ title: titled(loaderData.preview.title) }];
   const source = itemSource(item);
-  const description = item.summary?.trim() || `${item.title} · ${source}`;
+  const description = articleDescription(item, source);
   const correction = item.corrections?.at(-1)?.at;
   const modified = correction && (!item.publishedAt || Date.parse(correction) >= Date.parse(item.publishedAt)) ? correction : null;
   return pageMeta({
