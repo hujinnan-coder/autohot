@@ -11,6 +11,7 @@ import { loadItemOgCard } from "../publication/og.ts";
 import { publicMedia } from "../publication/media.ts";
 import { renderOg } from "./og.ts";
 import { logError } from "../lib/log-error.ts";
+import { matchSelectedPhotos } from "./selected-photos.ts";
 
 /** The (source, mode) pairs the proxy URLs in these public answers point at. AVIF variants are made from their rendition. */
 export function proxiedRenditions(answers: unknown[]): Array<{ url: string; mode: string }> {
@@ -25,7 +26,16 @@ export function proxiedRenditions(answers: unknown[]): Array<{ url: string; mode
 }
 
 export async function prepareArticleMedia(articleId: string): Promise<{ renditions: number; failed: number; animatedSaved: number; avifSaved: number }> {
-  const [zh, original] = await Promise.all([loadItemDetail(articleId), loadItemDetail(articleId, "original")]);
+  const read = () => Promise.all([loadItemDetail(articleId), loadItemDetail(articleId, "original")]);
+  let [zh, original] = await read();
+  if (original.kind === "found" && original.row.source_id === "rss-topspeed" && original.row.selected
+      && original.item.body?.original?.includes("View original gallery (")) {
+    try {
+      if (await matchSelectedPhotos(articleId)) [zh, original] = await read();
+    } catch (error) {
+      console.warn(JSON.stringify({ level: "warn", msg: "press photo comparison skipped", articleId, err: logError(error) }));
+    }
+  }
   if (zh.kind !== "found" || original.kind !== "found") return { renditions: 0, failed: 0, animatedSaved: 0, avifSaved: 0 };
   let failed = 0;
   let animatedSaved = 0;
