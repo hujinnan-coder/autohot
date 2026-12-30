@@ -77,7 +77,7 @@ export interface ChatJsonResult<T> {
   usage: Record<string, unknown> | null;
 }
 
-function extractJson(text: string): unknown {
+function extractJson(text: string, stoppedStructure: boolean): unknown {
   let t = text.trim();
   const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(t);
   if (fence) t = fence[1]!;
@@ -87,8 +87,18 @@ function extractJson(text: string): unknown {
   const body = t.slice(start, end + 1);
   try {
     return JSON.parse(body);
-  } catch {
-    return JSON.parse(escapeControlCharsInStrings(body));
+  } catch (error) {
+    const escaped = escapeControlCharsInStrings(body);
+    if (escaped !== body) return JSON.parse(escaped);
+    // Some normally stopped structure answers close the last quote, conditions and fact,
+    // but omit the outer brace. Only accept that exact omission, with all fields present.
+    // Keep the paid response verbatim. The caller still validates the result against its schema.
+    if (stoppedStructure && t === body && /\}\s*\]\s*\}$/.test(t)) {
+      const fixed = JSON.parse(t + "}");
+      if (Array.isArray(fixed.fact?.conditions) &&
+          ["category", "tags", "subjects", "scope"].every(key => Object.hasOwn(fixed, key))) return fixed;
+    }
+    throw error;
   }
 }
 
@@ -261,7 +271,8 @@ async function chatOnce<S extends z.ZodType>(opts: ChatJsonOptions<S>, circuit =
   const content = response.choices?.[0]?.message?.content ?? "";
   let parsed: z.infer<S>;
   try {
-    parsed = opts.schema.parse(opts.parse ? opts.parse(content) : extractJson(content));
+    const stoppedStructure = opts.purpose === "structure_article" && response.choices?.[0]?.finish_reason === "stop";
+    parsed = opts.schema.parse(opts.parse ? opts.parse(content) : extractJson(content, stoppedStructure));
   } catch (error) {
     // Unusable output: record it and let a later attempt pay for a fresh answer. A reasoning model that
     // reasoned up to the output limit leaves an empty or cut-off answer; say so, and where to give it room.

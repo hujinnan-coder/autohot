@@ -14,6 +14,7 @@ import { z } from "zod";
 import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { chatJson } from "@aihot/backend/providers/llm";
+import { StructureSchema } from "@aihot/backend/editorial/analyze";
 import { embeddingsAvailable } from "@aihot/backend/providers/embeddings";
 import { asAuxiliary, assertAccepted, costCapMonthSpend, failureKind, FREE, HARD_CAP_REFUSED_KEY, ProviderRejectedError, BudgetExceededError, logicalKeyFor, markStalePendingReceipts, ModelOutputError, paidRequest, PER_REQUEST, pruneReceiptBodies, providerStopKey, readCostHardCap, ReceiptUnknownError, releaseUnknownReceipt, type CostCapRefusal } from "@aihot/backend/providers/receipts";
 import { autoReleaseUnknownReceipts } from "@aihot/backend/operations/recover";
@@ -307,6 +308,41 @@ test("a fully received non-object model response is unusable output, not an unkn
   } finally {
     process.env.DEEPSEEK_BASE_URL = original;
     await malformed.close();
+  }
+});
+
+test("a complete structure missing only its outer brace is reused without changing the paid answer", async () => {
+  const data = { scope: "single", category: null, tags: [], subjects: [],
+    fact: { title: "交付时间公布", evidence: "即日起交付", conditions: [{ quote: "仅限指定地区" }] } };
+  const missingBrace = JSON.stringify(data).slice(0, -1);
+  let content = missingBrace, finish = "stop";
+  const service = await stub(() => ({ choices: [{ message: { content }, finish_reason: finish }], usage }));
+  const original = process.env.DEEPSEEK_BASE_URL;
+  process.env.DEEPSEEK_BASE_URL = `${service.url}/v1`;
+  const request = (purpose = "structure_article") => ({
+    model: "deepseek-flash", purpose, subject: tag(), promptVersion: "t1", system: "s", user: tag(), schema: StructureSchema,
+  });
+  try {
+    const opts = request();
+    const first = await chatJson(opts);
+    assert.deepEqual(first.data, data);
+    assert.equal((await chatJson(opts)).reused, true);
+    assert.equal(service.hits(), 1);
+    const [saved] = await sql`SELECT response, attempts FROM receipts WHERE id = ${first.receiptId}`;
+    assert.equal(saved!.attempts, 1);
+    assert.equal(saved!.response.choices[0].message.content, missingBrace);
+
+    await assert.rejects(chatJson(request("other_step")), ModelOutputError);
+    finish = "length";
+    await assert.rejects(chatJson(request()), /finish_reason=length/);
+    finish = "stop";
+    for (content of [missingBrace.slice(0, -1), missingBrace + " partial", missingBrace.replace('"tags":[],', ''),
+      missingBrace.replace('"single"', '"invalid"'), missingBrace.slice(0, -8)]) {
+      await assert.rejects(chatJson(request()), ModelOutputError);
+    }
+  } finally {
+    process.env.DEEPSEEK_BASE_URL = original;
+    await service.close();
   }
 });
 
