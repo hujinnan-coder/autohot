@@ -19,7 +19,7 @@
         "中国车市",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -40,7 +40,7 @@
         "中国新能源",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -90,7 +90,7 @@
         "电动车",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -111,7 +111,7 @@
         "电动车",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -132,7 +132,7 @@
         "电动车",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -153,7 +153,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -174,7 +174,7 @@
         "产业",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -195,7 +195,7 @@
         "财经",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -216,7 +216,7 @@
         "科技",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -237,7 +237,7 @@
         "科技",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -291,7 +291,7 @@
         "AI",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -312,7 +312,7 @@
         "AI",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -333,7 +333,7 @@
         "AI",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -353,7 +353,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -563,7 +563,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -584,7 +584,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -605,7 +605,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -626,7 +626,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -647,7 +647,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -668,7 +668,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -689,7 +689,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -712,7 +712,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -733,7 +733,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -754,7 +754,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -819,7 +819,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -857,7 +857,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "站长 2026-12-12 同意停用：12-03 起站点对抓取返回 HTTP 403，连续 8 天读不到；已入库的历史文章保留"
@@ -877,7 +877,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -896,7 +896,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -915,7 +915,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -934,7 +934,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -953,7 +953,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -972,7 +972,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -991,7 +991,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -1010,7 +1010,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -1029,7 +1029,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -1048,7 +1048,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -1070,7 +1070,7 @@
         "日本",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1092,7 +1092,7 @@
         "产业",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1113,7 +1113,7 @@
         "日本",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1134,7 +1134,7 @@
         "日本",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -1157,7 +1157,7 @@
         "韩国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "站点 12-21 傍晚起 TLS 证书异常（自签名证书，抓取 403/失败连续 5 次以上）；证书修复后重新启用（12-22 修复日报跟进项时停用）"
@@ -1181,7 +1181,7 @@
         "电动车",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1202,7 +1202,7 @@
         "韩国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1223,7 +1223,7 @@
         "韩国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1244,7 +1244,7 @@
         "财经",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1311,7 +1311,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1332,7 +1332,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-30 按站长授权停用：Cloudflare 人机挑战（cf-mitigated: challenge）导致 RSS 连续 6 次 HTTP 403，直连与认证 Jina 代理均被挡；保留历史文章与清单条目。"
@@ -1364,7 +1364,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1385,7 +1385,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1407,7 +1407,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1428,7 +1428,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1450,7 +1450,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1472,7 +1472,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1551,7 +1551,7 @@
         "英国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1595,7 +1595,7 @@
         "外文",
         "汽车产业"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1640,7 +1640,7 @@
         "外文",
         "车队与充电"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1699,7 +1699,7 @@
         "外文",
         "欧洲市场"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 维持停用：精选率高（10篇6精选）但源站持续超时，12-27复测仍超时；interval调至180分钟观察，保留历史文章待恢复后启用"
@@ -1723,7 +1723,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "站点 12-21 起上 Cloudflare 人机验证且列表页经 Reader 回读是 404（改版中），连续抓取失败 13 次；改版完成探明新结构后重新启用（12-22 修复日报跟进项时停用）"
@@ -1747,7 +1747,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1783,7 +1783,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1873,7 +1873,7 @@
         "特斯拉",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1895,7 +1895,7 @@
         "宝马",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -1917,7 +1917,7 @@
         "特斯拉",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -3772,7 +3772,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -3791,7 +3791,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-29 按站长要求停用，保留历史。近 30 天 111 条中 102 条被拦截，地方政务为主，无汽车精选。"
@@ -3811,7 +3811,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -3830,7 +3830,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -3849,7 +3849,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -3868,7 +3868,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -3887,7 +3887,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -3906,7 +3906,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -3925,7 +3925,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -3944,7 +3944,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -3963,7 +3963,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -3982,7 +3982,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4001,7 +4001,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4020,7 +4020,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4039,7 +4039,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4058,7 +4058,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4077,7 +4077,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4096,7 +4096,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4115,7 +4115,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4134,7 +4134,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4153,7 +4153,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4172,7 +4172,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4191,7 +4191,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4210,7 +4210,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4229,7 +4229,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4248,7 +4248,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -4268,7 +4268,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4287,7 +4287,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4306,7 +4306,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4325,7 +4325,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -4363,7 +4363,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4382,7 +4382,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4401,7 +4401,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4420,7 +4420,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4439,7 +4439,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4494,7 +4494,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4738,7 +4738,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4757,7 +4757,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4776,7 +4776,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4795,7 +4795,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4814,7 +4814,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4833,7 +4833,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4852,7 +4852,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4871,7 +4871,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4890,7 +4890,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -4912,7 +4912,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6612,7 +6612,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6630,7 +6630,7 @@
         "分析师",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6648,7 +6648,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6666,7 +6666,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-29 按站长要求停用，保留历史。近 30 天 12 条全部被拦截，以地方政务为主。"
@@ -6686,7 +6686,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6704,7 +6704,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6722,7 +6722,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6740,7 +6740,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6758,7 +6758,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6776,7 +6776,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -6796,7 +6796,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6814,7 +6814,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6832,7 +6832,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6850,7 +6850,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6868,7 +6868,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6886,7 +6886,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6904,7 +6904,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6922,7 +6922,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6957,7 +6957,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6975,7 +6975,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -6993,7 +6993,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7011,7 +7011,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7063,7 +7063,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -7083,7 +7083,7 @@
         "分析师",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7101,7 +7101,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7119,7 +7119,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7137,7 +7137,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7155,7 +7155,7 @@
         "分析师",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7173,7 +7173,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7191,7 +7191,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7226,7 +7226,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7244,7 +7244,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7262,7 +7262,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7280,7 +7280,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7298,7 +7298,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7316,7 +7316,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7334,7 +7334,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7352,7 +7352,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-29 按站长要求停用，保留历史。近 30 天 24 条全部被拦截，以地方时事为主。"
@@ -7372,7 +7372,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7390,7 +7390,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7408,7 +7408,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7426,7 +7426,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7444,7 +7444,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7462,7 +7462,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7480,7 +7480,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7515,7 +7515,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7533,7 +7533,7 @@
         "分析师",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -7553,7 +7553,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7571,7 +7571,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7589,7 +7589,7 @@
         "记者",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7607,7 +7607,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7625,7 +7625,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7643,7 +7643,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7661,7 +7661,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7679,7 +7679,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7697,7 +7697,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7715,7 +7715,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7733,7 +7733,7 @@
         "分析师",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7751,7 +7751,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7769,7 +7769,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7787,7 +7787,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7805,7 +7805,7 @@
         "分析师",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -7840,7 +7840,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -8554,7 +8554,7 @@
         "微博",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9605,7 +9605,7 @@
         "电动车",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9663,7 +9663,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9681,7 +9681,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9699,7 +9699,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9717,7 +9717,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9735,7 +9735,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9753,7 +9753,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9771,7 +9771,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9789,7 +9789,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9807,7 +9807,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9825,7 +9825,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9860,7 +9860,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9895,7 +9895,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9913,7 +9913,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9931,7 +9931,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9949,7 +9949,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -9967,7 +9967,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -10002,7 +10002,7 @@
         "高管",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -10020,7 +10020,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -13132,7 +13132,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -13157,7 +13157,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -13775,7 +13775,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -13810,7 +13810,7 @@
         "媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -13945,7 +13945,7 @@
         "外文",
         "Bluesky"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
@@ -14082,7 +14082,7 @@
         "外文",
         "Bluesky"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
@@ -14131,7 +14131,7 @@
         "外文",
         "Bluesky"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
@@ -14180,7 +14180,7 @@
         "外文",
         "Bluesky"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
@@ -14229,7 +14229,7 @@
         "外文",
         "Bluesky"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
@@ -14278,7 +14278,7 @@
         "外文",
         "Bluesky"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
@@ -14327,7 +14327,7 @@
         "外文",
         "Bluesky"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "Bluesky 隔离号，不可见不评分（12-27 站长定停用）"
@@ -14351,7 +14351,7 @@
         "中欧贸易",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -14374,7 +14374,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -14397,7 +14397,7 @@
         "自动驾驶",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -14420,7 +14420,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -14443,7 +14443,7 @@
         "自动驾驶",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -14466,7 +14466,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -14489,7 +14489,7 @@
         "充电",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -14512,7 +14512,7 @@
         "自动驾驶",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -14535,7 +14535,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -14558,7 +14558,7 @@
         "法国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -14583,7 +14583,7 @@
         "外文",
         "DE"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14609,7 +14609,7 @@
         "外文",
         "US"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14635,7 +14635,7 @@
         "外文",
         "ES"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14661,7 +14661,7 @@
         "外文",
         "ES"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14687,7 +14687,7 @@
         "外文",
         "ES"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14713,7 +14713,7 @@
         "外文",
         "BR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14739,7 +14739,7 @@
         "外文",
         "BR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14765,7 +14765,7 @@
         "外文",
         "BR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14791,7 +14791,7 @@
         "外文",
         "TH"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14817,7 +14817,7 @@
         "外文",
         "TH"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14843,7 +14843,7 @@
         "外文",
         "TH"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14869,7 +14869,7 @@
         "外文",
         "MX"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14895,7 +14895,7 @@
         "外文",
         "MX"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14921,7 +14921,7 @@
         "外文",
         "MX"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14947,7 +14947,7 @@
         "外文",
         "ID"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14973,7 +14973,7 @@
         "外文",
         "ID"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -14999,7 +14999,7 @@
         "外文",
         "ID"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -15025,7 +15025,7 @@
         "外文",
         "HU"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -15051,7 +15051,7 @@
         "外文",
         "HU"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -15077,7 +15077,7 @@
         "外文",
         "RU"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -15103,7 +15103,7 @@
         "外文",
         "RU"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -15129,7 +15129,7 @@
         "外文",
         "RU"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -15155,7 +15155,7 @@
         "外文",
         "AU"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -15181,7 +15181,7 @@
         "外文",
         "AU"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -15207,7 +15207,7 @@
         "外文",
         "AU"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -15233,7 +15233,7 @@
         "外文",
         "AE"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -15898,7 +15898,7 @@
         "自媒体",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -15923,7 +15923,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -15949,7 +15949,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -15973,7 +15973,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -15997,7 +15997,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -16021,7 +16021,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -16045,7 +16045,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -16069,7 +16069,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -16093,7 +16093,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -16117,7 +16117,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -16146,7 +16146,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -16170,7 +16170,7 @@
         "外文",
         "ZA"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。该站没有可用的直连订阅，等有可靠的原文地址解析再接。"
@@ -16196,7 +16196,7 @@
         "外文",
         "PL"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。该站没有可用的直连订阅，等有可靠的原文地址解析再接。"
@@ -16222,7 +16222,7 @@
         "外文",
         "CA"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。该站已换成直连订阅 rss-driving-ca（详情页可抽正文）。"
@@ -16248,7 +16248,7 @@
         "外文",
         "KR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。该站已换成直连订阅 rss-koreaherald（详情页可抽正文）。"
@@ -16274,7 +16274,7 @@
         "外文",
         "AR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。全站订阅 85 条里没有一条与汽车相关，没有单独的汽车订阅；等有可靠的原文地址解析再接。"
@@ -16300,7 +16300,7 @@
         "外文",
         "MY"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用：出海谷歌新闻线（rss-overseas-*）的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——接入以来全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选。跳转页里没有原文地址（生产实测 57 个链接），不花钱救不活。该站没有可用的直连订阅，等有可靠的原文地址解析再接。"
@@ -16327,7 +16327,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -16351,7 +16351,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -16376,7 +16376,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -16420,7 +16420,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -16538,7 +16538,7 @@
         "外文",
         "TH"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16564,7 +16564,7 @@
         "外文",
         "ID"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16590,7 +16590,7 @@
         "外文",
         "ID"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16616,7 +16616,7 @@
         "外文",
         "MY"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16642,7 +16642,7 @@
         "外文",
         "MY"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16668,7 +16668,7 @@
         "外文",
         "VN"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16694,7 +16694,7 @@
         "外文",
         "VN"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16720,7 +16720,7 @@
         "外文",
         "VN"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16746,7 +16746,7 @@
         "外文",
         "KH"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16772,7 +16772,7 @@
         "外文",
         "UZ"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16798,7 +16798,7 @@
         "外文",
         "UZ"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16824,7 +16824,7 @@
         "外文",
         "KZ"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16850,7 +16850,7 @@
         "外文",
         "KZ"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16876,7 +16876,7 @@
         "外文",
         "PK"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16902,7 +16902,7 @@
         "外文",
         "PK"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16928,7 +16928,7 @@
         "外文",
         "IN"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -16954,7 +16954,7 @@
         "外文",
         "IN"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。这家站已由直连订阅 rss-autocarpro 覆盖，本线 3 篇 0 篇有正文。"
@@ -16980,7 +16980,7 @@
         "外文",
         "IN"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17006,7 +17006,7 @@
         "外文",
         "TR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17032,7 +17032,7 @@
         "外文",
         "TR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17058,7 +17058,7 @@
         "外文",
         "AT"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17084,7 +17084,7 @@
         "外文",
         "AT"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17110,7 +17110,7 @@
         "外文",
         "PL"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17136,7 +17136,7 @@
         "外文",
         "ES"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17162,7 +17162,7 @@
         "外文",
         "HU"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17188,7 +17188,7 @@
         "外文",
         "BY"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17214,7 +17214,7 @@
         "外文",
         "BY"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17240,7 +17240,7 @@
         "外文",
         "BG"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17266,7 +17266,7 @@
         "外文",
         "BG"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17292,7 +17292,7 @@
         "外文",
         "ZA"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17318,7 +17318,7 @@
         "外文",
         "ZA"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17344,7 +17344,7 @@
         "外文",
         "ZA"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17370,7 +17370,7 @@
         "外文",
         "BR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。这家站已由直连订阅 rss-quatorrodas 覆盖（自带正文），本线 9 篇 0 篇有正文。"
@@ -17396,7 +17396,7 @@
         "外文",
         "EC"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17422,7 +17422,7 @@
         "外文",
         "EC"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17448,7 +17448,7 @@
         "外文",
         "UY"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17474,7 +17474,7 @@
         "外文",
         "EG"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17500,7 +17500,7 @@
         "外文",
         "EG"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17526,7 +17526,7 @@
         "外文",
         "DZ"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17552,7 +17552,7 @@
         "外文",
         "NG"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17578,7 +17578,7 @@
         "外文",
         "NG"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17604,7 +17604,7 @@
         "外文",
         "PK"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -17629,7 +17629,7 @@
         "外文",
         "IR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -17655,7 +17655,7 @@
         "外文",
         "ET"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -17680,7 +17680,7 @@
         "外文",
         "AU"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17706,7 +17706,7 @@
         "外文",
         "IT"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17732,7 +17732,7 @@
         "外文",
         "IT"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17758,7 +17758,7 @@
         "外文",
         "IT"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17784,7 +17784,7 @@
         "外文",
         "PH"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17810,7 +17810,7 @@
         "外文",
         "PH"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17836,7 +17836,7 @@
         "外文",
         "PH"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17862,7 +17862,7 @@
         "外文",
         "BE"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17899,7 +17899,7 @@
         "外文",
         "BE"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17925,7 +17925,7 @@
         "外文",
         "BE"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17951,7 +17951,7 @@
         "外文",
         "BE"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -17977,7 +17977,7 @@
         "外文",
         "BE"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18008,7 +18008,7 @@
         "外文",
         "FR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18034,7 +18034,7 @@
         "外文",
         "FR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18060,7 +18060,7 @@
         "外文",
         "FR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18086,7 +18086,7 @@
         "外文",
         "NL"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18112,7 +18112,7 @@
         "外文",
         "NL"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18138,7 +18138,7 @@
         "外文",
         "NL"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18164,7 +18164,7 @@
         "外文",
         "CL"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18190,7 +18190,7 @@
         "外文",
         "CL"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18216,7 +18216,7 @@
         "外文",
         "CL"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18242,7 +18242,7 @@
         "外文",
         "SA"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18268,7 +18268,7 @@
         "外文",
         "SA"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18294,7 +18294,7 @@
         "外文",
         "FR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "2026-12-27 停用（站长当日拍板）：出海谷歌新闻线的条目只有标题和谷歌的跳转链接，入库即为「正文未确认」，补正文任务不处理这种状态，评分环节也不调模型——截至当日全类 685 篇 0 篇有正文、0 篇评分、0 篇进精选，每天白跑两千多次抓取。谷歌的跳转页里没有原文地址（生产实测 57 个链接），不调谷歌内部接口拿不到文章。条目留着，等有可靠的原文地址解析再启用；有直连订阅的站改走直连。"
@@ -18372,7 +18372,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -18465,7 +18465,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -18560,7 +18560,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -18609,7 +18609,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -18632,7 +18632,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -18655,7 +18655,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -18750,7 +18750,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -18773,7 +18773,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -18796,7 +18796,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -18846,7 +18846,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -18940,7 +18940,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19034,7 +19034,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19083,7 +19083,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19177,7 +19177,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19271,7 +19271,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19313,7 +19313,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19373,7 +19373,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19467,7 +19467,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19490,7 +19490,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19514,7 +19514,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19537,7 +19537,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19631,7 +19631,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19671,7 +19671,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19712,7 +19712,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19806,7 +19806,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19900,7 +19900,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -19949,7 +19949,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20043,7 +20043,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20137,7 +20137,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "已改用官方订阅 rss-wardsauto-official（12-27）；谷歌新闻线的条目取不到原文地址，只有标题"
@@ -20179,7 +20179,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20220,7 +20220,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20253,7 +20253,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20286,7 +20286,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20380,7 +20380,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20474,7 +20474,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20526,7 +20526,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true,
       "detail": {
@@ -20571,7 +20571,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20606,7 +20606,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20666,7 +20666,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": false,
       "disabled_reason": "人工精修停用：近30天0精选（7天仍高产噪声，A-safe 2026-12-27）"
@@ -20761,7 +20761,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20855,7 +20855,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20879,7 +20879,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20939,7 +20939,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -20988,7 +20988,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -21037,7 +21037,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -21060,7 +21060,7 @@
         "外文",
         "海外"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -21075,7 +21075,7 @@
       ],
       "interval_minutes": 60,
       "participation_mode": "editorial",
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true,
       "config": {
@@ -23249,7 +23249,7 @@
       ],
       "interval_minutes": 120,
       "participation_mode": "editorial",
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true,
       "config": {
@@ -24007,7 +24007,7 @@
       ],
       "interval_minutes": 120,
       "participation_mode": "editorial",
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true,
       "config": {
@@ -24683,7 +24683,7 @@
       ],
       "interval_minutes": 120,
       "participation_mode": "editorial",
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true,
       "config": {
@@ -26424,7 +26424,7 @@
       ],
       "interval_minutes": 60,
       "participation_mode": "editorial",
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true,
       "config": {
@@ -26691,7 +26691,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -26715,7 +26715,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -26738,7 +26738,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -26761,7 +26761,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -26784,7 +26784,7 @@
         "美国",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -26818,7 +26818,7 @@
         "电动车",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -26858,7 +26858,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -26881,7 +26881,7 @@
         "欧洲",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -26929,7 +26929,7 @@
         "外文",
         "IT"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -26973,7 +26973,7 @@
         "外文",
         "NL"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27012,7 +27012,7 @@
       },
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27061,7 +27061,7 @@
       },
       "participation_mode": "editorial",
       "interval_minutes": 240,
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27101,7 +27101,7 @@
         "外文",
         "西班牙"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -27155,7 +27155,7 @@
         "海外",
         "KR"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27198,7 +27198,7 @@
         "外文",
         "CA"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27260,7 +27260,7 @@
         "外文",
         "德国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
@@ -27295,7 +27295,7 @@
         "外文",
         "美国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27354,7 +27354,7 @@
         "美国",
         "自动驾驶"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27413,7 +27413,7 @@
         "美国",
         "中国汽车出海"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27453,7 +27453,7 @@
         "外文",
         "ID"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27486,7 +27486,7 @@
         "外文",
         "日本"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27518,7 +27518,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27549,7 +27549,7 @@
         "新能源",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27583,7 +27583,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27616,7 +27616,7 @@
         "外文",
         "法国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27654,7 +27654,7 @@
         "外文",
         "美国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27678,7 +27678,7 @@
         "外文",
         "德国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27702,7 +27702,7 @@
         "外文",
         "德国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27726,7 +27726,7 @@
         "外文",
         "美国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27750,7 +27750,7 @@
         "外文",
         "美国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27775,7 +27775,7 @@
         "外文",
         "ID"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27847,7 +27847,7 @@
         "外文",
         "美国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27875,7 +27875,7 @@
         "外文",
         "日本"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27950,7 +27950,7 @@
         "外文",
         "欧盟"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27974,7 +27974,7 @@
         "外文",
         "VN"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -27998,7 +27998,7 @@
         "外文",
         "VN"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28022,7 +28022,7 @@
         "外文",
         "TH"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28047,7 +28047,7 @@
         "ID",
         "新能源"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28074,7 +28074,7 @@
         "外文",
         "ID"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28098,7 +28098,7 @@
         "外文",
         "ID"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28122,7 +28122,7 @@
         "外文",
         "ZA"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28146,7 +28146,7 @@
         "外文",
         "AU"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28170,7 +28170,7 @@
         "外文",
         "德国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28194,7 +28194,7 @@
         "外文",
         "德国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28219,7 +28219,7 @@
         "美国",
         "商用车"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28243,7 +28243,7 @@
         "外文",
         "IT"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28270,7 +28270,7 @@
         "外文",
         "赛车"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28294,7 +28294,7 @@
         "外文",
         "赛车"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28406,7 +28406,7 @@
         "美国",
         "新能源"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28430,7 +28430,7 @@
         "外文",
         "德国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28455,7 +28455,7 @@
         "英国",
         "车队与充电"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28480,7 +28480,7 @@
         "美国",
         "自动驾驶"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28503,7 +28503,7 @@
         "海外",
         "外文"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false
     },
     {
@@ -28572,7 +28572,7 @@
         "外文",
         "德国"
       ],
-      "site_fulltext": false,
+      "site_fulltext": true,
       "syndicate_fulltext": false,
       "enabled": true
     },
