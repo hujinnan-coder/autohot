@@ -80,7 +80,7 @@ for (const type of ['', ' type="text"']) {
     assert.ok(item.bodyHtml!.includes('&lt;script&gt;'));
     assert.ok(item.bodyHtml!.includes('&amp;lt;literal&amp;gt;'));
     assert.doesNotMatch(item.bodyHtml!, /<script|<img/);
-    assert.deepEqual(item.media, []);
+    assert.equal(item.media, undefined);
   });
 
   test(`Atom ${label} text summary is preserved both as an excerpt and an optional body`, async () => {
