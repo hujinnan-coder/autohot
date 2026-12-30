@@ -141,7 +141,7 @@
   {
     "uid": "6366801446",
     "name": "曹力_零跑科技",
-    "tier": "rest"
+    "tier": "mid"
   },
   {
     "uid": "1705212365",
@@ -233,7 +233,7 @@
   {
     "uid": "1904328862",
     "name": "比亚迪李云飞",
-    "tier": "rest"
+    "tier": "mid"
   },
   {
     "uid": "1130738561",
@@ -354,7 +354,7 @@
   {
     "uid": "7935653316",
     "name": "Miss_xiao001",
-    "tier": "rest"
+    "tier": "mid"
   },
   {
     "uid": "1434624975",
@@ -1351,7 +1351,7 @@
   {
     "uid": "1731668794",
     "name": "太空橘子",
-    "tier": "rest",
+    "tier": "mid",
     "source": {
       "tier": "T2",
       "tags": [
@@ -1531,7 +1531,7 @@
   {
     "uid": "3564732867",
     "name": "王科-WANGKE",
-    "tier": "rest",
+    "tier": "mid",
     "source": {
       "tier": "T2",
       "tags": [
@@ -3420,7 +3420,7 @@
   {
     "uid": "6411824152",
     "name": "巧克李Kelly",
-    "tier": "rest",
+    "tier": "mid",
     "source": {
       "tier": "T2",
       "tags": [
@@ -4991,7 +4991,7 @@
   {
     "uid": "1431638374",
     "name": "桑之未V",
-    "tier": "rest",
+    "tier": "mid",
     "source": {
       "tier": "T2",
       "tags": [
@@ -7193,7 +7193,7 @@
   {
     "uid": "1421019895",
     "name": "张抗抗KK",
-    "tier": "rest",
+    "tier": "mid",
     "source": {
       "tier": "T2",
       "tags": [
@@ -7439,7 +7439,7 @@
   {
     "uid": "1752219264",
     "name": "东风日产",
-    "tier": "rest",
+    "tier": "mid",
     "source": {
       "tier": "T1_5",
       "tags": [
@@ -7511,7 +7511,7 @@
   {
     "uid": "5675889356",
     "name": "蔚来",
-    "tier": "rest",
+    "tier": "mid",
     "source": {
       "tier": "T1_5",
       "tags": [
