@@ -34,3 +34,24 @@ test("inline images retain image MIME types and reject documents across ingestio
     assert.equal(sanitizeBody(cleaned, base), cleaned);
   }
 });
+
+test("site QR codes, promos and logos are not article images", () => {
+  const base = "https://finance.sina.com.cn/roll/2026-12-30/doc-example.shtml";
+  const sinaQr = "https://n.sinaimg.cn/finance/72219a70/20180103/_thumb_23666.png";
+  const sinaPromo = "https://n.sinaimg.cn/finance/transform/260/w880h180/20180326/zi4T-fysqfnf9377213.png";
+  const photo = "https://n.sinaimg.cn/finance/20261230/horizon-chip.jpg";
+  assert.equal(isNonArticleImage(sinaQr), true);
+  assert.equal(isNonArticleImage(sinaPromo), true);
+  assert.equal(isNonArticleImage("https://example.org/qr/app.png"), true);
+  assert.equal(isNonArticleImage("https://example.org/images/logo.png"), true);
+  assert.equal(isNonArticleImage(photo), false);
+  assert.equal(isNonArticleImage(photo, undefined, undefined, "新浪财经公众号"), true);
+  assert.equal(isNonArticleImage(photo, "80", "80"), false);
+  assert.equal(isNonArticleImage(photo, "1", "1"), true);
+  assert.equal(isNonArticleImage(photo, "800", "450"), false);
+  assert.equal(proxiedImage(sinaQr, "full"), null);
+  const cleaned = sanitizeBody(
+    `<p>正文</p><p><img src="${sinaQr}" alt="新浪财经公众号"></p><p><img src="${photo}" alt="地平线芯片"></p>`, base);
+  assert.ok(!cleaned.includes(sinaQr));
+  assert.ok(cleaned.includes(photo));
+});

@@ -5,6 +5,7 @@ import { parseHTML } from "linkedom";
 import { DEPLOYMENT } from "@aihot/site";
 import { sql } from "../db.ts";
 import { guardedFetch, languageHeaders } from "../lib/http-fetch.ts";
+import { isNonArticleImage } from "../lib/image-url.ts";
 import { assertPageContent, contentDocument, UnavailablePageError } from "../lib/page-content.ts";
 import { escapeXml, stripTags } from "../lib/text.ts";
 import { isVideoPageUrl } from "../lib/video-url.ts";
@@ -850,9 +851,14 @@ export function readableDocument(document: Doc, url: string, rules: PageRules = 
   }
   const images: ExtractedBody["images"] = [];
   for (const m of clean.matchAll(/<img\b[^>]*\bsrc="([^"]+)"[^>]*>/gi)) {
-    const w = /\bwidth="(\d+)"/.exec(m[0]);
-    const h = /\bheight="(\d+)"/.exec(m[0]);
-    images.push({ kind: "image", url: m[1]!.replace(/&amp;/g, "&"), width: w ? Number(w[1]) : null, height: h ? Number(h[1]) : null });
+    const tag = m[0];
+    const w = /\bwidth="(\d+)"/.exec(tag);
+    const h = /\bheight="(\d+)"/.exec(tag);
+    const alt = /\balt="([^"]*)"/i.exec(tag)?.[1] ?? "";
+    const title = /\btitle="([^"]*)"/i.exec(tag)?.[1] ?? "";
+    const url = m[1]!.replace(/&amp;/g, "&");
+    if (isNonArticleImage(url, w?.[1], h?.[1], `${alt} ${title}`)) continue;
+    images.push({ kind: "image", url, width: w ? Number(w[1]) : null, height: h ? Number(h[1]) : null });
     if (images.length >= 12) break;
   }
   return { html: clean, text, images, via: "readability", ...date, cover: hasPicture(clean) ? null : declared };

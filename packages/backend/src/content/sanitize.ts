@@ -95,7 +95,8 @@ export function sanitizeBody(html: string, baseUrl?: string): string {
     // direct children, so a paragraph holding a linked chart (<p><a><img></a></p>) and a link around a
     // framed picture (<a><div><picture><img></picture></div></a>) looked empty here.
     exclusiveFilter: (frame) =>
-      frame.tag === "img" && (!frame.attribs.src || isNonArticleImage(frame.attribs.src, frame.attribs.width, frame.attribs.height)),
+      frame.tag === "img" && (!frame.attribs.src || isNonArticleImage(frame.attribs.src, frame.attribs.width, frame.attribs.height,
+        `${frame.attribs.alt ?? ""} ${frame.attribs.title ?? ""}`)),
   });
   return normalizeBlocks(cleaned);
 }
