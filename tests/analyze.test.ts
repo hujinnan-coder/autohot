@@ -509,6 +509,10 @@ test("guards: a company the input does not name is not written in; long summarie
   // The identity lexicon: a Chinese rendering of a company the input names in English is no invention.
   const alibaba = { title: "Alibaba ships a new coding model", text: "Alibaba released a coding model with pricing details.", sourceKind: "rss" };
   assert.equal(enforceIdentity(alibaba, { titleZh: "阿里巴巴发布编程模型", summaryZh: "阿里巴巴发布了编程模型并公布价格。" }).identityGuard.outcome, "pass");
+  const mirror = { title: "ワイドリアビューミラー", text: "トヨタ・ホンダ車の自動防眩ミラー装着車", sourceKind: "rss" };
+  const copy = { titleZh: "宽幅后视镜", summaryZh: "适用于丰田和本田的部分车型。" };
+  assert.equal(enforceIdentity(mirror, copy).summaryZh, copy.summaryZh);
+  assert.deepEqual(enforceIdentity({ ...mirror, text: "トヨタ車" }, copy).identityGuard.unsupportedSummaryEntityIds, ["honda"]);
   const long = "第一句交代了谁做了什么以及关键结果，这一句本身已经足够说明核心事件的来龙去脉。".repeat(3) + "第二句补充数字。".repeat(20);
   assert.ok(compactAnswerFirstSummary(long).length <= 190);
   // A short first sentence and a long second one: the card once ended "…可连接 Google Ads 和 Meta 账号在 Google。".

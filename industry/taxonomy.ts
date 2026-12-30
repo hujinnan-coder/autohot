@@ -391,4 +391,6 @@ export const IDENTITY_CONTEXT_ALIASES: ReadonlyArray<{ entityId: string; pattern
   { entityId: "byd", pattern: /王传福/ },
   { entityId: "geely", pattern: /李书福/ },
   { entityId: "gwm", pattern: /魏建军/ },
+  { entityId: "toyota", pattern: /トヨタ/ },
+  { entityId: "honda", pattern: /ホンダ/ },
 ];
