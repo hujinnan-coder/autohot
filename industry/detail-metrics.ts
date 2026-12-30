@@ -1,3 +1,4 @@
+import { measures } from "./quantity-evidence.ts";
 // 将可逐项核对的外文指标映射到同一口径。没有足够锚点的句子不公开。
 const anchors: [RegExp, RegExp][] = [
   [/\b(?:battery|batteries|batería)\b/i, /电池/],
@@ -20,7 +21,7 @@ const qualifiers: [RegExp, RegExp][] = [
   [/\b(?:at least|or more|o más)\b/i, /至少|及以上|不低于/],
   [/\b(?:above|more than|over|más de)\b/i, /超过|高于/],
   [/\b(?:up to|at most|maximum of|hasta)\b/i, /最高|最多|上限/],
-  [/\b(?:approx\w*|about|around|roughly|unos)\b/i, /约|大约/],
+  [/\b(?:approx\w*|about|around|roughly|unos|rund|etwa|khoảng)\b/i, /约|大约/],
   [/\b(?:must|required|deberá\w*)\b/i, /须|必须|应当/],
   [/\b(?:plan\w*|expect\w*|scheduled|will|previsto)\b/i, /计划|拟|预计|将/],
   [/\b(?:fell|down|declin\w*|decreas\w*)\b/i, /降|下滑/],
@@ -55,11 +56,11 @@ export function conditionFacts(line: string): string[] {
 
 // 跨语种的二审仍单独比对含单位的完整数字序列、方向与限定。金额不作汇率或数量级换算。
 export function reviewedForeignMeasures(text: string, quote: string) {
-  if (/\b(?:unless|except|if|excluding|subject to|might|could|allegedly|million|billion|trillion|may|would|but|however|optional|until|before|after|estimated|reported)\b|[$€£¥]|\d,\d/i.test(quote)) return false;
-  const values = (s: string) => (s.normalize("NFKC").toLowerCase()
-    .match(/[+-]?\d+(?:\.\d+)?(?:\s*(?:kwh|kw|km\/h|km|nm|mm|mph|hp|kg|ps|%|°|万|亿|美元|元|公里|千瓦|吨|辆|台|米|升|小时|分钟|秒|月|日))?/g) ?? [])
-    .map(x => x.replace(/\s/g, "")).join("|");
-  if (values(text) !== values(quote) || qualifiers.some(([raw, zh]) => raw.test(quote) !== zh.test(text))) return false;
+  if (/\b(?:unless|except|if|excluding|subject to|might|could|allegedly|million|billion|trillion|may|would|but|however|optional|until|before|after|estimated|reported)\b|[$€£¥]|\d,\d{3}\b/i.test(quote)) return false;
+  const context = quote.replace(/\bunter (?:anderem|der Haube)\b/gi, "");
+  const source = /[ơưđ]|\bkích thước\b/iu.test(quote) && /\bmm\b/i.test(quote)
+    ? quote.replace(/(\d)\.(?=\d{3}\s*(?:mm|x|×))/gi, "$1") : quote;
+  if (measures(text) !== measures(source) || qualifiers.some(([raw, zh]) => raw.test(context) !== zh.test(text))) return false;
   if (/补贴|免费|互斥|同享|截止|仅限|据称|取消|停止|未获|禁用|四驱|两驱|翻倍/.test(text)) return false;
   return !anchors.some(([raw, zh]) => zh.test(text) && !raw.test(quote) && /[a-z]{3,}\s+[a-z]{3,}/i.test(quote));
 }

@@ -1,3 +1,4 @@
+import { currencyCopy, measures, needsOfferReview, offerScope, offerDeadlines } from "@aihot/industry/quantity-evidence";
 // The judging and writing steps (editorial/analyze.ts): the prefilter decides relevance, two scores
 // against the source's threshold (its tier's, raised by its class) decide 精选, selected and near-selected items are written by the content
 // understanding and the rest by the title/summary translation, a structure step gives the category,
@@ -254,6 +255,22 @@ test("linked evidence retains the named customer, reporting scope and qualificat
   const foreign = { ...fact, last: 1, text: "Bosch 为 Renault 供应转向系统。",
     anchors: [["Bosch", "Bosch"], ["Renault", "Renault"]] as [string, string][] };
   assert.deepEqual(reviewedDetails(input, copy, ["Bosch supplies steering systems to Renault."], [foreign]), [foreign.text]);
+});
+
+test("reviewed component data keeps the model version, power unit and restrictions", async () => {
+  const line = "现款X6增程版有两种电池，最高续航800公里；动力采用1.5T增程器搭配230kW后驱电机。";
+  const input = (await loadAnalyzeInput(await article("COMPONENT", { bodyText: line + "\n" + LONG })))!;
+  const copy = { titleZh: "车型换代", summaryZh: "现款X6增程版有两种电池。", reasonZh: null };
+  const text = "现款X6增程版动力为1.5T增程器配230kW后驱电机。";
+  const anchors: [string,string][] = [["1.5T增程器","1.5T增程器"],["230kW后驱电机","230kW后驱电机"]];
+  const check = (raw: string, alternate: string) => {
+    const a = { ...input, bodyText: raw + "\n" + LONG };
+    return reviewedDetails(a, copy, reviewLines(a), [{ first: 1, last: 1, complete: true, text: "", alternate, anchors }]);
+  };
+  assert.deepEqual(check(line, text), [text]);
+  assert.deepEqual(check(line, text.replace("现款", "新款")), []);
+  assert.deepEqual(check(line, text.replace("230kW", "230kWh")), []);
+  assert.deepEqual(check(line.replace("有两种", "仅限两种"), text), []);
 });
 
 test("foreign measurements require matching subjects, thresholds and units", async () => {
@@ -961,4 +978,25 @@ test("only a grounded single focus can overturn a composite label, without fabri
   assert.equal(check(range.replace("25.98", "26.98"), range, undefined, offer).scope, "composite");
   assert.equal(check(range + "次月又宣布延长活动。", range, undefined, offer).scope, "composite");
   assert.equal(check(range + "品牌累计销量破300万辆。", range, undefined, offer).scope, "composite");
+});
+
+test("monetary scales stay with their source currency and ambiguous amounts are left untouched", () => {
+  const correct = currencyCopy("83,8 triệu đồng. 112,5 triệu đồng. 2.3 billion USD. 4 crore rupees. 17億円。25억 원。€8.5 million.");
+  assert.equal(correct("83.8 万越南盾、112.5 万越南盾"), "8380万越南盾、1.125亿越南盾");
+  assert.equal(correct("2.3亿美元、4万卢比、17万日元、25万韩元、8.5万欧元"), "23亿美元、4000万卢比、17亿日元、25亿韩元、850万欧元");
+  assert.equal(correct("83.8万元、8380万越南盾、1.125亿越南盾"), "83.8万元、8380万越南盾、1.125亿越南盾");
+  assert.equal(currencyCopy("3 million euros, 3 billion euros")("3万欧元"), "3万欧元");
+  assert.equal(measures("75 kWh, 120 kW, 35 minutes, 300 km"), measures("75千瓦时、120千瓦、35分钟、300公里"));
+  assert.notEqual(measures("120 kW"), measures("120 kWh"));
+  assert.notEqual(measures("50 mi"), measures("50公里"));
+});
+
+test("a campaign boundary remains separate from a second offer and unrelated exclusions", () => {
+  const body = "尾款减5000元；上述优惠适用于全新车及展车，不包括试驾车、认证二手车等已上牌车辆。认证二手车另享补贴。";
+  assert.equal(offerScope(body, "尾款减5000元。"), "适用车辆为全新车、展车，排除试驾车、认证二手车、已上牌车辆。");
+  assert.equal(offerScope(body.replace("展车", "部分地区展车"), "尾款减5000元。"), "");
+  const dates = "置换补贴有效期至2027年3月1日。免息贷款截至2027年4月30日（含）。";
+  assert.deepEqual(offerDeadlines(dates, "免息贷款和置换补贴"), ["置换补贴的截止日为2027年3月1日。", "免息贷款的截止日为2027年4月30日（含当日）。"]);
+  assert.deepEqual(offerDeadlines(dates + "置换补贴截至2027年4月1日。", "置换补贴"), []);
+  assert.ok(needsOfferReview("置换与免息不可同时享受。", "购车有免息权益。"));
 });

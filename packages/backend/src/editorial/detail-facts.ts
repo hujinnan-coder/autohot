@@ -121,7 +121,7 @@ export function reviewLines(input: AnalyzeInputArticle) {
   return lines.slice(0, 101);
 }
 
-type Reviewed = { first: number; last: number; anchors: [string, string][]; text: string; complete: boolean };
+type Reviewed = { alternate?: string | undefined; clause?: string | undefined; first: number; last: number; anchors: [string, string][]; text: string; complete: boolean };
 
 export function reviewedDetails(input: AnalyzeInputArticle, copy: ReaderCopy, lines: string[], candidates: (Reviewed | null)[]) {
   if (!eligibleBody(input)) return [];
@@ -129,24 +129,38 @@ export function reviewedDetails(input: AnalyzeInputArticle, copy: ReaderCopy, li
   let shown = [copy.titleZh, copy.summaryZh, copy.reasonZh].join("\n");
   const facts: string[] = [];
   const used = new Set<number>();
-  for (const item of candidates) {
+  for (const item of candidates.flatMap(c => c?.alternate ? [c, { ...c, text: c.alternate }] : [c])) {
     if (!item?.complete || facts.length >= 3) continue;
     const { first, last, anchors, text } = item;
     if (first < 1 || last < first || last > Math.min(100, lines.length) || last - first > 2 || followUp.test(lines[last] ?? "")) continue;
     const span = lines.slice(first - 1, last);
     const quote = span.join(" ");
+    const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(quote);
+    // 只在可独立核对的并列项内比较数值，范围、例外、否定、版本仍按全句核验。
+    const sides = quote.split(/[；;]/);
+    const section = sides.length === 2 && first === last && anchors.every(([a]) => normalize(sides[1]!).includes(normalize(a)))
+      && !/仅|不|未|限|除|若|计划|预计|须|需|将|选装|标配|预售|截止|优惠|但|适用|或/.test(quote)
+      && /^(?:动力|底盘|传动|悬架|电池|车身|电机|内饰|座舱|配置|充电)/.test(sides[1]!)
+      && !/(?:新款|现款|高配|低配|版|车型)/.test(sides[1]!)
+      ? (sides[0]!.match(/^(?:(?:现款|新款|全新|改款)?[A-Za-z]+[0-9]+[A-Za-z]*(?:增程|纯电|插混|四驱|两驱)?版)/)?.[0] ?? "") + sides[1]! : quote;
+    const clause = item.clause && first === last && quote.split(/[；;，]|,\s+/u).map(sentence).includes(sentence(item.clause))
+      && !limits(quote).length && !/除|但|若|截至|将|限|仅|需|须|未|不|适用|版本|或|条件|except|but|if|only|unless|without|until|before|after|subject to|optional|excluding|not |only |provided|ただし/i.test(quote)
+      && !/^(其|该|并|其中|此外|同时|且|and |it |which )/i.test(item.clause) ? item.clause : section;
+    if (text.length < 8 || text.length > 56) continue;
+    if (clause !== quote && /仅限|不含|补贴|优惠|金额|限时|例外|最高价|可选|另购|互斥|截止|预计|暂定|预售|除外|赠送|合同|售价|首付|免息|定金|订金/.test(quote)) continue;
     if (span.some((_, i) => used.has(first + i)) || unsuitable.test(quote.replace(/[“”"]/g, "")) ||
         unsuitable.test(text) || vagueParty.test(text) || sentence(text).includes("。") || !/[\p{Script=Han}]/u.test(text)) continue;
     // 同一证据区间内逐项核实专名和指标。不能把相邻项目的交易方或同名车型移过来。
+    if (section !== quote && ![...section.matchAll(/(?:现款|新款|高配|低配|两驱|四驱|[a-z]+\d+[a-z]*)/gi)].every(m => normalize(text).includes(normalize(m[0])))) continue;
     if (new Set(anchors.map(([a]) => key(a))).size < 2 || new Set(anchors.map(([, b]) => key(b))).size < 2 ||
-        anchors.some(([a, b]) => !normalize(quote).includes(normalize(a)) || !normalize(text).includes(normalize(b)) ||
-          !/\p{L}/u.test(a) || (/[\p{Script=Han}]/u.test(a) && key(a) !== key(b)))) continue;
+        anchors.some(([a, b]) => !normalize(clause).includes(normalize(a)) || !normalize(text).includes(normalize(b)) ||
+          !/\p{L}/u.test(a) || (!japanese && /[\p{Script=Han}]/u.test(a) && key(a) !== key(b)))) continue;
     const entities = matchEntityIds([quote]);
     const named = matchEntityIds([text]);
     if (named.some(id => !entities.includes(id)) ||
         (entities.length > 1 && /合作|合资|客户|供货|供应|订单|工厂|产能/.test(quote) && entities.some(id => !named.includes(id))) ||
-        text.match(/[a-z][a-z0-9.-]*/gi)?.some(name => !normalize(quote).includes(name.toLowerCase()))) continue;
-    if (!preservesMeasures(text, quote) || wordingProblems({ titleZh: "", summaryZh: text, reasonZh: null }).length) continue;
+        text.match(/[a-z][a-z0-9.-]*/gi)?.some(name => !normalize(quote).includes(name.toLowerCase()) && !/^(?:mm|km|kg|kw|kwh|nm|ps|hp|mph)$/i.test(name))) continue;
+    if (!preservesMeasures(text, clause) || wordingProblems({ titleZh: "", summaryZh: text, reasonZh: null }).length) continue;
     if (!addsDetail(text, quote, original, shown, false, anchors.map(([, b]) => b))) continue;
     span.forEach((_, i) => used.add(first + i));
     shown += "\n" + text;
@@ -156,7 +170,9 @@ export function reviewedDetails(input: AnalyzeInputArticle, copy: ReaderCopy, li
 }
 
 function preservesMeasures(text: string, quote: string) {
-  const chinese = /[\p{Script=Han}]/u.test(quote);
+  const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(quote);
+  if (japanese && /予定|見込|可能性|限定|対象外|のみ|以上|未満|以下|最大|最小|約|ない|ただし/.test(quote)) return false;
+  const chinese = !japanese && /[\p{Script=Han}]/u.test(quote);
   if (chinese) {
     if (checkFigures({ title: "", summary: text, reason: null }, quote).length) return false;
     const source = limits(quote);

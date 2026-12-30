@@ -1,3 +1,4 @@
+import { currencyCopy, needsOfferReview, offerScope, offerDeadlines } from "@aihot/industry/quantity-evidence";
 import { describePublicationTime } from "../sources/dates.ts";
 import { complaintContext, prepareComplaint } from "./complaints.ts";
 import { priceCopy } from "@aihot/industry/price-copy";
@@ -173,8 +174,10 @@ const anchor = z.string().trim().min(2).max(36);
 const ReviewedSchema = z.object({ facts: z.array(z.object({
   first: z.number().int(), last: z.number().int(), complete: z.boolean(),
   anchors: z.array(z.tuple([anchor, anchor])).min(2).max(8),
-  text: z.string().trim().min(8).max(56),
-}).nullable().catch(null)).max(3) });
+  text: z.string().trim().min(8).max(56).catch(""),
+  alternate: z.string().trim().min(8).max(56).optional().catch(undefined),
+  clause: z.string().trim().min(8).max(360).optional().catch(undefined),
+}).nullable().catch(null)).max(5).catch([]) });
 
 const DetailSchema = z.array(z.object({
   text: z.string().trim().min(8).max(56),
@@ -747,11 +750,27 @@ export async function analyzeArticle(articleId: string, opts: StepOpts & { expec
   // 与改词、报价校正后的最终文案比对。已有审核接口只覆盖标题、摘要和推荐理由。
   const eligibleDetails = w && (w.kind === "understand" || w.kind === "summarize") && w.identityGuard?.outcome === "pass" && !w.understandRefused && !complaint && !reviewer && !contentRefused && !out.suppressOriginal && !out.withdrawn
     && out.relevance === "pass" && out.scope === "single" && w.itemType !== "marketing_buzz";
+  const body = eligibleDetails && input.bodyStatus === "ok" && !input.xPost && !/weibo\.(?:cn|com)|12365auto\.com\/zlts/.test(input.url) ? input.bodyText?.slice(0, MAX_BODY_CHARS) ?? "" : "";
+  if (body) {
+    const correct = currencyCopy(body);
+    out.titleZh = correct(out.titleZh);
+    out.summaryZh = correct(out.summaryZh);
+    if (out.reasonZh) out.reasonZh = correct(out.reasonZh);
+    const scope = offerScope(body, out.summaryZh);
+    const deadlines = offerDeadlines(body, out.summaryZh);
+    if (deadlines.length) out.summaryZh += " " + deadlines.join("");
+    if (scope && !out.summaryZh.includes(scope)) {
+      out.summaryZh += " " + scope;
+    }
+  }
+  const commercial = needsOfferReview(body, out.titleZh + out.summaryZh);
   const drafts = w?.detailCandidates?.filter(d => d !== null) ?? [];
   let detailFacts = eligibleDetails ? verifiedDetailFacts(input, out, drafts) : [];
   const pending = drafts.filter(d => !detailFacts.includes(d.text) && !(d.alternate && detailFacts.includes(d.alternate)));
   const incomplete = !detailFacts.length || pending.some(d => /客户|供货|供应|合资|合作|产能|工厂|customer|partner|supply|joint venture/i.test(d.quote));
-  const lines = eligibleDetails && detailFacts.length < 3 && incomplete && pending.length ? reviewLines(input) : [];
+  const unexplored = !drafts.length && body.length >= 500 && !/投诉|疑似|网传|传闻/.test(out.titleZh)
+    && /\d+(?:[.,]\d+)?\s*(?:%|公里|亿元|万台|万辆|kwh|km|nm|kw|mph|mm|kg|hp|ps)|供应商|供应链|合同|技术路线|生产线|工厂|合作伙伴|factory|supplier|production|battery|charging/i.test(body);
+  const lines = body && eligibleDetails && (commercial || unexplored || (detailFacts.length < 3 && incomplete && pending.length)) ? reviewLines(input) : [];
   if (lines.length) {
     checkAnalysisRunning();
     try {
@@ -767,7 +786,8 @@ export async function analyzeArticle(articleId: string, opts: StepOpts & { expec
       receiptIds.push(result.receiptId);
       reviewReused &&= result.reused;
       const copy = { ...out, summaryZh: [out.summaryZh, ...detailFacts].join("\n") };
-      detailFacts.push(...reviewedDetails(input, copy, lines, result.data.facts).slice(0, 3 - detailFacts.length));
+      const additions = reviewedDetails(input, copy, lines, result.data.facts);
+      detailFacts = (commercial ? [...additions, ...detailFacts] : [...detailFacts, ...additions]).slice(0, 3);
     } catch (error) {
       checkAnalysisRunning();
       // 复核是可选步骤。预算不足、供应商不可用或输出不合格时不发表未经核实的补充。
