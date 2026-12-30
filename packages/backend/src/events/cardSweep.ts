@@ -100,6 +100,7 @@ export async function sweepCards(opts: { apply?: boolean; line?: string; lines?:
     }
   }
   const blockedReceipts: number[] = [];
+  const skipUnknown = deferUnknown(blockedReceipts);
   const results: CardSweepResult[] = [];
   const read = new Set<string>();
   // A fact whose card gave way in this run is left out of the pairs still to be read.
@@ -108,12 +109,12 @@ export async function sweepCards(opts: { apply?: boolean; line?: string; lines?:
   for (const [line, cards] of lines) {
     if (cards.length < 2) continue;
     let inLine = 0;
-    for (let i = 0; i < cards.length - 1 && inLine < LINE_PAIRS; i++) {
-      for (let j = i + 1; j < cards.length && inLine < LINE_PAIRS; j++) {
+    for (let i = 0; i < cards.length - 1 && inLine < LINE_PAIRS && pairs < RUN_PAIRS; i++) {
+      for (let j = i + 1; j < cards.length && inLine < LINE_PAIRS && pairs < RUN_PAIRS; j++) {
         const newer = cards[i]!, older = cards[j]!;
         if (gone.has(newer.fact_id!) || gone.has(older.fact_id!) || read.has(`${newer.fact_id}:${older.fact_id}`)) continue;
         read.add(`${newer.fact_id}:${older.fact_id}`);
-        const slot = await facing(readerOfCard(newer), older).catch(deferUnknown(blockedReceipts));
+        const slot = await facing(readerOfCard(newer), older).catch(skipUnknown);
         pairs++; inLine++;
         if (slot === null) continue;
         const result: CardSweepResult = { line, slot, action: "kept", newer: newer.title, older: older.title, began: [newer.fact_began, older.fact_began], away: null, retired: [] };

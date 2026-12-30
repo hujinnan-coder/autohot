@@ -769,6 +769,26 @@ async function splitPair(key: string, suffix: string, filler = 8, selected = 2, 
   return { older, newer };
 }
 
+test("a lost story review leaves its pair unmerged and the product sweep continues to the next pair", async (t) => {
+  hold.open();
+  const other = await splitPair(randomText(), "after-unknown"), lost = await splitPair(randomText(), "unknown-review");
+  relation = "SAME_OCCURRENCE";
+  const fetch = globalThis.fetch;
+  const requests = t.mock.method(globalThis, "fetch", fetch);
+  requests.mock.mockImplementationOnce(async () => { throw new DOMException("lost response", "TimeoutError"); }, 1);
+  const run = await consolidateProductKeys();
+  const [receipt] = await sql`SELECT id FROM receipts WHERE status='unknown' AND purpose='group_story_review'
+    AND subject=${`story:${lost.newer.storyId}:${lost.older.storyId}`}`;
+  assert.ok(receipt);
+  assert.ok(run.skipped >= 1);
+  assert.deepEqual(run.blockedReceipts, [receipt.id]);
+  assert.equal(await liveStory(lost.newer.storyId), lost.newer.storyId);
+  assert.equal(await liveStory(other.newer.storyId), other.older.storyId);
+  const hits = provider.hits();
+  assert.deepEqual((await consolidateProductKeys()).blockedReceipts, [receipt.id]);
+  assert.equal(provider.hits(), hits);
+});
+
 test("the product-key sweep merges a burst-split pair on SAME_OCCURRENCE from both models, into the line opened first", async () => {
   const { older, newer } = await splitPair(`key-merge-${T}`, "merge");
   // The new line took in an older report, so by first_report_at it looks the elder one: the way round
