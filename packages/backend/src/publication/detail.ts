@@ -67,7 +67,7 @@ async function loadRow(id: string, now = new Date()): Promise<DetailRow | null> 
       CASE WHEN st.digest IS NOT NULL AND NOT p.suppress_original AND ${listedCondition(now)}
         AND ${ownFactEvidenceCondition()} THEN st.id END AS digest_story_id,
       (an.output->>'scope' = 'single' AND an.output->>'writer' IN ('understand','summarize')
-        AND NOT (an.output ?| ARRAY['complaint','review','identityGuard','detailFacts'])
+        AND NOT (an.output ?| ARRAY['complaint','review','identityGuard'])
         AND coalesce(an.output->>'itemType','') <> 'marketing_buzz') AS measurements_allowed,
       a.title AS source_title, a.publication_time,
       an.output->'detailFacts' AS fact_lines, an.output->>'detailFactsHash' AS fact_hash,
@@ -235,8 +235,9 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     checkTerms && row.fact_id ? reportedTerms(row.fact_id, now) : [],
   ]);
   const metrics = brief && row.terms_allowed && row.measurements_allowed && row.body_text &&
-    !others.length && Number(g?.reports) === 1
-    ? reportedMeasurements(row.body_text, row.title, [row.summary, row.reason, overview?.digest].join(" ")) : [];
+    (row.fact_lines == null || detailFacts) && !others.length && Number(g?.reports) === 1
+    ? reportedMeasurements(row.body_text, row.title, [row.summary, row.reason, overview?.digest, ...(detailFacts ?? [])].join(" ")) : [];
+  const supplements = [...new Set([...metrics, ...(detailFacts ?? [])])].slice(0, 3);
   const group = g ? {
     factId: g.public_id,
     reportCount: Number(g.reports),
@@ -270,7 +271,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     googleNoindex: row.indexable && (row.thin || row.event_page),
     markdownAvailable: markdownAvailable(row),
     group,
-    ...(detailFacts ? { detailFacts } : metrics.length ? { detailFacts: metrics } : {}),
+    ...(supplements.length ? { detailFacts: supplements } : {}),
     ...(purchaseTerms.length ? { purchaseTerms } : {}),
     ...(overview?.digest ? { storyDigest: {
       text: overview.digest, reportCount: overview.digestReports, updatedAt: overview.digestUpdatedAt?.toISOString() ?? null,

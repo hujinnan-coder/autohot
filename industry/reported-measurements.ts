@@ -7,7 +7,21 @@ export function reportedMeasurements(body: string, title: string, summary: strin
     group.add(line);
     facts.set(kind, group);
   };
-  const sentences = body.slice(0, 30000).normalize("NFKC").split(/(?<=[.!?])\s+|[\r\n]+/);
+  const material = body.slice(0, 30000).normalize("NFKC").replace(/[ \t]+/g, " ");
+  if (/carplay/i.test(shown) && /applemaps/.test(shown) && !/没有独立开关|无独立开关/.test(shown)
+      && /(?:^|[.!?] )Although Apple Maps lacks a feature to turn camera alerts on and off, you can report speed cameras from your iPhone or through CarPlay\.(?! (?:However|Except|Unless|But)\b)/i.test(material)) {
+    add("switch", "Apple Maps没有独立开关来启停测速提醒，iPhone和CarPlay均可上报测速点。");
+  }
+  specificationTable(material, shown, add);
+  // 日文车型改款说明中，保留同段年款和变动方向，不把转向角当成转弯半径。
+  for (const change of material.matchAll(/(?:^|。)\s*(20\d{2})年モデルの開発では、[^。！？]{0,88}従来モデルに対して[^。！？]{1,110}設定した。これにより[^。！？]{0,105}ハンドルの切れ角も(\d{2})度から(\d{2})度へと(拡大|縮小)。(?!ただし|しかし)/g)) {
+    const [, year, before, after, verb] = change;
+    if (shown.includes(year + "年款") && !/转向角|转舵角/.test(shown) && Number(before) !== Number(after)
+        && (Number(after) > Number(before)) === (verb === "拡大")) {
+      add("steering", year + "年款的车把转向角从原来的" + before + "°调整至" + after + "°。");
+    }
+  }
+  const sentences = material.split(/(?<=[.!?])\s+|[\r\n]+/);
   if (body.length > 30000) sentences.pop();
   for (const [index, part] of sentences.entries()) {
     const s = part.trim().replace(/\s+/g, " ");
@@ -35,4 +49,31 @@ export function reportedMeasurements(body: string, title: string, summary: strin
     }
   }
   return [...facts.values()].flatMap(group => group.size === 1 ? [...group] : []).filter(line => line.length <= 56).slice(0, 2);
+}
+
+// 技术表的口径和正文可能不同。限定同一款车、同一参数表和明确的计量单位。
+function specificationTable(body: string, shown: string, add: (kind: string, line: string) => void) {
+  const tables = body.split(/Technische Daten:\s*/i);
+  if (tables.length !== 2) return;
+  const table = tables[1]!.slice(0, 1600);
+  const model = /^[A-Za-z-]{2,18} ([\w-]{2,12}(?: [\w-]{2,10})?) (?=(?:Fünf|Drei|Vier|Zwei|Länge:|Akku:))/u.exec(table)?.[1];
+  if (!model || !/\d/.test(model) || !shown.includes(model.toLowerCase().replace(/ /g, ""))) return;
+  const number = (s: string) => s.replace(",", ".");
+  if (/\b(?:optional|wahlweise|je nach|vorläufig|geschätzt|Prototyp)\b/i.test(table)) return;
+  const test = /Verbrauch im Test: ca\. (\d{1,2}(?:,\d)?) kWh\/100 km im Mischbetrieb(?= Ladeleistung| [A-ZÄÖÜ]\w+:|$)/g;
+  const tests = [...table.matchAll(test)];
+  const prose = [...tables[0]!.matchAll(/Kilowattstunden je 100 Kilometer\. Bei mir waren es im Mischbetrieb etwa (\d{1,2}(?:,\d)?)(?=, |\. )/g)];
+  if (tests.length === 1 && prose.length === 1) {
+    const a = number(prose[0]![1]!), b = number(tests[0]![1]!);
+    if (Number(a) !== Number(b) && shown.includes(a + "kwh/100km") && !shown.includes(b + "kwh/100km")) {
+      add("test", model + " 混合路况电耗，试驾正文约" + a + "，参数表约" + b + " kWh/100 km，二者不一致。");
+    }
+  }
+  const cells = [...table.matchAll(/Akku: (\d{1,3}(?:,\d+)?) kWh netto \((\d{1,3}(?:,\d+)?) kWh brutto\), (LFP|NMC) Reichweite \(WLTP\): (\d{2,4}) km(?= Verbrauch|$)/g)];
+  if (cells.length === 1) {
+    const [, net, gross, type, range] = cells[0]!;
+    if (Number(number(net!)) > 0 && Number(number(gross!)) > Number(number(net!)) && !shown.includes(number(gross!) + "kwh")) {
+      add("pack", model + " 的" + type + "电池总容量" + number(gross!) + "、可用" + number(net!) + " kWh，WLTP续航" + range + "公里。");
+    }
+  }
 }

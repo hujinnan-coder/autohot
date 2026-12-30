@@ -1,3 +1,4 @@
+import { reportedMeasurements } from "@aihot/industry/reported-measurements";
 import { gate, stub, tag } from "./setup.ts";
 import { purchaseTerms } from "@aihot/industry/purchase-terms";
 import assert from "node:assert/strict";
@@ -1275,4 +1276,21 @@ test("single-report specifications retain the named variant, row and units witho
   assert.deepEqual(await read(), ["第三排座椅后方的行李空间标称容积略高于350 升。"]);
   await sql`UPDATE publications SET suppress_original=true WHERE article_id=${id}`;
   assert.equal(await read(), undefined);
+});
+
+test("specification tables keep versions, gross vs usable capacity and conflicting readings distinct", () => {
+  const table = "Hersteller: 16 Kilowattstunden je 100 Kilometer. Bei mir waren es im Mischbetrieb etwa 19, auf der Autobahn mehr. Technische Daten: Marke X8 Plus Akku: 53,2 kWh netto (56,4 kWh brutto), LFP Reichweite (WLTP): 340 km Verbrauch im Test: ca. 20 kWh/100 km im Mischbetrieb";
+  const facts = (body: string) => reportedMeasurements(body, "X8 Plus 试驾", "综合路况约19 kWh/100 km");
+  assert.match(facts(table)[0]!, /试驾正文约19.*参数表约20/);
+  assert.match(facts(table)[1]!, /总容量56.4.*可用53.2.*WLTP续航340/);
+  assert.deepEqual(facts(table.replace("Plus", "Pro")), []);
+  assert.deepEqual(facts(table + table), []);
+  assert.deepEqual(facts(table.replace("56,4", "49,9").replace("20 kWh", "19 kWh")), []);
+  const change = "2025年モデルの開発では、従来モデルに対してタンクの高さを低く設定した。これによりハンドルの切れ角も26度から30度へと拡大。";
+  assert.match(reportedMeasurements(change, "2025年款", "")[0]!, /26°.*30°/);
+  assert.deepEqual(reportedMeasurements(change + "ただし一部のみ。", "2025年款", ""), []);
+  assert.deepEqual(reportedMeasurements(change, "2024年款", ""), []);
+  const maps = "Although Apple Maps lacks a feature to turn camera alerts on and off, you can report speed cameras from your iPhone or through CarPlay.";
+  assert.match(reportedMeasurements(maps, "CarPlay", "Apple Maps")[0]!, /没有独立开关.*上报/);
+  assert.deepEqual(reportedMeasurements(maps + " However, this varies.", "CarPlay", "Apple Maps"), []);
 });
