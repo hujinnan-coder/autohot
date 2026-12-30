@@ -1,3 +1,4 @@
+import { reportedMeasurements } from "@aihot/industry/reported-measurements";
 // Item detail and Markdown export, both behind the same visibility and licence rules.
 import type { OutlineEntry, SiteItemDetail, StoryRef } from "@aihot/contracts/site";
 import { ITEM_COPY, SITE } from "@aihot/site";
@@ -26,6 +27,7 @@ interface DetailRow extends ItemRow {
   fact_lines: unknown;
   fact_hash: string | null;
   terms_allowed: boolean;
+  measurements_allowed: boolean;
   corrections: SiteItemDetail["corrections"] | null;
   /** A post's long X Article as its page shows it (xArticleHtml); lists leave it out. */
   x_article_html: string | null;
@@ -64,6 +66,9 @@ async function loadRow(id: string, now = new Date()): Promise<DetailRow | null> 
     SELECT ${ITEM_COLUMNS},
       CASE WHEN st.digest IS NOT NULL AND NOT p.suppress_original AND ${listedCondition(now)}
         AND ${ownFactEvidenceCondition()} THEN st.id END AS digest_story_id,
+      (an.output->>'scope' = 'single' AND an.output->>'writer' IN ('understand','summarize')
+        AND NOT (an.output ?| ARRAY['complaint','review','identityGuard','detailFacts'])
+        AND coalesce(an.output->>'itemType','') <> 'marketing_buzz') AS measurements_allowed,
       a.title AS source_title, a.publication_time,
       an.output->'detailFacts' AS fact_lines, an.output->>'detailFactsHash' AS fact_hash,
       (an.id IS NOT NULL AND st.id IS NOT NULL AND ${ownFactEvidenceCondition()}) AS terms_allowed,
@@ -229,6 +234,9 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     digestId ? storyTexts([digestId], now, "item").then(texts => texts.get(digestId)) : null,
     checkTerms && row.fact_id ? reportedTerms(row.fact_id, now) : [],
   ]);
+  const metrics = brief && row.terms_allowed && row.measurements_allowed && row.body_text &&
+    !others.length && Number(g?.reports) === 1
+    ? reportedMeasurements(row.body_text, row.title, [row.summary, row.reason, overview?.digest].join(" ")) : [];
   const group = g ? {
     factId: g.public_id,
     reportCount: Number(g.reports),
@@ -262,7 +270,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     googleNoindex: row.indexable && (row.thin || row.event_page),
     markdownAvailable: markdownAvailable(row),
     group,
-    ...(detailFacts ? { detailFacts } : {}),
+    ...(detailFacts ? { detailFacts } : metrics.length ? { detailFacts: metrics } : {}),
     ...(purchaseTerms.length ? { purchaseTerms } : {}),
     ...(overview?.digest ? { storyDigest: {
       text: overview.digest, reportCount: overview.digestReports, updatedAt: overview.digestUpdatedAt?.toISOString() ?? null,

@@ -1253,3 +1253,26 @@ test("a poster skips repeated headlines without putting the origin before interv
   assert.equal(poster?.summary, "最早报道");
   assert.deepEqual(poster?.headlines.map(h => h.title), ["同一条消息", "较新补充"]);
 });
+
+test("single-report specifications retain the named variant, row and units without publishing raw prose", async () => {
+  const g = await story("越野车上市");
+  const id = await report(await source("offroad", "T2"), g, { title: "越野车 X42 展出", hours: 2 });
+  const raw = "The X42 offers approach and departure angles of 39 and 34 degrees, respectively.";
+  await sql`UPDATE articles SET body_status='ok',body_text=${raw}, body_html=${"<p>" + raw + "</p>"} WHERE id=${id}`;
+  await sql`UPDATE analyses SET output=output || '{"writer":"summarize","scope":"single"}'::jsonb WHERE article_id=${id}`;
+  const read = async () => {
+    const result = await loadItemDetail(id, "zh", now);
+    assert.equal(result.kind, "found");
+    assert.doesNotMatch(JSON.stringify(result.item), /offers approach/);
+    return result.item.detailFacts;
+  };
+  assert.deepEqual(await read(), ["X42 的接近角为 39°，离去角为 34°。"]);
+  for (const line of [raw.replace("X42", "X41"), raw.replace("degrees", "percent"), raw + " However, only the concept has this clearance."]) {
+    await sql`UPDATE articles SET body_text=${line} WHERE id=${id}`;
+    assert.equal(await read(), undefined);
+  }
+  await sql`UPDATE articles SET body_text='Hinter der dritten Sitzreihe bleiben nominell etwas mehr als 350 Liter.' WHERE id=${id}`;
+  assert.deepEqual(await read(), ["第三排座椅后方的行李空间标称容积略高于350 升。"]);
+  await sql`UPDATE publications SET suppress_original=true WHERE article_id=${id}`;
+  assert.equal(await read(), undefined);
+});
