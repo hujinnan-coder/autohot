@@ -5,7 +5,7 @@ import { useContainedScroll } from "../ui/Page";
 import { SITE } from "@aihot/site";
 import { RingMark, Wordmark } from "@aihot/site/brand/Logo.tsx";
 import { useChangelogSeen } from "../../lib/local-state";
-import { activeSidebarItem, BACKUP_LINK, rail, railIsActive, sidebar, type NavItem } from "./nav";
+import { activeSidebarItem, rail, railIsActive, sidebar, type NavItem } from "./nav";
 import { useScreen } from "./screens";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { Filings } from "./Filings";
@@ -86,11 +86,7 @@ function Rail({ dot, owner }: { dot: boolean; owner: boolean }) {
 
 export function Sidebar({ changelogVersion, owner }: { changelogVersion: string | null; owner: boolean }) {
   const dot = useChangelogDot(changelogVersion);
-  const { pathname, hash } = useLocation();
-  // Fragments are only sent to the browser. Match the server's selected row until hydration.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-  const activePath = mounted && pathname + hash === BACKUP_LINK.to ? BACKUP_LINK.to : pathname;
+  const { pathname } = useLocation();
   const [columnRef, columnOverscroll] = useContainedScroll<HTMLElement>();
   const [navRef, navOverscroll] = useContainedScroll<HTMLElement>();
   const Account = webModules().find((m) => m.account)?.account;
@@ -106,7 +102,7 @@ export function Sidebar({ changelogVersion, owner }: { changelogVersion: string 
         <nav ref={navRef} className={`scrollbar-thin -mx-1 flex-1 overflow-y-auto px-1 short:flex-none short:overflow-visible ${navOverscroll}`} aria-label="主导航">
           {sidebar().map((section) => {
             // Only the most specific entry of a section is lit, so a detail page does not light the list above it too.
-            const lit = activeSidebarItem(section.items, activePath);
+            const lit = activeSidebarItem(section.items, pathname);
             return (
               <div key={section.title}>
                 <div className="px-2.5 pb-1 pt-3.5 text-[11px] text-ink-4">{section.title}</div>

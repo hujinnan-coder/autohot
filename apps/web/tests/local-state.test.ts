@@ -426,9 +426,9 @@ for (const phone of [false, true]) test(`local reader actions on ${phone ? "phon
     await page.getByRole("button", { name: "关注小米汽车" }).click();
     await page.getByRole("button", { name: "取消关注小米汽车" }).click();
     await expect(page.getByRole("button", { name: "关注小米汽车" })).toHaveAttribute("aria-pressed", "false");
-    if (phone) await page.getByRole("button", { name: "品牌与车型", exact: true }).click();
+    if (phone) await page.getByRole("button", { name: "主题", exact: true }).click();
     else if (NAV.hidden.includes("/topics")) await page.goBack();
-    else await page.getByRole("link", { name: /返回品牌与车型/ }).click();
+    else await page.getByRole("link", { name: /返回主题/ }).click();
     await expect(query).toHaveValue("小米");
     await expect(group).toHaveAttribute("aria-pressed", "true");
     await query.fill("品牌");
@@ -495,14 +495,14 @@ for (const phone of [false, true]) test(`local reader actions on ${phone ? "phon
     await expect.poll(() => page.evaluate(() => localStorage.getItem("aihot-read-items"))).toContain("fixture-27");
     await visit(page, server.origin + "/tools");
     await page.getByLabel("字体", { exact: true }).selectOption("browser");
-    await page.getByRole(phone ? "main" : "complementary").getByRole("link", { name: "本机数据与备份" }).click();
+    await visit(page, server.origin + "/starred#backup");
     const download = page.getByRole("button", { name: "导出", exact: true });
     await expect(download).toBeVisible();
     if (!phone) {
       const current = page.getByRole("navigation", { name: "主导航" }).locator('[aria-current="page"]');
-      await expect(current).toHaveText("本机数据与备份");
+      await expect(current).toHaveText("收藏");
       await page.reload();
-      await expect(current).toHaveText("本机数据与备份");
+      await expect(current).toHaveText("收藏");
       await page.getByRole("link", { name: "收藏", exact: true }).click();
       await expect(current).toHaveText("收藏");
     }

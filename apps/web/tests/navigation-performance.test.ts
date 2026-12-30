@@ -362,7 +362,7 @@ test('topic directory filters by group and model locally without losing the bran
   const page = await chrome.newPage({viewport:{width:375,height:812}});
   try {
     await visit(page,origin+'/topics');
-    await expect(page.getByRole('heading',{name:'品牌与车型',level:1})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'主题',level:1})).toBeVisible();
     await expect(page.getByRole('link',{name:groupLabel})).toHaveAttribute('title',groupLabel);
     const start = hits.length;
     await page.getByRole('button',{name:'车型',exact:true}).click();
