@@ -28606,6 +28606,99 @@
         "publishedAtSelector": "div.info span"
       },
       "disabled_reason": "站长要求停止抓取（2026-12-29），保留清单条目与历史文章"
+    },
+    {
+      "id": "json-eastmoney-kuaixun",
+      "name": "东方财富·财经快讯",
+      "kind": "json_list",
+      "tier": "T2",
+      "tags": [
+        "媒体",
+        "财经",
+        "快讯"
+      ],
+      "interval_minutes": 30,
+      "participation_mode": "editorial",
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true,
+      "config": {
+        "url": "https://newsapi.eastmoney.com/kuaixun/v1/getlist_102_ajaxResult_50_1_.html",
+        "mode": "html_window_var",
+        "windowVar": "ajaxResult",
+        "itemsPath": "LivesList",
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "digest"
+        ],
+        "publishedAtPath": "showtime",
+        "publishedAtUtcOffset": "+08:00",
+        "urlTemplate": "{raw:url_w}",
+        "allowUrlPrefixes": [
+          "https://finance.eastmoney.com/a/",
+          "https://stock.eastmoney.com/a/"
+        ],
+        "titleIncludes": [
+          "汽车",
+          "车企",
+          "乘用车",
+          "商用车",
+          "整车",
+          "新车",
+          "车市",
+          "车展",
+          "车厂",
+          "电动车",
+          "油车",
+          "智驾",
+          "自动驾驶",
+          "辅助驾驶",
+          "智能座舱",
+          "动力电池",
+          "充电桩",
+          "换电站",
+          "新能源车",
+          "比亚迪",
+          "特斯拉",
+          "小鹏",
+          "蔚来",
+          "理想汽车",
+          "小米SU",
+          "小米YU",
+          "赛力斯",
+          "鸿蒙智行",
+          "问界",
+          "吉利",
+          "长安汽车",
+          "长城汽车",
+          "广汽",
+          "一汽",
+          "上汽",
+          "奇瑞",
+          "宝马",
+          "奔驰",
+          "奥迪",
+          "丰田",
+          "福特",
+          "宁德时代",
+          "Robotaxi",
+          "Cybercab",
+          "无人驾驶",
+          "车载系统",
+          "智能驾驶",
+          "新能源商用车"
+        ],
+        "publishedAfter": "2026-12-28T16:00:00Z",
+        "sortByPublishedAt": true,
+        "detail": {
+          "maxFetches": 10
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5
+        }
+      }
     }
   ]
 }
