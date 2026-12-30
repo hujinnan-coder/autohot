@@ -52,3 +52,14 @@ export function conditionFacts(line: string): string[] {
   if (cost) return [cost[2] + "，" + cost[1] + "家A股汽车零部件企业合计营收同比约增" + cost[4] + "%，归母净利润同比约降" + cost[6] + "%。"];
   return [];
 }
+
+// 跨语种的二审仍单独比对含单位的完整数字序列、方向与限定。金额不作汇率或数量级换算。
+export function reviewedForeignMeasures(text: string, quote: string) {
+  if (/\b(?:unless|except|if|excluding|subject to|might|could|allegedly|million|billion|trillion|may|would|but|however|optional|until|before|after|estimated|reported)\b|[$€£¥]|\d,\d/i.test(quote)) return false;
+  const values = (s: string) => (s.normalize("NFKC").toLowerCase()
+    .match(/[+-]?\d+(?:\.\d+)?(?:\s*(?:kwh|kw|km\/h|km|nm|mm|mph|hp|kg|ps|%|°|万|亿|美元|元|公里|千瓦|吨|辆|台|米|升|小时|分钟|秒|月|日))?/g) ?? [])
+    .map(x => x.replace(/\s/g, "")).join("|");
+  if (values(text) !== values(quote) || qualifiers.some(([raw, zh]) => raw.test(quote) !== zh.test(text))) return false;
+  if (/补贴|免费|互斥|同享|截止|仅限|据称|取消|停止|未获|禁用|四驱|两驱|翻倍/.test(text)) return false;
+  return !anchors.some(([raw, zh]) => zh.test(text) && !raw.test(quote) && /[a-z]{3,}\s+[a-z]{3,}/i.test(quote));
+}
