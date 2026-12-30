@@ -811,6 +811,28 @@ test("the product-key sweep keeps teaser→launch lines apart: SAME_STORY does n
   }
 });
 
+test("a blocked story verdict leaves the pair untouched and the sweep continues without another purchase", async () => {
+  const other = await splitPair(randomText(), "ok");
+  const { older, newer } = await splitPair(randomText(), "held");
+  pairRelation = "SAME_STORY";
+  try {
+    await consolidateProductKeys();
+    const [held] = await sql<{ id: number }[]>`UPDATE receipts SET status = 'unknown', error = 'timeout'
+      WHERE purpose = 'group_story' AND subject = ${`story:${older.storyId}:${newer.storyId}`} RETURNING id`;
+    assert.ok(held);
+    for (let i = 0; i < 2; i++) {
+      const run = await consolidateProductKeys();
+      assert.ok(run.blockedReceipts.includes(held.id));
+      assert.ok(run.results.some(r => r.from === other.newer.storyId));
+      assert.ok(!run.results.some(r => r.from === newer.storyId));
+    }
+    const [row] = await sql`SELECT status,attempts FROM receipts WHERE id = ${held.id}`;
+    assert.deepEqual([row!.status, row!.attempts, await liveStory(newer.storyId)], ["unknown", 1, newer.storyId]);
+  } finally {
+    pairRelation = null;
+  }
+});
+
 test("the product-key sweep leaves stories of different products alone", async () => {
   const a = await storyWithRoot(randomText(), "diff-a");
   const b = await storyWithRoot(randomText(), "diff-b");

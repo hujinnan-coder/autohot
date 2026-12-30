@@ -9,6 +9,7 @@
 // stage. Nothing is merged: a card gives way by its selected reports leaving 精选 one article at a time,
 // because moving the reports of a busy fact holds its locks for minutes (12-20). Pairs that have not
 // changed cost nothing (receipts), so an hourly run pays only where a line actually moved.
+import { deferUnknown } from "./sweepReceipt.ts";
 import { audit } from "../audit.ts";
 import { sql } from "../db.ts";
 import { representativePriority } from "../publication/representative.ts";
@@ -89,7 +90,7 @@ async function giveWay(card: SweptCard, kept: SweptCard, action: "fold" | "expir
  * The sweep. Without `apply` nothing is written: the decisions are returned for a look first (scripts/sweep-cards.ts).
  * `line` reads one event line only (`story:<id>` or `product:<key>`).
  */
-export async function sweepCards(opts: { apply?: boolean; line?: string; lines?: string[] } = {}): Promise<{ lines: number; pairs: number; folded: number; expired: number; results: CardSweepResult[] }> {
+export async function sweepCards(opts: { apply?: boolean; line?: string; lines?: string[] } = {}): Promise<{ lines: number; pairs: number; folded: number; expired: number; blockedReceipts: number[]; results: CardSweepResult[] }> {
   const wanted = opts.lines ?? (opts.line ? [opts.line] : null);
   const lines = new Map<string, SweptCard[]>();
   for (const card of await recentCards(CARD_DAYS)) {
@@ -98,6 +99,7 @@ export async function sweepCards(opts: { apply?: boolean; line?: string; lines?:
       lines.set(line, [...(lines.get(line) ?? []), card]);
     }
   }
+  const blockedReceipts: number[] = [];
   const results: CardSweepResult[] = [];
   const read = new Set<string>();
   // A fact whose card gave way in this run is left out of the pairs still to be read.
@@ -111,8 +113,9 @@ export async function sweepCards(opts: { apply?: boolean; line?: string; lines?:
         const newer = cards[i]!, older = cards[j]!;
         if (gone.has(newer.fact_id!) || gone.has(older.fact_id!) || read.has(`${newer.fact_id}:${older.fact_id}`)) continue;
         read.add(`${newer.fact_id}:${older.fact_id}`);
-        const slot = await facing(readerOfCard(newer), older);
+        const slot = await facing(readerOfCard(newer), older).catch(deferUnknown(blockedReceipts));
         pairs++; inLine++;
+        if (slot === null) continue;
         const result: CardSweepResult = { line, slot, action: "kept", newer: newer.title, older: older.title, began: [newer.fact_began, older.fact_began], away: null, retired: [] };
         if (slot === "NEXT_STAGE") {
           result.action = "expire";
@@ -139,5 +142,5 @@ export async function sweepCards(opts: { apply?: boolean; line?: string; lines?:
     }
     if (pairs >= RUN_PAIRS) break;
   }
-  return { lines: [...lines.values()].filter((cards) => cards.length >= 2).length, pairs, folded, expired, results };
+  return { lines: [...lines.values()].filter((cards) => cards.length >= 2).length, pairs, folded, expired, blockedReceipts, results };
 }

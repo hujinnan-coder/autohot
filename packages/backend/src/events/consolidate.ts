@@ -2,6 +2,7 @@
 // one story that grew two roots: their roots are compared directly and merge only when both models
 // see one story. Stories that stay apart though reports keep tying them list each other as related
 // events (linkRelatedStories, hourly).
+import { deferUnknown } from "./sweepReceipt.ts";
 import { modelRoute } from "../editorial/models.ts";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { sql } from "../db.ts";
@@ -372,7 +373,7 @@ export interface KeyConsolidation {
  * separate roots that grouping normally attaches as facts of one story, so SAME_STORY stays apart.
  * Merges into the line opened first, the one readers already follow.
  */
-export async function consolidateProductKeys(opts: { overnight?: boolean } = {}): Promise<{ pairs: number; merged: number; skipped: number; results: KeyConsolidation[] }> {
+export async function consolidateProductKeys(opts: { overnight?: boolean } = {}): Promise<{ pairs: number; merged: number; skipped: number; blockedReceipts: number[]; results: KeyConsolidation[] }> {
   const rows = await sql<{ product_key: string; a: number; b: number; from_articles: number }[]>`
     SELECT product_key, a, b, b_articles AS from_articles FROM (
       SELECT a.product_key, a.id AS a, b.id AS b,
@@ -399,6 +400,7 @@ export async function consolidateProductKeys(opts: { overnight?: boolean } = {})
     -- reports all landed on the new ones). By line id, not by first_report_at: an older report joining
     -- a line moves that back (group.ts), so a line opened yesterday can carry last week's date.
     ORDER BY b DESC, a DESC LIMIT ${KEY_PAIR_LIMIT}`;
+  const blockedReceipts: number[] = [];
   const results: KeyConsolidation[] = [];
   const overnight = opts.overnight ?? await overnightWindow();
   const fromCap = overnight ? KEY_OVERNIGHT_FROM_REPORTS : KEY_MERGE_REPORTS;
@@ -419,7 +421,8 @@ export async function consolidateProductKeys(opts: { overnight?: boolean } = {})
       skipped += 1;
       continue;
     }
-    const first = await judgeStories("group", a, b);
+    const first = await judgeStories("group", a, b).catch(deferUnknown(blockedReceipts));
+    if (first === null) { skipped += 1; continue; }
     await completeReceipt(sql, first.receiptId);
     const same = (x: { relation: Relation; confidence: number }) => x.relation === "SAME_OCCURRENCE" && x.confidence >= STORY_REVIEW_MIN_CONFIDENCE;
     if (!same(first)) {
@@ -427,7 +430,8 @@ export async function consolidateProductKeys(opts: { overnight?: boolean } = {})
       continue;
     }
     // The review model reads the pair the other way round.
-    const second = await judgeStories("groupReview", b, a);
+    const second = await judgeStories("groupReview", b, a).catch(deferUnknown(blockedReceipts));
+    if (second === null) { skipped += 1; continue; }
     await completeReceipt(sql, second.receiptId);
     if (!same(second)) {
       results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: false, deferred: false, oversize: false, overran: false, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
@@ -459,7 +463,7 @@ export async function consolidateProductKeys(opts: { overnight?: boolean } = {})
     }
     results.push({ productKey: row.product_key, from: row.b, into: row.a, merge: done, deferred, oversize, overran, first: first.relation, second: second.relation, firstConfidence: first.confidence, secondConfidence: second.confidence });
   }
-  return { pairs: rows.length, merged, skipped, results };
+  return { pairs: rows.length, merged, skipped, blockedReceipts, results };
 }
 
 /**
@@ -534,7 +538,7 @@ export interface BridgeConsolidation {
  *   neighbours are compared with the strict product-key bar (SAME_OCCURRENCE on both passes).
  * Pairs already queued for retry skip fresh judging. Merge caps bound inline work per hour.
  */
-export async function reconcileSplitStories(opts: { bridgePairs?: number; recallPairs?: number; mergeLimit?: number } = {}): Promise<{ examined: number; merged: number; results: BridgeConsolidation[] }> {
+export async function reconcileSplitStories(opts: { bridgePairs?: number; recallPairs?: number; mergeLimit?: number } = {}): Promise<{ examined: number; merged: number; blockedReceipts: number[]; results: BridgeConsolidation[] }> {
   const bridgeLimit = opts.bridgePairs ?? 80;
   const recallPairLimit = opts.recallPairs ?? 30;
   const recallSeedLimit = Math.max(8, Math.min(recallPairLimit, 40));
@@ -546,6 +550,7 @@ export async function reconcileSplitStories(opts: { bridgePairs?: number; recall
   const queued = await sql<{ from_story: number; into_story: number }[]>`SELECT from_story, into_story FROM story_merge_queue`;
   const queuedKeys = new Set(queued.map((q) => `${Math.min(q.from_story, q.into_story)}:${Math.max(q.from_story, q.into_story)}`));
   const seen = new Set<string>();
+  const blockedReceipts: number[] = [];
   const results: BridgeConsolidation[] = [];
   let merged = 0;
   let examined = 0;
@@ -558,19 +563,22 @@ export async function reconcileSplitStories(opts: { bridgePairs?: number; recall
     const fromView: StoryReport = { storyId: fromId, report: fromRep };
     const intoView: StoryReport = { storyId: intoId, report: intoRep };
     if (kind === "bridge") {
-      const res = await runPairMerge(fromView, intoView, budgetMs, prefix);
+      const res = await runPairMerge(fromView, intoView, budgetMs, prefix).catch(deferUnknown(blockedReceipts));
+      if (res === null) return;
       if (res.merge) merged += 1;
       results.push({ kind, from: fromId, into: intoId, merge: res.merge, first: res.first, second: res.second });
       return;
     }
     const same = (x: { relation: Relation; confidence: number }) => x.relation === "SAME_OCCURRENCE" && x.confidence >= STORY_REVIEW_MIN_CONFIDENCE;
-    const first = await judgeStories("group", intoView, fromView);
+    const first = await judgeStories("group", intoView, fromView).catch(deferUnknown(blockedReceipts));
+    if (first === null) return;
     await completeReceipt(sql, first.receiptId);
     if (!same(first)) {
       results.push({ kind, from: fromId, into: intoId, merge: false, first: first.relation, second: null });
       return;
     }
-    const second = await judgeStories("groupReview", fromView, intoView);
+    const second = await judgeStories("groupReview", fromView, intoView).catch(deferUnknown(blockedReceipts));
+    if (second === null) return;
     await completeReceipt(sql, second.receiptId);
     if (!same(second)) {
       results.push({ kind, from: fromId, into: intoId, merge: false, first: first.relation, second: second.relation });
@@ -657,7 +665,7 @@ export async function reconcileSplitStories(opts: { bridgePairs?: number; recall
     }
   }
 
-  return { examined, merged, results };
+  return { examined, merged, blockedReceipts, results };
 }
 
 /** The hourly stories.key-consolidate job: retry already-approved merges, run the product-key sweep,
