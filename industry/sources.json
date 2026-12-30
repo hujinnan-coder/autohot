@@ -1333,7 +1333,9 @@
         "外文"
       ],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false,
+      "disabled_reason": "2026-12-30 按站长授权停用：Cloudflare 人机挑战（cf-mitigated: challenge）导致 RSS 连续 6 次 HTTP 403，直连与认证 Jina 代理均被挡；保留历史文章与清单条目。"
     },
     {
       "id": "rss-rapporteur",
