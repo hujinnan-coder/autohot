@@ -1000,3 +1000,16 @@ test("a campaign boundary remains separate from a second offer and unrelated exc
   assert.deepEqual(offerDeadlines(dates + "置换补贴截至2027年4月1日。", "置换补贴"), []);
   assert.ok(needsOfferReview("置换与免息不可同时享受。", "购车有免息权益。"));
 });
+
+test("parallel evidence needs a subject and an exact percentage, preserving exceptions", async () => {
+  const clause = "星河车队在北区的运营车辆占比为31%";
+  const line = clause + "；南区另外部署了公交车。";
+  const a = (await loadAnalyzeInput(await article("PERCENTAGE", { bodyText: line + "\n" + LONG })))!;
+  const copy = { titleZh: "运营数据", summaryZh: "各区车队运营情况。", reasonZh: null };
+  const anchors: [string,string][] = [["星河车队", "星河车队"], ["31%", "31%"]];
+  const fact = { first: 1, last: 1, text: "北区运营车辆占星河车队的31%。", anchors, clause, complete: true };
+  assert.deepEqual(reviewedDetails(a, copy, reviewLines(a), [fact]), [fact.text]);
+  assert.deepEqual(reviewedDetails(a, copy, reviewLines(a), [{ ...fact, text: fact.text.replace("31%", "31万") }]), []);
+  const caveat = { ...a, bodyText: clause + "；不含外包车。\n" + LONG };
+  assert.deepEqual(reviewedDetails(caveat, copy, reviewLines(caveat), [fact]), []);
+});

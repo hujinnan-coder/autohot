@@ -56,7 +56,9 @@ export function conditionFacts(line: string): string[] {
 
 // 跨语种的二审仍单独比对含单位的完整数字序列、方向与限定。金额不作汇率或数量级换算。
 export function reviewedForeignMeasures(text: string, quote: string) {
-  if (/\b(?:unless|except|if|excluding|subject to|might|could|allegedly|million|billion|trillion|may|would|but|however|optional|until|before|after|estimated|reported)\b|[$€£¥]|\d,\d{3}\b/i.test(quote)) return false;
+  if ((/\bbut\b/i.test(quote) && !/但|然而|不过/.test(text)) ||
+      (/\bafter\b/i.test(quote) && (!/\bbut\b/i.test(quote) || !/但.{2,18}后(?!驱|排|轮|桥|轴)/u.test(text) || /\d/.test(quote)))) return false;
+  if (/\b(?:unless|except|if|excluding|subject to|might|could|allegedly|million|billion|trillion|may|would|however|optional|until|before|estimated|reported)\b|[$€£¥]|\d,\d{3}\b/i.test(quote)) return false;
   const context = quote.replace(/\bunter (?:anderem|der Haube)\b/gi, "");
   const source = /[ơưđ]|\bkích thước\b/iu.test(quote) && /\bmm\b/i.test(quote)
     ? quote.replace(/(\d)\.(?=\d{3}\s*(?:mm|x|×))/gi, "$1") : quote;

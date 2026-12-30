@@ -143,7 +143,13 @@ export function reviewedDetails(input: AnalyzeInputArticle, copy: ReaderCopy, li
       && /^(?:动力|底盘|传动|悬架|电池|车身|电机|内饰|座舱|配置|充电)/.test(sides[1]!)
       && !/(?:新款|现款|高配|低配|版|车型)/.test(sides[1]!)
       ? (sides[0]!.match(/^(?:(?:现款|新款|全新|改款)?[A-Za-z]+[0-9]+[A-Za-z]*(?:增程|纯电|插混|四驱|两驱)?版)/)?.[0] ?? "") + sides[1]! : quote;
-    const clause = item.clause && first === last && quote.split(/[；;，]|,\s+/u).map(sentence).includes(sentence(item.clause))
+    const independent = item.clause && first === last && sides.length > 1 && sides.some(side =>
+      normalize(sentence(side)) === normalize(sentence(item.clause!)))
+      && !/仅|不|未|限|除|若|计划|预计|须|需|将|选装|标配|预售|截止|优惠|但|适用|或|首付|贷款|权益|补贴|免息|版本|款车型|具体以|(?:unless|however|except|otherwise|subject to)\b/i.test(quote)
+      && !/^(?:其|该|并|其中|此外|同时|且|前者|后者|上述|and |it |which )/i.test(item.clause)
+      && /[\p{Script=Han}]/u.test(item.clause) && !limits(quote.replace(item.clause, "")).length
+      && anchors.some(([a]) => /[\p{Script=Han}]{2}/u.test(a) && !/^[\d.]+/.test(a));
+    const clause = independent ? item.clause! : item.clause && first === last && quote.split(/[；;，]|,\s+/u).map(sentence).includes(sentence(item.clause))
       && !limits(quote).length && !/除|但|若|截至|将|限|仅|需|须|未|不|适用|版本|或|条件|except|but|if|only|unless|without|until|before|after|subject to|optional|excluding|not |only |provided|ただし/i.test(quote)
       && !/^(其|该|并|其中|此外|同时|且|and |it |which )/i.test(item.clause) ? item.clause : section;
     if (text.length < 8 || text.length > 56) continue;
@@ -152,9 +158,9 @@ export function reviewedDetails(input: AnalyzeInputArticle, copy: ReaderCopy, li
         unsuitable.test(text) || vagueParty.test(text) || sentence(text).includes("。") || !/[\p{Script=Han}]/u.test(text)) continue;
     // 同一证据区间内逐项核实专名和指标。不能把相邻项目的交易方或同名车型移过来。
     if (section !== quote && ![...section.matchAll(/(?:现款|新款|高配|低配|两驱|四驱|[a-z]+\d+[a-z]*)/gi)].every(m => normalize(text).includes(normalize(m[0])))) continue;
-    if (new Set(anchors.map(([a]) => key(a))).size < 2 || new Set(anchors.map(([, b]) => key(b))).size < 2 ||
+    if (!anchors.some(([a]) => /\p{L}/u.test(a)) || new Set(anchors.map(([a]) => key(a))).size < 2 || new Set(anchors.map(([, b]) => key(b))).size < 2 ||
         anchors.some(([a, b]) => !normalize(clause).includes(normalize(a)) || !normalize(text).includes(normalize(b)) ||
-          !/\p{L}/u.test(a) || (!japanese && /[\p{Script=Han}]/u.test(a) && key(a) !== key(b)))) continue;
+          (!/\p{L}/u.test(a) && (!/\d/.test(a) || normalize(a) !== normalize(b))) || (!japanese && /[\p{Script=Han}]/u.test(a) && key(a) !== key(b)))) continue;
     const entities = matchEntityIds([quote]);
     const named = matchEntityIds([text]);
     if (named.some(id => !entities.includes(id)) ||
