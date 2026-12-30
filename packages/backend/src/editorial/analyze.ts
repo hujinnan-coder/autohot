@@ -40,7 +40,7 @@ import { CATEGORY_GUIDE, CATEGORY_TAGS, ENTITIES, ENTITY_TAGS, ITEM_TYPES, norma
 import { promptText, promptVersion } from "./prompts.ts";
 import { originalPostCopy } from "../content/posts.ts";
 import { wordingProblems } from "./wording.ts";
-import { detailFactsHash, verifiedDetailFacts } from "./detail-facts.ts";
+import { detailFactsHash, verifiedDetailFacts, reviewLines, reviewedDetails } from "./detail-facts.ts";
 
 export { buildMaterial, loadAnalyzeInput, type AnalyzeInputArticle };
 
@@ -50,6 +50,7 @@ export const PROMPT_VERSIONS = {
   understand: promptVersion("understand"),
   summarize: promptVersion("summarize-article", "summarize-article-empty", "summarize-short-post", "summarize-short-post-quoted", "summarize-long-post", "summarize-long-post-quoted", "identity-context"),
   structure: promptVersion("structure"),
+  details: promptVersion("verify-details"),
   wording: promptVersion("mend-wording"),
 } as const;
 /** Every step's prompt, as stored on each judgement. */
@@ -166,6 +167,14 @@ export const StructureSchema = z.object({
   subjects: z.array(z.string()).max(6).catch([]),
   fact: FactSchema,
 });
+
+export const DETAIL_SYSTEM = promptText("verify-details");
+const anchor = z.string().trim().min(2).max(36);
+const ReviewedSchema = z.object({ facts: z.array(z.object({
+  first: z.number().int(), last: z.number().int(), complete: z.boolean(),
+  anchors: z.array(z.tuple([anchor, anchor])).min(2).max(8),
+  text: z.string().trim().min(8).max(56),
+}).nullable().catch(null)).max(3) });
 
 const DetailSchema = z.array(z.object({
   text: z.string().trim().min(8).max(56),
@@ -736,9 +745,38 @@ export async function analyzeArticle(articleId: string, opts: StepOpts & { expec
     out.summaryZh = price.summary;
   }
   // 与改词、报价校正后的最终文案比对。已有审核接口只覆盖标题、摘要和推荐理由。
-  const detailFacts = w && (w.kind === "understand" || w.kind === "summarize") && w.identityGuard?.outcome === "pass" && !w.understandRefused && !complaint && !reviewer && !contentRefused && !out.suppressOriginal && !out.withdrawn
-    && out.relevance === "pass" && out.scope === "single" && w.itemType !== "marketing_buzz"
-    ? verifiedDetailFacts(input, out, w.detailCandidates ?? []) : [];
+  const eligibleDetails = w && (w.kind === "understand" || w.kind === "summarize") && w.identityGuard?.outcome === "pass" && !w.understandRefused && !complaint && !reviewer && !contentRefused && !out.suppressOriginal && !out.withdrawn
+    && out.relevance === "pass" && out.scope === "single" && w.itemType !== "marketing_buzz";
+  const drafts = w?.detailCandidates?.filter(d => d !== null) ?? [];
+  let detailFacts = eligibleDetails ? verifiedDetailFacts(input, out, drafts) : [];
+  const pending = drafts.filter(d => !detailFacts.includes(d.text) && !(d.alternate && detailFacts.includes(d.alternate)));
+  const incomplete = !detailFacts.length || pending.some(d => /客户|供货|供应|合资|合作|产能|工厂|customer|partner|supply|joint venture/i.test(d.quote));
+  const lines = eligibleDetails && detailFacts.length < 3 && incomplete && pending.length ? reviewLines(input) : [];
+  if (lines.length) {
+    checkAnalysisRunning();
+    try {
+      const result = await chatJson({
+        ...await modelRoute("summarize"), purpose: "verify_details", workload: "auxiliary", subject: subjectOf(input),
+        promptVersion: PROMPT_VERSIONS.details, system: DETAIL_SYSTEM, schema: ReviewedSchema,
+        user: JSON.stringify({
+          copy: [out.titleZh, out.summaryZh, out.reasonZh, ...detailFacts], drafts: pending.slice(0, 3).map(d => d.text),
+          lines: lines.map((line, i) => [i + 1, line]),
+        }),
+        temperature: 0, maxTokens: 1200, timeoutMs: 20000, attemptTag: tagged(opts.attemptTag, "details"),
+      });
+      receiptIds.push(result.receiptId);
+      reviewReused &&= result.reused;
+      const copy = { ...out, summaryZh: [out.summaryZh, ...detailFacts].join("\n") };
+      detailFacts.push(...reviewedDetails(input, copy, lines, result.data.facts).slice(0, 3 - detailFacts.length));
+    } catch (error) {
+      checkAnalysisRunning();
+      // 复核是可选步骤。预算不足、供应商不可用或输出不合格时不发表未经核实的补充。
+      if (failureKind(error) === "other") throw error;
+      const id = failedReceiptId(error);
+      if (id) receiptIds.push(id);
+      reviewReused = false;
+    }
+  }
   const detail = {
     ...(complaint ? { complaint } : {}),
     ...(detailFacts.length ? { detailFacts, detailFactsHash: detailFactsHash(input, detailFacts) } : {}),

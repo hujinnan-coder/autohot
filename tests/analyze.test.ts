@@ -22,7 +22,7 @@ import { ModelOutputError } from "@aihot/backend/providers/receipts";
 import { isPoolEligible } from "@aihot/backend/publication/rules";
 import { getBoss, QUEUES, stopBoss } from "@aihot/backend/jobs/queue";
 import { compactAnswerFirstSummary, enforceIdentity, MAX_BODY_CHARS, parseTranslateOutput, prefilterUser, understandUser } from "@aihot/backend/editorial/writing";
-import { detailFactsHash, verifiedDetailFacts } from "@aihot/backend/editorial/detail-facts";
+import { detailFactsHash, verifiedDetailFacts, reviewLines, reviewedDetails } from "@aihot/backend/editorial/detail-facts";
 import { READER_WORDING } from "@aihot/industry/wording";
 import { SELECTION } from "@aihot/industry/selection";
 import { ITEM_TYPES } from "@aihot/industry/taxonomy";
@@ -43,7 +43,7 @@ const invalidStructures: Record<string, object> = {
   MISSING_FACT: { scope: "unknown" },
   INVALID_FACT: { scope: "unknown", fact: "a title" },
 };
-const MARKERS = ["EXTRAS", "DETAIL_OK", "DETAIL_BAD", "PRICE_TRIM", "CLEAR", "RESCUE", "LOW", "ALONE", "UNDER", "DRAWN", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT", "INSUFFICIENT", ...Object.keys(invalidStructures)];
+const MARKERS = ["RECHECK", "EXTRAS", "DETAIL_OK", "DETAIL_BAD", "PRICE_TRIM", "CLEAR", "RESCUE", "LOW", "ALONE", "UNDER", "DRAWN", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT", "INSUFFICIENT", ...Object.keys(invalidStructures)];
 const delivery = { text: "四驱版计划于 9 月开始交付。", quote: "按照目前的计划，四驱版车型的交付工作将从9月开始。" };
 const service = { text: "本轮全国新增38家售后服务网点。", quote: "公司本轮在全国范围增设的售后服务网点共计38家。" };
 // The scores sit a few points around the pack's T1 threshold and understand floor, so each case means
@@ -59,7 +59,7 @@ const [CLASS, CLASS_FLOOR] = Object.entries(SELECTION.classes).map(([key, c]) =>
 const CLEAR_OF_LINES = SELECTION.resampleMargin + 1;
 const scoreAnswers: Record<string, number[]> = {
   ALONE: [T1 + CLEAR_OF_LINES, 0], UNDER: [FLOOR - CLEAR_OF_LINES, 100], DRAWN: [T1 + CLEAR_OF_LINES, T1 + CLEAR_OF_LINES + 2],
-  EXTRAS: [FLOOR, FLOOR - 1], CLEAR: [T1 + 3, T1 - 1], RESCUE: [FLOOR + 1, FLOOR], LOW: [FLOOR, FLOOR - 1], THIN: [T1, T1], SENSITIVE: [T1, T1], 推文: [FLOOR, FLOOR],
+  RECHECK: [FLOOR, FLOOR - 1], EXTRAS: [FLOOR, FLOOR - 1], CLEAR: [T1 + 3, T1 - 1], RESCUE: [FLOOR + 1, FLOOR], LOW: [FLOOR, FLOOR - 1], THIN: [T1, T1], SENSITIVE: [T1, T1], 推文: [FLOOR, FLOOR],
   BARE: [FLOOR - 2, FLOOR - 4], VAGUE: [T1, T1 + 2], WORDY: [T1, T1], REFUSAL: [T1, T1], RENUMBER: [T1, T1], UNMENDED: [T1, T1],
   ECOSYS: [CLASS_FLOOR, CLASS_FLOOR - 1],
 };
@@ -109,6 +109,11 @@ const provider = await stub(async (_hit, req) => {
     if (marker === "INSUFFICIENT") return answer({ scope: "unknown", fact: null });
     return answer({ category: "new-car", tags: ["新车上市", "动力电池"], subjects: ["tesla", "unknown-co"], scope: "single", fact: { title: `事实 ${marker}`, subject: "某公司", action: "发布", object: "模型", occurredAt: null, evidence: "a lab released a model", conditions: [] } });
   }
+  if (marker === "RECHECK" && step === "details") return answer({ facts: [{
+    first: 1, last: 2, complete: true, text: "报告期内，雷诺贡献了富特科技几乎全部海外收入。",
+    anchors: [["富特科技", "富特科技"], ["雷诺", "雷诺"]],
+  }] });
+  if (marker === "RECHECK") return answer(`title_zh: 富特科技披露经营数据\nsummary_zh: 公司正在拓展市场。\ndetail_facts: [{"text":"海外收入几乎全靠一家车企。","quote":"报告期内，公司海外收入几乎全部由这一客户贡献。"}]`);
   if (marker === "EXTRAS") return answer(`title_zh: 新车公布销售安排\nsummary_zh: 新车将提供两个动力版本。\ndetail_facts: ${JSON.stringify([{ text: delivery.quote, quote: delivery.quote, alternate: delivery.text }])}`);
   return answer(`title_zh: 翻译标题 ${marker}\nsummary_zh: 翻译摘要 ${marker}。第二句补充影响。`);
 });
@@ -223,6 +228,32 @@ test("ordinary news also verifies a second wording without leaking the rejected 
   assert.equal(output.writer, "summarize");
   assert.deepEqual(output.detailFacts, [delivery.text]);
   assert.doesNotMatch(JSON.stringify(output), /detail_facts|按照目前的计划/);
+});
+
+test("linked evidence retains the named customer, reporting scope and qualifications", async () => {
+  const bodyText = ["富特科技开始向雷诺供货。", "报告期内，公司海外收入几乎全部由这一客户贡献。", LONG].join("\n");
+  const id = await article("RECHECK", { bodyText: bodyText + "\nRECHECK" });
+  await analyzeArticle(id);
+  const { output } = await row(id);
+  assert.deepEqual(output.detailFacts, ["报告期内，雷诺贡献了富特科技几乎全部海外收入。"]);
+  assert.equal(calls("RECHECK").filter(step => step === "details").length, 1);
+  assert.doesNotMatch(JSON.stringify(output), /这一客户贡献|anchors|一家车企/);
+  const input = (await loadAnalyzeInput(id))!;
+  const lines = reviewLines(input);
+  const copy = { titleZh: "富特科技披露经营数据", summaryZh: "公司正在拓展市场。", reasonZh: null };
+  const text = "报告期内，雷诺贡献了富特科技几乎全部海外收入。";
+  const anchors: [string, string][] = [["富特科技", "富特科技"], ["雷诺", "雷诺"]];
+  const fact = { first: 1, last: 2, complete: true, text, anchors };
+  assert.deepEqual(reviewedDetails(input, copy, lines, [fact]), [text]);
+  for (const bad of [
+    { ...fact, first: 2 }, { ...fact, last: 1 }, { ...fact, complete: false },
+    ...["报告期内", "几乎", "雷诺", "海外"].map(word => ({ ...fact, text: text.replace(word, "") })),
+    { ...fact, text: text.replace("雷诺", "一家欧洲整车厂") }, { ...fact, text: text.replace("几乎全部", "99%的") },
+  ]) assert.deepEqual(reviewedDetails(input, copy, lines, [bad]), []);
+  assert.deepEqual(reviewedDetails(input, copy, [...lines.slice(0, 2), "但不含售后零件。"], [fact]), []);
+  const foreign = { ...fact, last: 1, text: "Bosch 为 Renault 供应转向系统。",
+    anchors: [["Bosch", "Bosch"], ["Renault", "Renault"]] as [string, string][] };
+  assert.deepEqual(reviewedDetails(input, copy, ["Bosch supplies steering systems to Renault."], [foreign]), [foreign.text]);
 });
 
 test("foreign measurements require matching subjects, thresholds and units", async () => {

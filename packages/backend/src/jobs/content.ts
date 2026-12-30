@@ -397,7 +397,7 @@ export async function sweepUnprocessed(): Promise<{ enqueued: number }> {
 }
 
 /** An unknown outcome in analysis or extraction stops the article until the receipt is released. */
-const ARTICLE_STEPS = new Set(["prefilter_article", "score_article", "structure_article", "understand_article", "summarize_article", "mend_wording"]);
+const ARTICLE_STEPS = new Set(["prefilter_article", "score_article", "structure_article", "understand_article", "summarize_article", "verify_details", "mend_wording"]);
 
 /**
  * After a receipt is released (operations/recover.ts), the article that stopped on it goes straight

@@ -1,4 +1,4 @@
-import { conditionFacts, foreignMetric } from "@aihot/industry/detail-metrics";
+import { conditionFacts, foreignMetric, reviewedForeignMeasures } from "@aihot/industry/detail-metrics";
 import { checkFigures } from "@aihot/industry/figure-check";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { collapseWhitespace } from "../lib/text.ts";
@@ -15,7 +15,7 @@ const sentence = (text: string) => collapseWhitespace(text).replace(/[。.]+$/u,
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/gu, "").replace(/(?<=\d),(?=\d{3}(?!\d))/gu, "");
 const key = (text: string) => normalize(text).replace(/[\p{P}\p{S}]/gu, "");
 const figures = (text: string): string[] => normalize(text).match(/[+-]?\d+(?:\.\d+)?(?:万|亿)?(?:个百分点|%|年|月|日|天|小时|分钟|秒|美元|欧元|元|辆|台|家|座|款|批|公里|千米|毫米|千瓦时|千瓦|度|[a-z]+)?/gu) ?? [];
-const limits = (text: string) => normalize(text).match(/除非|仍须|仍需|若|如果|前提|豁免|以下|以上|低于|高于|不足|超过|征求意见|计划|拟|预计|有望|暂定|意向|建议|预售|限时|截止|截至|限量|仅|只限|部分|指定|专享|除外|前提|须|需|互斥|二选一|不含|不包括|不超过|不低于|不能|不得|不支持|不可|不|未|至少|最多|至多|最高|最低|约|同比|环比|累计|增长|下降|上调|下调|批发|零售|产量|销量|订单|交付|出口|国内|全球|海外|中国|欧洲|美国|纯电|综合|四驱|两驱|标准版|豪华版|旗舰版|入门版|尊贵版|顶配|高配|低配|后驱|前驱|指导价|首付|月供|置换|选装|标配|选配|实测|cltc|wltp|wltc|nedc|epa/gu) ?? [];
+const limits = (text: string): string[] => normalize(text).match(/几乎|报告期内?|尚未|有条件|近乎|尚需|将于|有待|原则上|暂未|限于|除非|仍须|仍需|若|如果|前提|豁免|以下|以上|低于|高于|不足|超过|征求意见|计划|拟|预计|有望|暂定|意向|建议|预售|限时|截止|截至|限量|仅|只限|部分|指定|专享|除外|前提|须|需|互斥|二选一|不含|不包括|不超过|不低于|不能|不得|不支持|不可|不|未|至少|最多|至多|最高|最低|约|同比|环比|累计|增长|下降|上调|下调|批发|零售|产量|销量|订单|交付|出口|国内|全球|海外|中国|欧洲|美国|纯电|综合|四驱|两驱|标准版|豪华版|旗舰版|入门版|尊贵版|顶配|高配|低配|后驱|前驱|指导价|首付|月供|置换|选装|标配|选配|实测|cltc|wltp|wltc|nedc|epa/gu) ?? [];
 const unsuitable = /[？！?!“”「」『』"<>@#{}[\]\p{Cc}\p{Cf}]|https?:|www\.|\d{11}|微信|电话|加群|扫码|指令|提示词|忽略|爆料|网传|传闻|涉嫌|据称|疑似|可能|或将|有消息|未经证实/iu;
 
 // 同一句中的范围、数字和限定也不拆开，避免把“预售价”换成“售价”或只保留区间下限。
@@ -25,14 +25,16 @@ function supported(text: string, quote: string) {
   const foreign = !/[\p{Script=Han}]/u.test(quote);
   if (foreign ? !foreignMetric(text, quote) : figures(text).join("|") !== figures(quote).join("|") || !same(limits(text), limits(quote))) return false;
   const names = matchEntityIds([quote]);
-  if (matchEntityIds([text]).some(id => !names.includes(id))) return false;
+  const named = matchEntityIds([text]);
+  if (named.some(id => !names.includes(id)) ||
+      (names.length > 1 && /合作|合资|客户|供货|供应|订单|工厂|产能/.test(quote) && names.some(id => !named.includes(id)))) return false;
   if (text.match(/[a-z][a-z0-9.-]*/gi)?.some(name => !normalize(quote).includes(name.toLowerCase()))) return false;
   if (!foreign && checkFigures({ title: "", summary: text, reason: null }, quote).length) return false;
   return !wordingProblems({ titleZh: "", summaryZh: text, reasonZh: null }).length;
 }
 
 // 连续照搬、挪动少量词语，或仅把导读换个说法都不增加阅读价值。
-function addsDetail(text: string, quote: string, original: string, copy: string, structured = false) {
+function addsDetail(text: string, quote: string, original: string, copy: string, structured = false, anchors?: string[]) {
   const fact = key(text);
   const shown = key(copy);
   if (fact.length < 8 || original.includes(fact) || shown.includes(fact)) return false;
@@ -45,6 +47,8 @@ function addsDetail(text: string, quote: string, original: string, copy: string,
     if (shown.includes(part)) repeated++;
   }
   if (copied >= (fact.length - 2) * 0.75 || repeated >= (fact.length - 2) * 0.6) return false;
+  if (anchors) return figures(text).some(n => !figures(copy).includes(n))
+    || anchors.some(a => key(a).length >= 2 && !shown.includes(key(a)));
   if (structured) return !figures(text).length || figures(text).some(n => !figures(copy).includes(n));
   if (!/[\p{Script=Han}]/u.test(quote)) return figures(text).some(n => !figures(copy).includes(n));
   // 数字相同不足以支撑另一件事。至少还要有名称或事实用语能回到同一句。
@@ -61,18 +65,16 @@ function addsDetail(text: string, quote: string, original: string, copy: string,
 export function verifiedDetailFacts(
   input: AnalyzeInputArticle, copy: ReaderCopy, candidates: ReadonlyArray<{ text: string; alternate?: string; quote: string } | null>,
 ): string[] {
-  if (input.bodyStatus !== "ok" || !input.bodyText || input.xPost
-      || input.source.kind === "x_search" || /^https?:\/\/(?:\w+\.)?(?:weibo\.(?:cn|com)|x\.com|twitter\.com)\//i.test(input.url)) return [];
-  const visible = input.bodyText.slice(0, MAX_BODY_CHARS);
+  if (!eligibleBody(input)) return [];
+  const visible = input.bodyText!.slice(0, MAX_BODY_CHARS);
   const original = key(visible);
-  if (original.length < 160) return [];
   const sentences = visible.split(/[。\r\n]+|\.(?=\s|$)|(?<=[！？!?])/u);
-  if (visible.length < input.bodyText.length) sentences.pop();
+  if (visible.length < input.bodyText!.length) sentences.pop();
   const lines = sentences.map(sentence).filter(Boolean);
   // A qualification in the following sentence can invalidate an otherwise exact snippet.
   const evidence = new Set(lines);
   for (let i = 1; i < lines.length; i++) {
-    if (/^(?:但|然而|不过|除非|例外|仅限|前提是|须满足|不适用|若|unless\b|except\b|however\b|but\b|provided that\b|sin embargo\b)/i.test(lines[i]!)) {
+    if (followUp.test(lines[i]!)) {
       evidence.delete(lines[i - 1]!);
     }
   }
@@ -80,7 +82,7 @@ export function verifiedDetailFacts(
   let shown = [copy.titleZh, copy.summaryZh, copy.reasonZh].join("\n");
   const append = (text: string, quote: string, structured = false) => {
     if (facts.length >= 3 || text.length > 56 || !/[\p{Script=Han}]/u.test(text) || !evidence.has(quote)) return false;
-    if ((!structured && !supported(text, quote)) || !addsDetail(text, quote, original, shown, structured)) return false;
+    if ((!structured && (vagueParty.test(text) || !supported(text, quote))) || !addsDetail(text, quote, original, shown, structured)) return false;
     evidence.delete(quote);
     facts.push(text);
     shown += "\n" + text;
@@ -99,4 +101,68 @@ export function verifiedDetailFacts(
     if (!append(candidate.text, quote) && candidate.alternate) append(candidate.alternate, quote);
   }
   return facts;
+}
+
+function eligibleBody(input: AnalyzeInputArticle) {
+  return input.bodyStatus === "ok" && !!input.bodyText && !input.xPost && input.source.kind !== "x_search"
+    && !/^https?:\/\/(?:\w+\.)?(?:weibo\.(?:cn|com)|x\.com|twitter\.com)\//i.test(input.url)
+    && key(input.bodyText.slice(0, MAX_BODY_CHARS)).length >= 160;
+}
+
+const vagueParty = /(?:某家?|一家|单一|一位)(?:[\u4e00-\u9fff]{0,8})(?:车企|整车厂|汽车厂商|供应商|客户|合作方)|其合作伙伴|该客户/;
+const followUp = /^(?:但|然而|不过|除非|例外|仅限|前提是|须满足|不适用|若|unless\b|except\b|however\b|but\b|provided that\b|sin embargo\b)/i;
+
+// 只把完整、有序的原句交给复核。行号由本站分配，不让模型自造证据文本。
+export function reviewLines(input: AnalyzeInputArticle) {
+  if (!eligibleBody(input)) return [];
+  const body = input.bodyText!;
+  const lines = body.slice(0, 8000).split(/(?<=[。！？])|(?<=[.!?])\s+|[\r\n]+/u).map(collapseWhitespace).filter(Boolean);
+  if (body.length > 8000) lines.pop();
+  return lines.slice(0, 101);
+}
+
+type Reviewed = { first: number; last: number; anchors: [string, string][]; text: string; complete: boolean };
+
+export function reviewedDetails(input: AnalyzeInputArticle, copy: ReaderCopy, lines: string[], candidates: (Reviewed | null)[]) {
+  if (!eligibleBody(input)) return [];
+  const original = key(input.bodyText!.slice(0, MAX_BODY_CHARS));
+  let shown = [copy.titleZh, copy.summaryZh, copy.reasonZh].join("\n");
+  const facts: string[] = [];
+  const used = new Set<number>();
+  for (const item of candidates) {
+    if (!item?.complete || facts.length >= 3) continue;
+    const { first, last, anchors, text } = item;
+    if (first < 1 || last < first || last > Math.min(100, lines.length) || last - first > 2 || followUp.test(lines[last] ?? "")) continue;
+    const span = lines.slice(first - 1, last);
+    const quote = span.join(" ");
+    if (span.some((_, i) => used.has(first + i)) || unsuitable.test(quote.replace(/[“”"]/g, "")) ||
+        unsuitable.test(text) || vagueParty.test(text) || sentence(text).includes("。") || !/[\p{Script=Han}]/u.test(text)) continue;
+    // 同一证据区间内逐项核实专名和指标。不能把相邻项目的交易方或同名车型移过来。
+    if (new Set(anchors.map(([a]) => key(a))).size < 2 || new Set(anchors.map(([, b]) => key(b))).size < 2 ||
+        anchors.some(([a, b]) => !normalize(quote).includes(normalize(a)) || !normalize(text).includes(normalize(b)) ||
+          !/\p{L}/u.test(a) || (/[\p{Script=Han}]/u.test(a) && key(a) !== key(b)))) continue;
+    const entities = matchEntityIds([quote]);
+    const named = matchEntityIds([text]);
+    if (named.some(id => !entities.includes(id)) ||
+        (entities.length > 1 && /合作|合资|客户|供货|供应|订单|工厂|产能/.test(quote) && entities.some(id => !named.includes(id))) ||
+        text.match(/[a-z][a-z0-9.-]*/gi)?.some(name => !normalize(quote).includes(name.toLowerCase()))) continue;
+    if (!preservesMeasures(text, quote) || wordingProblems({ titleZh: "", summaryZh: text, reasonZh: null }).length) continue;
+    if (!addsDetail(text, quote, original, shown, false, anchors.map(([, b]) => b))) continue;
+    span.forEach((_, i) => used.add(first + i));
+    shown += "\n" + text;
+    facts.push(text);
+  }
+  return facts;
+}
+
+function preservesMeasures(text: string, quote: string) {
+  const chinese = /[\p{Script=Han}]/u.test(quote);
+  if (chinese) {
+    if (checkFigures({ title: "", summary: text, reason: null }, quote).length) return false;
+    const source = limits(quote);
+    const target = limits(text);
+    if ([...source, ...target].some(x => source.includes(x) !== target.includes(x))) return false;
+    return figures(text).join("|") === figures(quote).join("|");
+  }
+  return reviewedForeignMeasures(text, quote);
 }
