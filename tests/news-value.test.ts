@@ -1458,6 +1458,18 @@ test("the sweep reads the cards of one line again: a card telling what another t
   assert.deepEqual([read.pairs, read.folded, read.expired], [2, 2, 0]);
   assert.deepEqual(read.results.map((r) => [r.action, r.away, r.retired]), [["fold", "newer", [third.id]], ["fold", "newer", [second.id]]]);
   assert.deepEqual(await Promise.all([first.id, second.id, third.id].map(selected)), [true, true, true], "a run without apply writes nothing");
+  // A timed-out review cannot retire a card. Other pairs still get read.
+  const [held] = await sql<{ id: number }[]>`UPDATE receipts SET status = 'unknown', error = 'timeout'
+    WHERE purpose = 'group_card_review' AND subject = ${`article:${third.id}:card:${second.id}`} RETURNING id`;
+  assert.ok(held);
+  const partial = await sweepCards({ line: "product:fold" });
+  assert.deepEqual(partial.blockedReceipts, [held.id]);
+  assert.ok(partial.folded > 0);
+  assert.ok(!partial.results.some(r => r.newer === read.results[0]!.newer && r.older === read.results[0]!.older));
+  const callsAfter = pairCalls;
+  assert.deepEqual((await sweepCards({ line: "product:fold" })).blockedReceipts, [held.id]);
+  assert.equal(pairCalls, callsAfter);
+  await sql`UPDATE receipts SET status = 'completed', error = NULL WHERE id = ${held.id}`;
   const done = await sweepCards({ line: "product:fold", apply: true });
   assert.deepEqual([done.folded, await selected(first.id), await selected(second.id), await selected(third.id)], [2, true, false, false]);
   assert.match(String((await state(third.id)).selection_value_reason), /读者已在精选看过同一条新闻：/);
