@@ -57,6 +57,8 @@ const api = createServer((req, res) => {
   const path = url.pathname;
   res.setHeader("Content-Type", "application/json");
   const send = (value: unknown) => res.end(JSON.stringify(value));
+  if (path === "/api/site/reports/daily") return send({ items: [] });
+  if (path === "/api/site/changelog") return send({ latestVersion: at, releases: [] });
   if (path === "/api/site/meta") return send({ changelogVersion: "fixture" });
   if (path === "/api/site/timeline") return send({ filters: readFilters(url.searchParams), cards: [{ key: item.id, anchorAt: at, item, group: null }], nextCursor: null, hot: null, dayCounts: { "2026-10-04": 1 } });
   if (path === "/api/site/pool") return send({ filters: { ...readFilters(url.searchParams), q: url.searchParams.get("q"), tab: url.searchParams.get("tab") ?? "time" }, items: [item], page: Number(url.searchParams.get("page") ?? 1), pageCount: 3, total: 100, todayCount: 1, freshness: at });
@@ -96,6 +98,22 @@ const organization = () => ({ "@type": "Organization", "@id": `${web.origin}/#or
 function structured($: cheerio.CheerioAPI): Array<Record<string, unknown>> {
   return $("script[type='application/ld+json']").toArray().flatMap((node) => JSON.parse($(node).text()));
 }
+
+test("public landing pages expose one heading, their own canonical URL and a distinct search description", async () => {
+  const descriptions = new Set<string>();
+  for (const path of ["/", "/all", "/about", "/changelog", "/privacy", "/terms", "/daily/archive"]) {
+    const $ = await page(path);
+    assert.equal($("h1").length, 1, path);
+    assert.ok($("h1").text().trim(), path);
+    assert.deepEqual($('link[rel="canonical"]').map((_, node) => $(node).attr("href")).get(), [web.origin + path], path);
+    const meta = $('meta[name="description"]');
+    assert.equal(meta.length, 1, path);
+    const description = meta.attr("content")?.trim() ?? "";
+    assert.ok(description.length >= 150 && !descriptions.has(description), path);
+    descriptions.add(description);
+    assert.equal($("img:not([alt])").length, 0, path);
+  }
+});
 
 test("filtered feeds keep their exact content address but leave indexing to the public landing pages", async () => {
   for (const base of ["/", "/all"]) for (const query of ["channel=news", "category=new-car", "tag=Agent", "channel=x&category=company&tag=Agent"]) {

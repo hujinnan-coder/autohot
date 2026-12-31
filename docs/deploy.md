@@ -774,3 +774,37 @@ cd apps/web && NODE_ENV=production node --env-file=../../.env server.ts   # 网�
 ### 切换严格 X 授权与后台重组
 
 保持现有授权配置。若经批准将 X 原帖视为全文，应先暂停有关入口和推送，完成历史 X 发布重建，并核对旧标题、摘要、搜索、媒体、快照及增量，再清除应用和代理缓存、通知下游重同步。缺少编辑标题的严格模式稿件保持撤下。日常撤权仍需重建使下游收到移除记录，并清理所有代理和静态副本。首页慢读降级会核对来源权限与精选流水，核验不通过返回 503。迁移、费用核对和重组队列切换见 [预算运维](budget-operations.md#预发布核对与变更顺序)。
+
+### 2026 年 12 月 31 日 · AUTOHOT 公网 SEO 巡检
+
+仅在本站运维主机安装一次，独立于 Compose。使用 Python 3.9 以上标准库和 systemd，运行身份为临时非特权用户。每个北京时间 03:37、09:37、15:37、21:37 执行一次，漏跑时由持久化定时器补跑。每轮串行读取约 35 个公开地址，间隔至少 650 毫秒。任务限制为 4 分钟、128 MiB 和单核的 25%。无需数据库、浏览器或密钥，不调用模型、不推送、不请求收录。
+
+- 检查 HTML 标题、唯一非空 H1、描述、规范网址、索引指令、Bing 抓取权限、图片替代文本、地图索引及 7 份子地图。固定页沿用本站 150 字符描述目标。非空分榜保留独立搜索入口，空榜、分页、个人关注及事件档案按现有策略不索引。只验证声明，不代表搜索引擎实际收录。
+- 每天轮换抽取地图中的一篇文章和一个事件，另从列表抽查一篇地图外报道及一个归档日。地图外文章不预设应否索引，以免把刚发布的新闻或正常摘要页误判为故障。原创新闻地图可为空。调整路由、分类、站点地图或模板时同步更新 deploy/seo 中的规则和测试。
+- 公共模板错误、请求失败、地图异常等以错误级别进入系统日志，进程返回非零。单篇正文内缺少 alt 单独记为警告，保留页面路径和图片数量，避免与公共模板故障混淆。未订阅外部群消息。检查失败后每轮定时任务照常执行。监测报告时间超过 7 小时，应先核对定时器及日志。
+- 每次原子替换一个 latest.json，系统日志按主机的 journal 轮换策略保留。若进程超时或被终止，前次报告仍在，检查本次退出状态和报告时间。排障时优先复查同一路径的公网 HTML、响应头和地图，不批量移除 noindex。
+
+在仓库根目录执行离线测试和一次手动公网检查，后者不写状态。CI 只执行离线测试。
+
+```bash
+python3 -B -m unittest discover -s deploy/seo
+python3 -IB deploy/seo/patrol.py
+```
+
+首次安装前确认没有同名服务。在主机上从已核验的发布目录执行以下操作。后续更新先保留前一版脚本与单元文件，错开运行时段，只操作这两个单元。
+
+```bash
+install -d -m 0755 /opt/autohot-seo
+install -m 0644 patrol.py /opt/autohot-seo/
+install -m 0644 autohot-seo.service autohot-seo.timer /etc/systemd/system/
+systemd-analyze verify /etc/systemd/system/autohot-seo.{service,timer}
+systemctl daemon-reload
+systemctl start autohot-seo.service
+systemctl enable --now autohot-seo.timer
+systemctl list-timers autohot-seo.timer
+systemctl show autohot-seo.service -p Result -p ExecMainStatus
+journalctl -u autohot-seo.service -n 30 --no-pager
+cat /var/lib/autohot-seo/latest.json
+```
+
+首次安装回退时执行 `systemctl disable --now autohot-seo.timer`，停止本任务并移走本次安装的单元文件，再执行 `systemctl daemon-reload`。保留报告。更新回退时恢复上一版文件并重新加载，其他定时器和业务容器均无需重启。
