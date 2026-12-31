@@ -1,3 +1,4 @@
+import { searchDescription } from "../lib/search-description";
 import { SEO_TITLES, SITE } from "@aihot/site";
 import { Link, redirect, useLoaderData, useNavigate } from "react-router";
 import type { Route } from "./+types/topic";
@@ -109,8 +110,13 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const updated = latest ? monthDay(beijingDate(latest)) : null;
   const path = topicPath(topic.slug, page);
   const period = page > 1 ? archivePeriod(data.items) : "";
-  const text = page > 1 ? `${topic.name}的动态归档第 ${page} 页${period ? `（${period}）` : ""}。${topic.definition}`
+  const summary = page > 1 ? `${topic.name}的动态归档第 ${page} 页${period ? `（${period}）` : ""}。${topic.definition}`
     : description(topic.definition, updated, [...parts.flatMap((p) => p.news(p.data)), ...titles]);
+  const text = page > 1 || !updated ? summary : searchDescription(summary,
+    [topic.group === "model" ? `追踪${topic.name}的版本、价格、配置与交付进展`
+      : topic.group === "company" ? `关注${topic.name}的产品发布、业务调整和市场表现` : `按时间查看${topic.name}的相关报道`,
+    ...loaderData.hubStories.slice(0, 3).map(story => story.title)],
+    ["对照事件时间线和原始报道，了解消息前后变化", "可查阅历史动态", "附报道出处"]);
   const brand = data.brandTopic;
   const crumbs = breadcrumbLd([
     { name: SITE.name, path: "/" }, ...UP.crumbs,

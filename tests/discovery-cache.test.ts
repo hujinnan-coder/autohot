@@ -162,3 +162,14 @@ for (const [i, problem] of ["future timestamp", "non-XML section"].entries()) {
     assert.match(index.body, /\/sitemaps\/pages\.xml<\/loc>/);
   });
 }
+
+test("only nonempty public hot tabs belong in the page map", async () => {
+  const { boardPaths } = await import("@aihot/backend/publication/board-map");
+  const row = { title: "事件", trend: "up" as const, trendPct: 10, sourceCount: 1, badges: [] };
+  assert.deepEqual(boardPaths([]), []);
+  assert.deepEqual(boardPaths([row, row]), ["/hot?tab=rising"]);
+  assert.deepEqual(boardPaths([{ ...row, trendPct: null, badges: ["new"] }]), ["/hot?tab=new"]);
+  assert.deepEqual(boardPaths([{ ...row, trendPct: null, sourceCount: 2, badges: ["surge"] }]), ["/hot?tab=watch"]);
+  assert.deepEqual(boardPaths([{ ...row, sourceCount: 2, badges: ["new"] }]),
+    ["/hot?tab=watch", "/hot?tab=rising", "/hot?tab=new"]);
+});

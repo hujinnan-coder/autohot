@@ -1,3 +1,4 @@
+import { searchDescription } from "./search-description.ts";
 // Page metadata from one place: title template, canonical address, OG images, robots; and list addresses,
 // with the feed filters they carry. The site's name and wording come from site/site.ts;
 //; its address from SITE_URL.
@@ -313,13 +314,13 @@ export function reportDescription(r: ReportDetail): string | null {
     const titles = [...new Set([r.lead?.title, ...r.highlights.filter((h) => h.available).map((h) => h.title)]
       .map((t) => t?.trim()).filter((t): t is string => !!t))];
     if (titles.length) {
-      // As many as a result shows in full (about 150 characters).
-      let text = titles[0]!;
-      for (const t of titles.slice(1)) {
-        if (text.length + t.length > 120) break;
-        text += `；${t}`;
+      const prefix = `${date} ${withSubject("新闻")}：`;
+      const lines: string[] = [];
+      for (const title of titles) {
+        const next = [...lines, title].join("；");
+        if (Array.from(prefix + next).length < 160) lines.push(title);
       }
-      return `${date} ${withSubject("新闻")}：${text}${/[。！？!?]$/.test(text) ? "" : "。"}`;
+      if (lines.length) return searchDescription(prefix, [lines.join("；")]);
     }
   }
   const lead = r.lead?.leadParagraph ?? r.overview?.slice(0, 150);

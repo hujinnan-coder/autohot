@@ -1,3 +1,4 @@
+import { searchDescription } from "../lib/search-description";
 import { memo, useLayoutEffect, useMemo, useState } from "react";
 import { useLoaderData, useLocation } from "react-router";
 import { SITE, subjectAfter } from "@aihot/site";
@@ -37,7 +38,9 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const by = groups.map((g) => g.name).join("、");
   const indexed = topics.filter((t) => t.indexable);
   const named = groups.map(g => indexed.find(t => t.group === g.key)?.name.split(" / ")[0]).filter(Boolean).join("、");
-  const description = `按${by}${subjectAfter("追踪", "最新动态")}，共 ${topics.length} 个主题。${named ? `查看${named}等主题的最新动态与重要进展。` : ""}`;
+  const description = searchDescription(`按${by}${subjectAfter("追踪", "最新动态")}，共 ${topics.length} 个主题。${named ? `查看${named}等主题的最新动态与重要进展。` : ""}`,
+    ["从车企名称进入品牌专题，了解企业经营、新车发布与技术路线", "按车型查找上市价格、配置变化与交付进展",
+      "结合事件时间线追溯消息来源，对照不同日期的报道", "按主题浏览历史报道", "持续更新"]);
   const base = siteUrl();
   return pageMeta({
     title: SITE.topicsTitle,

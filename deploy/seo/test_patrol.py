@@ -21,9 +21,11 @@ def xml(paths, index=False):
 
 
 def html(path, extra="", heading="标题", blocked=False):
+    label = p.BOARDS.get(path) or p.CATEGORIES.get(path) or ("热点" if path == "/hot" else "")
+    snippet = label + "文" * (150 - len(label))
     robots = "noindex, follow" if blocked else "max-image-preview:large"
     return (f'<head><title>测试</title><link rel="canonical" href="{p.SITE}{path}">'
-            f'<meta name="robots" content="{robots}"><meta name="description" content="{"文"*150}">'
+            f'<meta name="robots" content="{robots}"><meta name="description" content="{snippet}">'
             f'</head><body><h1>{heading}</h1>{extra}</body>')
 
 
@@ -98,8 +100,24 @@ class PatrolTest(unittest.TestCase):
         path = "/hot?tab=rising"
         for entries, blocked in [(True, True), (False, False), (True, False), (False, True)]:
             body = html(path, f'<a href="{STORY}">事件</a>' if entries else "", "快速上升", blocked)
-            self.assertEqual(bool(audit_with({path: body})["issues"]), entries == blocked)
+            changes = {path: body}
+            if entries:
+                changes["/sitemaps/pages.xml"] = xml([*p.CATEGORIES, *set(p.DESCRIPTIONS).difference(["/daily/archive"]), "/hot", path])
+            self.assertEqual(bool(audit_with(changes)["issues"]), entries == blocked)
+            if entries and not blocked:
+                self.assertIn("有效分榜未进入页面地图", [i["reason"] for i in audit_with({path: body})["issues"]])
+            if not entries and blocked:
+                self.assertTrue(audit_with({path: body, "/sitemaps/pages.xml": xml([*p.CATEGORIES, *p.DESCRIPTIONS, "/hot", path])})["issues"])
         self.assertTrue(audit_with({"/all?category=tech": html("/all?category=tech")})["issues"])
+
+    def test_daily_and_topic_snippets(self):
+        daily = "/daily/2026-12-31"
+        changes = {"/sitemaps/reports.xml": xml(["/daily/archive", daily]),
+                   daily: html(daily).replace("文"*150, "2026年12月31日" + "文"*100)}
+        self.assertFalse(audit_with(changes)["issues"])
+        changes[daily] = html(daily)
+        self.assertIn("日报描述日期不符", [i["reason"] for i in audit_with(changes)["issues"]])
+        self.assertTrue(audit_with({"/topics": html("/topics").replace("文"*150, "短")})["issues"])
 
     def test_bounded_routes_and_errors(self):
         visited = []

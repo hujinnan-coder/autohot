@@ -1,3 +1,5 @@
+import { watchPicks } from "../features/hot/watch";
+import { rankingDescription } from "../lib/search-description";
 import { useLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/hot";
 import { IntentLink } from "../components/ui/IntentLink";
@@ -5,7 +7,7 @@ import { PillTabs } from "../components/ui/Tabs";
 import type { HotBoardRow, HotEntryView, HotResponse } from "@aihot/contracts/site";
 import { beijingDate } from "@aihot/contracts/time";
 import { shortAddresses } from "@aihot/contracts/addresses";
-import { SEO_TITLES, subjectAfter, withSubject } from "@aihot/site";
+import { SEO_TITLES, withSubject } from "@aihot/site";
 import { cachedPage, loadOr404 } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { archiveLd, pageMeta } from "../lib/seo";
@@ -40,6 +42,7 @@ function boardViews(hot: HotResponse, tab: string | null) {
   const fresh = all.filter((e) => e.badges.includes("new"));
   const views = [
     { key: "all", label: "热度榜", to: "/hot", rows: all },
+    ...(tab === "watch" ? [{ key: "watch", label: "看点", to: "/hot?tab=watch", rows: watchPicks(hot) }] : []),
     { key: "rising", label: "快速上升", to: "/hot?tab=rising", rows: rising },
     { key: "new", label: "新事件", to: "/hot?tab=new", rows: fresh },
   ];
@@ -52,15 +55,12 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
   const entries = active?.rows ?? [];
   const path = active?.to ?? "/hot";
   const title = active && active.key !== "all" ? SEO_TITLES.hot + " · " + active.label : SEO_TITLES.hot;
-  // A search result answers "what is hot today" with the three events the page leads with, dated by the ranking.
-  const lead = hot?.computedAt && entries.length
-    ? `${subjectAfter(monthDay(beijingDate(hot.computedAt)), "热点")}：${entries.slice(0, 3).map((e) => e.story.title).join("；")}。`
-    : "";
   return pageMeta({
     title,
-    description: `${lead}查看过去 ${hot?.windowHours ?? 24} 小时的${withSubject("热点")}，按讨论热度、近 6 小时涨幅或首次报道时间筛选事件。`,
+    description: rankingDescription(active?.key ?? "all", hot?.computedAt ? monthDay(beijingDate(hot.computedAt)) : "",
+      hot?.windowHours ?? 24, entries.map(e => e.story.title)),
     path,
-    markdown: "/md/hot",
+    markdown: active?.key === "watch" ? undefined : "/md/hot",
     noindex: !!active && active.key !== "all" && !entries.length,
     image: "/og/pages/hot.png",
     jsonLd: entries.length ? archiveLd(path, title, entries.map((e) => ({ path: `/story/${e.story.publicId}`, name: e.story.title }))) : undefined,

@@ -190,6 +190,13 @@ def audit(read=fetch):
     inventory = set().union(*maps.values())
     targets = {p: True for p in (*DESCRIPTIONS, "/hot", *CATEGORIES, *BOARDS)}
     targets.update(dict.fromkeys(EXCLUDED, False))
+    targets["/topics"] = True
+    if "/topics/byd" in maps.get("topics", ()):
+        targets["/topics/byd"] = True
+    daily = max((url for url in maps.get("reports", ()) if re.fullmatch(r"/daily/\d{4}-\d{2}-\d{2}", url)), default=None)
+    if daily:
+        targets[daily] = True
+    snippets = {}
     for section, pattern in (("stories", r"/story/[a-f0-9-]{36}"), ("items", r"/items/[a-z0-9]{25}")):
         if maps.get(section):
             candidates = sorted(p for p in maps[section] if re.fullmatch(pattern, p))
@@ -207,7 +214,7 @@ def audit(read=fetch):
     # Only follow known local route shapes. Archive dates and article IDs change.
     pending = list(targets.items())
     for path, expected in pending:
-        section = "reports" if path == "/daily/archive" else "pages"
+        section = "reports" if path.startswith("/daily/") else "topics" if path.startswith("/topics") else "pages"
         if expected and path not in BOARDS and not path.startswith(("/items/", "/story/")):
             if section in maps and path not in maps[section]:
                 issue(path, "应收录页面未进入对应地图")
@@ -225,6 +232,24 @@ def audit(read=fetch):
                 pending.append((sample, False if path == "/stories" else None))
         data, errors = inspect_page(path, page, headers, expected)
         report["pages"][path] = data
+        if path in BOARDS and "pages" in maps and not data["noindex"] and path not in maps["pages"]:
+            issue(path, "有效分榜未进入页面地图")
+        if page.descriptions and not data["noindex"] and (path in CATEGORIES or path in BOARDS
+                or path in ("/hot", "/topics", "/topics/byd", daily)):
+            snippet = page.descriptions[0].strip()
+            if snippet in snippets:
+                issue(path, "不同入口使用相同描述")
+            snippets[snippet] = path
+            if path in CATEGORIES or path in BOARDS or path == "/hot":
+                label = CATEGORIES.get(path) or BOARDS.get(path) or "热点"
+                if label not in snippet:
+                    issue(path, "描述缺少分类或榜单名称")
+            if path == daily:
+                year, month, day = path.split("/")[-1].split("-")
+                if not re.search(rf"{year}年\s*0?{int(month)}月\s*0?{int(day)}日", snippet):
+                    issue(path, "日报描述日期不符")
+            if len(snippet) < 60 or len(snippet) > 160:
+                issue(path, "动态描述长度异常")
         if data["bodyMissingAlt"]:
             report["warnings"].append({"path": path, "reason": "正文图片缺少 alt 属性 × %d" % data["bodyMissingAlt"]})
         for error in errors:

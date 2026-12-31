@@ -100,3 +100,14 @@ test('"我的" answers its signed-in owner only, and leads nowhere off the site'
     await walled.stop();
   }
 });
+
+test("search snippets preserve complete headlines and distinguish boards and categories", async () => {
+  const { searchDescription, rankingDescription, categoryDescription } = await import("../app/lib/search-description.ts");
+  const headline = "车企回应降价传闻，尚未确认";
+  const long = "车型".repeat(82) + "暂未上市";
+  assert.equal(searchDescription("今日新闻：", [long, headline, headline]), "今日新闻：" + headline + "。");
+  const boards = ["all", "watch", "new", "rising"].map(k => rankingDescription(k, "12月31日", 24, [headline]));
+  assert.equal(new Set(boards).size, 4);
+  for (const text of boards) assert.ok(text.includes(headline) && Array.from(text).length <= 160);
+  assert.notEqual(categoryDescription("tech", "技术", []), categoryDescription("market", "市场", []));
+});

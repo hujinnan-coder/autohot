@@ -11,6 +11,7 @@ import { PUBLIC_API_CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
 import { REPO_ROOT, config } from "@aihot/backend/config";
 import { isValidDate } from "@aihot/contracts/time";
 import { applyPublicHeaders, discoveryCache, etagMatches, sendPageMarkdown, sendTextWithEtag } from "../http/respond.ts";
+import { pagesWithBoards } from "@aihot/backend/publication/board-map";
 import { loadSitemap } from "@aihot/backend/publication/sitemap";
 import { llmsTxt, loadLlmsAvailability } from "@aihot/backend/publication/llms";
 import { llmsFullTxt } from "@aihot/backend/publication/llms-full";
@@ -142,9 +143,12 @@ export function registerStatic(app: FastifyInstance, warm = false) {
   const sendSitemap = async (req: FastifyRequest, reply: FastifyReply, file: string) => {
     try {
       const { files, expiresAt } = await loadSitemap();
-      const xml = Object.hasOwn(files, file) ? files[file] : undefined;
+      let xml = Object.hasOwn(files, file) ? files[file] : undefined;
       if (xml === undefined) return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
-      const seconds = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+      const pages = file === "pages.xml";
+      if (pages) xml = await pagesWithBoards(xml);
+      const remaining = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+      const seconds = pages ? Math.min(30, remaining) : remaining;
       return sendTextWithEtag(req, reply, xml, { etagPrefix: "sitemap", cacheControl: seconds > 0 ? `public, max-age=0, s-maxage=${seconds}, must-revalidate` : "no-store", contentType: "application/xml" });
     } catch (error) {
       req.log.error({ err: error }, "sitemap unavailable");

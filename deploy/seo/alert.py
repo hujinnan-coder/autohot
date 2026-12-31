@@ -24,6 +24,8 @@ try {
 
 
 def route(path):
+    if re.fullmatch(r"/daily/\d{4}-\d{2}-\d{2}", path):
+        return "/daily/*"
     for prefix in ("/items/", "/story/", "/stories/day/"):
         if path.startswith(prefix):
             return prefix + "*"

@@ -99,3 +99,15 @@ class AlertTest(unittest.TestCase):
         self.assertIn(alert.STALE, alert.evaluate(state, {}, self.now))
         key = alert.problem({"path": "/items/id", "reason": "HTTPError: <at id=all>\n"})
         self.assertNotIn("<at", key)
+
+    def test_latest_daily_rollover_keeps_one_incident_separate_from_archive(self):
+        self.assertEqual(alert.route("/daily/archive"), "/daily/archive")
+        state = {}
+        for i, day in enumerate(("2026-12-30", "2026-12-31", "2027-01-01")):
+            now = self.now + timedelta(hours=6*i)
+            path = "/daily/" + day
+            report = dict(at=now.isoformat(), pages={path: {}}, maps={},
+                          issues=[dict(path=path, reason="日报描述日期不符")], warnings=[])
+            lines = alert.evaluate(state, report, now)
+            self.assertEqual(bool(lines), i == 1)
+            state["sent"] = state["active"]
