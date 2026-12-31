@@ -808,3 +808,23 @@ cat /var/lib/autohot-seo/latest.json
 ```
 
 首次安装回退时执行 `systemctl disable --now autohot-seo.timer`，停止本任务并移走本次安装的单元文件，再执行 `systemctl daemon-reload`。保留报告。更新回退时恢复上一版文件并重新加载，其他定时器和业务容器均无需重启。
+
+### 正文图片说明与 SEO 持续异常告警
+
+文章阅读接口只补缺失的 alt，按图注、图片 title、链接文字、文章标题和序号依次取值。保留明确的空 alt，不改源数据和全文权限，不调用模型。
+
+配套告警仅适用于生产主机。巡检仍用独立低权限用户。以下受信任的主机任务需要 Docker 权限，每小时 45 分读取最新报告，只有状态变化时才在 aihot-worker-1 内调用现有 sendAlert，沿用飞书开关和凭据。部署前确认该容器及方法可用。不得将脚本或单元交给巡检用户写入。
+
+```sh
+install -o root -g root -m 0644 deploy/seo/alert.py /opt/autohot-seo/
+install -o root -g root -m 0644 deploy/seo/autohot-seo-alert.* /etc/systemd/system/
+install -d -m 0700 /var/lib/autohot-seo-alert
+systemctl daemon-reload
+python3 -IB /opt/autohot-seo/alert.py --dry-run
+systemctl enable --now autohot-seo-alert.timer
+journalctl -u autohot-seo-alert.service -n 20
+```
+
+同路由同异常连续两份不同时间的报告（间隔不超过 7 小时）才告警，轮换详情按路由类型合并。巡检报告无效或超过 7 小时单独告警。北京时间 0 至 8 点静默，白天汇总仍有效的变化。存在硬错误时暂缓确认其他问题恢复，动态样本还须再次抽到同类页面。持续异常不重发，恢复通知一次。禁用通道时保留待发。
+
+直连 Webhook 无幂等键。请求结果不明时任务报错并暂停投递。先停止告警定时器，确认服务已结束，备份 /var/lib/autohot-seo-alert/state.json。核实群记录后，已收到则将 inflight 数组复制为 sent，明确未收到则保留原 sent，随后删除 inflight 字段并重新启用定时器。无法确认时保持暂停。回退仅需停用 autohot-seo-alert.timer，保留状态和原巡检。

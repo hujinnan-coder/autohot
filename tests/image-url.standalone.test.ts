@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isNonArticleImage } from "../packages/backend/src/lib/image-url.ts";
 import { sanitizeBody } from "../packages/backend/src/content/sanitize.ts";
-import { proxiedImage, proxyBodyImages } from "../packages/backend/src/media/imgproxy.ts";
+import { load } from "cheerio";
+import { articleImages, proxiedImage, proxyBodyImages } from "../packages/backend/src/media/imgproxy.ts";
 
 test("YouTube embed, /v/, and youtu.be pages are not article images", () => {
   assert.equal(isNonArticleImage("https://www.youtube.com/embed/dQw4w9WgXcQ"), true);
@@ -54,4 +55,21 @@ test("site QR codes, promos and logos are not article images", () => {
     `<p>正文</p><p><img src="${sinaQr}" alt="新浪财经公众号"></p><p><img src="${photo}" alt="地平线芯片"></p>`, base);
   assert.ok(!cleaned.includes(sinaQr));
   assert.ok(cleaned.includes(photo));
+});
+
+test("reader image labels use source context, preserve explicit alt and escape fallback titles", () => {
+  const src = 'src="https://example.com/photo.jpg"';
+  const html = `<figure><img ${src} width="800" title="旧"><figcaption>车身 <b>尺寸</b></figcaption></figure>
+    <img ${src} title="内饰"><a href="/"><img ${src}>参数</a><img ${src} alt="原文">
+    <img ${src} alt=""><img ${src} width="1"><a href="/"><img ${src}></a><img ${src}>`;
+  const title = '车" onerror="x & <script><h2>标题</h2>';
+  const body = articleImages(html, title);
+  assert.ok(!body.includes("<h2>"));
+  const $ = load(body);
+  assert.deepEqual($("img").toArray().map(el => $(el).attr("alt")),
+    ["车身 尺寸", "内饰", "参数", "原文", "", "", `《${title}》配图 7`, `《${title}》配图 8`]);
+  assert.equal($("script, [onerror]").length, 0);
+  assert.equal($("img").first().attr("width"), "800");
+  assert.equal($("a img").length, 2);
+  assert.equal(load(proxyBodyImages(html, true))("img:not([alt])").length, 6);
 });

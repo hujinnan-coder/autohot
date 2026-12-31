@@ -7,7 +7,7 @@ import { bodyToMarkdown } from "../content/markdown.ts";
 import { withCover, type Cover } from "../content/cover.ts";
 import { sql } from "../db.ts";
 import { isChineseText, pageLanguage, stripTagMarkup } from "../lib/text.ts";
-import { proxyBodyImages } from "../media/imgproxy.ts";
+import { articleImages } from "../media/imgproxy.ts";
 import { textToHtml } from "../content/sanitize.ts";
 import { xArticleBody } from "../content/posts.ts";
 import { eventPageCondition, exportTranslation, isChineseBody, ITEM_COLUMNS, ITEM_FROM, seatHolders, showsPost, thinPageCondition, toItemSummary, publicOriginalTitle, xView, type ItemRow } from "./items.ts";
@@ -169,7 +169,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
       const html = xArticleBody(String(row.x_post?.text ?? ""), row.x_article_html);
       const chinese = isChineseText(row.x_article?.text ?? "", row.language);
       const zh = chinese ? { html, kind: "original" as const } : row.tr_html ? { html: row.tr_html, kind: "translation" as const } : null;
-      reading = readingBody(language, zh, chinese ? null : html, chinese ? true : row.tr_complete ?? false, (shown) => withOutline(proxyBodyImages(shown)));
+      reading = readingBody(language, zh, chinese ? null : html, chinese ? true : row.tr_complete ?? false, (shown) => withOutline(articleImages(shown, row.title)));
     } else {
       const text = post?.text ?? String(row.x_post?.text ?? row.body_text ?? "");
       // A post's text is sent as written: its headings make the outline, without anchors. One written in
@@ -195,7 +195,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     const chinese = isChineseBody(row);
     const zh = chinese ? { html: row.body_html, kind: "original" as const } : row.tr_html ? { html: row.tr_html, kind: "translation" as const } : null;
     reading = readingBody(language, zh, chinese ? null : row.body_html, chinese ? true : row.tr_complete ?? false,
-      (html) => withOutline(proxyBodyImages(withCover(html, row.cover, row.body_html))));
+      (html) => withOutline(articleImages(withCover(html, row.cover, row.body_html), row.title)));
   }
 
   // 只在缺正文时补事件背景。与事件页共用证据校验，撤稿或改稿后不能继续引用旧综述。

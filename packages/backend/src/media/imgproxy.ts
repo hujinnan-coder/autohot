@@ -7,6 +7,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as cheerio from "cheerio";
 import { config, credential } from "../config.ts";
+import { escHtml } from "../content/sanitize.ts";
 import { normalizeVideos } from "../content/video.ts";
 import { isNonArticleImage } from "../lib/image-url.ts";
 import { isXVideoUrl } from "../lib/video-url.ts";
@@ -149,4 +150,30 @@ export function proxyBodyImages(html: string, absolute = false, lifetimeSeconds 
   });
   normalizeVideos($);
   return $.html();
+}
+
+/** Only enrich the sanitized reader copy. Preserve the publisher's explicit decorative alt. */
+export function articleImages(html: string, title: string): string {
+  const body = proxyBodyImages(html);
+  if (!/<img\b/i.test(body)) return body;
+  const $ = cheerio.load(body, { sourceCodeLocationInfo: true }, false);
+  const clean = (s?: string) => Array.from((s ?? "").replace(/\s+/g, " ").trim()).slice(0, 120).join("");
+  // Insert only the attribute. Reserializing the fragment can change markup used by the outline.
+  const additions: { at: number; alt: string }[] = [];
+  $("img").each((i, el) => {
+    const img = $(el);
+    if (img.attr("alt") !== undefined || !el.sourceCodeLocation) return;
+    const decorative = img.is('[role="presentation"], [role="none"], [aria-hidden="true"], [width="1"], [height="1"]');
+    const caption = img.closest("figure").children("figcaption").first().text();
+    const label = clean(caption) || clean(img.attr("title")) || clean(img.closest("a").text());
+    const alt = decorative ? "" : label || `《${clean(title)}》配图 ${i + 1}`;
+    additions.push({ at: el.sourceCodeLocation.startOffset + 4, alt });
+  });
+  let out = "";
+  let start = 0;
+  for (const { at, alt } of additions.sort((a, b) => a.at - b.at)) {
+    out += body.slice(start, at) + ` alt="${escHtml(alt)}"`;
+    start = at;
+  }
+  return out + body.slice(start);
 }
