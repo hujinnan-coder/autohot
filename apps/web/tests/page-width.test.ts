@@ -174,3 +174,20 @@ test(`Firefox: ${FITS}`, async (t) => {
   if (!fox) return;
   try { await fits(fox, false); } finally { await fox.close(); }
 });
+
+test("a responsive ranking has one main heading, even on an empty filtered board", async () => {
+  const page = await chrome.newPage();
+  try {
+    for (const width of [393, 1116]) {
+      await page.setViewportSize({ width, height: 873 });
+      for (const path of ["/hot", "/hot?tab=rising", "/tools"]) {
+        await visit(page, web.origin + path);
+        await expect(page.locator("h1")).toHaveCount(1);
+        await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName(
+          path === "/tools" ? /更多/ : path === "/hot" ? /热点榜/ : /快速上升/,
+        );
+        if (path.includes("?")) await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+      }
+    }
+  } finally { await page.close(); }
+});

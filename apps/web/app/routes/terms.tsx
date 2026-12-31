@@ -16,7 +16,7 @@ export function headers() {
 }
 
 export function meta() {
-  return pageMeta({ title: POLICY.terms.name, description: POLICY.terms.description, path: "/terms", image: "/og/pages/terms.png" });
+  return pageMeta({ title: POLICY.terms.name, description: `了解 ${SITE.name} 网页、RSS、公开 API 与 MCP 的使用规则。查看站内标题、摘要与推荐理由的生成方式、原文版权归属和全文展示条件，了解来源方如何通过站内反馈渠道申请更正或下架内容。使用数据前可在此查阅个人阅读、组织内部参考、公开转载和批量再分发的相关要求，以及接口访问频率、免责声明和反馈渠道。`, path: "/terms", image: "/og/pages/terms.png" });
 }
 
 export default function TermsPage() {

@@ -57,13 +57,13 @@ function NearbyCover({ children, className = "feed-cover" }: { children: ReactEl
 
 export const FeedItem = memo(function FeedItem({ item, group, progress, filters, read = false, showTags = false, at, atDay, deferCover, priority = false }: FeedItemProps) {
   const cover = item.channel === "news" && item.cover && (
-    <Picture inlineCover src={item.cover.url} srcSet={item.cover.srcSet} alt="" sizes={FEED_COVER_SIZES}
+    <Picture inlineCover src={item.cover.url} srcSet={item.cover.srcSet} alt={`报道配图｜${item.title}`} sizes={FEED_COVER_SIZES}
       loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined}
       decoding="async" className="feed-cover" />
   );
   const isX = item.channel === "x" && !!item.x;
   const media = isX ? item.x!.media : item.weibo?.media;
-  const thumbnails = media?.length ? <MediaThumbs media={media} priority={priority} className="mt-2.5" /> : null;
+  const thumbnails = media?.length ? <MediaThumbs title={item.title} media={media} priority={priority} className="mt-2.5" /> : null;
   const open = () => rememberPreview(item);
   const showSources = !!group && (group.additionalSourceCount > 0 || group.reportCount > 1);
   const tags = showTags ? item.tags.slice(0, 3) : [];

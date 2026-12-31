@@ -63,7 +63,7 @@ export function ToolsPage({ owner = false }: { owner?: boolean }) {
   return (
     <div className="mx-auto max-w-[var(--page-max-reading)] pb-8">
       <PhoneBar title={title} large />
-      <h1 className="hidden pb-4 pt-1 text-[22px] font-bold text-ink lg:block">{title}</h1>
+      <div aria-hidden="true" className="hidden pb-4 pt-1 text-[22px] font-bold text-ink lg:block">{title}</div>
       <div className="wide:grid wide:grid-cols-2 wide:items-start wide:gap-x-4 2xl:grid-cols-3">
         <Group>
           {owner && Account && <Account place="me" />}

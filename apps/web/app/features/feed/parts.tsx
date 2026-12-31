@@ -49,14 +49,16 @@ export function SourceLine({ item, className = "" }: { item: SourceLineItem; cla
 }
 
 /** Up to four media thumbnails, kept small in lists (the detail page shows them larger). Videos are stills. */
-export function MediaThumbs({ media, priority = false, className = "" }: { media: MediaView[]; priority?: boolean; className?: string }) {
+export function MediaThumbs({ title, media, priority = false, className = "" }: { title: string; media: MediaView[]; priority?: boolean; className?: string }) {
   // Only mount the viewer on the card that was opened. Keep it for the exit animation.
   const [index, setIndex] = useState<number | null>();
   const shown = media.slice(0, 4);
   if (!shown.length) return null;
   const single = shown.length === 1;
   const frame = `relative shrink-0 overflow-hidden rounded-control border border-line-soft bg-bg-sunk ${single ? "max-w-[240px]" : "w-[112px]"}`;
-  const images = index === undefined ? null : media.filter((m) => m.kind === "image").map((m) => ({ src: m.fullUrl ?? m.url, alt: m.alt }));
+  const mediaAlt = (m: MediaView, position: number) => m.alt?.trim() ||
+    `${title} · ${m.kind === "video" ? "视频封面" : "配图"}${media.length > 1 ? " " + (position + 1) : ""}`;
+  const images = index === undefined ? null : media.flatMap((m, i) => m.kind === "image" ? [{ src: m.fullUrl ?? m.url, alt: mediaAlt(m, i) }] : []);
 
   return (
     <div className={`flex gap-1.5 overflow-hidden ${className}`}>
@@ -67,11 +69,11 @@ export function MediaThumbs({ media, priority = false, className = "" }: { media
         const lead = priority && position === 0;
         const thumbnail = (
           <Picture src={m.poster ?? m.url} srcSet={m.srcSet} sizes={`${width}px`}
-            width={m.width ?? undefined} height={m.height ?? undefined} alt={m.alt ?? ""} loading={lead ? "eager" : "lazy"} fetchPriority={lead ? "high" : undefined} decoding="async"
+            width={m.width ?? undefined} height={m.height ?? undefined} alt={mediaAlt(m, position)} loading={lead ? "eager" : "lazy"} fetchPriority={lead ? "high" : undefined} decoding="async"
             className={`h-[112px] object-cover ${single ? "w-auto max-w-[240px]" : "w-[112px]"}`} />
         );
         if (m.kind === "image") return (
-          <button key={m.url} type="button" aria-label={m.alt ? `查看图片：${m.alt}` : "查看图片"}
+          <button key={m.url} type="button" aria-label={`查看图片：${mediaAlt(m, position)}`}
             className={`${frame} z-10 cursor-zoom-in focus-visible:outline-offset-[-3px]`}
             onClick={(event) => {
               event.preventDefault();

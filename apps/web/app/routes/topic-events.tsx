@@ -59,7 +59,7 @@ export default function TopicEvents() {
         <IconArrowLeft size={14} /> 返回{topic.name}
       </Link>
       <header className="hidden pb-4 pt-1 lg:block">
-        <h1 className="text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">{topic.name}的全部事件</h1>
+        <div aria-hidden="true" className="text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">{topic.name}的全部事件</div>
         <p className="mt-1.5 text-[13.5px] text-ink-3">报道过{topic.name}的事件，按首次报道的时间排列，共 {data.total.toLocaleString("zh-CN")} 个。</p>
       </header>
       <EventList items={data.items} />

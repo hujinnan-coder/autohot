@@ -28,7 +28,7 @@ export function meta({ loaderData }: { loaderData?: { index: ReportIndexEntry[] 
   const title = `${withSubject("日报")} · 历史存档`;
   const path = "/daily/archive";
   return pageMeta({
-    title, path, description: `${SITE.name} 历史日报，按日期归档。`, image: "/og/pages/daily.png",
+    title, path, description: `在 ${SITE.name} 日报合订本中按月份和日期查找往期汽车日报。浏览每期的标题和期号，打开当天的日报，阅读头条和精选报道，回顾新车上市与价格、车企经营、市场销量、智能驾驶和动力电池等行业动态。通过报道中的来源链接核对原始消息，按时间对照不同日期的报道，追踪同一车型、品牌或行业事件从首次发布到后续进展的变化。`, image: "/og/pages/daily.png",
     jsonLd: entries.length ? [
       archiveLd(path, `${SITE.name} 日报 · 历史存档`, entries),
       breadcrumbLd([{ name: SITE.name, path: "/" }, { name: title, path }]),

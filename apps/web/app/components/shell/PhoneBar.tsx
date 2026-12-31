@@ -16,12 +16,14 @@ export interface BackTarget {
   label: string;
 }
 
-export function PhoneBar({ back, title, large = false, sub, leading, center, actions }: {
+export function PhoneBar({ back, title, large = false, heading, sub, leading, center, actions }: {
   back?: BackTarget;
   /** The page's name. In the bar once the page's heading ([data-page-title]) is under it; with `large`,
    *  also as the large heading below the bar. */
   title?: ReactNode;
   large?: boolean;
+  /** Full page heading when the phone label is abbreviated. */
+  heading?: string;
   /** A line under the large title. */
   sub?: ReactNode;
   leading?: ReactNode;
@@ -57,12 +59,15 @@ export function PhoneBar({ back, title, large = false, sub, leading, center, act
         </div>
       </header>
       {large && title && (
-        <div className="pb-3 pt-0.5 lg:hidden">
-          <h1 data-page-title="" className="text-[30px] font-bold leading-[1.25] tracking-[-0.01em] text-ink">
-            {title}
-          </h1>
-          {sub && <div className="mt-1 text-[12.5px] leading-relaxed text-ink-4">{sub}</div>}
-        </div>
+        <>
+          <h1 className="sr-only">{heading ?? title}</h1>
+          <div className="pb-3 pt-0.5 lg:hidden">
+            <div aria-hidden="true" data-page-title="" className="text-[30px] font-bold leading-[1.25] tracking-[-0.01em] text-ink">
+              {title}
+            </div>
+            {sub && <div className="mt-1 text-[12.5px] leading-relaxed text-ink-4">{sub}</div>}
+          </div>
+        </>
       )}
     </>
   );

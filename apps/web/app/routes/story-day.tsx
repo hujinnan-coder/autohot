@@ -57,7 +57,7 @@ export default function StoryDay() {
         <IconArrowLeft size={14} /> 返回事件档案
       </Link>
       <header className="hidden pb-4 pt-1 lg:block">
-        <h1 className="text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">{monthDay(data.date)}的事件</h1>
+        <div aria-hidden="true" className="text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">{monthDay(data.date)}的事件</div>
         <p className="mt-1.5 text-[13.5px] text-ink-3">{weekdayShort(data.date)}首次报道 · 共 {total} 个事件</p>
       </header>
       <EventList items={data.items} />

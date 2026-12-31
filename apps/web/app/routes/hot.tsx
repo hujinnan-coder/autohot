@@ -61,6 +61,7 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
     description: `${lead}查看过去 ${hot?.windowHours ?? 24} 小时的${withSubject("热点")}，按讨论热度、近 6 小时涨幅或首次报道时间筛选事件。`,
     path,
     markdown: "/md/hot",
+    noindex: !!active && active.key !== "all" && !entries.length,
     image: "/og/pages/hot.png",
     jsonLd: entries.length ? archiveLd(path, title, entries.map((e) => ({ path: `/story/${e.story.publicId}`, name: e.story.title }))) : undefined,
   });
@@ -155,7 +156,7 @@ function Lead({ e }: { e: HotEntryView }) {
         </div>
         {e.cover ? (
           <div className="order-first overflow-hidden well rounded-panel xl:order-none">
-            <Picture src={e.cover.url} srcSet={e.cover.srcSet} sizes="(min-width: 1280px) calc(28vw - 96px), (min-width: 1024px) calc(58vw - 180px), (min-width: 640px) 568px, calc(100vw - 74px)" width={e.cover.width ?? undefined} height={e.cover.height ?? undefined} alt="" loading="eager" fetchPriority="high" decoding="async" className="aspect-[16/9] size-full object-cover transition-transform duration-(--motion-change) motion-safe:group-hover:scale-[1.02] xl:aspect-[16/10]" />
+            <Picture src={e.cover.url} srcSet={e.cover.srcSet} sizes="(min-width: 1280px) calc(28vw - 96px), (min-width: 1024px) calc(58vw - 180px), (min-width: 640px) 568px, calc(100vw - 74px)" width={e.cover.width ?? undefined} height={e.cover.height ?? undefined} alt={`热点配图｜${e.story.title}`} loading="eager" fetchPriority="high" decoding="async" className="aspect-[16/9] size-full object-cover transition-transform duration-(--motion-change) motion-safe:group-hover:scale-[1.02] xl:aspect-[16/10]" />
           </div>
         ) : (
           panel && <HeatPanel e={e} />
@@ -301,6 +302,7 @@ export default function HotPage() {
     <div className="pb-10">
       <PhoneBar
         title="热点"
+        heading={withSubject("热点榜") + board}
         large
         sub={
           <>
@@ -328,7 +330,7 @@ export default function HotPage() {
             </span>
             讨论热度
           </div>
-          <h1 className="mt-1.5 text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">{withSubject("热点榜")}</h1>
+          <div aria-hidden="true" className="mt-1.5 text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">{withSubject("热点榜")}</div>
           <p className="mt-1.5 text-[13.5px] text-ink-3">过去 {hot.windowHours} 小时 · 共 {total} 件热点</p>
         </div>
         <div className="flex items-center gap-4">
