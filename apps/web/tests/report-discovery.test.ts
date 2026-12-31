@@ -106,6 +106,7 @@ test("search snippets preserve complete headlines and distinguish boards and cat
   const headline = "车企回应降价传闻，尚未确认";
   const long = "车型".repeat(82) + "暂未上市";
   assert.equal(searchDescription("今日新闻：", [long, headline, headline]), "今日新闻：" + headline + "。");
+  assert.equal(searchDescription("来源｜车型上市", ["查阅往期报道"]), "来源｜车型上市。查阅往期报道。");
   const boards = ["all", "watch", "new", "rising"].map(k => rankingDescription(k, "12月31日", 24, [headline]));
   assert.equal(new Set(boards).size, 4);
   for (const text of boards) assert.ok(text.includes(headline) && Array.from(text).length <= 160);

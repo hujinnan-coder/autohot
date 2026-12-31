@@ -7,7 +7,8 @@ export function searchDescription(intro: string, titles: string[], notes: string
     const sentence = raw.replace(/\s+/g, " ").trim().replace(/。+$/u, "");
     if (!sentence || seen.has(sentence) || intro.includes(sentence)) continue;
     seen.add(sentence);
-    const next = text + sentence + (/[！？!?]$/u.test(sentence) ? "" : "。");
+    const separator = text && !/[。！？!?：:]$/u.test(text) ? "。" : "";
+    const next = text + separator + sentence + (/[！？!?]$/u.test(sentence) ? "" : "。");
     if (length(next) <= 160) text = next;
     if (length(text) >= 150) break;
   }
