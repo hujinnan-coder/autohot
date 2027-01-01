@@ -231,7 +231,8 @@ test("the story archive and a topic's events are ways to the event pages: kept o
   assert.equal(archive('a[href="/stories/day/2026-10-04"]').length, 1, "a day of the archive is one link away");
   // The sidebar's way in is on every page.
   for (const path of ["/", "/items/metadata-fixture"]) assert.equal((await page(path))('nav[aria-label="主导航"] a[href="/stories"]').length, 1, `${path} links the archive`);
-  for (const [path, title] of [["/stories/day/2026-10-04", "10月4日的事件"], ["/topics/tesla/events", "特斯拉的全部事件"]]) {
+  const sameYear = new Date(Date.now() + 8 * 3600_000).getUTCFullYear() === 2026;
+  for (const [path, title] of [["/stories/day/2026-10-04", sameYear ? "10月4日的事件" : "2026年10月4日的事件"], ["/topics/tesla/events", "特斯拉的全部事件"]]) {
     const $ = await page(path);
     assert.equal($("meta[name=robots]").attr("content"), "noindex, follow", path);
     assert.ok($("title").text().startsWith(`${title} · `), path);
