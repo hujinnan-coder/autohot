@@ -62,7 +62,15 @@ class Tests(unittest.TestCase):
             h.release(OLD, NEW, False)
         self.replace.assert_not_called()
 
-    def test_no_ingress(self):
+    @patch("handoff.time.sleep")
+    def test_reused_connection(self, sleep):
+        self.hits.side_effect = [0, 0, 1]
+        h.confirm_traffic()
+        self.assertEqual(self.public.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    @patch("handoff.time.sleep")
+    def test_no_ingress(self, sleep):
         self.hits.return_value = 0
         with self.assertRaisesRegex(RuntimeError, "no handoff"):
             h.release(OLD, NEW, False)

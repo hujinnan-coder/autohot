@@ -160,6 +160,17 @@ def public():
     require(sample["status"] == 200 and sample["curl"] == 0, "public probe failed")
 
 
+def confirm_traffic():
+    # A fresh HTTPS client connection can still reuse the CDN's origin socket.
+    for attempt in range(21):
+        if attempt:
+            time.sleep(1)
+        public()
+        if hits() > 0:
+            return
+    raise RuntimeError("no handoff traffic")
+
+
 def replace(chain, expected):
     compose(chain, "up", "-d", "--no-deps", "--no-build", "--pull", "never",
             "--wait", "--wait-timeout", "55", "web", timeout=85)
@@ -223,8 +234,7 @@ def release(expected, candidate, canary, preview=False):
             return
         ready(cid)
         with divert("eth0", addr, target):
-            public()
-            require(hits() > 0, "no handoff traffic")
+            confirm_traffic()
             ready(cid)
             if canary:
                 for _ in range(12):
