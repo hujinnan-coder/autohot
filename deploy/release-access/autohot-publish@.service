@@ -1,0 +1,15 @@
+[Unit]
+Description=Validate AUTOHOT release request
+
+[Service]
+ExecStart=/usr/bin/python3 -IB /opt/autohot-release/current/release-access/broker.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+RuntimeMaxSec=1150

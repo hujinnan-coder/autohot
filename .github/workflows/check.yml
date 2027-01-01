@@ -52,6 +52,7 @@ jobs:
         run: |
           python3 -B deploy/release-guard/check.py
           python3 -B -m unittest discover -s deploy/release-guard
+          python3 -B -m unittest discover -s deploy/release-access
       - name: SEO patrol fixtures (offline)
         run: python3 -B -m unittest discover -s deploy/seo
       - name: Web release safety (offline)

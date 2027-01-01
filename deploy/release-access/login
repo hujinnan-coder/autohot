@@ -1,0 +1,19 @@
+#!/usr/bin/python3 -I
+"""Non-interactive SSH shell. No command evaluation, stdin or file transfer."""
+import os
+import re
+import socket
+import sys
+
+cmd = os.getenv("SSH_ORIGINAL_COMMAND", "")
+if sys.argv[1:] != ["-c", "publish"] or not re.fullmatch("status|recent|run [a-f0-9]{32}|propose (web|api) sha256:[a-f0-9]{64} sha256:[a-f0-9]{64}", cmd):
+    sys.exit("DENIED")
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout(1200)
+    client.connect("/run/autohot-publish.sock")
+    client.sendall(cmd.encode("ascii"))
+    client.shutdown(socket.SHUT_WR)
+    reply = client.makefile("rb").readline(512)
+    if not reply.startswith(b"OK "):
+        sys.exit("DENIED or unavailable")
+    print(reply.decode().strip())

@@ -1,6 +1,38 @@
 # 部署
 
-## 汽车热点生产 Web 与 API 统一发布
+## 日常发布权限
+
+日常 Web 和 API 发布、回滚及自动化使用专用 SSH 别名 `autohot-publish`。只允许查看状态、脱敏切换历史、提交候选镜像引用及执行已核准的发布单。缺少授权、并行冲突或校验失败时停下复核，不得自动改用 root。原 `autohot-server` 只用于管理员审核、独立维护和紧急处理。旧工作树也适用。Worker 和数据库不开放给发布账号。
+
+```sh
+ssh autohot-publish status
+ssh autohot-publish recent
+ssh autohot-publish propose web "$base" "$candidate"
+ssh autohot-publish run "$ticket"
+```
+
+propose 仅记录服务及两个完整镜像 ID，不能上传或执行代码。管理员从受信构建来源独立核验提交、镜像内容、依赖、完整配置链和回滚条件，不要直接执行日志内容。审核后在服务器签发一次性发布单，预检、接流演练、实际发布分别授权。版本、服务、运行镜像、容器启动时间或配置发生变化时重新核实，禁止用重新获取的基线覆盖构建时的基线。通过受控渠道交付命令最后一行的编号，不写入仓库。
+
+```sh
+# 管理员专用。base 在构建前记录，service 为 web 或 api
+permit=/opt/autohot-release/current/web-release/permit.py
+python3 -B "$permit" issue --service "$service" --expected "$base" --preview
+# 演练时将 --preview 换成 --canary。已审核的正式切换使用以下命令
+python3 -B "$permit" issue --service "$service" --expected "$base" --candidate "$candidate"
+# 撤销未用的发布单
+python3 -B "$permit" revoke "$ticket"
+```
+
+每单仅供该发布账户在 15 分钟内启动一次。统一发布程序取得锁后消耗授权，执行期间断线先看 `journalctl -u autohot-release`，不要重复切换。脱敏历史仅列已完成的容器切换及回滚。授权记录在 /var/lib/autohot-permits，管理员可按审计周期归档。不能将管理员私钥交给发布人员或发布自动化。
+
+### 安装和应急撤回
+
+- 从经验证的提交安装 deploy 下的 web-release、release-guard、release-access 及当前 scripts/smoke.ts，更新前比较线上版本，持发布锁切换 /opt/autohot-release/current。保留旧工具和镜像。仅 root 可写。保留统一入口的原有软链接。
+- 创建独立系统用户和同名组 autohot-publish，不授予 sudo 或 docker 组。使用 release-access/login 作为独立登录 shell，安装在 /usr/local/libexec/autohot-publish。家目录、.ssh 和 authorized_keys 均归 root，仅写入该账户专用公钥并加 `restrict,command="publish"`。禁止复用管理员密钥或 SSH 复用连接。无需改 sshd 或 Docker。
+- 将 release-access 的 socket 和模板单元安装到 /etc/systemd/system，重新加载单元，启用 autohot-publish.socket。只在本机 Unix 套接字按对端 UID 验证，日志用 `journalctl -u 'autohot-publish@*'`。不向发布账户开放 Docker 套接字或日志原文。
+- 紧急停用时先停用 autohot-publish.socket 并撤下专用公钥，核对正在执行的发布，等待其完成后再持锁切回经核验的旧工具目录。不要中断执行中的交接。此措施不限制仍持有独立管理员凭据的操作者。
+
+## 管理员应急使用的 Web 与 API 统一入口
 
 当前生产为单机 IPv4、eth0 回源、Docker 将 80 映射到 Web 3000。直接重建 Web 会导致回源中断，直接重建 API 会引发 Web 连接被拒。**生产更新 Web 和 API 镜像统一走 autohot-release**，每次只替换一个服务。下文通用 Compose 启动步骤仅适用初装或其他环境。所有并行发布须共用主机 /root/myhot/.release.lock 的非阻塞 flock，入口已在内部持锁，勿重复加锁。
 

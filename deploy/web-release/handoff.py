@@ -270,10 +270,16 @@ def protect_previous(role, expected):
     run("docker", "tag", expected, current)
 
 
-def release(expected, candidate, canary, preview=False, role="web"):
+def fingerprint(state):
+    return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
+
+
+def release(expected, candidate, canary, preview=False, role="web", baseline=None):
     require(all(re.fullmatch("sha256:[0-9a-f]{64}", i) for i in (expected, candidate)), "full IDs required")
     require(canary == (expected == candidate), "canary uses current image only")
     before = snapshot()
+    if baseline is not None:
+        require(fingerprint(before) == baseline, "approved baseline changed")
     require(before[role]["image"] == expected, "base changed")
     verify_web()
     if role == "api":

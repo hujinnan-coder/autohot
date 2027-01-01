@@ -6,5 +6,10 @@ case "${0##*/}" in
   autohot-web-release) set -- --service web "$@" ;;
   autohot-api-release) set -- --service api "$@" ;;
 esac
+if [ "$#" -eq 2 ] && [ "$1" = --permit ]; then
+  set -- "$dir/permit.py" execute "$2"
+else
+  set -- "$dir/handoff.py" "$@"
+fi
 exec systemd-run --collect --wait --unit=autohot-release \
-  -p UMask=0077 -p TimeoutStopSec=240s /usr/bin/python3 -Bu "$dir/handoff.py" "$@"
+  -p UMask=0077 -p TimeoutStopSec=240s /usr/bin/python3 -Bu "$@"
