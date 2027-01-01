@@ -195,13 +195,27 @@ def external_connections(tcp):
                and not f[2].startswith("0100007F:") and f[3] in ("01", "03", "08", "0C"))
 
 
-def drain():
+def close_idle(cid):
+    # Never signal an old image: SIGUSR2 without a handler terminates Node.
+    run("docker", "exec", cid, "node", "-e", r"""
+const read = path => require('node:fs').readFileSync(path, 'utf8');
+const mask = read('/proc/1/status').match(/^SigCgt:\s*([a-f0-9]+)/mi);
+const signal = require('node:os').constants.signals.SIGUSR2;
+if (!mask || !(BigInt('0x'+mask[1]) & (1n << BigInt(signal-1))) ||
+    !read('apps/web/server.ts').includes('process.on("SIGUSR2", () => server.closeIdleConnections())'))
+  throw Error('Web idle drain handler unavailable');
+process.kill(1, 'SIGUSR2');
+""")
+
+
+def drain(cid):
     # The CDN may keep using an old socket after new connections have switched.
     deadline = time.monotonic() + 150
     while time.monotonic() < deadline:
-        if not external_connections(run("docker", "exec", WEB, "cat", "/proc/net/tcp")):
+        if not external_connections(run("docker", "exec", cid, "cat", "/proc/net/tcp")):
             print("original Web connections drained", flush=True)
             return
+        close_idle(cid)
         time.sleep(2)
     raise RuntimeError("old Web connections still active, API left in place")
 
@@ -310,7 +324,7 @@ def release(expected, candidate, canary, preview=False, role="web"):
             confirm_traffic()
             ready(cid)
             if role == "api":
-                drain()
+                drain(before["web"]["id"])
                 ready(api_id)
                 unchanged(before)
                 verify_api()

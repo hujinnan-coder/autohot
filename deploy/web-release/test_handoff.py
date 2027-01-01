@@ -36,7 +36,7 @@ class Tests(unittest.TestCase):
                      "assets public ready smoke hits replace").split():
             setattr(self, name, stack.enter_context(patch.object(h, name)))
         stack.enter_context(patch.object(h.subprocess, "run", return_value=Mock(returncode=1)))
-        self.before = {"web": dict(image=OLD, files=["base"], hashes=["hash"]), "worker": "first"}
+        self.before = {"web": dict(id="web-id", image=OLD, files=["base"], hashes=["hash"]), "worker": "first"}
         self.snapshot.return_value = self.before
         self.compose.return_value = CID
         self.origin.return_value = "192.0.2.1"

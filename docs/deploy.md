@@ -18,7 +18,7 @@ autohot-release --service "$service" --expected "$base" --candidate "$candidate"
 journalctl -u autohot-release --since '15 min ago'
 ```
 
-3. preview 仅启动临时副本、验证镜像和回源配置、冒烟、核对静态资源和校验 nft 语法。canary 和正式发布会暂时把 eth0 指定 IPv4 地址的 80 端口新连接转给临时 Web，保持原有防火墙过滤和回源鉴权。公网探测和连接计数通过才继续。API 发布使用独立的临时 Web 和 API。临时 API 不发布端口，不注册 api 别名，不写进程心跳、不启动 Worker 监控。修改 API 启动逻辑时同步核对 bridge.mjs。临时 Web 只连接临时 API。旧 Web 的回源连接最多等待 150 秒排空，未排空就撤回。正式模式仅替换指定服务，分别保留上一版标签 `autohot-local:web-last-good`、`autohot-local:api-last-good`。正式实例启动或冒烟失败时核对归属后按原链回滚。原始清单及新覆盖文件保存在 /var/lib/autohot-web-release，仍被引用的目录不可清理。工具只轮换自己生成的最后一层覆盖文件。
+3. preview 仅启动临时副本、验证镜像和回源配置、冒烟、核对静态资源和校验 nft 语法。canary 和正式发布会暂时把 eth0 指定 IPv4 地址的 80 端口新连接转给临时 Web，保持原有防火墙过滤和回源鉴权。公网探测和连接计数通过才继续。API 发布使用独立的临时 Web 和 API。临时 API 不发布端口，不注册 api 别名，不写进程心跳、不启动 Worker 监控。修改 API 启动逻辑时同步核对 bridge.mjs。临时 Web 只连接临时 API。确认正式 Web 已安装 SIGUSR2 处理函数后，只关闭空闲连接，让正在处理的请求完成。旧 Web 的回源连接最多等待 150 秒排空，未排空就撤回。正式模式仅替换指定服务，分别保留上一版标签 `autohot-local:web-last-good`、`autohot-local:api-last-good`。正式实例启动或冒烟失败时核对归属后按原链回滚。原始清单及新覆盖文件保存在 /var/lib/autohot-web-release，仍被引用的目录不可清理。工具只轮换自己生成的最后一层覆盖文件。
 4. 完成后用当前仓库 `node scripts/smoke.ts --base https://www.autohot.tech` 验收，核对各容器、临时表和临时副本。运行同目录 `python3 probe.py --count 45` 记录 DNS、连接、TLS、首字节等待和下载毫秒数。公网失败或发现并行变化时先核对日志和线上状态，禁止直接复用旧链强切。需要事后回退时，以当前运行版为基线，用保留的镜像构建兼容当前静态资源的回退候选，再走正式入口。
 5. systemd 独立执行，SSH 断开看 journal。异常强杀后，临时表 autohot_web_handoff 中的转发目标 600 秒后失效。立即核对正式实例和临时副本，在正式实例健康后仅删除本次独立表，再按 web-transition、api-transition 的顺序停对应副本。不得清空全机规则。此机制仅保护经 Web 进入的 HTTP 请求，不覆盖直连内部 API 的脚本、主机故障、已有长连接超过应用退出宽限、其他发布绕过锁或 CDN 链路故障。
 

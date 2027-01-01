@@ -633,7 +633,7 @@ test("SSR keeps reaching an API that answers 503 and opens the circuit on transp
   }
 });
 
-test("SIGTERM exits promptly with an idle keep-alive connection", async () => {
+test("SIGUSR2 drains idle sockets without stopping Web and SIGTERM exits promptly", async () => {
   const server = await startWebServer(fakeApi());
   const agent = new Agent({ keepAlive: true });
   try {
@@ -644,6 +644,15 @@ test("SIGTERM exits promptly with an idle keep-alive connection", async () => {
     res.resume();
     await idle;
 
+    const closed = once(request.socket!, "close", { signal: AbortSignal.timeout(2_000) });
+    server.kill("SIGUSR2");
+    await closed;
+    const next = get(server.origin + "/about", { agent, signal: AbortSignal.timeout(2_000) });
+    const [response] = (await once(next, "response")) as [IncomingMessage];
+    assert.equal(response.statusCode, 200);
+    const free = once(agent, "free", { signal: AbortSignal.timeout(2_000) });
+    response.resume();
+    await free;
     server.kill("SIGTERM");
     const code = await Promise.race([
       server.exited,

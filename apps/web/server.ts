@@ -419,5 +419,7 @@ const shutdown = () => {
   });
   server.closeIdleConnections();
 };
+// During an API handoff, CDN keep-alive sockets otherwise continue serving the old origin.
+process.on("SIGUSR2", () => server.closeIdleConnections());
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
