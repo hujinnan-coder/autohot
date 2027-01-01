@@ -1,4 +1,5 @@
 """Offline Linux integration exercise. Run only under unshare --net."""
+import http.client
 import http.server
 import os
 import subprocess
@@ -34,9 +35,16 @@ try:
                 pass
 
             def do_GET(self):
+                if isinstance(label, int):
+                    upstream = http.client.HTTPConnection("127.0.0.1", label, timeout=1)
+                    upstream.request("GET", "/")
+                    data = upstream.getresponse().read()
+                    upstream.close()
+                else:
+                    data = label.encode()
                 self.send_response(200)
                 self.end_headers()
-                self.wfile.write(label.encode())
+                self.wfile.write(data)
 
         server = http.server.HTTPServer((address, port), Handler)
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .02}, daemon=True).start()
@@ -62,6 +70,26 @@ try:
         require(get() == ("old" if fail else "new"), "postflight")
         require(TABLE not in run("nft", "list", "tables"), "leaked rule")
         print("rollback" if fail else "publish", "40/40 during gap, unrelated port intact")
+    for server in (old, spare):
+        server.shutdown()
+        server.server_close()
+    live = listen("127.0.0.1", 3001, "api-old")
+    bridge = listen("127.0.0.1", 3002, "api-preview")
+    web = listen("192.0.2.1", 80, 3001)
+    transition = listen("192.0.2.9", 3000, 3002)
+    for fail in (True, False):
+        require(get() == "api-old", "API baseline")
+        with divert("ingress", "192.0.2.1", "192.0.2.9"):
+            require(get() == "api-preview" and hits() > 0, "API handoff")
+            live.shutdown()
+            live.server_close()
+            for _ in range(40):
+                require(get() == "api-preview", "API gap")
+            require(get(8080) == "unrelated", "unrelated port")
+            live = listen("127.0.0.1", 3001, "api-old" if fail else "api-new")
+        require(get() == ("api-old" if fail else "api-new"), "API postflight")
+        require(TABLE not in run("nft", "list", "tables"), "leaked API rule")
+        print("API rollback" if fail else "API publish", "40/40 with primary API offline")
 finally:
     client.terminate()
     client.wait()

@@ -41,6 +41,7 @@ seed 只增不改（`ON CONFLICT DO NOTHING`）：部署时跑的 seed 只补新
 
 ## 多会话共用这个检出时的规矩
 
+- 生产 Web、API 镜像更新按 `docs/deploy.md` 使用服务器 `autohot-release --service web|api`，不要直接重建。两者共用 `/root/myhot/.release.lock`，工具已加锁。其他并行发布也要在该锁内复核基线并切换，冲突时停止。
 - 购车计算器已永久下线。生产发布和回滚都要从各服务当前运行的镜像 ID 和完整 Compose 文件链开始核对，禁止复用未经核验的旧快照或旧构建目录。切换前在服务器执行 `/root/myhot/deploy/check-image.sh <候选镜像ID> …`，任一失败就停止切换，重新构建。保留生产 Compose 的 `retired-check` 和启动检查，不能用旧镜像自带的冒烟脚本代替。切换后用当前仓库的 `scripts/smoke.ts` 验证旧路由及三份旧 JS 均为 404。
 - 改 `industry/sources.json` 前先读一遍当前文件（别的会话可能刚加过条目，id 和末尾都在变），追加而不是重写；加完核对 id 无重复。
 - 重启 api/worker/web 前 `lsof -nP -iTCP:<端口> -sTCP:LISTEN` 确认进程归属，kill 旧的再起新的，起完看日志没有 `EADDRINUSE`、curl 验证内容是新的——进程悄悄崩掉时旧进程会一直服务旧代码。

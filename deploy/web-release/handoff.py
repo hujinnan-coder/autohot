@@ -17,6 +17,7 @@ ROOT = Path("/root/myhot")
 STATE = Path("/var/lib/autohot-web-release")
 HERE = Path(__file__).resolve().parent
 WEB = "aihot-web-1"
+API = "aihot-api-1"
 TABLE = "autohot_web_handoff"
 NET = "aihot_default"
 
@@ -61,13 +62,14 @@ def snapshot():
                 c["State"].get("Health", {}).get("Status", "healthy") == "healthy", role + " state")
         # --no-deps never starts other services. Record both IDs to catch concurrent retags.
         tagged = image(c["Config"]["Image"])
-        if role == "web":
-            require(tagged == c["Image"], "web tag drift")
+        if role in ("web", "api"):
+            require(tagged == c["Image"], role + " tag drift")
         elif tagged != c["Image"]:
             print(role, "tag differs from running image, leaving untouched", flush=True)
         require(compose(files, "config", "--hash", role).split()[-1] ==
                 labels["com.docker.compose.config-hash"], role + " compose drift")
-        state[role] = dict(id=c["Id"], tagged=tagged, image=c["Image"], files=files, hashes=[digest(p) for p in files])
+        state[role] = dict(id=c["Id"], started=c["State"]["StartedAt"], tagged=tagged,
+                           image=c["Image"], files=files, hashes=[digest(p) for p in files])
     state["checks"] = [digest(ROOT/"deploy"/name) for name in ("check-image.sh", "check-retired.mjs")]
     return state
 
@@ -85,8 +87,8 @@ def verify_web():
         "if(!process.env.ORIGIN_PULL_SECRET || process.env.TRUST_PROXY!=='true') process.exit(1)")
 
 
-def checked_config(chain):
-    service = json.loads(compose(chain, "config", "--format", "json"))["services"]["web"]
+def checked_config(chain, role):
+    service = json.loads(compose(chain, "config", "--format", "json"))["services"][role]
     require(any(m.get("source") == "retired-check" for m in service["configs"]), "missing retired-check")
     return service
 
@@ -171,11 +173,72 @@ def confirm_traffic():
     raise RuntimeError("no handoff traffic")
 
 
-def replace(chain, expected):
+def verify_api():
+    api = info(API)
+    require(api["HostConfig"]["NetworkMode"] == NET and not api["HostConfig"]["PortBindings"]
+            and api["Config"]["Cmd"] == ["node", "apps/api/src/main.ts"]
+            and "check-retired.mjs" in str(api["Config"]["Entrypoint"])
+            and any(m["Destination"] == "/check-retired.mjs" and not m["RW"] for m in api["Mounts"]),
+            "unsupported API configuration")
+    require(set(run("docker", "diff", API).splitlines()) <= {"A /check-retired.mjs"}, "live API edits")
+    owner = subprocess.run(["lsof", "-nP", "-iTCP:3001", "-sTCP:LISTEN"],
+                           capture_output=True, text=True, timeout=5)
+    require(owner.returncode == 1 and not owner.stderr, "unexpected host listener on API port")
+    run("docker", "exec", API, "grep", "-iw", "00000000:0BB9", "/proc/net/tcp")
+    run("docker", "exec", WEB, "node", "-e",
+        "if(new URL(process.env.API_BASE_URL).origin !== 'http://api:3001') process.exit(1)")
+
+
+def external_connections(tcp):
+    # Web listens on IPv4. Ignore container-local health probes and completed sockets.
+    return sum(1 for row in tcp.splitlines()[1:] if (f := row.split())[1].endswith(":0BB8")
+               and not f[2].startswith("0100007F:") and f[3] in ("01", "03", "08", "0C"))
+
+
+def drain():
+    # The CDN may keep using an old socket after new connections have switched.
+    deadline = time.monotonic() + 150
+    while time.monotonic() < deadline:
+        if not external_connections(run("docker", "exec", WEB, "cat", "/proc/net/tcp")):
+            print("original Web connections drained", flush=True)
+            return
+        time.sleep(2)
+    raise RuntimeError("old Web connections still active, API left in place")
+
+
+def stop_preview(cid):
+    if TABLE not in run("nft", "list", "tables") and run("docker", "ps", "-q", "--filter", "id=" + cid):
+        run("docker", "stop", "-t", "20", cid)
+
+
+def start_preview(chain, name, *args):
+    cid = compose(chain, "run", "-d", "--no-deps", "--rm", "--pull", "never",
+                  "--name", name, *args).splitlines()[-1]
+    require(re.fullmatch("[a-f0-9]{64}", cid), "missing preview ID")
+    return cid
+
+
+def bridge(chain, name, candidate, stack):
+    cid = start_preview(chain, "api-transition-" + name, "api", "node", "--input-type=module",
+                        "-e", (HERE/"bridge.mjs").read_text())
+    stack.callback(stop_preview, cid)
+    ready(cid)
+    c = info(cid)
+    net = c["NetworkSettings"]["Networks"][NET]
+    require(c["Image"] == candidate and not c["HostConfig"]["PortBindings"]
+            and "api" not in (net["Aliases"] or []), "unexpected API preview")
+    return cid, str(ipaddress.IPv4Address(net["IPAddress"]))
+
+
+def replace(chain, expected, role):
     compose(chain, "up", "-d", "--no-deps", "--no-build", "--pull", "never",
-            "--wait", "--wait-timeout", "55", "web", timeout=85)
-    require(info(WEB)["Image"] == expected, "Web image mismatch")
-    ready(WEB)
+            "--wait", "--wait-timeout", "55", role, timeout=85)
+    target = WEB if role == "web" else API
+    require(info(target)["Image"] == expected, role + " image mismatch")
+    ready(target)
+    if role == "api":
+        verify_api()
+    verify_web()
 
 
 def unchanged(before):
@@ -183,15 +246,18 @@ def unchanged(before):
     verify_web()
 
 
-def release(expected, candidate, canary, preview=False):
+def release(expected, candidate, canary, preview=False, role="web"):
     require(all(re.fullmatch("sha256:[0-9a-f]{64}", i) for i in (expected, candidate)), "full IDs required")
     require(canary == (expected == candidate), "canary uses current image only")
     before = snapshot()
-    require(before["web"]["image"] == expected, "base changed")
+    require(before[role]["image"] == expected, "base changed")
     verify_web()
+    if role == "api":
+        verify_api()
+        check_images(before["web"]["image"])
     check_images(expected, candidate)
     addr = origin()
-    old = before["web"]["files"]
+    old = before[role]["files"]
     name = time.strftime("%Y%m%d%H%M%S-") + uuid.uuid4().hex[:8]
     folder = STATE/name
     folder.mkdir(mode=0o700, parents=True)
@@ -199,27 +265,33 @@ def release(expected, candidate, canary, preview=False):
     print("record", folder, "base", expected, "candidate", candidate, flush=True)
     chain = old
     if not canary:
-        tag = "autohot-local:release-web-" + name
+        tag = "autohot-local:release-" + role + "-" + name
         run("docker", "tag", candidate, tag)
-        override = folder/"web.yml"
-        override.write_text(f"services:\n  web:\n    image: {tag}\n")
+        override = folder/(role + ".yml")
+        override.write_text(f"services:\n  {role}:\n    image: {tag}\n")
         # Replace only the override owned by this tool. Never drop another publisher's files.
         last = Path(old[-1])
-        managed = last.name == "web.yml" and last.parent.parent == STATE
+        managed = last.name == (role + ".yml") and last.parent.parent == STATE
         chain = (old[:-1] if managed else old) + [str(override)]
-        a, b = checked_config(old), checked_config(chain)
+        a, b = checked_config(old, role), checked_config(chain, role)
         require(image(a.pop("image")) == expected and image(b.pop("image")) == candidate
                 and a == b, "non-image change")
     else:
-        checked_config(old)
-    cid = compose(chain, "run", "-d", "--no-deps", "--rm", "--pull", "never",
-                  "--name", "web-transition-" + name, "-p", "127.0.0.1::3000", "web").splitlines()[-1]
-    require(re.fullmatch("[a-f0-9]{64}", cid), "missing preview ID")
-    try:
+        checked_config(old, role)
+    with contextlib.ExitStack() as stack:
+        web_chain, web_image, options = chain, candidate, []
+        if role == "api":
+            api_id, ip = bridge(chain, name, candidate, stack)
+            web_chain, web_image = before["web"]["files"], before["web"]["image"]
+            options = ["-e", "API_BASE_URL=http://" + ip + ":3001"]
+        cid = start_preview(web_chain, "web-transition-" + name, "-p", "127.0.0.1::3000", *options, "web")
+        stack.callback(stop_preview, cid)
         ready(cid)
         c = info(cid)
-        require(c["Image"] == candidate and run("docker", "port", cid, "3000/tcp").startswith("127.0.0.1:"),
+        require(c["Image"] == web_image and run("docker", "port", cid, "3000/tcp").startswith("127.0.0.1:"),
                 "wrong preview")
+        if role == "api":
+            require(options[1] in c["Config"]["Env"], "wrong API target")
         require(assets(WEB) <= assets(cid), "missing or changed historical assets")
         smoke(cid)
         unchanged(before)
@@ -233,9 +305,16 @@ def release(expected, candidate, canary, preview=False):
             print("preview passed, no traffic changes")
             return
         ready(cid)
+        started = time.monotonic()
         with divert("eth0", addr, target):
             confirm_traffic()
             ready(cid)
+            if role == "api":
+                drain()
+                ready(api_id)
+                unchanged(before)
+                verify_api()
+                smoke(cid)
             if canary:
                 for _ in range(12):
                     time.sleep(1)
@@ -246,42 +325,49 @@ def release(expected, candidate, canary, preview=False):
                 unchanged(before)
                 ready(cid)
                 require(image(tag) == candidate, "candidate tag changed")
-                run("docker", "tag", expected, "autohot-local:web-last-good")
+                if role == "api":
+                    ready(api_id)
+                    verify_api()
+                require(time.monotonic() - started < 240, "insufficient handoff time for rollback")
+                run("docker", "tag", expected, "autohot-local:" + role + "-last-good")
                 try:
-                    replace(chain, candidate)
-                    verify_web()
+                    replace(chain, candidate, role)
                     smoke(WEB)
                 except Exception:
                     # Do not roll a concurrent release back.
-                    current = run("docker", "ps", "-aq", "--no-trunc", "--filter", "name=^/aihot-web-1$")
+                    current = run("docker", "ps", "-aq", "--no-trunc", "--filter", f"name=^/aihot-{role}-1$")
                     if current:
                         live = info(current)
                         require(live["Image"] in (candidate, expected) and
                                 live["Config"]["Labels"]["com.docker.compose.project.config_files"].split(",")
-                                in (old, chain), "foreign Web, rollback stopped")
-                    require([digest(p) for p in old] == before["web"]["hashes"] and
-                            image(checked_config(old)["image"]) == expected, "rollback configuration changed")
+                                in (old, chain), role + " changed, rollback stopped")
+                    require([digest(p) for p in old] == before[role]["hashes"] and
+                            image(checked_config(old, role)["image"]) == expected, "rollback configuration changed")
                     check_images(expected)
                     listener = subprocess.run(["lsof", "-nP", "-iTCP:80", "-sTCP:LISTEN"],
                                               capture_output=True, text=True, timeout=5)
                     require(listener.returncode == 1 or "docker" in listener.stdout, "foreign listener")
-                    replace(old, expected)
+                    replace(old, expected, role)
                     smoke(WEB)
                     raise
             print("handoff connections", hits(), flush=True)
         public()
         after = snapshot()
-        require(all(after[k] == v for k, v in before.items() if k != "web" or canary) and
-                after["web"]["image"] == candidate and after["web"]["files"] == chain, "postflight drift")
+        require(all(after[k] == v for k, v in before.items() if k != role or canary) and
+                after[role]["image"] == candidate and after[role]["files"] == chain, "postflight drift")
         (folder/"after.json").write_text(json.dumps(after))
-    finally:
-        # Docker stop sends SIGTERM. Web closes idle sockets and drains in-flight requests.
-        if TABLE not in run("nft", "list", "tables") and run("docker", "ps", "-q", "--filter", "id=" + cid):
-            run("docker", "stop", "-t", "20", cid)
+
+
+@contextlib.contextmanager
+def release_lock():
+    with (ROOT/".release.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--service", choices=("web", "api"), required=True)
     parser.add_argument("--expected", required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--candidate")
@@ -294,6 +380,5 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, interrupted)
     os.umask(0o077)
     os.chdir(ROOT)
-    with (ROOT/".release.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        release(args.expected, args.candidate or args.expected, args.canary or args.preview, args.preview)
+    with release_lock():
+        release(args.expected, args.candidate or args.expected, args.canary or args.preview, args.preview, args.service)
