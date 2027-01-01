@@ -170,3 +170,13 @@ class Tests(unittest.TestCase):
             h.release(OLD, NEW, False, role="api")
         self.stop_preview.assert_called_once_with("4"*64)
         self.public.assert_not_called()
+
+    def test_rotation_preserves_two_distinct_versions(self):
+        self.run.side_effect = [OLD, "", ""]
+        h.protect_previous("api", NEW)
+        self.assertEqual([c.args[2:] for c in self.run.call_args_list[1:]],
+                         [(OLD, "autohot-local:api-previous-good"), (NEW, "autohot-local:api-last-good")])
+        self.run.reset_mock()
+        self.run.side_effect = [NEW, ""]
+        h.protect_previous("api", NEW)
+        self.assertEqual(self.run.call_count, 2)

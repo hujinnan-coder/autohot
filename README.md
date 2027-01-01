@@ -172,6 +172,8 @@
 
 `init-env` 默认按 DeepSeek 配置。用千问、智谱等别家，照 `.env.example` 里的例子改 `.env` 的 `LLM_BASE_URL`、`LLM_MODEL` 和 `LLM_EXTRA_JSON`；用推理模型（先想再答）时，还要设 `LLM_REASONING_TOKENS` 给推理留出输出额度。
 
+> 生产 Web、API 发布和回滚统一使用 autohot-release。以下 Compose 命令仅适用于本地开发或初次安装。
+
 ```bash
 git clone https://github.com/KKKKhazix/AIHOT.git myhot
 cd myhot

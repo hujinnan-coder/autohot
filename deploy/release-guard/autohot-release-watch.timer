@@ -1,0 +1,10 @@
+[Unit]
+Description=Reconcile production releases every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:15
+AccuracySec=3s
+Unit=autohot-release-watch.service
+
+[Install]
+WantedBy=timers.target

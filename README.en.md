@@ -165,6 +165,8 @@ You need [Docker](https://docs.docker.com/get-started/get-docker/), [Node.js 24]
 
 `init-env` configures DeepSeek by default. For another provider, change `LLM_BASE_URL`, `LLM_MODEL` and `LLM_EXTRA_JSON` in `.env`, following the examples in `.env.example`. With a reasoning model (one that thinks before answering), also set `LLM_REASONING_TOKENS` to leave output room for the reasoning.
 
+> Production Web/API releases and rollbacks must use the [release service](docs/deploy.md). Compose commands below are for development or initial setup only.
+
 ```bash
 git clone https://github.com/KKKKhazix/AIHOT.git myhot
 cd myhot

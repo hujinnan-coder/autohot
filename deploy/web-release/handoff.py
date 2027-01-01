@@ -260,6 +260,16 @@ def unchanged(before):
     verify_web()
 
 
+def protect_previous(role, expected):
+    prefix = "autohot-local:" + role
+    current = prefix + "-last-good"
+    old = run("docker", "image", "ls", "--no-trunc", "--format", "{{.ID}}", current)
+    if old and old != expected:
+        require(re.fullmatch("sha256:[a-f0-9]{64}", old), "ambiguous rollback image")
+        run("docker", "tag", old, prefix + "-previous-good")
+    run("docker", "tag", expected, current)
+
+
 def release(expected, candidate, canary, preview=False, role="web"):
     require(all(re.fullmatch("sha256:[0-9a-f]{64}", i) for i in (expected, candidate)), "full IDs required")
     require(canary == (expected == candidate), "canary uses current image only")
@@ -343,7 +353,7 @@ def release(expected, candidate, canary, preview=False, role="web"):
                     ready(api_id)
                     verify_api()
                 require(time.monotonic() - started < 240, "insufficient handoff time for rollback")
-                run("docker", "tag", expected, "autohot-local:" + role + "-last-good")
+                protect_previous(role, expected)
                 try:
                     replace(chain, candidate, role)
                     smoke(WEB)
@@ -363,6 +373,7 @@ def release(expected, candidate, canary, preview=False, role="web"):
                     require(listener.returncode == 1 or "docker" in listener.stdout, "foreign listener")
                     replace(old, expected, role)
                     smoke(WEB)
+                    (folder/"rollback.json").write_text(json.dumps(snapshot()))
                     raise
             print("handoff connections", hits(), flush=True)
         public()
