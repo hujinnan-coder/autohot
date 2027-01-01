@@ -1,5 +1,26 @@
 # 部署
 
+## 汽车热点生产 Web 发布
+
+当前生产为单机 IPv4、eth0 回源、Docker 将 80 映射到 Web 3000。直接重建唯一的 Web 会让回源中断。**生产更新 Web 镜像统一走以下入口**。下文通用 Compose 启动步骤仅适用初装或其他环境。此入口只管 Web，API 独立重建仍可能使请求失败。所有并行发布须共用主机 /root/myhot/.release.lock 的非阻塞 flock，入口已在内部持锁，勿重复加锁。
+
+1. 在干净检出运行 `python3 -B -m unittest discover -s deploy/web-release`。将该提交的 deploy/web-release 文件和 scripts/smoke.ts 放在服务器同一 root 专用目录，以 `unshare --net python3 -B exercise.py` 验证断流期间接替和回滚。将 /usr/local/sbin/autohot-web-release 软链接原子指向该目录的 launch。更新工具也要持发布锁。保留旧目录用于切回。不要用待测镜像自带冒烟脚本。
+2. 逐服务核对正在运行的完整镜像 ID 和 Compose 文件链。从已核验的 Web 基线构建本地候选，保留旧版 JS、CSS 同名同内容，避免已打开页面加载失败。不要覆盖生产标签。先记录基线再构建，不能在提交切换时重新取值替代旧基线。以下命令以 root 在服务器运行。
+
+```sh
+base=$(docker inspect -f '{{.Image}}' aihot-web-1)
+autohot-web-release --expected "$base" --preview
+# 同版本演练时单独执行，不重建正式实例
+autohot-web-release --expected "$base" --canary
+# 正式发布时指定经审核的候选镜像完整 ID
+autohot-web-release --expected "$base" --candidate "$candidate"
+journalctl -u autohot-web-release --since '15 min ago'
+```
+
+3. preview 仅启动临时副本、验证镜像和回源配置、冒烟、核对静态资源和校验 nft 语法。canary 和正式发布会暂时把 eth0 指定 IPv4 地址的 80 端口新连接转给临时 Web，保持原有防火墙过滤和回源鉴权。公网探测和连接计数通过才继续。正式模式只更新 Web，保留上一版标签 `autohot-local:web-last-good`。正式实例启动或冒烟失败时核对归属后按原链回滚。原始清单及新覆盖文件保存在 /var/lib/autohot-web-release，仍被引用的目录不可清理。工具只轮换自己生成的最后一层覆盖文件。
+4. 完成后用当前仓库 `node scripts/smoke.ts --base https://www.autohot.tech` 验收，核对各容器、临时表和临时副本。运行同目录 `python3 probe.py --count 45` 记录 DNS、连接、TLS、首字节等待和下载毫秒数。公网失败或发现并行变化时先核对日志和线上状态，禁止直接复用旧链强切。需要事后回退时，以当前运行版为基线，用保留的镜像构建兼容当前静态资源的回退候选，再走正式入口。
+5. systemd 独立执行，SSH 断开看 journal。异常强杀后，临时表 autohot_web_handoff 中的转发目标 600 秒后失效。立即核对正式实例和临时副本，在正式实例健康后仅删除本次独立表，再停对应 web-transition 副本。不得清空全机规则。此机制不覆盖主机故障、已有长连接超过应用退出宽限、其他发布绕过锁或 CDN 链路故障。
+
 ## 用 Docker（推荐）
 
 需要一台装了 Docker（带 Compose）的机器。云服务器建议至少 2 核、4 GB 内存，构建镜像时要用到。

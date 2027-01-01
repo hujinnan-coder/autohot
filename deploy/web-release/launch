@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+# Pin the installed version before starting, even if the caller disconnects.
+dir=$(dirname "$(readlink -f "$0")")
+exec systemd-run --collect --wait --unit=autohot-web-release \
+  -p UMask=0077 -p TimeoutStopSec=240s /usr/bin/python3 -Bu "$dir/handoff.py" "$@"

@@ -50,6 +50,8 @@ jobs:
 
       - name: SEO patrol fixtures (offline)
         run: python3 -B -m unittest discover -s deploy/seo
+      - name: Web release safety (offline)
+        run: python3 -B -m unittest discover -s deploy/web-release
       - name: Install
         run: npm ci --no-audit --no-fund
       - name: Online migration safety
