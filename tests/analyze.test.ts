@@ -427,25 +427,31 @@ test("a near-selected item is written like a selected one; below the floor it is
   assert.deepEqual((await row(lowId)).tags, ["新车上市", "动力电池", "特斯拉"], "structure tags");
 });
 
-test("a first score clear of both lines decides alone, above the threshold and below the floor: one paid score", async () => {
+test("a first score clear of both lines decides alone, above the threshold and below the floor: one paid score, then the selected one is queued for grouping first", async () => {
   // One article in resampleControl is scored twice wherever its first score lands; these cases are not of that group.
   let n = 0;
   const outside = async (marker: string) => {
     let id: string;
-    do id = await article(marker, { url: `https://example.com/${marker.toLowerCase()}-${T}/${n++}` }); while (inScoreControl(id));
+    // Published now: history (the helper's own date) is queued for grouping behind everything whatever its score.
+    do id = await article(marker, { url: `https://example.com/${marker.toLowerCase()}-${T}/${n++}`, publishedAt: new Date() }); while (inScoreControl(id));
     return id;
   };
   const highId = await outside("ALONE");
-  const high = await analyzeArticle(highId);
+  const high = await processArticle(highId);
   // A second score of 0 would have pulled the mean far below the threshold.
-  assert.deepEqual([high!.output!.selected, high!.output!.score], [true, T1 + CLEAR_OF_LINES]);
+  assert.deepEqual([high.state, (await row(highId)).selected, (await row(highId)).score], ["pass", true, T1 + CLEAR_OF_LINES]);
   assert.deepEqual(calls("ALONE").sort(), ["prefilter", "score", "structure", "understand"]);
   assert.equal((await row(highId)).receipt_ids.length, 4);
   const lowId = await outside("UNDER");
-  const low = await analyzeArticle(lowId);
+  const low = await processArticle(lowId);
   // A second score of 100 would have selected it.
-  assert.deepEqual([low!.output!.selected, low!.output!.score, low!.output!.titleZh], [false, FLOOR - CLEAR_OF_LINES, "翻译标题 UNDER"]);
+  assert.deepEqual([low.state, (await row(lowId)).selected, (await row(lowId)).score, (await row(lowId)).title_zh], ["pass", false, FLOOR - CLEAR_OF_LINES, "翻译标题 UNDER"]);
   assert.deepEqual(calls("UNDER").sort(), ["prefilter", "score", "structure", "summarize"]);
+  // Both go on to grouping; the one that can reach the front page is queued ahead of the other.
+  const queued = await sql`SELECT data->>'articleId' AS article, priority FROM pgboss.job WHERE name=${QUEUES.group} AND data->>'articleId' IN (${highId},${lowId})`;
+  assert.deepEqual(Object.fromEntries(queued.map((j) => [j.article, j.priority])), { [highId]: 1, [lowId]: 0 });
+  await sql`DELETE FROM pgboss.job WHERE name=${QUEUES.group} AND data->>'articleId' IN (${highId},${lowId})`;
+  await sql`UPDATE articles SET grouping_status='complete',grouped_at=now() WHERE id IN (${highId},${lowId})`;
   // An evaluation sweeps other thresholds over the same scores: it gets both, clear or not.
   const pair = await runAnalysis((await loadAnalyzeInput(highId))!, { scorePair: true });
   assert.deepEqual(pair.scores!.values, [T1 + CLEAR_OF_LINES, 0]);

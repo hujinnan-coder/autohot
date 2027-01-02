@@ -175,10 +175,10 @@ async function processingInput(articleId: string, resumeRevision?: number, attem
 // or leave the marker intact so a queue retry or a later sweep can complete the same decision.
 async function publishCommitted(articleId: string, revision: number, attemptTag?: string) {
   return sql.begin(async (tx) => {
-    const [row] = await tx<{ relevance: string; backfill: boolean; published_at: Date | null; discovered_at: Date }[]>`
-      SELECT an.relevance, articles.backfill, articles.published_at, articles.discovered_at
+    const [row] = await tx<{ relevance: string; selected: boolean | null; backfill: boolean; published_at: Date | null; discovered_at: Date }[]>`
+      SELECT an.relevance, an.selected, articles.backfill, articles.published_at, articles.discovered_at
       FROM articles JOIN sources s ON s.id = articles.source_id
-      JOIN LATERAL (SELECT id, relevance FROM analyses
+      JOIN LATERAL (SELECT id, relevance, selected FROM analyses
         WHERE article_id = articles.id AND input_revision = articles.revision ORDER BY id DESC LIMIT 1) an ON true
       WHERE articles.id = ${articleId} AND s.participation_mode = 'editorial' AND ${currentWait(revision, "analyze")}
         AND processing_attempt_tag IS NOT DISTINCT FROM ${attemptTag ?? null}
@@ -186,7 +186,7 @@ async function publishCommitted(articleId: string, revision: number, attemptTag?
     if (!row) return { state: "stale" };
     await republishTx(tx, articleId);
     if (row.relevance === "pass") await enqueue(QUEUES.group, { articleId },
-      { singletonKey: articleId, priority: groupingPriority({ signal: false, historical: isHistorical(row) }) }, tx);
+      { singletonKey: articleId, priority: groupingPriority({ signal: false, historical: isHistorical(row), selected: row.selected === true }) }, tx);
     await tx`UPDATE articles SET processing_attempts = 0, processing_retry_at = NULL, processing_queued_at = NULL, processing_wait = NULL
       WHERE id = ${articleId}`;
     return { state: row.relevance };
@@ -242,13 +242,14 @@ async function processRevision(articleId: string, row: NonNullable<Awaited<Retur
     }
     if (opts.resumeRevision !== undefined) return publishCommitted(articleId, row.revision, opts.attemptTag);
     const { relevance } = result.output;
+    const selected = result.output.selected === true;
     return await sql.begin(async tx => {
       const [current] = await tx`UPDATE articles SET processing_attempts = 0, processing_retry_at = NULL, processing_queued_at = NULL, processing_wait = NULL
         WHERE ${evaluation(articleId, row.revision, opts.attemptTag)} RETURNING id`;
       if (!current) return { state: "stale" };
       await republishTx(tx, articleId);
       if (needsGrouping({ participationMode: row.participation_mode, historical: row.historical, relevance })) {
-        await enqueue(QUEUES.group, { articleId }, { singletonKey: articleId, priority: groupingPriority({ signal: false, historical: row.historical }) }, tx);
+        await enqueue(QUEUES.group, { articleId }, { singletonKey: articleId, priority: groupingPriority({ signal: false, historical: row.historical, selected }) }, tx);
       }
       return { state: relevance };
     });
