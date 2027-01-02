@@ -897,3 +897,11 @@ journalctl -u autohot-seo-alert.service -n 20
 - autohot-release-watch.timer 每分钟检查正式 Web、API、Worker、DB 容器身份、镜像、启动时间、健康和 Docker 生命周期事件。发布锁占用时顺延，与 /var/lib/autohot-web-release 下的 before、after、rollback 记录核对。未匹配变更和异常按服务合并，连续两轮稳定后一次恢复，恢复仅表示服务稳定。独立维护 Worker 或 DB 也会记为变更。Docker 事件历史有限，短时行为可能漏记。检查失败看 journalctl -u autohot-release-watch。此机制不拦截 root 直接操作。
 - 告警经已有 Worker 飞书接口发送。状态在 /var/lib/autohot-release-guard/state.json。发送结果不明时冻结重试，先核对飞书记录，停巡检计时器并备份状态，已送达则把 inflight 对应列表写入 sent，未送达则保留原 sent，核对后移除 inflight、恢复计时器。不要直接删除状态。只读验收用 python3 -IB /opt/autohot-release/current/release-guard/watch.py --check。
 - 变更保护工具前持发布锁，备份原入口、脚本、单元和所有生效配置链。历史脚本只按审核后的路径及摘要归档，不动其所在目录和配置。回退时停新增计时器，核对版本后按备份恢复入口、清理脚本及车型同步覆盖配置，执行 systemctl daemon-reload。不要重启应用、Docker 或执行旧切换脚本。
+
+## 首页、事件和品牌车型接口耗时
+
+API 在有请求的分钟和实例正常退出时写一条 `site latency ms` 信息日志。每个进程独立统计，只保留指定 GET 路由模板和本窗口的毫秒分布，不记录实际事件编号、查询参数、账号或 IP。不增加系统定时任务、外部上报、告警或模型请求。
+
+`since` 为窗口起点的 Unix 毫秒时间戳，`routes` 内每项包括完成请求数 `count`、5xx 数 `errors`、至少 1 秒的请求数 `slow`、按最近秩计算的 `p50`、`p95`、`p99` 及最大值 `maxMs`。分位数最高记录为 60000 毫秒，最大值不限。观察时按实例和路由区分临时副本与正式流量，检查样本量，不对不同窗口的分位数取平均。这些耗时不含 CDN、Web 渲染和读者网络。保留原慢请求和错误日志。
+
+首页内链随 API 预热，在有效期最后 30 秒内尝试合并刷新。过期后仍等待读取当前公开数据。专题目录与首页共享报道统计，展示标题时重新核对可见性。API 启动和访问目录时异步预热专题页已有的分组缓存。站点地图的分页、修订指纹和指定时点的查询独立计算。无需迁移，回退沿用统一 API 发布流程。

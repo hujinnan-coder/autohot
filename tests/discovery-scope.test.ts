@@ -4,7 +4,7 @@ import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { sql, closeDb } from "@aihot/backend/db";
-import { topicPageCounts } from "@aihot/backend/publication/topics";
+import { indexableTopicLinks, listTopicSummaries, topicPageCounts } from "@aihot/backend/publication/topics";
 import { loadLlmsAvailability } from "@aihot/backend/publication/llms";
 import { buildApp } from "../apps/api/src/app.ts";
 
@@ -24,11 +24,15 @@ test("llms and sitemap build from current topic scope rather than a cached direc
   const visible = await topicPageCounts();
   assert.equal(visible.find((topic) => topic.slug === "zeekr")!.indexable, true);
   assert.deepEqual(await topicPageCounts(new Date()), visible, "fresh counts must agree with the full topic directory");
+  const directory = await listTopicSummaries();
+  assert.deepEqual(await indexableTopicLinks(), directory.topics.filter(t => t.indexable).map(({ slug, name }) => ({ slug, name })));
+  assert.deepEqual((await indexableTopicLinks()).map(t => t.slug), visible.filter(t => t.indexable).map(t => t.slug));
   const revision = async () => (await topicPageCounts(new Date(), true)).find((t) => t.slug === "zeekr")!.revision;
   const before = await revision();
   await sql`UPDATE publications SET revision = revision + 1, title = '更正' WHERE article_id = ${source + "-3"}`;
   assert.notEqual(await revision(), before, "a correction outside the selection changes discovery");
   await sql`UPDATE publications SET visibility = 'withdrawn' WHERE source_id = ${source}`;
+  assert.ok(!(await indexableTopicLinks(new Date())).some(t => t.slug === "zeekr"));
   assert.ok(!(await loadLlmsAvailability()).topics.some((topic) => topic.slug === "zeekr"));
   const sitemap = await app.inject("/sitemaps/topics.xml");
   assert.equal(sitemap.statusCode, 200);

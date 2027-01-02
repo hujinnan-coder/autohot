@@ -302,7 +302,7 @@ interface TopicStats {
   slug: string;
   total: number;
   recent: number;
-  cards: number;
+  cards?: number;
   /** When its newest report appeared, in every mode; dates the page in the sitemap. */
   latest?: Date | null;
   candidates?: string[];
@@ -346,6 +346,12 @@ async function readChanges(now: Date) {
 
 // Share the sparse list of exceptions, never a decision about what is still public.
 const changesCache = cached(() => readChanges(new Date()), { freshMs: 45_000, maxStaleMs: 60_000 });
+// A visitor opening the directory often follows a link to a model. Share the
+// subsequent page's existing adjustment read without blocking the directory.
+export async function warmTopicPages() {
+  await changesCache.get();
+}
+
 const currentChanges = (now?: Date) => now ? readChanges(now) : changesCache.get();
 function changes(rows: ReturnType<typeof occurrenceChanges>) {
   return sql`changes AS MATERIALIZED (
@@ -364,17 +370,20 @@ const cardKey = sql`coalesce(ch.target, CASE WHEN ${factEvidence} THEN 'f:' || p
  * Discovery with its own clock skips the cache and only computes fingerprints for notifications.
  */
 async function readDirectory(now: Date, mode: "headlines" | "counts" | "revisions") {
+  // The directory and home links count reports, not pages. No card grouping,
+  // model occurrence matching or evidence probes are needed for those reads.
+  const headlines = mode === "headlines";
   const rows = await sql<TopicStats[]>`
-    WITH ${changes(await currentChanges(mode === "headlines" ? undefined : now))},
+    WITH ${headlines ? sql`` : sql`${changes(await currentChanges(now))},`}
     directory AS (SELECT t.*, unnest(t.tags) AS tag FROM ${topicRows(TOPICS)}),
     matches AS (
-      SELECT DISTINCT t.slug, p.article_id, p.timeline_at, ${cardKey} AS card_key
+      SELECT DISTINCT t.slug, p.article_id, p.timeline_at ${headlines ? sql`` : sql`, ${cardKey} AS card_key`}
         ${mode === "revisions" ? sql`, p.revision, p.selected, p.seat` : sql``}
-      FROM publications p ${changeJoin} CROSS JOIN LATERAL unnest(p.tags) AS e(tag)
+      FROM publications p ${headlines ? sql`` : changeJoin} CROSS JOIN LATERAL unnest(p.tags) AS e(tag)
       JOIN directory t ON t.tag = e.tag
       WHERE ${browsedCondition(now)} AND ${directoryMatch()}
     )
-    SELECT slug, count(*)::int AS total, count(DISTINCT card_key)::int AS cards,
+    SELECT slug, count(*)::int AS total, ${headlines ? sql`` : sql`count(DISTINCT card_key)::int AS cards,`}
       count(*) FILTER (WHERE timeline_at > ${recentSince(now)})::int AS recent, max(timeline_at) AS latest
       ${mode === "headlines" ? sql`, (array_agg(article_id ORDER BY timeline_at DESC, article_id DESC))[1:3] AS candidates` : sql``}
       ${mode === "revisions" ? sql`, md5(string_agg(concat_ws(':', article_id, revision, selected, seat, card_key), ','
@@ -383,7 +392,16 @@ async function readDirectory(now: Date, mode: "headlines" | "counts" | "revision
   return new Map(rows.map((r) => [r.slug, r]));
 }
 
-const directoryCache = cached(() => readDirectory(new Date(), "headlines"), { freshMs: 60_000, maxStaleMs: 60_000 });
+const directoryCache = cached(() => readDirectory(new Date(), "headlines"), { freshMs: 45_000, maxStaleMs: 60_000 });
+
+/** Same inventory as the sitemap, without its page counts. Historical reads never populate the live cache. */
+export async function indexableTopicLinks(now?: Date) {
+  const stats = await (now ? readDirectory(now, "headlines") : directoryCache.get());
+  return TOPICS.flatMap(({ slug, name }) => {
+    const row = stats.get(slug);
+    return row && isIndexable(row.total, row.recent) ? [{ slug, name }] : [];
+  });
+}
 
 type Headline = { title: string; at: Date };
 
@@ -437,7 +455,7 @@ export interface TopicCount {
 export async function topicPageCounts(now?: Date, revisions = false): Promise<TopicCount[]> {
   const at = now ?? new Date();
   const [stats, index, brands] = await Promise.all([
-    now || revisions ? readDirectory(at, revisions ? "revisions" : "counts") : directoryCache.get(),
+    readDirectory(at, revisions ? "revisions" : "counts"),
     revisions ? highlights(at) : null,
     revisions ? companyBrands() : null,
   ]);

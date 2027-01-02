@@ -70,6 +70,10 @@ before(async () => {
 after(async () => { await app.close(); await stopBoss(); await closeDb(); });
 
 test("link hubs return only indexable stories and never the story itself or single-report pages", async () => {
+  // The same article cited by two facts is still only one public report.
+  const [duplicate] = await sql`INSERT INTO facts (public_id, story_id, title)
+    VALUES (${T + "-duplicate"}, ${sThin.id}, '第二个事实') RETURNING id`;
+  await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${duplicate.id}, ${sThin.ids[0]!}, 'report')`;
   const { value: neighbors } = await storyNeighbors(sA.id, 10);
   const ids = neighbors.map((n) => n.publicId);
   assert.ok(ids.includes(sB.publicId), "tag-sharing multi-report neighbor linked");
@@ -213,4 +217,20 @@ test("Claude search requests reach the crawl counter as aggregate counts only", 
   t.mock.timers.tick(60_000);
   assert.deepEqual(batch, { "Claude-SearchBot": { hits: 2, sitemap: 1, md: 1 } });
   assert.deepEqual(await recordBotCrawls(batch), { accepted: 1 });
+});
+
+test("neighbor refresh keeps its old deadline and removes a withdrawn article before serving expired links", async (t) => {
+  const tag = T + "-expire";
+  const a = await makeStory("from", 2, [tag]);
+  const b = await makeStory("into", 2, [tag]);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const initial = await storyNeighbors(a.id);
+  assert.deepEqual(initial.value.map(s => s.publicId), [b.publicId]);
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${b.ids[0]!}`;
+  t.mock.timers.tick(initial.expiresAt - Date.now() - 5_000);
+  const [first, second] = await Promise.all([storyNeighbors(a.id), storyNeighbors(a.id)]);
+  assert.equal(first.expiresAt, initial.expiresAt);
+  assert.equal(second.expiresAt, initial.expiresAt);
+  t.mock.timers.tick(5_001);
+  assert.deepEqual((await storyNeighbors(a.id)).value, []);
 });

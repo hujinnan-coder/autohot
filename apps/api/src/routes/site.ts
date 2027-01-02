@@ -26,7 +26,7 @@ import { loadContact, loadMakerAvatar } from "@aihot/backend/site/contact";
 import { loadSiteStats } from "@aihot/backend/site/stats";
 import { recentIndexableStories, storyNeighbors, topIndexableTopics, topicStories } from "@aihot/backend/publication/link-hubs";
 import { itemAvailability } from "@aihot/backend/publication/availability";
-import { listTopicSummaries, loadTopicPage, loadTopicReports, topicBrowseLinks } from "@aihot/backend/publication/topics";
+import { listTopicSummaries, warmTopicPages, loadTopicPage, loadTopicReports, topicBrowseLinks } from "@aihot/backend/publication/topics";
 import { loadStoryArchive, loadStoryArchiveDay, loadTopicEvents, topicEventsCount } from "@aihot/backend/publication/story-list";
 import { registerFeedback } from "./feedback.ts";
 import { limited } from "./ingest.ts";
@@ -143,8 +143,18 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
   // Hand the last public page to a restarting API. It is only a standby during
   // the first read, subject to the same age and access checks as a slow read.
   let previous: Awaited<ReturnType<typeof readHome>> | undefined;
+  function warmTopics() {
+    void warmTopicPages().catch((err) => app.log.warn({ err }, "topic page warmup failed"));
+  }
   if (warmHome) {
     const file = path.join(config.dataDir, "home-standby-v1.json");
+    // Hit the existing cache during its final 30s, even when the CDN absorbs all reads.
+    // No separate inventory or deadline. Stop polling once this instance is drained.
+    function warmLinks() {
+      void Promise.all([recentIndexableStories(20), topIndexableTopics(18)])
+        .catch((err) => app.log.warn({ err }, "home links warmup failed"));
+    }
+    let linksTimer: NodeJS.Timeout | undefined;
     app.addHook("onReady", async () => {
       try {
         const page = JSON.parse(await readFile(file, "utf8"));
@@ -152,9 +162,13 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
       } catch {
         // A first start or an unavailable volume simply needs a live read.
       }
+      warmLinks();
+      warmTopics();
+      linksTimer = setInterval(warmLinks, 25_000).unref();
       void homeTimeline(20).catch(() => {}).finally(() => { previous = undefined; });
     });
     app.addHook("onClose", async () => {
+      clearInterval(linksTimer);
       if (!documentPage) return;
       const temp = file + "." + randomUUID();
       try {
@@ -333,6 +347,7 @@ export function registerSite(app: FastifyInstance, warmHome = false) {
   }));
 
   app.get("/api/site/topics", siteHandler(async (req, reply) => {
+    if (warmHome) warmTopics();
     const data = await listTopicSummaries();
     reply.header("X-Accel-Expires", `@${Math.floor(Date.now() / 1000) + 60}`);
     return sendJsonWithEtag(req, reply, data, { etagPrefix: "topics", cacheControl: "public, max-age=60, s-maxage=60" });

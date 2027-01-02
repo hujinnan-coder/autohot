@@ -17,6 +17,7 @@ import { registerMedia } from "./routes/media.ts";
 import { registerFeeds } from "./routes/feeds.ts";
 import { registerStatic } from "./routes/static.ts";
 import { registerMcp } from "./routes/mcp.ts";
+import { latencyWindow } from "./http/latency.ts";
 import { sendProblem } from "./http/respond.ts";
 
 /** Quiet ordinary access logs, while keeping errors that happen after the route has returned. */
@@ -58,10 +59,24 @@ export async function buildApp(options?: { warmHome?: boolean; onRoute?: (route:
     return child;
   });
 
+  const latency = latencyWindow();
+  let since = Date.now();
+  function flushLatency() {
+    const routes = latency.drain();
+    if (routes.length) app.log.info({ since, routes }, "site latency ms");
+    since = Date.now();
+  }
+  const timer = setInterval(flushLatency, 60_000).unref();
+  app.addHook("onClose", async () => {
+    clearInterval(timer);
+    flushLatency();
+  });
+
   app.addHook("onResponse", async (req, reply) => {
     const path = (req.raw.url ?? "").split("?")[0] ?? "/";
     // The reverse proxy logs every request; the process only notes the slow and the failed.
     const ms = Math.round(reply.elapsedTime);
+    if (req.method === "GET") latency.record(req.routeOptions.url, ms, reply.statusCode);
     if (!logs.failures.has(req.raw) && (reply.statusCode >= 500 || (ms >= 1000 && path !== "/api/mcp" && !path.startsWith("/api/img-proxy")))) {
       req.log.warn({ method: req.method, path, status: reply.statusCode, ms }, "request");
     }

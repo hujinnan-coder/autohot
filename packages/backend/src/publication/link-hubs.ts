@@ -5,8 +5,8 @@
 import { STORY_INDEX_MIN_REPORTS, type TopicHubStory } from "@aihot/contracts/site";
 import { storySummaryEvidence } from "./story-text.ts";
 import { sql } from "../db.ts";
-import { browsedCondition, browseScoreCondition, evidenceCondition, listedCondition, storyReportCondition } from "./scope.ts";
-import { findTopic, inTopic, topicPageCounts } from "./topics.ts";
+import { browsedCondition, browseScoreCondition, evidenceCondition, listedCondition, storyReportCondition, storyReportThresholdCondition } from "./scope.ts";
+import { findTopic, inTopic, indexableTopicLinks } from "./topics.ts";
 
 export interface HubStory {
   publicId: string;
@@ -24,10 +24,11 @@ const inFlight = new Map<string, Promise<Snapshot<unknown>>>();
 const cache = new Map<string, Snapshot<unknown>>();
 
 function memo<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<Snapshot<T>> {
-  const hit = cache.get(key);
-  if (hit && hit.expiresAt > Date.now()) return Promise.resolve(hit as Snapshot<T>);
+  const hit = cache.get(key) as Snapshot<T> | undefined;
+  const valid = hit && hit.expiresAt > Date.now() ? hit : undefined;
+  if (valid && valid.expiresAt - Date.now() > 30_000) return Promise.resolve(valid);
   const running = inFlight.get(key);
-  if (running) return running as Promise<Snapshot<T>>;
+  if (running) return valid ? Promise.resolve(valid) : running as Promise<Snapshot<T>>;
   // A late API read, a conditional response and the SSR page all inherit this same deadline.
   const expiresAt = Date.now() + ttlMs;
   const task = load().then((value) => {
@@ -40,6 +41,11 @@ function memo<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<Sn
     return snapshot;
   }).finally(() => { inFlight.delete(key); });
   inFlight.set(key, task);
+  // Refresh popular links during their final 30 seconds. Never extend the old deadline.
+  if (valid) {
+    void task.catch(() => {});
+    return Promise.resolve(valid);
+  }
   return task;
 }
 
@@ -74,6 +80,8 @@ const rowToHub = (r: { public_id: string; title: string; latest_at: Date | null 
 export function storyNeighbors(storyId: number, limit = 10, now = new Date()): Promise<Snapshot<HubStory[]>> {
   const n = Math.max(1, Math.min(30, Math.trunc(limit)));
   return memo(`story-neighbors:${storyId}:${n}`, 10 * 60_000, async () => {
+    // Rank the same 250 candidates first. The bounded subquery and correlated
+    // evidence probe let PostgreSQL stop as soon as n qualifying stories are found.
     const rows = await sql<{ public_id: string; title: string; latest_at: Date | null }[]>`
       WITH my_tags AS (
         SELECT u.tag FROM (
@@ -92,8 +100,21 @@ export function storyNeighbors(storyId: number, limit = 10, now = new Date()): P
         ORDER BY overlap DESC, p.story_id DESC
         LIMIT 250
       )
-      SELECT public_id, title, latest_at FROM (${eligibleStories(now)}) e
-      ORDER BY overlap DESC, latest_at DESC NULLS LAST, id DESC LIMIT ${n}`;
+      SELECT st.public_id::text AS public_id, st.title, st.latest_at
+      FROM (
+        SELECT s.id, s.public_id, s.title, s.latest_at, c.overlap
+        FROM cand c JOIN stories s ON s.id = c.id WHERE s.merged_into IS NULL
+        ORDER BY c.overlap DESC, s.latest_at DESC NULLS LAST, s.id DESC
+        LIMIT 250
+      ) st
+      WHERE ${storyReportThresholdCondition(now, STORY_INDEX_MIN_REPORTS)}
+        AND EXISTS (
+          SELECT 1 FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id
+          JOIN publications p ON p.article_id = fa.article_id
+          WHERE f.story_id = st.id AND ${evidenceCondition()} AND ${listedCondition(now)}
+          OFFSET 0
+        )
+      ORDER BY st.overlap DESC, st.latest_at DESC NULLS LAST, st.id DESC LIMIT ${n}`;
     return rows.map(rowToHub);
   });
 }
@@ -162,15 +183,11 @@ export function topicStories(slug: string, limit = 16, now = new Date()): Promis
 }
 
 /** Currently indexable topics from the site's directory (most active directory order first). */
-export async function topIndexableTopics(limit = 18, now = new Date()): Promise<Snapshot<HubTopic[]>> {
+export async function topIndexableTopics(limit = 18, now?: Date): Promise<Snapshot<HubTopic[]>> {
   const n = Math.max(1, Math.min(40, Math.trunc(limit)));
-  const all = await memo("top-topics", 5 * 60_000, async () => {
-    const counts = await topicPageCounts(now, false);
-    return counts.filter((c) => c.indexable).flatMap((c) => {
-      const t = findTopic(c.slug);
-      return t ? [{ slug: t.slug, name: t.name }] : [];
-    });
-  });
+  if (now) return { value: (await indexableTopicLinks(now)).slice(0, n), expiresAt: Date.now() };
+  // The shared directory can already be one minute old. Keep the original five-minute bound.
+  const all = await memo("top-topics", 4 * 60_000, () => indexableTopicLinks());
   return { value: all.value.slice(0, n), expiresAt: all.expiresAt };
 }
 

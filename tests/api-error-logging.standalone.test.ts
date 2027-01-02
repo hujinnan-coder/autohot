@@ -264,3 +264,14 @@ test("a report that cannot be kept on the data volume is answered all the same, 
   assert.equal(records[1].reason, "the file could not be written");
   rmSync(dataDir, { recursive: true, force: true });
 });
+
+test("site latency covers fast and slow reads without retaining request paths across windows", async () => {
+  const { latencyWindow } = await import("../apps/api/src/http/latency.ts");
+  const window = latencyWindow();
+  const route = "/api/site/stories/:publicId";
+  for (let i = 1; i <= 100; i++) window.record(route, i === 100 ? 1200 : i, i === 100 ? 503 : 200);
+  window.record("/api/site/stories/secret?private=1", 9000, 500);
+  window.record(undefined, 23, 404);
+  assert.deepEqual(window.drain(), [{ route, count: 100, slow: 1, errors: 1, p50: 50, p95: 95, p99: 99, maxMs: 1200 }]);
+  assert.deepEqual(window.drain(), []);
+});
